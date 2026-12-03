@@ -111,19 +111,15 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: |
-            adb shell settings put global enable_freeform_support 1
-            bash tests/window-engine/device.sh
-            bash tests/device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk
-            bash tests/input-device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk
-      - name: Capture emulator diagnostics on failure
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/device-ci.sh
+      - name: Record test startup failures
         if: failure()
         run: |
           mkdir -p diagnostics
-          adb logcat -d > diagnostics/logcat.txt || true
-          adb shell dumpsys activity activities > diagnostics/activities.txt || true
-          adb shell dumpsys window windows > diagnostics/windows.txt || true
+          if ! test -f diagnostics/logcat.txt; then
+            timeout 10 adb devices -l > diagnostics/adb.txt 2>&1 || true
+          fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
