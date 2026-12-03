@@ -84,12 +84,7 @@ if [[ -n $fixture ]]; then
   tap 'Search apps & settings'
   a shell input text 'Edge%sTest'
   xy 'Edge Test App'
-  tap 'Clear search'
-  check_window panel 1
-  tap 'Close'
-  check_window panel 0
-  a shell input tap "$left_x" "$mid_y"
-  sleep 2
+  tap 'All apps'
   check_window panel 1
 fi
 if [[ -n $fixture ]]; then

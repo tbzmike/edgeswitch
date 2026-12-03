@@ -137,7 +137,23 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             return false;
         });
         Rect target = nativeFrame[0];
-        tap(target.centerX(), target.top + dp(30));
+        Rect[] input = {null};
+        waitFor("fixture text field in its native window", () -> {
+            android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+            if (root == null || !FIXTURE.contentEquals(root.getPackageName())) return false;
+            for (android.view.accessibility.AccessibilityNodeInfo node :
+                    root.findAccessibilityNodeInfosByText("Window keyboard test")) {
+                if (!node.isVisibleToUser() || !node.isEditable()) continue;
+                Rect field = new Rect();
+                node.getBoundsInScreen(field);
+                if (field.intersect(target) && !field.isEmpty()) {
+                    input[0] = field;
+                    return true;
+                }
+            }
+            return false;
+        });
+        tap(input[0].centerX(), input[0].centerY());
         waitFor("native keyboard visible", () -> shell("dumpsys input_method")
                 .matches("(?s).*(mInputShown=true|mIsInputViewShown=true|mShowRequested=true).*"));
         shell("input text EdgeSwitchKeyboard");
