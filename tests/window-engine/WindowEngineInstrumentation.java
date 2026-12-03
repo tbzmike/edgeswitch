@@ -43,6 +43,9 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         Bundle result = new Bundle();
         app = getTargetContext().getApplicationContext();
         ui = getUiAutomation();
+        android.accessibilityservice.AccessibilityServiceInfo accessibility = ui.getServiceInfo();
+        accessibility.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        ui.setServiceInfo(accessibility);
         try {
             require("0".equals(shell("su 0 id -u").trim()), "A root-enabled emulator is required");
             installTransport();
@@ -120,6 +123,13 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         require(live.display == waitTask(first, -1).display, "Restore moved the task off its existing live display");
         waitPixels(restored, FIRST_COLOR);
 
+        secondMiniature = window(secondLive.id, true);
+        tap(secondMiniature.centerX(), secondMiniature.centerY());
+        Rect maximize = control(secondLive.id, R.string.freeform_maximize);
+        tap(maximize.centerX(), maximize.centerY());
+        NativeTaskClient.Task fullscreen = waitTask(second, 0);
+        require(fullscreen.id == secondId && fullscreen.mode == 1, "Maximize changed task or did not reach fullscreen");
+
         // The keyboard button returns the exact task to native freeform input.
         Rect keyboard = control(live.id, R.string.freeform_keyboard);
         tap(keyboard.centerX(), keyboard.centerY());
@@ -139,14 +149,9 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         Rect target = nativeFrame[0];
         Rect[] input = {null};
         waitFor("fixture text field in its native window", () -> {
-            android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
-            if (root == null || !FIXTURE.contentEquals(root.getPackageName())) return false;
-            for (android.view.accessibility.AccessibilityNodeInfo node :
-                    root.findAccessibilityNodeInfosByText("Window keyboard test")) {
-                if (!node.isVisibleToUser() || !node.isEditable()) continue;
-                Rect field = new Rect();
-                node.getBoundsInScreen(field);
-                if (field.intersect(target) && !field.isEmpty()) {
+            for (android.view.accessibility.AccessibilityWindowInfo window : ui.getWindows()) {
+                Rect field = editableBounds(window.getRoot(), target);
+                if (field != null) {
                     input[0] = field;
                     return true;
                 }
@@ -161,12 +166,6 @@ public final class WindowEngineInstrumentation extends Instrumentation {
                 shell("logcat -d -s EdgeSwitchFixture:I").contains("typed EdgeSwitchKeyboard"));
         shell("input keyevent KEYCODE_BACK");
 
-        secondMiniature = window(secondLive.id, true);
-        tap(secondMiniature.centerX(), secondMiniature.centerY());
-        Rect maximize = control(secondLive.id, R.string.freeform_maximize);
-        tap(maximize.centerX(), maximize.centerY());
-        NativeTaskClient.Task fullscreen = waitTask(second, 0);
-        require(fullscreen.id == secondId && fullscreen.mode == 1, "Maximize changed task or did not reach fullscreen");
         require(instance.equals(instance(start.id, 0, beforeFloat)), "Native input handoff recreated the fixture activity");
         runOnMainSync(() -> FreeformOverlayService.restoreAndStop(app));
         waitFor("recovery cleared the journal", () -> !FreeformOverlayService.hasManaged(app));
@@ -251,6 +250,20 @@ public final class WindowEngineInstrumentation extends Instrumentation {
 
     private void swipe(int x, int y, int dx, int dy) {
         shell("input swipe " + x + " " + y + " " + (x + dx) + " " + (y + dy) + " 450");
+    }
+
+    private static Rect editableBounds(android.view.accessibility.AccessibilityNodeInfo node, Rect target) {
+        if (node == null) return null;
+        if (node.isEditable() && node.isVisibleToUser() && FIXTURE.equals(String.valueOf(node.getPackageName()))) {
+            Rect field = new Rect();
+            node.getBoundsInScreen(field);
+            if (field.intersect(target) && !field.isEmpty()) return field;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            Rect field = editableBounds(node.getChild(i), target);
+            if (field != null) return field;
+        }
+        return null;
     }
 
     private Rect control(int task, int resource) {
