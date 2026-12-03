@@ -883,6 +883,7 @@ public final class FreeformOverlayService extends Service {
             bar.setOrientation(LinearLayout.HORIZONTAL);
             bar.setBackgroundColor(0xff20252e);
             ImageView icon=new ImageView(windowContext);icon.setImageDrawable(nativeIcon(task));
+            icon.setContentDescription(getString(R.string.freeform_move));
             bar.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(36)));
             TextView label=new TextView(windowContext);label.setText(nativeLabel(task));label.setTextColor(Color.WHITE);
             label.setSingleLine(true);label.setEllipsize(TextUtils.TruncateAt.END);
@@ -1473,12 +1474,17 @@ public final class FreeformOverlayService extends Service {
         });
     }
 
-    private NativeTaskClient.Task pendingClose;
+    private Runnable pendingOperation;
+    private boolean pendingClose;
 
     private void operate(NativeTaskClient.Task task, String action, Rect bounds) {
         if (stopping || destroyed) return;
         if (busy) {
-            if ("close".equals(action)) pendingClose = task;
+            boolean close = "close".equals(action);
+            if (pendingClose && !close) return;
+            Rect requested = bounds == null ? null : new Rect(bounds);
+            pendingOperation = () -> operate(task, action, requested);
+            pendingClose = close;
             return;
         }
         Rect area;
@@ -1526,14 +1532,15 @@ public final class FreeformOverlayService extends Service {
     private void complete(boolean ok, boolean rebuild) {
         if (destroyed) return;
         busy = false;
-        if (pendingClose != null) {
-            NativeTaskClient.Task next = pendingClose;
-            pendingClose = null;
-            operate(next, "close", null);
-            return;
-        }
         if (!ok) Toast.makeText(this, R.string.freeform_operation_unverified, Toast.LENGTH_LONG).show();
         if (rebuild) signature = "";
+        if (pendingOperation != null) {
+            Runnable next = pendingOperation;
+            pendingOperation = null;
+            pendingClose = false;
+            next.run();
+            return;
+        }
         requestRefresh();
     }
 }

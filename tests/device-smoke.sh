@@ -100,8 +100,9 @@ else
     a shell input swipe "$((left_x+120))" "$((h*3/4))" "$((left_x+120))" "$((h/3))" 400
   fi
 fi
-read -r px py <<<"$(xy "$app")"
-a shell input swipe "$px" "$py" "$px" "$py" 750
+app_position=$(xy "$app")
+read -r px py <<<"$app_position"
+a shell input swipe "$px" "$py" "$px" "$py" 1100
 xy 'Open in floating window'
 xy 'Open as miniature'
 tap 'Pin'

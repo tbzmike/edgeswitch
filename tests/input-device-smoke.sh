@@ -39,10 +39,26 @@ PY2
 tap(){ local pt; pt=$(xy "$1"); a shell input tap $pt; }
 tap 'Start sidebar'
 sleep 2
-read -r beforeX beforeY <<<"$(xy 'Open EdgeSwitch sidebar')"
+handle_position() {
+ a shell dumpsys window windows | python3 -c '
+import re, sys
+window = re.split(r"\n\s*Window #\d+", sys.stdin.read())
+for item in window:
+    if "EdgeSwitch handle}" not in item.splitlines()[0]:
+        continue
+    frames = re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", item)
+    if frames:
+        x, y, right, bottom = map(int, frames.groups())
+        print((x + right) // 2, (y + bottom) // 2)
+        sys.exit()
+sys.exit("No EdgeSwitch handle frame")'
+}
+handle_before=$(handle_position)
+read -r beforeX beforeY <<<"$handle_before"
 a shell input draganddrop "$beforeX" "$beforeY" 45 "$((beforeY+220))" 450
 sleep 1
-read -r afterX afterY <<<"$(xy 'Open EdgeSwitch sidebar')"
+handle_after=$(handle_position)
+read -r afterX afterY <<<"$handle_after"
 [[ $afterX -lt $beforeX && $afterY -gt $((beforeY+50)) ]]
 echo 'Long press and drag: changed edge and vertical position.'
 a shell input tap "$afterX" "$afterY"

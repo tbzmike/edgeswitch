@@ -24,6 +24,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import za.co.edgeswitch.sidebar.MainActivity;
+import za.co.edgeswitch.sidebar.R;
 
 /** Test-only transport using adb's root capability on disposable Android emulators. */
 public final class WindowEngineInstrumentation extends Instrumentation {
@@ -73,22 +74,24 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         Rect expanded = window(live.id, false);
         waitPixels(expanded, FIRST_COLOR);
 
-        shell("input swipe " + (expanded.left + dp(65)) + " " + (expanded.top + dp(15)) + " "
-                + (expanded.left + dp(34)) + " " + (expanded.top + dp(75)) + " 450");
+        Rect move = control(live.id, R.string.freeform_move);
+        swipe(move.centerX(), move.centerY(), -dp(31), dp(60));
         waitFor("expanded window moved", () -> {
             Rect moved = frame("EdgeSwitch live window " + live.id);
             return moved != null && Math.abs(moved.top - expanded.top) > dp(20);
         });
         Rect moved = window(live.id, false);
-        shell("input swipe " + (moved.right - dp(10)) + " " + (moved.bottom - dp(10)) + " "
-                + (moved.right - dp(55)) + " " + (moved.bottom - dp(55)) + " 450");
+        Rect grip = control(live.id, R.string.freeform_resize);
+        swipe(grip.centerX(), grip.centerY(), -dp(48), -dp(48));
         waitFor("expanded window resized", () -> {
             Rect resized = frame("EdgeSwitch live window " + live.id);
             return resized != null && resized.height() < moved.height() - dp(10);
         });
-        Rect resized = window(live.id, false);
-        tap(resized.right - dp(85), resized.top + dp(17));
+        Rect minimize = control(live.id, R.string.freeform_miniaturize);
+        tap(minimize.centerX(), minimize.centerY());
         Rect miniature = window(live.id, true);
+        require(controlFrame(live.id, R.string.freeform_miniaturize) == null, "Miniature kept a minimize button");
+        require(controlFrame(live.id, R.string.freeform_close) == null, "Miniature kept a close button");
         waitPixels(miniature, FIRST_COLOR);
         waitPixels(miniature, FIRST_PULSE);
         require(live.display == waitTask(first, -1).display, "Minimize allocated another display");
@@ -118,7 +121,8 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         waitPixels(restored, FIRST_COLOR);
 
         // The keyboard button returns the exact task to native freeform input.
-        tap(restored.right - dp(147), restored.top + dp(17));
+        Rect keyboard = control(live.id, R.string.freeform_keyboard);
+        tap(keyboard.centerX(), keyboard.centerY());
         require(waitTask(first, 0).id == live.id, "Keyboard handoff replaced the task");
         Rect[] nativeFrame = {null};
         waitFor("native floating app frame", () -> {
@@ -143,8 +147,8 @@ public final class WindowEngineInstrumentation extends Instrumentation {
 
         secondMiniature = window(secondLive.id, true);
         tap(secondMiniature.centerX(), secondMiniature.centerY());
-        Rect secondExpanded = window(secondLive.id, false);
-        tap(secondExpanded.right - dp(51), secondExpanded.top + dp(17));
+        Rect maximize = control(secondLive.id, R.string.freeform_maximize);
+        tap(maximize.centerX(), maximize.centerY());
         NativeTaskClient.Task fullscreen = waitTask(second, 0);
         require(fullscreen.id == secondId && fullscreen.mode == 1, "Maximize changed task or did not reach fullscreen");
         require(instance.equals(instance(start.id, 0, beforeFloat)), "Native input handoff recreated the fixture activity");
@@ -220,6 +224,53 @@ public final class WindowEngineInstrumentation extends Instrumentation {
                         && Math.abs(Color.blue(pixel) - Color.blue(expected)) < 25;
             } finally { screen.recycle(); }
         });
+    }
+
+    private void swipe(int x, int y, int dx, int dy) {
+        shell("input swipe " + x + " " + y + " " + (x + dx) + " " + (y + dy) + " 450");
+    }
+
+    private Rect control(int task, int resource) {
+        Rect[] found = {null};
+        waitFor(app.getString(resource), () -> (found[0] = controlFrame(task, resource)) != null);
+        return found[0];
+    }
+
+    /** Find the visible control's actual coordinates, then inject the same tap or drag as a user. */
+    private Rect controlFrame(int task, int resource) {
+        Rect[] found = {null};
+        runOnMainSync(() -> {
+            try {
+                java.lang.reflect.Field active = FreeformOverlayService.class.getDeclaredField("active");
+                active.setAccessible(true);
+                Object service = ((java.lang.ref.Reference<?>) active.get(null)).get();
+                if (service == null) return;
+                java.lang.reflect.Field displayWindows = service.getClass().getDeclaredField("miniatures");
+                java.lang.reflect.Field busy = service.getClass().getDeclaredField("busy");
+                displayWindows.setAccessible(true);
+                busy.setAccessible(true);
+                if (busy.getBoolean(service)) return;
+                Object window = ((java.util.Map<?, ?>) displayWindows.get(service)).get(task);
+                if (window == null) return;
+                java.lang.reflect.Field content = window.getClass().getDeclaredField("view");
+                content.setAccessible(true);
+                android.view.View view = (android.view.View) content.get(window);
+                java.util.ArrayList<android.view.View> children = new java.util.ArrayList<>();
+                view.findViewsWithText(children, app.getText(resource),
+                        android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                for (android.view.View child : children) {
+                    if (!child.isShown() || !child.isLaidOut()) continue;
+                    int[] coords = new int[2];
+                    child.getLocationOnScreen(coords);
+                    found[0] = new Rect(coords[0], coords[1],
+                            coords[0] + child.getWidth(), coords[1] + child.getHeight());
+                    break;
+                }
+            } catch (ReflectiveOperationException failure) {
+                throw new AssertionError("Could not locate the attached window control", failure);
+            }
+        });
+        return found[0];
     }
 
     private int dp(int n) { return Math.round(n * app.getResources().getDisplayMetrics().density); }
