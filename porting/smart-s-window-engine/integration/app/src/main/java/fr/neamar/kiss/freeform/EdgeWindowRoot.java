@@ -20,6 +20,10 @@ public final class EdgeWindowRoot {
         if (!authorized) throw new IOException("Window root has not been authorized");
         return new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
     }
+    static boolean launchFreeform(File cache,String pkg,String activity,int user){
+        String command=fr.neamar.kiss.utils.FreeformLaunchCommand.build(pkg,activity,user);
+        return command!=null&&fr.neamar.kiss.utils.FreeformLaunchCommand.accepted(read(cache,command));
+    }
     static String read(File cache, String command) {
         File log = null;
         Process process = null;

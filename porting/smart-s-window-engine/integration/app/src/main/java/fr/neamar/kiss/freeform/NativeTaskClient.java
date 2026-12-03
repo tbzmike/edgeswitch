@@ -4,15 +4,12 @@ import android.content.Context;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Process;
-import androidx.annotation.Nullable;
-import androidx.annotation.RequiresApi;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** All calls are made on a worker. Every operation passes the selected task's identity to root. */
-@RequiresApi(35)
 final class NativeTaskClient {
     static final int USER = Process.myUid() / 100000;
     private final Context app;
@@ -39,11 +36,11 @@ final class NativeTaskClient {
         }
     }
 
-    @Nullable List<Task> list() {
+    List<Task> list() {
         return list(true);
     }
 
-    @Nullable List<Task> list(boolean withFrames) {
+    List<Task> list(boolean withFrames) {
         java.util.Map<Integer,Long> previous = LiveBubbleDisplays.beforeRead();
         JSONObject result = invoke(withFrames ? "frames" : "identities", "");
         if (result == null || !result.optBoolean("ok")) return null;
@@ -62,7 +59,7 @@ final class NativeTaskClient {
         return LiveBubbleDisplays.park(app,this,t,family);
     }
 
-    @Nullable Task parkedPreview(Task original){
+    Task parkedPreview(Task original){
         Task row=observedPark!=null?observedPark:original;
         return row.id==original.id&&row.user==original.user&&row.component.equals(original.component)
                 &&row.display>0&&row.mode==1&&row.visible&&LiveBubbleDisplays.previewSize(row)!=null?row:null;
@@ -83,12 +80,12 @@ final class NativeTaskClient {
         return false;
     }
 
-    boolean action(String action, Task task, @Nullable Rect bounds) {
+    boolean action(String action, Task task, Rect bounds) {
         JSONObject result = actionResult(action, task, bounds);
         return result != null && result.optBoolean("ok");
     }
 
-    @Nullable Task restoreObserved(Task task, Rect bounds) {
+    Task restoreObserved(Task task, Rect bounds) {
         JSONObject result = actionResult("restorePinned", task, bounds);
         if (result == null || !result.optBoolean("ok")) return null;
         try {
@@ -104,7 +101,7 @@ final class NativeTaskClient {
         invoke("clearLiveConfig"," "+id+" "+quote(component)+" 0 0 0 0");
     }
 
-    @Nullable private JSONObject actionResult(String action, Task task, @Nullable Rect bounds) {
+    private JSONObject actionResult(String action, Task task, Rect bounds) {
         if (task == null || task.user != USER || task.type != 1) return null;
         if (!task.component.matches("[A-Za-z0-9_.$]+/[A-Za-z0-9_.$]+")) return null;
         if (!action.matches("minimize|restore|restorePinned|maximize|resize|resizePinned|focus|focusPinned|unpin|back|close|switchFullscreen|closeFullscreen|liveBack|clearLiveConfig")) return null;
@@ -167,7 +164,7 @@ final class NativeTaskClient {
             process = rootPipe(command("gesture", " " + task.id + " " + quote(task.component)));
             input = process.input(); output = process.output();
         }
-        @Nullable Task send(Rect bounds, boolean finish) {
+        Task send(Rect bounds, boolean finish) {
             try {
                 if (!EdgeWindowRoot.authorized()) return null;
                 String message = (finish ? "resize" : "live") + " " + bounds.left + " "
@@ -208,7 +205,7 @@ final class NativeTaskClient {
 
     private static String quote(String text) { return "'" + text.replace("'", "'\\''") + "'"; }
 
-    @Nullable private JSONObject invoke(String action, String extra) {
+    private JSONObject invoke(String action, String extra) {
         if (Build.VERSION.SDK_INT < 35) return null;
         if (!EdgeWindowRoot.authorized()) return null;
         String command = command(action, extra) + " 2>&1";
