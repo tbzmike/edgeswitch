@@ -13,6 +13,7 @@ qa=za.co.edgeswitch.windowtest
 api=$(a shell getprop ro.build.version.sdk | tr -d '\r')
 [[ $api == 35 || $api == 36 ]]
 [[ $(a shell su 0 id -u | tr -d '\r') == 0 ]]
+a shell pm disable-user --user 0 com.google.android.gms/.setupservices.CoverSheetWelcomeActivity >/dev/null 2>&1 || true
 a shell settings put global enable_freeform_support 1
 a shell settings put global force_resizable_activities 1
 a shell settings put secure show_ime_with_hard_keyboard 1

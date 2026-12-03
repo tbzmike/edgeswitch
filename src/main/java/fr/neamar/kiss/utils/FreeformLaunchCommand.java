@@ -10,7 +10,7 @@ public final class FreeformLaunchCommand {
     public static String build(String pkg, String activity, int userId) {
         if (userId < 0 || pkg == null || activity == null
                 || !NAME.matcher(pkg).matches() || !NAME.matcher(activity).matches()) return null;
-        return "am start --user " + userId + " --windowingMode 5"
+        return "am start --user " + userId + " --display 0 --windowingMode 5"
                 + " -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
                 + " -n '" + pkg + "/" + activity + "' 2>&1";
     }

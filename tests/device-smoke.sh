@@ -86,6 +86,11 @@ if [[ -n $fixture ]]; then
   xy 'Edge Test App'
   tap 'Clear search'
   check_window panel 1
+  tap 'Close'
+  check_window panel 0
+  a shell input tap "$left_x" "$mid_y"
+  sleep 2
+  check_window panel 1
 fi
 if [[ -n $fixture ]]; then
   app='Edge Test App'

@@ -63,7 +63,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         Intent edge = new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         app.startActivity(edge);
         runOnMainSync(() -> EdgeWindowRoot.saveConsent(app));
-        shell("am start -W -n " + first.flattenToString());
+        shell("am start -W --display 0 -n " + first.flattenToString());
         NativeTaskClient.Task start = waitTask(first, 0);
         String instance = instance(start.id, 0, 0);
         long beforeFloat = SystemClock.elapsedRealtime();
@@ -98,7 +98,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         for (String control : new String[]{"title", "corner", "restore"})
             require(frame("EdgeSwitch freeform " + control + " " + live.id) == null, "Miniature kept a control");
 
-        shell("am start -W -n " + second.flattenToString());
+        shell("am start -W --display 0 -n " + second.flattenToString());
         int secondId = waitTask(second, 0).id;
         open(second, true);
         NativeTaskClient.Task secondLive = waitTask(second, -1);
@@ -214,16 +214,23 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     }
 
     private void waitPixels(Rect bounds, int expected) {
-        waitFor("fixture pixels inside " + bounds, () -> {
+        int[] last = {0};
+        try {
+            waitFor("fixture pixels inside " + bounds, () -> {
             Bitmap screen = ui.takeScreenshot();
             if (screen == null) return false;
             try {
                 int pixel = screen.getPixel(bounds.centerX(), bounds.centerY());
+                last[0] = pixel;
                 return Math.abs(Color.red(pixel) - Color.red(expected)) < 25
                         && Math.abs(Color.green(pixel) - Color.green(expected)) < 25
                         && Math.abs(Color.blue(pixel) - Color.blue(expected)) < 25;
             } finally { screen.recycle(); }
-        });
+            });
+        } catch (AssertionError failure) {
+            throw new AssertionError(failure.getMessage() + " expected "
+                    + Integer.toHexString(expected) + " last observed " + Integer.toHexString(last[0]), failure);
+        }
     }
 
     private void swipe(int x, int y, int dx, int dy) {

@@ -84,7 +84,7 @@ final class LiveBubbleDisplays {
                 catch(IllegalStateException closed){ /* Display was released. */ }
             },new Handler(buffers.getLooper()));
             VirtualDisplayConfig config=new VirtualDisplayConfig.Builder("EdgeSwitch live task "+t.id,w,h,metrics.densityDpi)
-                    .setRequestedRefreshRate(liveFamily(family) ? 30f : 15f).setSurface(surface.getSurface())
+                    .setRequestedRefreshRate(liveFamily(family) ? 60f : 15f).setSurface(surface.getSurface())
                     .setFlags(DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)
                     .build();
             display=app.getSystemService(DisplayManager.class).createVirtualDisplay(config);
