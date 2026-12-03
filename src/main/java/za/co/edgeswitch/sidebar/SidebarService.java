@@ -33,6 +33,8 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewConfiguration;
+import android.view.HapticFeedbackConstants;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -56,6 +58,7 @@ public final class SidebarService extends Service {
     static final String STATE = "za.co.edgeswitch.sidebar.STATE";
     private static final String STOP = "za.co.edgeswitch.sidebar.STOP";
     private static final String CHANNEL = "sidebar";
+    private static final String HANDLE_Y = "handle_y";
     static boolean running;
     private Context windowContext;
     private SharedPreferences prefs;
@@ -67,8 +70,10 @@ public final class SidebarService extends Service {
     private ListView list;
     private EditText search;
     private String searchKey = "";
+    private LinearLayout itemMenu;
     private TextView empty, allTab, recentTab, pinnedTab, disabledTab, settingsTab;
     private List<Entry> catalog;
+    private Boolean lastDeveloperState;
     private int selected, generation;
     private boolean screenRegistered, packageRegistered, watching, destroyed;
     private ExecutorService worker;
@@ -82,7 +87,9 @@ public final class SidebarService extends Service {
         });
     };
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { closePanel(); }
+        @Override public void onReceive(Context c, Intent i) {
+            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) closePanel();
+        }
     };
     private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
@@ -123,7 +130,8 @@ public final class SidebarService extends Service {
             if (Build.VERSION.SDK_INT >= 34) startForeground(10,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(10,notification);
             if (!Settings.canDrawOverlays(this) || !addHandle()) { stopSelf(); return START_NOT_STICKY; }
-            registerLocal(screenReceiver,new IntentFilter(Intent.ACTION_SCREEN_OFF));
+            IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+            registerLocal(screenReceiver,screen);
             screenRegistered = true;
             IntentFilter packages = new IntentFilter();
             packages.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -164,6 +172,8 @@ public final class SidebarService extends Service {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,flags,PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.CENTER_VERTICAL | (left() ? Gravity.LEFT : Gravity.RIGHT);
         p.x = dp(9);
+        if (!isPanel) p.y = HandlePosition.offset(prefs.getInt(HANDLE_Y,0),
+                HandlePosition.travel(safeSize().y,height));
         if (isPanel) p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED;
         p.setTitle(isPanel ? "EdgeSwitch panel" : "EdgeSwitch handle");
@@ -185,13 +195,106 @@ public final class SidebarService extends Service {
             if (locks != null && locks.isKeyguardLocked()) return;
             if (panel == null) showPanel(); else closePanel();
         });
+        WindowManager.LayoutParams layout=params(dp(32),dp(72),false);
+        tap.setOnTouchListener(new HandleDrag(tap,layout));
+        tap.setOnLongClickListener(v -> {
+            Toast.makeText(this,"Hold the handle, then drag it to either edge.",Toast.LENGTH_SHORT).show();
+            return true;
+        });
         try {
-            wm.addView(tap,params(dp(32),dp(72),false));
+            wm.addView(tap,layout);
             handle = tap;
             return true;
         } catch (RuntimeException ex) {
             Log.w("EdgeSwitch","Overlay handle rejected",ex);
             return false;
+        }
+    }
+
+    private android.graphics.Point safeSize() {
+        if (Build.VERSION.SDK_INT>=30) {
+            android.view.WindowMetrics metrics=wm.getCurrentWindowMetrics();
+            android.graphics.Insets insets=metrics.getWindowInsets().getInsetsIgnoringVisibility(
+                    android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+            return new android.graphics.Point(metrics.getBounds().width()-insets.left-insets.right,
+                    metrics.getBounds().height()-insets.top-insets.bottom);
+        }
+        android.util.DisplayMetrics m=windowContext.getResources().getDisplayMetrics();
+        return new android.graphics.Point(m.widthPixels,m.heightPixels);
+    }
+
+    private final class HandleDrag implements View.OnTouchListener,View.OnAttachStateChangeListener {
+        private final View view;
+        private final WindowManager.LayoutParams layout;
+        private final int slop;
+        private float downX,downY;
+        private int width,travel,originalX,originalY,currentX,currentY;
+        private boolean active,armed,originalLeft;
+        private final Runnable hold = this::beginDrag;
+        private void beginDrag() {
+            if (!active || !view.isAttachedToWindow()) return;
+            KeyguardManager locks=getSystemService(KeyguardManager.class);
+            if(locks!=null && locks.isKeyguardLocked()) {active=false;return;}
+            armed=true;
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            if (panel!=null) closePanel();
+        }
+
+        HandleDrag(View view,WindowManager.LayoutParams layout) {
+            this.view=view;this.layout=layout;
+            slop=ViewConfiguration.get(windowContext).getScaledTouchSlop();
+            view.addOnAttachStateChangeListener(this);
+        }
+        @Override public void onViewAttachedToWindow(View v) {}
+        @Override public void onViewDetachedFromWindow(View v) {active=armed=false;v.removeCallbacks(hold);}
+
+        @Override public boolean onTouch(View v,MotionEvent e) {
+            switch(e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX=e.getRawX();downY=e.getRawY();
+                    android.graphics.Point size=safeSize();
+                    width=size.x;travel=HandlePosition.travel(size.y,layout.height);
+                    originalLeft=left();originalY=layout.y;
+                    originalX=originalLeft?dp(9):width-layout.width-dp(9);
+                    currentX=originalX;currentY=originalY;
+                    active=true;armed=false;
+                    view.postDelayed(hold,ViewConfiguration.getLongPressTimeout());
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (!active) return true;
+                    int dx=Math.round(e.getRawX()-downX),dy=Math.round(e.getRawY()-downY);
+                    if (!armed) {
+                        if (Math.abs(dx)>slop||Math.abs(dy)>slop) {active=false;view.removeCallbacks(hold);}
+                    } else {
+                        currentX=HandlePosition.bound(originalX+dx,0,Math.max(0,width-layout.width));
+                        currentY=HandlePosition.bound(originalY+dy,-travel,travel);
+                        move(Gravity.LEFT,currentX,currentY);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    view.removeCallbacks(hold);
+                    if (armed) {
+                        boolean dockLeft=HandlePosition.docksLeft(currentX,width,layout.width);
+                        move(dockLeft?Gravity.LEFT:Gravity.RIGHT,dp(9),currentY);
+                        prefs.edit().putBoolean("left",dockLeft).putInt(HANDLE_Y,HandlePosition.save(currentY,travel)).apply();
+                    } else if (active) view.performClick();
+                    active=armed=false;
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_CANCEL:
+                    view.removeCallbacks(hold);
+                    if(armed)move(originalLeft?Gravity.LEFT:Gravity.RIGHT,dp(9),originalY);
+                    active=armed=false;
+                    return true;
+                default: return true;
+            }
+        }
+        private void move(int side,int x,int y) {
+            if (!view.isAttachedToWindow()) return;
+            layout.gravity=side|Gravity.CENTER_VERTICAL;
+            layout.x=x;layout.y=y;
+            try {wm.updateViewLayout(view,layout);}
+            catch (IllegalArgumentException removed) {active=armed=false;}
         }
     }
 
@@ -242,7 +345,7 @@ public final class SidebarService extends Service {
         search.setHint("Search apps & settings");
         search.setContentDescription("Search apps & settings");
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        search.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
                 | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         search.setPadding(dp(14),0,dp(10),0);
@@ -273,6 +376,7 @@ public final class SidebarService extends Service {
                 clear.setVisibility(s.length()==0 ? View.GONE : View.VISIBLE);
                 String normalized = SearchRank.key(s.toString());
                 if (!normalized.equals(searchKey)) {
+                    dismissItemMenu();
                     searchKey = normalized;
                     renderList();
                 }
@@ -280,11 +384,21 @@ public final class SidebarService extends Service {
             @Override public void afterTextChanged(Editable e) { }
         });
         search.setOnEditorActionListener((v,id,event) -> {
-            if (id != EditorInfo.IME_ACTION_SEARCH) return false;
-            hideKeyboard();
+            int decision=SearchSubmit.keyboard(id,event!=null,event==null?0:event.getKeyCode(),
+                    event==null?0:event.getAction(),event!=null && event.isCanceled());
+            if(decision==SearchSubmit.IGNORE) return false;
+            if(decision==SearchSubmit.CONSUME) return true;
+            int index=SearchSubmit.resultIndex(searchKey,list==null?0:list.getCount());
+            if(index>=0) open((Entry)list.getItemAtPosition(index));
+            else if (!searchKey.isEmpty() && catalog!=null)
+                Toast.makeText(this,"No matching apps or settings.",Toast.LENGTH_SHORT).show();
             return true;
         });
         Ui.place(windowContext,frame,searchBar,7);
+        itemMenu=new LinearLayout(windowContext);
+        itemMenu.setOrientation(LinearLayout.VERTICAL);
+        itemMenu.setVisibility(View.GONE);
+        Ui.place(windowContext,frame,itemMenu,4);
 
         LinearLayout tabs = new LinearLayout(windowContext);
         pinnedTab = tab(tabs,"Pinned",0);
@@ -306,13 +420,7 @@ public final class SidebarService extends Service {
         list.setVerticalScrollBarEnabled(true);
         list.setOnItemClickListener((p,item,pos,id) -> open((Entry)p.getItemAtPosition(pos)));
         list.setOnItemLongClickListener((p,item,pos,id) -> {
-            Entry entry = (Entry)p.getItemAtPosition(pos);
-            List<String> pins = AppOrder.toggle(AppOrder.decode(prefs.getString("pins","")),entry.key);
-            prefs.edit().putString("pins",AppOrder.encode(pins)).apply();
-            Toast.makeText(this,pins.contains(entry.key) ? "Pinned " + entry.label : "Unpinned " + entry.label,
-                    Toast.LENGTH_SHORT).show();
-            if (selected == 0 && searchKey.isEmpty()) renderList();
-            else if (list.getAdapter() instanceof Rows) ((Rows)list.getAdapter()).updatePins(pins);
+            showItemMenu((Entry)p.getItemAtPosition(pos));
             return true;
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,0,1);
@@ -339,6 +447,11 @@ public final class SidebarService extends Service {
         frame.requestFocus();
         Ui.panelIn(frame,left());
         selected = AppOrder.safeTab(prefs.getInt("tab",2));
+        boolean developer = DeveloperState.enabled(this);
+        if (lastDeveloperState == null || lastDeveloperState != developer) {
+            catalog = null;
+            lastDeveloperState = developer;
+        }
         renderList();
         if (catalog == null) loadApps();
     }
@@ -352,6 +465,7 @@ public final class SidebarService extends Service {
         button.setOnClickListener(v -> {
             if (selected == id && searchKey.isEmpty()) return;
             selected = id;
+            dismissItemMenu();
             if (search != null && search.length() != 0) search.setText("");
             hideKeyboard();
             if (panel != null) panel.requestFocus();
@@ -397,21 +511,33 @@ public final class SidebarService extends Service {
                     int cmp = collator.compare(a.label,b.label);
                     return cmp == 0 ? a.key.compareTo(b.key) : cmp;
                 });
+                Map<String,Boolean> supportedPages=new HashMap<>();
                 for (SystemPages.Page page : SystemPages.ALL) {
                     if (Thread.currentThread().isInterrupted()) return;
                     try {
-                        if (SystemPages.resolve(this,page) != null) apps.add(new Entry(page));
+                        if (!SystemPages.available(this,page)) continue;
+                        String action=page.actions[0];
+                        Boolean usable=supportedPages.get(action);
+                        if(usable==null) {
+                            usable=SystemPages.resolve(this,page)!=null;
+                            supportedPages.put(action,usable);
+                        }
+                        if(usable) apps.add(new Entry(page));
                     } catch (RuntimeException unavailable) {
                         Log.i("EdgeSwitch","Skipping unavailable Settings route "+page.id);
                     }
                 }
-                if (SystemPages.appInfo(this,getPackageName()) != null) {
-                    java.util.Set<String> seen = new java.util.HashSet<>();
-                    List<Entry> details = new ArrayList<>();
-                    for (Entry app : apps) if (app.name != null && seen.add(app.name.getPackageName()))
-                        details.add(new Entry(app.label,app.name.getPackageName()));
-                    apps.addAll(details);
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                List<Entry> details = new ArrayList<>();
+                List<SettingsSearch.AppPage> supportedAppPages = new ArrayList<>();
+                for (SettingsSearch.AppPage appPage:SettingsSearch.AppPage.values()) {
+                    try { if (SystemPages.appSettings(this,getPackageName(),appPage)!=null) supportedAppPages.add(appPage); }
+                    catch (RuntimeException ignored) { /* Route not exposed by the device. */ }
                 }
+                for (Entry app : apps) if (app.name != null && seen.add(app.name.getPackageName()))
+                    for (SettingsSearch.AppPage appPage:supportedAppPages)
+                        details.add(new Entry(app.label,app.name.getPackageName(),appPage));
+                apps.addAll(details);
                 apps.sort((a,b) -> {
                     int cmp = collator.compare(a.label,b.label);
                     return cmp == 0 ? a.key.compareTo(b.key) : cmp;
@@ -450,9 +576,11 @@ public final class SidebarService extends Service {
                 // One local pass over the existing catalog; no rescan, timers, or extra sources.
                 List<List<Entry>> ranked = new ArrayList<>();
                 for (int i=0;i<=6;i++) ranked.add(new ArrayList<>());
-                String infoQuery = SettingsSearch.infoTarget(searchKey);
+                java.util.EnumMap<SettingsSearch.AppPage,String> appQueries=new java.util.EnumMap<>(SettingsSearch.AppPage.class);
+                for(SettingsSearch.AppPage appPage:SettingsSearch.AppPage.values())
+                    appQueries.put(appPage,SettingsSearch.appTarget(searchKey,appPage));
                 for (Entry app : catalog) {
-                    int rank = app.match(searchKey,infoQuery);
+                    int rank = app.match(searchKey,app.appPage==null?"":appQueries.get(app.appPage));
                     if (rank != SearchRank.NO_MATCH) ranked.get(rank).add(app);
                 }
                 for (List<Entry> matches : ranked) visible.addAll(matches);
@@ -478,11 +606,56 @@ public final class SidebarService extends Service {
         list.setAdapter(new Rows(visible,pins));
     }
 
-    private void open(Entry app) {
+    private void dismissItemMenu(){
+        if(itemMenu!=null){itemMenu.removeAllViews();itemMenu.setVisibility(View.GONE);}
+    }
+
+    private void showItemMenu(Entry app){
+        if(app==null||itemMenu==null)return;
+        hideKeyboard();
+        if(panel!=null)panel.requestFocus();
+        dismissItemMenu();
+        itemMenu.setVisibility(View.VISIBLE);
+        TextView title=Ui.label(windowContext,app.label,15,colors.text);
+        Ui.emphasize(title);
+        Ui.place(windowContext,itemMenu,title,3);
+        if(app.name!=null){
+            boolean floating=FloatActivity.supported(this);
+            menuButton("Open in floating window",()->open(app,FloatActivity.FLOATING),floating);
+            menuButton("Open as miniature",()->open(app,FloatActivity.MINIATURE),floating);
+            if(!floating) Ui.place(windowContext,itemMenu,
+                    Ui.label(windowContext,"Floating requires Android 15 or newer and device support for freeform windows.",12,colors.sub),4);
+        }
+        boolean pinned=AppOrder.decode(prefs.getString("pins","")).contains(app.key);
+        menuButton(pinned?"Unpin":"Pin",()->togglePin(app),true);
+        menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private void menuButton(String title,Runnable action,boolean enabled){
+        TextView button=Ui.action(windowContext,title,false,colors);
+        button.setEnabled(enabled);
+        if(!enabled)button.setAlpha(.45f);
+        button.setOnClickListener(v->action.run());
+        button.setEnabled(enabled);
+        Ui.place(windowContext,itemMenu,button,3);
+    }
+
+    private void togglePin(Entry app){
+        List<String> pins=AppOrder.toggle(AppOrder.decode(prefs.getString("pins","")),app.key);
+        prefs.edit().putString("pins",AppOrder.encode(pins)).apply();
+        dismissItemMenu();
+        Toast.makeText(this,pins.contains(app.key)?"Pinned "+app.label:"Unpinned "+app.label,Toast.LENGTH_SHORT).show();
+        if(selected==0&&searchKey.isEmpty()) renderList();
+        else if(list!=null&&list.getAdapter() instanceof Rows) ((Rows)list.getAdapter()).updatePins(pins);
+    }
+
+    private void open(Entry app) { open(app,FloatActivity.NORMAL); }
+
+    private void open(Entry app,int mode) {
         if (app == null || panel == null) return;
         try {
             if (app.name == null) {
-                Intent shortcut = app.page != null ? SystemPages.resolve(this,app.page) : SystemPages.appInfo(this,app.infoPackage);
+                Intent shortcut = app.page != null ? SystemPages.resolve(this,app.page) : SystemPages.appSettings(this,app.infoPackage,app.appPage);
                 if (shortcut == null) {
                     Toast.makeText(this,"This Android screen is not available on this device.",Toast.LENGTH_SHORT).show();
                     catalog = null;
@@ -500,13 +673,18 @@ public final class SidebarService extends Service {
             // The overlay remains attached during both explicit user-initiated launches.
             if (AppLaunch.isDisabled(pm,current)) {
                 Intent recovery = new Intent(this,EnableActivity.class)
-                        .putExtra(EnableActivity.TARGET,app.key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        .putExtra(EnableActivity.TARGET,app.key).putExtra(FloatActivity.MODE,mode)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(recovery);
             } else {
                 Intent intent = AppLaunch.enabledIntent(pm,app.name);
                 if (intent == null) throw new android.content.ActivityNotFoundException("No launcher activity");
-                startActivity(intent);
-                AppLaunch.remember(this,intent.getComponent());
+                if(mode!=FloatActivity.NORMAL || FloatActivity.manages(intent.getComponent()))
+                    startActivity(FloatActivity.intent(this,intent.getComponent(),mode));
+                else {
+                    startActivity(intent);
+                    AppLaunch.remember(this,intent.getComponent());
+                }
             }
             closePanel();
         } catch (RuntimeException | PackageManager.NameNotFoundException ex) {
@@ -534,6 +712,7 @@ public final class SidebarService extends Service {
         list = null;
         search = null;
         searchKey = "";
+        itemMenu = null;
         empty = null;
         pinnedTab = recentTab = allTab = disabledTab = settingsTab = null;
     }
@@ -592,25 +771,30 @@ public final class SidebarService extends Service {
         final ComponentName name;
         final String label,key,searchLabel,searchPackage,infoPackage;
         final SystemPages.Page page;
+        final SettingsSearch.AppPage appPage;
         final String[] aliases;
+        final String settingsPath;
         final boolean disabled;
         Entry(ComponentName n,String s,boolean d) {
-            name=n; label=s; key=n.flattenToString(); disabled=d; page=null; infoPackage=null; aliases=null;
+            name=n; label=s; key=n.flattenToString(); disabled=d; page=null; infoPackage=null; aliases=null; appPage=null;
             searchLabel=SearchRank.key(s);
-            searchPackage=SearchRank.key(n.getPackageName());
+            searchPackage=SearchRank.key(n.getPackageName());settingsPath="";
         }
         Entry(SystemPages.Page p) {
-            name=null;page=p;infoPackage=null;label=p.title;key="settings:"+p.id;disabled=false;
+            name=null;page=p;infoPackage=null;appPage=null;label=p.title;key="settings:"+p.id;disabled=false;
             searchLabel=SearchRank.key(label);searchPackage="";
+            settingsPath=p.parent==null?"":SearchRank.key(p.parent+" "+label);
             aliases=new String[p.aliases.length];
             for(int i=0;i<aliases.length;i++) aliases[i]=SearchRank.key(p.aliases[i]);
         }
-        Entry(String appLabel,String pkg) {
-            name=null;page=null;infoPackage=pkg;label=appLabel+" · App info";key="info:"+pkg;disabled=false;
-            searchLabel=SearchRank.key(appLabel);searchPackage=SearchRank.key(pkg);aliases=null;
+        Entry(String appLabel,String pkg,SettingsSearch.AppPage destination) {
+            name=null;page=null;infoPackage=pkg;appPage=destination;label=appLabel+" · "+destination.title;
+            key=destination==SettingsSearch.AppPage.INFO?"info:"+pkg:"app-settings:"+destination.name()+":"+pkg;
+            disabled=false;
+            searchLabel=SearchRank.key(appLabel);searchPackage=SearchRank.key(pkg);aliases=null;settingsPath="";
         }
         int match(String query,String infoQuery) {
-            if(page!=null) return SettingsSearch.settingsScore(query,searchLabel,aliases);
+            if(page!=null) return SettingsSearch.withParent(query,searchLabel,aliases,settingsPath);
             if(infoPackage!=null) return infoQuery.isEmpty()?SearchRank.NO_MATCH:SearchRank.score(infoQuery,searchLabel,searchPackage);
             return SearchRank.score(query,searchLabel,searchPackage);
         }
@@ -627,7 +811,8 @@ public final class SidebarService extends Service {
             Row row = recycled instanceof Row ? (Row)recycled : new Row();
             Entry e = getItem(index);
             row.label.setText(e.label);
-            String kind = e.disabled ? "Disabled app" : e.page != null || e.infoPackage != null ? "Android Settings" : "";
+            String kind = e.disabled ? "Disabled app" : e.page != null && e.page.parent != null
+                    ? "Opens "+e.page.parent : e.page != null || e.infoPackage != null ? "Android Settings" : "";
             boolean pin = pins.contains(e.key);
             row.detail.setText(pin ? kind.isEmpty() ? "Pinned" : kind + " · Pinned" : kind);
             row.detail.setVisibility(!pin && kind.isEmpty() ? View.GONE : View.VISIBLE);

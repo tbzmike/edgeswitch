@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="6" android:versionName="0.1.5">
+    package="za.co.edgeswitch.sidebar" android:versionCode="11" android:versionName="0.1.10">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -40,6 +40,32 @@
         <intent><action android:name="android.settings.WIRELESS_SETTINGS" /></intent>
         <intent><action android:name="android.settings.ZEN_MODE_SETTINGS" /></intent>
         <intent><action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" /><data android:scheme="package" /></intent>
+        <intent><action android:name="android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.ACTION_PRINT_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.ADVANCED_MEMORY_PROTECTION_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.APN_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.APPLICATION_DEVELOPMENT_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.AUTO_ROTATE_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.CAPTIONING_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.CAST_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.DREAM_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.HARD_KEYBOARD_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.HOME_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION" /></intent>
+        <intent><action android:name="android.settings.MANAGE_UNKNOWN_APP_SOURCES" /></intent>
+        <intent><action android:name="android.settings.NETWORK_OPERATOR_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.NIGHT_DISPLAY_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.NOTIFICATION_POLICY_ACCESS_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.REGIONAL_PREFERENCES_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.SYNC_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.USAGE_ACCESS_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.USER_DICTIONARY_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.action.MANAGE_OVERLAY_PERMISSION" /></intent>
+        <intent><action android:name="android.settings.action.MANAGE_WRITE_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.APP_NOTIFICATION_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.APP_LOCALE_SETTINGS" /><data android:scheme="package" /></intent>
+        <intent><action android:name="android.settings.APP_OPEN_BY_DEFAULT_SETTINGS" /><data android:scheme="package" /></intent>
     </queries>
     <application android:label="EdgeSwitch" android:icon="@drawable/ic_sidebar"
         android:theme="@style/AppTheme" android:allowBackup="false" android:supportsRtl="true">
@@ -49,9 +75,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".FloatActivity" android:exported="false"
+            android:theme="@android:style/Theme.Material.Dialog.Alert"
+            android:excludeFromRecents="true" android:taskAffinity="" />
         <activity android:name=".EnableActivity" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity=""
             android:configChanges="orientation|screenSize|keyboardHidden" />
+        <service android:name="fr.neamar.kiss.freeform.FreeformOverlayService"
+            android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-controlled live previews and controls for existing Android tasks." />
+        </service>
         <service android:name=".SidebarService" android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

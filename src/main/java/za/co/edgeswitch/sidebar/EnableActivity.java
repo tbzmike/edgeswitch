@@ -89,8 +89,17 @@ public final class EnableActivity extends Activity {
                 note.setText("Enabled, but Android found no launchable screen for this app.");
                 return true;
             }
-            startActivity(intent);
-            AppLaunch.remember(this,intent.getComponent());
+            int mode=getIntent().getIntExtra(FloatActivity.MODE,FloatActivity.NORMAL);
+            if (mode!=FloatActivity.NORMAL || FloatActivity.manages(intent.getComponent())) {
+                if (!FloatActivity.supported(this)) {
+                    note.setText("Enabled. Floating is unavailable. Tap the app normally to open it.");
+                    return true;
+                }
+                startActivity(FloatActivity.intent(this,intent.getComponent(),mode));
+            } else {
+                startActivity(intent);
+                AppLaunch.remember(this,intent.getComponent());
+            }
             finished = true;
             finish();
             return true;

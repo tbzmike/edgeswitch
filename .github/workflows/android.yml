@@ -1,0 +1,123 @@
+name: EdgeSwitch Android build and tests
+
+on:
+  push:
+    branches: [main, feature/0.1.10-smart-s-window-port]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SIGNER_SHA256: 6a3370403e0aae5912726609274da87c6d92150dd373e9d8ee6a2f7a2d7e6ae4
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android toolchain
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+      - name: Run host regression tests
+        run: |
+          bash tests/host-checks.sh
+          junit="$RUNNER_TEMP/junit.jar"
+          curl --fail --silent --show-error --location \
+            https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar \
+            --output "$junit"
+          engine=src/main/java/fr/neamar/kiss/freeform
+          javac -cp "$junit" -d "$RUNNER_TEMP/unit-tests" \
+            "$engine"/{FreeformTaskPolicy,WindowFrameLookup}.java tests/window-engine/*Test.java
+          java -jar "$junit" execute --class-path "$RUNNER_TEMP/unit-tests" --scan-class-path --fail-if-no-tests
+      - name: Build and validate release candidate
+        run: |
+          bash build.sh
+          "$BUILD_TOOLS/zipalign" -c 4 build/unsigned.apk
+          "$BUILD_TOOLS/aapt" dump badging build/unsigned.apk | head -1
+          mkdir -p dist
+          cp build/unsigned.apk dist/EdgeSwitch-0.1.10-unsigned.apk
+          git archive --format=zip --prefix=EdgeSwitch-0.1.10/ --output=dist/EdgeSwitch-0.1.10-source.zip HEAD
+      - name: Sign with the EdgeSwitch update key when configured
+        if: github.event_name != 'pull_request'
+        env:
+          RELEASE_KEY_B64: ${{ secrets.EDGESWITCH_KEYSTORE_BASE64 }}
+          RELEASE_PASSWORD: ${{ secrets.EDGESWITCH_KEYSTORE_PASSWORD }}
+          SIGNING_ALIAS: ${{ vars.EDGESWITCH_KEY_ALIAS || 'edgeswitch' }}
+        run: |
+          if [[ -z "$RELEASE_KEY_B64" ]]; then
+            echo "::notice::EdgeSwitch update signing key is unavailable. Uploading unsigned build."
+            exit 0
+          fi
+          test -n "$RELEASE_PASSWORD"
+          umask 077
+          keydir=$(mktemp -d "$RUNNER_TEMP/edgeswitch-signing.XXXXXX")
+          trap 'rm -rf "$keydir"' EXIT
+          printf '%s' "$RELEASE_KEY_B64" | base64 --decode > "$keydir/release.keystore"
+          printf '%s\n' "$RELEASE_PASSWORD" > "$keydir/password"
+          SIGNING_KEYSTORE="$keydir/release.keystore" SIGNING_PASSWORD_FILE="$keydir/password" bash build.sh
+          "$BUILD_TOOLS/apksigner" verify --print-certs build/EdgeSwitch-0.1.10.apk \
+            | grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER_SHA256"
+          cp build/EdgeSwitch-0.1.10.apk dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EdgeSwitch-0.1.10
+          path: dist/
+          if-no-files-found: error
+
+  android-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Enable emulator KVM access
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Compile test APKs
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          TEST_WINDOW_ENGINE=1 bash build.sh
+          TEST_WINDOW_ENGINE=1 bash tests/build-test-apks.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb shell settings put global enable_freeform_support 1
+            bash tests/window-engine/device.sh
+            bash tests/device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk
+            bash tests/input-device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk
+      - name: Capture emulator diagnostics on failure
+        if: failure()
+        run: |
+          mkdir -p diagnostics
+          adb logcat -d > diagnostics/logcat.txt || true
+          adb shell dumpsys activity activities > diagnostics/activities.txt || true
+          adb shell dumpsys window windows > diagnostics/windows.txt || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: EdgeSwitch-emulator-API-${{ matrix.api }}-diagnostics
+          path: diagnostics/

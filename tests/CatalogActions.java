@@ -8,6 +8,6 @@ public final class CatalogActions {
                 throw new AssertionError("Broken Settings page");
             if(args.length==0) for(String action:p.actions) System.out.println(action);
         }
-        if(ids.size()!=28) throw new AssertionError("Expected 28 Settings pages");
+        if(ids.size()<80) throw new AssertionError("Expected at least 80 Settings entries");
     }
 }

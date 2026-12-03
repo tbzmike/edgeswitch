@@ -2,14 +2,15 @@
 set -euo pipefail
 ADB=${ADB:-adb}
 EV=${EV:-emulator-5554}
-apk=${1:-build/EdgeSwitch-0.1.5.apk}
+apk=${1:-build/EdgeSwitch-0.1.10.apk}
 a(){ "$ADB" -s "$EV" "$@"; }
 pkg=za.co.edgeswitch.sidebar
 fixture=${2:-}
 fixture_pkg=za.co.edgeswitch.testfixture
 [[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 ||
    $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]] || { echo 'Refusing to run on a physical device'; exit 1; }
-[[ $(a shell getprop ro.build.version.sdk | tr -d '\r') == 36 ]]
+api=$(a shell getprop ro.build.version.sdk | tr -d "\r")
+[[ "$api" == 35 || "$api" == 36 ]]
 a install -r "$apk"
 if [[ -n $fixture ]]; then
   a install -r "$fixture"
@@ -82,7 +83,6 @@ xy 'All apps'
 if [[ -n $fixture ]]; then
   tap 'Search apps & settings'
   a shell input text 'Edge%sTest'
-  a shell input keyevent KEYCODE_ENTER
   xy 'Edge Test App'
   tap 'Clear search'
   check_window panel 1
@@ -102,6 +102,9 @@ else
 fi
 read -r px py <<<"$(xy "$app")"
 a shell input swipe "$px" "$py" "$px" "$py" 750
+xy 'Open in floating window'
+xy 'Open as miniature'
+tap 'Pin'
 tap 'Pinned'
 xy "$app"
 tap "$app"
@@ -133,7 +136,7 @@ if [[ -n $fixture ]]; then
   sleep 3
   a shell dumpsys activity activities | grep 'topResumedActivity' | grep -F "$fixture_pkg"
   check_window panel 0
-  echo 'Android 16 smoke passed: disabled app listed, manually enabled, and automatically opened.'
+  echo 'Android runtime smoke passed: disabled app listed, manually enabled, and automatically opened.'
 fi
 a shell am start -W -n "$pkg/.MainActivity"
 tap 'Stop sidebar'
@@ -145,4 +148,4 @@ if grep -F "Process: $pkg" <<<"$report"; then
     echo 'EdgeSwitch crash observed' >&2
     exit 1
 fi
-echo 'Android 16 smoke passed: handle, edge switch, pinned app, normal launch, Recent, close, stop.'
+echo 'Android runtime smoke passed: handle, edge switch, pinned app, normal launch, Recent, close, stop.'

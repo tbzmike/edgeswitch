@@ -20,7 +20,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 public final class MainActivity extends Activity {
-    private TextView summary, enable, edge, notifications, rootOff;
+    private TextView summary, enable, edge, notifications, rootOff, windows;
     private TextView motion;
     private final BroadcastReceiver state = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { refresh(); }
@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
         hero.setBackground(Ui.shape(this,colors.container,36));
         int pad = Ui.dp(this,22);
         hero.setPadding(pad,pad,pad,pad);
-        TextView eyebrow = Ui.label(this,"MULTITASKING   /   0.1.5",12,colors.onContainer);
+        TextView eyebrow = Ui.label(this,"MULTITASKING   /   0.1.10",12,colors.onContainer);
         eyebrow.setLetterSpacing(.08f);
         Ui.emphasize(eyebrow);
         Ui.place(this,hero,eyebrow,0);
@@ -93,10 +93,13 @@ public final class MainActivity extends Activity {
             refreshMotion();
         });
         Ui.place(this,content,motion,8);
+        windows = Ui.action(this,"Recover floating windows",false,colors);
+        windows.setOnClickListener(v -> FloatActivity.recoverWindows(this));
+        Ui.place(this,content,windows,8);
         refreshMotion();
         Ui.place(this,content,Ui.label(this,"How to use it",19,colors.text),26);
         Ui.place(this,content,Ui.label(this,
-                "• Tap the handle over any app.\n• Search for apps or settings. Hold a result to pin or unpin it.\n• Recent shows apps and settings opened through EdgeSwitch.\n• Tap an app under Disabled to enable and open it.\n• Stop the sidebar here or from its notification.",15,colors.sub),8);
+                "• Tap the handle over any app. Hold and drag it to move it.\n• Search for apps or settings. Press Enter to open the top match, or hold a result for options.\n• Recent shows apps and settings opened through EdgeSwitch.\n• Tap an app under Disabled to enable and open it.\n• Stop the sidebar here or from its notification.",15,colors.sub),8);
         Ui.place(this,content,Ui.label(this,
                 "No internet access, accessibility service, or usage-history permission. Some secure screens hide overlays.",13,colors.sub),18);
         setContentView(page);
@@ -109,7 +112,7 @@ public final class MainActivity extends Activity {
         else registerReceiver(state,filter);
     }
 
-    @Override public void onResume() { super.onResume(); refresh(); }
+    @Override public void onResume() { super.onResume(); FloatActivity.resumeWindows(this); refresh(); }
     @Override public void onStop() { unregisterReceiver(state); super.onStop(); }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants) {
         super.onRequestPermissionsResult(request,permissions,grants);
@@ -119,11 +122,12 @@ public final class MainActivity extends Activity {
     private void refreshMotion() {
         boolean reduce = Ui.prefs(this).getBoolean(Ui.REDUCE_MOTION,false);
         motion.setText(reduce ? "Reduce motion: On" : "Reduce motion: Off");
-        for (TextView view : new TextView[]{enable,edge,notifications,rootOff,motion}) Ui.pressMotion(view);
+        for (TextView view : new TextView[]{enable,edge,notifications,rootOff,motion,windows}) Ui.pressMotion(view);
     }
 
     private void refresh() {
         boolean allowed = Settings.canDrawOverlays(this);
+        windows.setVisibility(FloatActivity.hasWindows(this) ? View.VISIBLE : View.GONE);
         summary.setText(SidebarService.running ? "Sidebar is on" : "Sidebar is off");
         enable.setText(SidebarService.running ? "Stop sidebar" : allowed ? "Start sidebar" : "Allow display over other apps");
         edge.setText(Ui.prefs(this).getBoolean("left",false) ? "Handle: Left  •  Tap for right" : "Handle: Right  •  Tap for left");

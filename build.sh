@@ -11,7 +11,14 @@ mkdir -p "$out"/{java,dex}
 "$BUILD_TOOLS/aapt2" compile --dir src/main/res -o "$out/resources.zip"
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest src/main/AndroidManifest.xml \
     --java "$out" -o "$out/resources.apk" "$out/resources.zip"
-mapfile -t sources < <(find src/main/java "$out" -name '*.java' | sort)
+mapfile -t sources < <(find src/main/java "$out" -name '*.java' \
+    ! -name FreeformTestTransport.java | sort)
+if [[ "${TEST_WINDOW_ENGINE:-0}" == 1 ]]; then
+    [[ -z "${SIGNING_KEYSTORE:-}" ]] || { echo "Release signing is disabled in test builds." >&2; exit 1; }
+    sources+=(tests/window-engine/FreeformTestTransport.java)
+else
+    sources+=(src/main/java/fr/neamar/kiss/freeform/FreeformTestTransport.java)
+fi
 if [[ -n "${ECJ_JAR:-}" ]]; then
     java -jar "$ECJ_JAR" -source 8 -target 8 -nowarn -classpath "$ANDROID_JAR" -d "$out/java" "${sources[@]}"
 else
@@ -34,6 +41,6 @@ PY
 if [[ -n "${SIGNING_KEYSTORE:-}" ]]; then
     : "${SIGNING_PASSWORD_FILE:?Set SIGNING_PASSWORD_FILE to a local secret file}"
     "$BUILD_TOOLS/apksigner" sign --ks "$SIGNING_KEYSTORE" --ks-key-alias "${SIGNING_ALIAS:-edgeswitch}" \
-      --ks-pass "file:$SIGNING_PASSWORD_FILE" --out "$out/EdgeSwitch-0.1.5.apk" "$out/unsigned.apk"
-    "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/EdgeSwitch-0.1.5.apk"
+      --ks-pass "file:$SIGNING_PASSWORD_FILE" --out "$out/EdgeSwitch-0.1.10.apk" "$out/unsigned.apk"
+    "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/EdgeSwitch-0.1.10.apk"
 fi
