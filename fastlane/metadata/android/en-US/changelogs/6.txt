@@ -1,0 +1,1 @@
+First open-source release. Keeps the sidebar, app and Settings search, pins, recents, and Expressive styling. Normal app launches only; floating windows are not included.

@@ -1,0 +1,154 @@
+package za.co.edgeswitch.sidebar;
+
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.util.Log;
+import android.view.WindowInsets;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.concurrent.TimeUnit;
+
+public final class EnableActivity extends Activity {
+    static final String TARGET = "target";
+    private ComponentName target;
+    private TextView note, root, manual;
+    private boolean waitingForSettings, working, finished;
+    private Thread worker;
+
+    @Override public void onCreate(Bundle b) {
+        super.onCreate(b);
+        String value = getIntent().getStringExtra(TARGET);
+        if (value != null) target = ComponentName.unflattenFromString(value);
+        if (target == null || getPackageName().equals(target.getPackageName())) { finish(); return; }
+        LinearLayout screen = new LinearLayout(this);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        int inset = Ui.dp(this,24);
+        screen.setPadding(inset,inset,inset,inset);
+        screen.setOnApplyWindowInsetsListener((v,w) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets bars = w.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                screen.setPadding(inset+bars.left,inset+bars.top,inset+bars.right,inset+bars.bottom);
+            }
+            return w;
+        });
+        if (Build.VERSION.SDK_INT < 35) screen.setFitsSystemWindows(true);
+        Ui.Palette p = new Ui.Palette(this);
+        screen.setBackgroundColor(p.bg);
+        String label;
+        try {
+            ApplicationInfo app = getPackageManager().getApplicationInfo(target.getPackageName(),AppLaunch.MATCH_INACTIVE);
+            label = app.loadLabel(getPackageManager()).toString();
+        } catch (PackageManager.NameNotFoundException ex) { label = target.getPackageName(); }
+        Ui.place(this,screen,Ui.label(this,"Enable " + label,27,p.text),14);
+        note = Ui.label(this,"Android only lets a privileged app enable another app automatically.",15,p.sub);
+        Ui.place(this,screen,note,12);
+        root = Ui.action(this,"Allow one-tap enable with root",true,p);
+        root.setOnClickListener(v -> runRoot(true));
+        Ui.place(this,screen,root,20);
+        manual = Ui.action(this,"Enable manually in Android Settings",false,p);
+        manual.setOnClickListener(v -> openAppInfo());
+        Ui.place(this,screen,manual,8);
+        TextView cancel = Ui.action(this,"Cancel",false,p);
+        cancel.setOnClickListener(v -> finish());
+        Ui.place(this,screen,cancel,8);
+        setContentView(screen);
+        waitingForSettings = b != null && b.getBoolean("waitingSettings");
+        if (!waitingForSettings) {
+            if (!openIfReady() && Ui.prefs(this).getBoolean(AppLaunch.ROOT_OPT_IN,false)) runRoot(false);
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (waitingForSettings) {
+            waitingForSettings = false;
+            if (!openIfReady()) note.setText("Still disabled. Tap Enable in Android Settings, then return here.");
+        }
+    }
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("waitingSettings",waitingForSettings);
+    }
+
+    private boolean openIfReady() {
+        if (finished || target == null) return finished;
+        PackageManager pm = getPackageManager();
+        try {
+            ApplicationInfo app = pm.getApplicationInfo(target.getPackageName(),AppLaunch.MATCH_INACTIVE);
+            if (AppLaunch.isDisabled(pm,app)) return false;
+            Intent intent = AppLaunch.enabledIntent(pm,target);
+            if (intent == null) {
+                note.setText("Enabled, but Android found no launchable screen for this app.");
+                return true;
+            }
+            startActivity(intent);
+            AppLaunch.remember(this,intent.getComponent());
+            finished = true;
+            finish();
+            return true;
+        } catch (PackageManager.NameNotFoundException ex) {
+            note.setText("This app is no longer installed for the current profile.");
+            return true;
+        } catch (RuntimeException ex) {
+            Log.w("EdgeSwitch","Could not open re-enabled app",ex);
+            note.setText("Android did not let EdgeSwitch open this app.");
+            return true;
+        }
+    }
+
+    private void openAppInfo() {
+        if (working) return;
+        try {
+            waitingForSettings = true;
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package",target.getPackageName(),null)));
+        } catch (RuntimeException ex) {
+            waitingForSettings = false;
+            note.setText("Could not open App info. Enable the app from Android Settings.");
+        }
+    }
+
+    private void runRoot(boolean saveOnSuccess) {
+        if (working || finished || openIfReady()) return;
+        final String[] command;
+        try { command = EnableCommand.forPackage(target.getPackageName(),android.os.Process.myUid()); }
+        catch (IllegalArgumentException ex) { note.setText("Cannot enable this package."); return; }
+        working = true;
+        root.setEnabled(false);
+        manual.setEnabled(false);
+        note.setText("Waiting for your root manager. Approve only if you want EdgeSwitch to enable apps you tap.");
+        worker = new Thread(() -> {
+            boolean success = false;
+            java.lang.Process process = null;
+            try {
+                process = new ProcessBuilder(command).redirectErrorStream(true).start();
+                success = process.waitFor(30,TimeUnit.SECONDS) && process.exitValue() == 0;
+            } catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+            catch (java.io.IOException ex) { Log.i("EdgeSwitch","Root command unavailable"); }
+            finally { if (process != null) process.destroyForcibly(); }
+            final boolean authorized = success;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                working = false;
+                root.setEnabled(true);
+                manual.setEnabled(true);
+                if (authorized && saveOnSuccess) Ui.prefs(this).edit().putBoolean(AppLaunch.ROOT_OPT_IN,true).apply();
+                if (!openIfReady()) note.setText("Could not enable with root. Use Android Settings or check your root manager.");
+            });
+        },"EdgeSwitch enable");
+        worker.start();
+    }
+
+    @Override protected void onDestroy() {
+        if (worker != null) worker.interrupt();
+        super.onDestroy();
+    }
+}

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${ANDROID_JAR:?Set the Android API 36 android.jar as for build.sh}"
+role="$(mktemp -d)"; out="$role"
+trap 'rm -rf "$role"' EXIT
+compile() {
+ if [[ -n ${ECJ_JAR:-} ]]; then java -jar "$ECJ_JAR" -source 8 -target 8 -nowarn -classpath "$ANDROID_JAR" -d "$out" "$@"
+ else java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$ANDROID_JAR" -d "$out" "$@"; fi
+}
+src=src/main/java/za/co/edgeswitch/sidebar
+compile "$src"/{AppOrder,EnableCommand,SearchRank,SettingsSearch,ExpressiveMotion}.java tests/{AppOrderTest,EnableCommandTest,SearchRankTest,SettingsSearchTest,ExpressiveMotionTest}.java
+for t in AppOrder EnableCommand SearchRank SettingsSearch ExpressiveMotion; do java -cp "$out" "za.co.edgeswitch.sidebar.${t}Test"; done
+compile $(find tests/router-host -name '*.java') "$src/SearchRank.java" "$src/SettingsSearch.java" "$src/SystemPages.java" tests/SettingsResolverTest.java tests/CatalogActions.java
+java -cp "$out" za.co.edgeswitch.sidebar.SettingsResolverTest
+java -cp "$out" za.co.edgeswitch.sidebar.CatalogActions verify
+out="$out/flags"; mkdir "$out"
+compile tests/router-host/android/content/pm/{PackageManager,ActivityInfo,ApplicationInfo,ResolveInfo}.java $(find tests/host -name '*.java') "$src/AppLaunch.java" "$src/AppOrder.java" tests/LaunchFlagsTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.LaunchFlagsTest

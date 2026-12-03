@@ -1,0 +1,14 @@
+/build/
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.class
+*.dex
+.env*
+local.properties
+/signing/
+/toolchain/

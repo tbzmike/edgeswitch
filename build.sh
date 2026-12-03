@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+umask 022
+cd "$(dirname "$0")"
+: "${ANDROID_JAR:?Set ANDROID_JAR to the Android API 36 android.jar}"
+: "${BUILD_TOOLS:?Set BUILD_TOOLS to Android SDK Build Tools 36.0.0}"
+out=build
+rm -rf "$out"
+mkdir -p "$out"/{java,dex}
+"$BUILD_TOOLS/aapt2" compile --dir src/main/res -o "$out/resources.zip"
+"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest src/main/AndroidManifest.xml \
+    --java "$out" -o "$out/resources.apk" "$out/resources.zip"
+mapfile -t sources < <(find src/main/java "$out" -name '*.java' | sort)
+if [[ -n "${ECJ_JAR:-}" ]]; then
+    java -jar "$ECJ_JAR" -source 8 -target 8 -nowarn -classpath "$ANDROID_JAR" -d "$out/java" "${sources[@]}"
+else
+    java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$ANDROID_JAR" -d "$out/java" "${sources[@]}"
+fi
+mapfile -t classes < <(find "$out/java" -name '*.class' | sort)
+"$BUILD_TOOLS/d8" --release --min-api 28 --lib "$ANDROID_JAR" --output "$out/dex" "${classes[@]}"
+python3 - "$out" <<'PY'
+import pathlib, sys, zipfile, shutil
+p = pathlib.Path(sys.argv[1])
+shutil.copyfile(p/'resources.apk',p/'unsigned-unaligned.apk')
+with zipfile.ZipFile(p/'unsigned-unaligned.apk','a',zipfile.ZIP_DEFLATED) as z:
+    for dex in sorted((p/'dex').glob('classes*.dex')):
+        entry = zipfile.ZipInfo(dex.name, (1980,1,1,0,0,0))
+        entry.create_system = 3
+        entry.external_attr = 0o100644 << 16
+        z.writestr(entry, dex.read_bytes(), compress_type=zipfile.ZIP_STORED)
+PY
+"$BUILD_TOOLS/zipalign" -f 4 "$out/unsigned-unaligned.apk" "$out/unsigned.apk"
+if [[ -n "${SIGNING_KEYSTORE:-}" ]]; then
+    : "${SIGNING_PASSWORD_FILE:?Set SIGNING_PASSWORD_FILE to a local secret file}"
+    "$BUILD_TOOLS/apksigner" sign --ks "$SIGNING_KEYSTORE" --ks-key-alias "${SIGNING_ALIAS:-edgeswitch}" \
+      --ks-pass "file:$SIGNING_PASSWORD_FILE" --out "$out/EdgeSwitch-0.1.5.apk" "$out/unsigned.apk"
+    "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/EdgeSwitch-0.1.5.apk"
+fi
