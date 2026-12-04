@@ -939,9 +939,9 @@ public final class FreeformOverlayService extends Service {
                     menuActions(task),miniTouch,true);
             texture.setOnTouchListener((v,e)->{
                 if(dead||stopping||TemporaryFloatingVisibility.hidden()){input.cancel();return true;}
-                // An unrelated task operation must not swallow a gesture already in flight.
-                if(busy&&e.getActionMasked()==MotionEvent.ACTION_DOWN)return true;
+                // A miniature tap can queue a restore while the drag position is saved.
                 if(miniature)return miniatureGesture.onTouch(v,e);
+                if(busy&&e.getActionMasked()==MotionEvent.ACTION_DOWN)return true;
                 input.offer(e,texture.getWidth(),texture.getHeight());
                 if (e.getActionMasked() == MotionEvent.ACTION_UP) main.post(this::bringForward);
                 return true;
