@@ -6,3 +6,5 @@ EdgeSwitch adds a small handle to either edge of your Android screen. Keep your 
 • Find disabled apps that have a launcher screen. Re-enable them through Android Settings, or explicitly opt in to automatic re-enabling on a rooted device.
 
 EdgeSwitch needs permission to draw over other apps. It uses no network access, analytics, accessibility service, or app usage-history access. It opens Settings screens rather than toggling radios. Available shortcuts depend on the device.
+
+Optional contact search uses the Android address book on this device and can open phone actions or supported chat contacts. It does not read messages. Search publicly exposed app shortcuts, and manage tags and APK sharing from EdgeSwitch settings.

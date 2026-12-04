@@ -8,6 +8,7 @@ public class PackageManager {
     public static final int PERMISSION_GRANTED=0;
     public static final String FEATURE_WIFI="android.hardware.wifi", FEATURE_BLUETOOTH="android.hardware.bluetooth",
         FEATURE_NFC="android.hardware.nfc", FEATURE_TELEPHONY="android.hardware.telephony";
+    public static final String FEATURE_FINGERPRINT="android.hardware.fingerprint", FEATURE_FACE="android.hardware.biometrics.face";
     public ResolveInfo preferred;
     public List<ResolveInfo> choices=Collections.emptyList();
     public boolean feature=true,installed=true;

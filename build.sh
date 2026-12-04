@@ -7,18 +7,44 @@ cd "$(dirname "$0")"
 : "${BUILD_TOOLS:?Set BUILD_TOOLS to Android SDK Build Tools 36.0.0}"
 out=build
 rm -rf "$out"
-mkdir -p "$out"/{java,dex}
+mkdir -p "$out"/{java,dex,shizuku}
+shizuku_version=13.1.5
+shizuku_jars=()
+for mod in aidl api provider shared; do
+    dest="$out/shizuku/$mod.aar"
+    if [[ -n "${SHIZUKU_AAR_DIR:-}" ]]; then
+        cp "$SHIZUKU_AAR_DIR/$mod.aar" "$dest"
+    else
+        path="dev/rikka/shizuku/$mod/$shizuku_version/$mod-$shizuku_version.aar"
+        curl -fsSL --retry 2 --connect-timeout 10 "https://repo.maven.apache.org/maven2/$path" -o "$dest"
+    fi
+done
+(cd "$out/shizuku" && sha256sum --strict --check "../../third-party/shizuku/$shizuku_version.sha256")
+for mod in aidl api provider shared; do
+    jar="$out/shizuku/$mod.jar"
+    unzip -p "$out/shizuku/$mod.aar" classes.jar > "$jar"
+    shizuku_jars+=("$jar")
+done
+classpath="$ANDROID_JAR"
+for jar in "${shizuku_jars[@]}"; do classpath="$classpath:$jar"; done
 "$BUILD_TOOLS/aapt2" compile --dir src/main/res -o "$out/resources.zip"
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest src/main/AndroidManifest.xml \
     --java "$out" -o "$out/resources.apk" "$out/resources.zip"
-mapfile -t sources < <(find src/main/java "$out" -name '*.java' | sort)
-if [[ -n "${ECJ_JAR:-}" ]]; then
-    java -jar "$ECJ_JAR" -source 8 -target 8 -nowarn -classpath "$ANDROID_JAR" -d "$out/java" "${sources[@]}"
+mapfile -t sources < <(find src/main/java "$out" -name '*.java' \
+    ! -name FreeformTestTransport.java | sort)
+if [[ "${TEST_WINDOW_ENGINE:-0}" == 1 ]]; then
+    [[ -z "${SIGNING_KEYSTORE:-}" ]] || { echo "Release signing is disabled in test builds." >&2; exit 1; }
+    sources+=(tests/window-engine/FreeformTestTransport.java)
 else
-    java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$ANDROID_JAR" -d "$out/java" "${sources[@]}"
+    sources+=(src/main/java/fr/neamar/kiss/freeform/FreeformTestTransport.java)
+fi
+if [[ -n "${ECJ_JAR:-}" ]]; then
+    java -jar "$ECJ_JAR" -source 8 -target 8 -nowarn -classpath "$classpath" -d "$out/java" "${sources[@]}"
+else
+    java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$classpath" -d "$out/java" "${sources[@]}"
 fi
 mapfile -t classes < <(find "$out/java" -name '*.class' | sort)
-"$BUILD_TOOLS/d8" --release --min-api 28 --lib "$ANDROID_JAR" --output "$out/dex" "${classes[@]}"
+"$BUILD_TOOLS/d8" --release --min-api 28 --lib "$ANDROID_JAR" --output "$out/dex" "${classes[@]}" "${shizuku_jars[@]}"
 python3 - "$out" <<'PY'
 import pathlib, sys, zipfile, shutil
 p = pathlib.Path(sys.argv[1])
@@ -29,11 +55,15 @@ with zipfile.ZipFile(p/'unsigned-unaligned.apk','a',zipfile.ZIP_DEFLATED) as z:
         entry.create_system = 3
         entry.external_attr = 0o100644 << 16
         z.writestr(entry, dex.read_bytes(), compress_type=zipfile.ZIP_STORED)
+    notice = zipfile.ZipInfo('assets/licenses/shizuku-MIT.txt', (1980,1,1,0,0,0))
+    notice.create_system = 3
+    notice.external_attr = 0o100644 << 16
+    z.writestr(notice, pathlib.Path('third-party/shizuku/LICENSE').read_bytes())
 PY
 "$BUILD_TOOLS/zipalign" -f 4 "$out/unsigned-unaligned.apk" "$out/unsigned.apk"
 if [[ -n "${SIGNING_KEYSTORE:-}" ]]; then
     : "${SIGNING_PASSWORD_FILE:?Set SIGNING_PASSWORD_FILE to a local secret file}"
     "$BUILD_TOOLS/apksigner" sign --ks "$SIGNING_KEYSTORE" --ks-key-alias "${SIGNING_ALIAS:-edgeswitch}" \
-      --ks-pass "file:$SIGNING_PASSWORD_FILE" --out "$out/EdgeSwitch-0.1.5.apk" "$out/unsigned.apk"
-    "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/EdgeSwitch-0.1.5.apk"
+      --ks-pass "file:$SIGNING_PASSWORD_FILE" --out "$out/EdgeSwitch-0.1.17.apk" "$out/unsigned.apk"
+    "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/EdgeSwitch-0.1.17.apk"
 fi

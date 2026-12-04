@@ -1,0 +1,204 @@
+package za.co.edgeswitch.sidebar;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.LauncherApps;
+import android.content.pm.PackageManager;
+import java.util.LinkedHashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.Collections;
+import android.os.Process;
+import android.util.Base64;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/** Local display records; Android retains and launches the real intents for pins owned by EdgeSwitch. */
+final class SavedShortcuts {
+    static final String PREF="user_captured_shortcuts";
+    private static final int CAPTURE_LIMIT=100, INDEX_LIMIT=1000;
+    static final class Item {
+        final String pkg,id,label,key;
+        final boolean captured;
+        Item(String pkg,String id,String label,boolean captured) {
+            this.pkg=pkg;this.id=id;this.label=label;this.captured=captured;
+            key=captured?"captured:"+encode(pkg)+":"+encode(id):ShortcutSearch.key(pkg,id);
+        }
+    }
+
+    private static String encode(String value) {
+        return Base64.encodeToString(value.getBytes(StandardCharsets.UTF_8),
+                Base64.URL_SAFE|Base64.NO_PADDING|Base64.NO_WRAP);
+    }
+
+    static Item of(ShortcutInfo info) {
+        if(info==null||!info.isEnabled()||info.getShortLabel()==null||
+                !Process.myUserHandle().equals(info.getUserHandle())) return null;
+        return checked(info.getPackage(),info.getId(),info.getShortLabel().toString(),true);
+    }
+
+    private static Item checked(String pkg,String id,String label,boolean captured) {
+        if(pkg==null||pkg.length()>255||!pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")||
+                id==null||id.isEmpty()||id.length()>1024||id.matches("(?s).*[\\p{Cntrl}\\p{Zl}\\p{Zp}].*")||label==null) return null;
+        label=label.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]", " ").trim();
+        if(label.isEmpty()) return null;
+        if(label.length()>160) label=label.substring(0,Character.isHighSurrogate(label.charAt(159))?159:160);
+        return new Item(pkg,id,label,captured);
+    }
+
+    static List<Item> list(Context c) {
+        List<Item> result=new ArrayList<>();
+        try {
+            JSONArray rows=new JSONArray(Ui.prefs(c).getString(PREF,"[]"));
+            int capturedCount=0, indexCount=0;
+            Set<String> seen=new HashSet<>();
+            for(int i=0;i<rows.length()&&i<CAPTURE_LIMIT+INDEX_LIMIT;i++) {
+                JSONObject row=rows.optJSONObject(i);
+                if(row==null) continue;
+                boolean captured=!"shortcut".equals(row.optString("type"));
+                Item item=checked(row.optString("pkg"),row.optString("id"),row.optString("label"),captured);
+                if(item!=null&&seen.add(item.key)&&(captured?capturedCount<CAPTURE_LIMIT:indexCount<INDEX_LIMIT)) {
+                    result.add(item);
+                    if(captured) capturedCount++; else indexCount++;
+                }
+            }
+        } catch(org.json.JSONException ignored) {}
+        return result;
+    }
+
+    static boolean canSave(Context c,Item add) {
+        List<Item> rows=list(c);
+        for(Item old:rows) if(old.key.equals(add.key)) return true;
+        return rows.stream().filter(item->item.captured).count()<CAPTURE_LIMIT;
+    }
+
+    static synchronized boolean put(Context c,Item add) {
+        List<Item> rows=list(c);
+        rows.removeIf(item->item.key.equals(add.key));
+        if(rows.stream().filter(item->item.captured).count()>=CAPTURE_LIMIT) return false;
+        rows.add(0,add);
+        SharedPreferences prefs=Ui.prefs(c);
+        List<String> pins=AppOrder.decode(prefs.getString("pins",""));
+        pins.remove(add.key);
+        pins.add(0,add.key);
+        return prefs.edit().putString("pins",AppOrder.encode(pins)).putString(PREF,json(rows)).commit();
+    }
+
+    static synchronized void remove(Context c,Item remove) {
+        List<Item> rows=list(c);
+        rows.removeIf(item->item.key.equals(remove.key));
+        SharedPreferences prefs=Ui.prefs(c);
+        List<String> pins=AppOrder.decode(prefs.getString("pins",""));
+        List<String> recent=AppOrder.decode(prefs.getString("recent",""));
+        pins.remove(remove.key);
+        recent.remove(remove.key);
+        prefs.edit().putString("pins",AppOrder.encode(pins)).putString("recent",AppOrder.encode(recent))
+                .putString(PREF,json(rows)).apply();
+    }
+
+    private static String json(List<Item> items) {
+        JSONArray rows=new JSONArray();
+        for(Item item:items) {
+            JSONObject row=new JSONObject();
+            try {
+                row.put("pkg",item.pkg).put("id",item.id).put("label",item.label);
+                if(!item.captured) row.put("type","shortcut");
+            }
+            catch(org.json.JSONException impossible) { throw new IllegalStateException(impossible); }
+            rows.put(row);
+        }
+        return rows.toString();
+    }
+
+    static Set<String> protectedKeys(Context c) {
+        Set<String> keys=new HashSet<>(AppOrder.decode(Ui.prefs(c).getString("pins","")));
+        keys.addAll(new Tags(c).snapshot().keySet());
+        return keys;
+    }
+
+    /** Record stable identities, not untrusted or private serialized Intents. */
+    static synchronized void remember(Context c,Map<String,SearchAction> visible) {
+        Set<String> keys=protectedKeys(c);
+        List<Item> rows=list(c);
+        Map<String,Item> saved=new LinkedHashMap<>();
+        int count=0;
+        for(Item item:rows) {
+            if(item.captured||keys.contains(item.key)) {
+                saved.put(item.key,item);
+                if(!item.captured) count++;
+            }
+        }
+        for(SearchAction action:visible.values()) {
+            if(!keys.contains(action.key)||!action.key.startsWith("shortcut:")||action.shortcutId()==null) continue;
+            Item item=checked(action.packageName,action.shortcutId(),action.label,false);
+            if(item==null) continue;
+            if(saved.containsKey(item.key)) saved.put(item.key,item);
+            else if(count<INDEX_LIMIT) {saved.put(item.key,item);count++;}
+        }
+        String data=json(new ArrayList<>(saved.values()));
+        SharedPreferences prefs=Ui.prefs(c);
+        if(!data.equals(prefs.getString(PREF,"[]"))) prefs.edit().putString(PREF,data).apply();
+    }
+
+    static SearchAction find(Context c,String key) {
+        for(Item item:list(c)) if(item.key.equals(key))
+            return action(c,item,Collections.emptyMap());
+        return null;
+    }
+
+    static SearchAction action(Context c,Item item,Map<String,String> owners) {
+        String owner=owners.get(item.pkg);
+        if(owner==null) {
+            try {
+                PackageManager pm=c.getPackageManager();
+                owner=pm.getApplicationInfo(item.pkg,AppLaunch.MATCH_INACTIVE).loadLabel(pm).toString();
+            } catch(PackageManager.NameNotFoundException|RuntimeException ignored) { owner=item.pkg; }
+        }
+        return SearchAction.saved(item.key,item.label,owner,item.pkg,item.id,Process.myUserHandle());
+    }
+
+    static List<SearchAction> actions(Context c,Map<String,String> owners) {
+        List<SearchAction> result=new ArrayList<>();
+        Set<String> keys=protectedKeys(c);
+        for(Item item:list(c)) if(item.captured||keys.contains(item.key)) result.add(action(c,item,owners));
+        return result;
+    }
+
+    /** Called only for user-selected pins while EdgeSwitch holds Android's Home role. */
+    static int bindPinned(Context c) {
+        LauncherApps api=c.getSystemService(LauncherApps.class);
+        if(api==null) return 0;
+        Set<String> keys=new HashSet<>(AppOrder.decode(Ui.prefs(c).getString("pins","")));
+        Map<String,Set<String>> requested=new LinkedHashMap<>();
+        for(Item item:list(c)) if(keys.contains(item.key)) {
+            requested.computeIfAbsent(item.pkg,k->new java.util.LinkedHashSet<>()).add(item.id);
+        }
+        int ready=0;
+        for(Map.Entry<String,Set<String>> entry:requested.entrySet()) {
+            try {
+                LauncherApps.ShortcutQuery q=new LauncherApps.ShortcutQuery().setPackage(entry.getKey())
+                        .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED|
+                                LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC|LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST);
+                List<ShortcutInfo> found=api.getShortcuts(q,Process.myUserHandle());
+                if(found==null) continue;
+                Set<String> keep=new java.util.LinkedHashSet<>();
+                int matched=0;
+                for(ShortcutInfo info:found) {
+                    boolean wanted=entry.getValue().contains(info.getId())&&info.isEnabled();
+                    if(wanted) matched++;
+                    if(info.isPinned()||wanted) keep.add(info.getId());
+                }
+                if(matched>0) {
+                    api.pinShortcuts(entry.getKey(),new ArrayList<>(keep),Process.myUserHandle());
+                    ready+=matched;
+                }
+            } catch(RuntimeException ignored) { /* Frozen apps or the Home role can change mid-operation. */ }
+        }
+        return ready;
+    }
+}

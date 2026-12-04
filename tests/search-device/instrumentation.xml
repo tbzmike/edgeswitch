@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.searchtest">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+    <application android:label="EdgeSwitch search checks" />
+    <instrumentation android:name="za.co.edgeswitch.sidebar.ExtendedSearchInstrumentation"
+        android:targetPackage="za.co.edgeswitch.sidebar" />
+</manifest>

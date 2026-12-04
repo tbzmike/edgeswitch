@@ -23,6 +23,11 @@ public final class AppOrderTest {
         expect(AppOrder.safeTab(3),3);
         expect(AppOrder.safeTab(2),2);
         expect(pins,Arrays.asList("one","two"));
-        System.out.println("AppOrder: 13 checks passed");
+        List<String> mixed=Arrays.asList("shortcut:chat:new","ct:chat:chat:opaque","settings:wifi","ct:dial:opaque");
+        expect(AppOrder.contactActions(mixed).keySet().toString(),"[ct:chat:chat:opaque, ct:dial:opaque]");
+        expect(AppOrder.withoutContactActions(mixed),Arrays.asList("shortcut:chat:new","settings:wifi"));
+        expect(AppOrder.remember(mixed,"ct:dial:opaque",16),Arrays.asList("ct:dial:opaque",
+                "shortcut:chat:new","ct:chat:chat:opaque","settings:wifi"));
+        System.out.println("AppOrder: 16 checks passed");
     }
 }

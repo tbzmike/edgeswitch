@@ -13,6 +13,14 @@ public final class SettingsSearchTest {
         eq(SettingsSearch.settingsScore("nfc","nfc",new String[]{"nfc settings"}),0);
         eq(SettingsSearch.settingsScore("nfc","tap pay",new String[]{"nfc payments"}),2);
         eq(SettingsSearch.settingsScore("dentist","wi fi networks",new String[]{"wifi networks"}),SearchRank.NO_MATCH);
+        eq(SettingsSearch.appTarget("whatsapp notifications",SettingsSearch.AppPage.NOTIFICATIONS),"whatsapp");
+        eq(SettingsSearch.appTarget("notifications for signal",SettingsSearch.AppPage.NOTIFICATIONS),"signal");
+        eq(SettingsSearch.appTarget("app notifications",SettingsSearch.AppPage.NOTIFICATIONS),"");
+        eq(SettingsSearch.appTarget("app language whatsapp",SettingsSearch.AppPage.LANGUAGE),"whatsapp");
+        eq(SettingsSearch.appTarget("default links chrome",SettingsSearch.AppPage.DEFAULTS),"chrome");
+        eq(SettingsSearch.withParent("developer usb debugging","usb debugging",new String[0],"developer options usb debugging"),4);
+        eq(SettingsSearch.withParent("display timeout","screen timeout",new String[0],"display screen timeout"),4);
+        eq(SettingsSearch.withParent("screen timeout","screen timeout",new String[0],"display screen timeout"),0);
         System.out.println("Settings search: "+checks+" checks passed");
     }
     private static void eq(Object a,Object b) {

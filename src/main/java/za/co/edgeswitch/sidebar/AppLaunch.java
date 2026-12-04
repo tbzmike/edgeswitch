@@ -50,9 +50,17 @@ final class AppLaunch {
         remember(context,component.flattenToString());
     }
 
-    static void remember(Context context,String key) {
+    static synchronized void remember(Context context,String key) {
+        if (AppOrder.isContact(key) && !ContactSearch.allowed(context)) return;
         android.content.SharedPreferences p = Ui.prefs(context);
         p.edit().putString("recent",AppOrder.encode(AppOrder.remember(
                 AppOrder.decode(p.getString("recent","")),key,16))).apply();
+    }
+
+    static synchronized void forgetContactHistory(Context context) {
+        android.content.SharedPreferences prefs=Ui.prefs(context);
+        String old=prefs.getString("recent","");
+        String sanitized=AppOrder.encode(AppOrder.withoutContactActions(AppOrder.decode(old)));
+        if(!old.equals(sanitized)) prefs.edit().putString("recent",sanitized).apply();
     }
 }

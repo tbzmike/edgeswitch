@@ -1,0 +1,121 @@
+package za.co.edgeswitch.sidebar;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.LauncherApps;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.pm.ShortcutInfo;
+import android.content.res.Resources;
+import android.content.res.XmlResourceParser;
+import android.os.Process;
+import android.util.Xml;
+
+import org.xmlpull.v1.XmlPullParser;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+final class ShortcutSearch {
+    private static final String ANDROID="http://schemas.android.com/apk/res/android";
+    private static final String METADATA="android.app.shortcuts";
+    private ShortcutSearch() {}
+
+    static List<SearchAction> collect(Context c,Map<ActivityInfo,String> launchers) {
+        Map<String,SearchAction> result=new LinkedHashMap<>();
+        Map<String,String> owners=new LinkedHashMap<>();
+        java.util.Set<String> kept=SavedShortcuts.protectedKeys(c);
+        for(Map.Entry<ActivityInfo,String> entry:launchers.entrySet()) {
+            if(Thread.currentThread().isInterrupted()) break;
+            ActivityInfo a=entry.getKey();
+            owners.put(a.packageName,entry.getValue());
+            try {
+                if(!AppLaunch.isDisabled(c.getPackageManager(),a.applicationInfo)) readStatic(c,a,entry.getValue(),result,null);
+                else if(kept.stream().anyMatch(key->key.startsWith("shortcut:"+a.packageName+":")))
+                    readStatic(c,a,entry.getValue(),result,kept);
+            }
+            catch(Exception ignored) { /* Malformed or stale shortcut metadata is app-specific. */ }
+        }
+        LauncherApps api=c.getSystemService(LauncherApps.class);
+        if (api!=null && !Thread.currentThread().isInterrupted()) {
+            try {
+                if(api.hasShortcutHostPermission()) {
+                    LauncherApps.ShortcutQuery query=new LauncherApps.ShortcutQuery().setQueryFlags(
+                            LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST|LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC
+                                    |LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
+                    List<ShortcutInfo> entries=api.getShortcuts(query,Process.myUserHandle());
+                    if(entries!=null) for(ShortcutInfo s:entries) {
+                        String owner=owners.get(s.getPackage());
+                        if(!s.isEnabled()||s.getShortLabel()==null||owner==null) continue;
+                        String key=key(s.getPackage(),s.getId());
+                        result.putIfAbsent(key,SearchAction.hosted(key,s.getShortLabel().toString(),owner,s.getPackage(),
+                                s.getId(),Process.myUserHandle()));
+                    }
+                }
+            }catch(RuntimeException ignored) { /* Launcher role can change mid-query. */ }
+        }
+        if(!Thread.currentThread().isInterrupted()) {
+            SavedShortcuts.remember(c,result);
+            for(SearchAction saved:SavedShortcuts.actions(c,owners)) result.putIfAbsent(saved.key,saved);
+        }
+        return new ArrayList<>(result.values());
+    }
+
+    private static void readStatic(Context c,ActivityInfo a,String owner,Map<String,SearchAction> result,java.util.Set<String> frozenKeys) throws Exception {
+        if(a.metaData==null||!a.metaData.containsKey(METADATA)) return;
+        PackageManager pm=c.getPackageManager();
+        try(XmlResourceParser p=a.loadXmlMetaData(pm,METADATA)) {
+            if(p==null) return;
+            Resources resources=pm.getResourcesForApplication(a.applicationInfo);
+            for(int event=p.next();event!=XmlPullParser.END_DOCUMENT;event=p.next()) {
+                if(event!=XmlPullParser.START_TAG||p.getDepth()!=2||!"shortcut".equals(p.getName())) continue;
+                String id=p.getAttributeValue(ANDROID,"shortcutId");
+                int labelId=p.getAttributeResourceValue(ANDROID,"shortcutShortLabel",0);
+                boolean enabled=p.getAttributeBooleanValue(ANDROID,"enabled",true);
+                Intent candidate=null;
+                int intents=0;
+                while((event=p.next())!=XmlPullParser.END_DOCUMENT) {
+                    if(event==XmlPullParser.END_TAG && p.getDepth()==2) break;
+                    if(event==XmlPullParser.START_TAG && p.getDepth()==3 && "intent".equals(p.getName())) {
+                        candidate=Intent.parseIntent(resources,p,Xml.asAttributeSet(p));
+                        intents++;
+                    }
+                }
+                if (!enabled||id==null||id.isEmpty()||labelId==0||intents!=1||candidate==null) continue;
+                // Without host permission only surface single-intent shortcuts that the publisher
+                // explicitly routes back to an externally accessible activity in its own package.
+                if(candidate.getComponent()!=null && !a.packageName.equals(candidate.getComponent().getPackageName())) continue;
+                if(candidate.getPackage()!=null && !a.packageName.equals(candidate.getPackage())) continue;
+                candidate.setPackage(a.packageName).setFlags(0).setClipData(null);
+                String key=key(a.packageName,id);
+                if(candidate.getSelector()!=null||(frozenKeys==null?SearchAction.resolve(c,candidate,null)==null
+                        :!frozenKeys.contains(key))) continue;
+                String label=resources.getText(labelId).toString().trim();
+                if(!label.isEmpty()) result.putIfAbsent(key,frozenKeys==null?
+                        SearchAction.shortcut(key,label,owner,a.packageName,id,candidate):
+                        SearchAction.saved(key,label,owner,a.packageName,id,Process.myUserHandle()));
+            }
+        }
+    }
+
+    static void refreshProtected(Context c) {
+        SidebarService.buildCatalog(c);
+    }
+
+    static Intent staticIntent(Context c,String pkg,String id) {
+        List<ResolveInfo> launcher=c.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg),PackageManager.GET_META_DATA);
+        Map<String,SearchAction> actions=new LinkedHashMap<>();
+        for(ResolveInfo match:launcher) {
+            if(match.activityInfo==null||!match.activityInfo.exported) continue;
+            try {readStatic(c,match.activityInfo,pkg,actions,null);} catch(Exception ignored) {}
+        }
+        SearchAction exact=actions.get(key(pkg,id));
+        return exact==null?null:exact.publicIntent();
+    }
+
+    static String key(String pkg,String id) { return "shortcut:"+pkg+":"+id; }
+}

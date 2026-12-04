@@ -24,5 +24,16 @@ final class AppOrder {
         if (!result.remove(key) && !key.isEmpty()) result.add(key);
         return result;
     }
+    static boolean isContact(String key) { return key!=null&&key.startsWith("ct:"); }
+    static java.util.Map<String,Integer> contactActions(List<String> order) {
+        java.util.Map<String,Integer> contacts=new java.util.LinkedHashMap<>();
+        for(String key:order) if(isContact(key)) contacts.putIfAbsent(key,0);
+        return contacts;
+    }
+    static List<String> withoutContactActions(List<String> order) {
+        List<String> result=new ArrayList<>();
+        for(String key:order) if(!isContact(key)) result.add(key);
+        return result;
+    }
     static int safeTab(int tab) { return tab >= 0 && tab <= 4 ? tab : 0; }
 }

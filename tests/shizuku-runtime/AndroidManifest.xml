@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.shizukutest" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+  <application android:label="EdgeSwitch Shizuku test" />
+  <instrumentation android:name=".DirectTest" android:targetPackage="za.co.edgeswitch.sidebar" android:label="Shizuku shell-mode test"/>
+</manifest>

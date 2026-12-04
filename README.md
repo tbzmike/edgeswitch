@@ -1,6 +1,49 @@
-# EdgeSwitch 0.1.5
+# EdgeSwitch 0.1.17
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.17
+
+- Pinned and tagged app shortcuts are retained in EdgeSwitch even when their apps are disabled. Tapping a saved shortcut uses the existing Shizuku, root or Android Settings enable flow and then tries the exact shortcut, not the app’s main screen.
+- For dynamic shortcuts, Android retains the publisher’s exact action for pins it authorized. **Add or manage saved shortcuts → Start shortcut capture → Reconnect all saved pins** rebinds available pinned actions while EdgeSwitch temporarily holds the Home role. Existing pins owned by a different Home app are not imported. Android does not expose a private pinned shortcut’s underlying action. A freeze method that removes Android-side bindings can therefore leave a saved pin and its tags visible without making its original private action reopenable. Recreate such a shortcut in the original app after thawing; captured pins with the same publisher ID keep their tags. A shortcut that was already unavailable before EdgeSwitch recorded it must first be made available again.
+- **Icon pack** applies a compatible installed appfilter pack to the sidebar. Unmapped icons use the usual system drawable.
+- **Backup and restore** writes or reads an explicit local file through Android’s document picker. Android permissions, other apps’ data, active window sessions and system-held shortcut bindings are not portable.
+- **Check for updates** manually checks the official GitHub repository’s latest stable public release. It never downgrades or silently installs an APK.
+
+## New in 0.1.16
+
+- **Add or manage saved shortcuts** captures shortcuts that compatible apps send only to Home, including custom folder shortcuts. Android asks you to temporarily select **EdgeSwitch** (shown as **EdgeSwitch Shortcut Capture** on some devices). Open the publisher, use its **Add to Home** or **Create shortcut**, accept in EdgeSwitch, then use the **Restore** action to select your usual launcher. The shortcut appears in Pinned and Search, and in Recent after opening.
+- This saves a fresh pin, not an import from another launcher. The existing launcher layout is not read or changed. EdgeSwitch stores a display label and Android's shortcut ID, not shortcut intents or folder permissions. Root and Shizuku are not needed for capture or fullscreen opening.
+
+## New in 0.1.15
+
+- Re-enable and open disabled apps without root using Shizuku v13+ started through Wireless debugging. Tap a disabled app and choose **Allow one-tap enable with Shizuku**, then grant permission. Only the selected app in the current profile is affected.
+- Existing root and manual Android Settings routes remain available. On supported rooted devices the existing window modes are unchanged; Shizuku does not add rootless floating windows or live miniatures.
+
+## New in 0.1.14
+
+- **Recent** records successful sidebar launches, including supported chat/contact actions, app shortcuts and Settings screens. EdgeSwitch saves only a local contact action key and resolves it again when needed; turning off contact search clears those recent entries.
+- Hold a shortcut, contact action or Settings result for **Open in floating window** or **Open as miniature**. On supported Android 15/16 devices, EdgeSwitch opens the original action with ordinary Android permissions, then uses authorized root only to move the task it can identify. An unverified or unsupported action never substitutes a different task or silently relaunches the app’s home screen.
+
+## New in 0.1.13
+
+The sidebar footer has **Show / Hide keyboard** on the left and **Close** on the right. The keyboard toggle keeps the query in place. Close dismisses the panel without stopping the sidebar service or hiding the edge handle.
+
+## New in 0.1.12
+
+- Search publicly exposed, launchable app shortcuts. Android limits private, dynamic and pinned shortcuts to authorized launchers; EdgeSwitch does not need to replace your launcher.
+- Turn on **Search contacts** to search the Android address book on-device. Phone and SMS actions open the dialer or composer. Chat actions are shown only when the app exposes a compatible action for that contact. EdgeSwitch does not read chats or messages, and does not automatically call or send anything.
+- In **Settings → Manage tags**, hold an item to add, remove or suggest tags. Type a tag normally in the sidebar or use `tag work` to search only tags. Existing sidebar long-press actions are unchanged.
+- For an app in **Manage tags**, use **App info** or **Share APK**. Split installs are shared as a ZIP of the installed APK parts, not as a standalone installable APK.
+
+## New in 0.1.11
+
+In EdgeSwitch settings, turn on **Open keyboard on launch** to focus search and show the keyboard whenever you tap the edge handle to open the sidebar. It is off by default and does not open the keyboard when the service starts.
+
+## New in 0.1.6
+- Hold the handle until it vibrates, then drag. It docks on the nearest edge and remembers its height.
+- Press Enter or Go in a non-empty search to open the top result.
+- Find more system Settings features, including Developer options when enabled for your profile. Results that open a containing screen say so. EdgeSwitch doesn't use root to navigate Settings or change these settings. On supported ROMs, try “WhatsApp notifications”, “app language WhatsApp”, or “default links Chrome” for an app’s own Settings screen.
 
 ## Features
 - Material 3 Expressive-inspired layout, segmented controls, grouped rows, and dynamic light and dark colors from Android 14 onward. Older Android versions use a built-in light or dark palette.
@@ -11,16 +54,18 @@ A native, standalone Android sidebar. It does not replace the default launcher.
 1. Install the signed APK and open EdgeSwitch.
 2. Tap **Allow display over other apps**. In Android Settings, pick EdgeSwitch and allow it.
 3. Return to EdgeSwitch and tap **Start sidebar**. The small colored handle appears on the right by default. You can move it to the left from the app.
-4. Tap the handle and type in **Search apps & settings** to search enabled and disabled apps by name or package, or open matching Android Settings screens. The **Settings** tab lists shortcuts supported on your phone. Try “WiFi networks”, “Bluetooth”, “NFC”, “app settings”, or “app info WhatsApp”. Clear the query to return to the current tab. Tap an app to open it or hold it to pin it. **Recent** only lists launches initiated from EdgeSwitch.
+4. Tap the handle and type in **Search apps & settings** to search enabled and disabled apps by name or package, or open matching Android Settings screens. The **Settings** tab lists shortcuts supported on your phone. Try “WiFi networks”, “Bluetooth”, “NFC”, “app settings”, or “app info WhatsApp”. Clear the query to return to the current tab. Tap an app to open it or hold it to choose Pin, Floating, or Miniature. **Recent** only lists launches initiated from EdgeSwitch.
 5. Stop the sidebar from its settings screen or optional notification. The app does not automatically restart after reboot or a forced stop.
 
 Shortcuts open system pages only; they don’t toggle radios, scan networks or devices, or read nearby Wi-Fi names. NFC is shown only when supported. The app skips missing, protected, or non-system destinations.
 
-Android may hide the handle on lock or security-sensitive screens. In **Disabled**, tap an installed app that has a launcher screen. To re-enable it in one tap on subsequent launches, choose **Allow one-tap enable with root** and approve EdgeSwitch in your root manager. Without root, choose **Enable manually in Android Settings**, tap Enable there and return to EdgeSwitch; it then opens the app. You may turn off automatic enable in EdgeSwitch settings. Only the selected app in the current Android profile is changed. Work-policy restrictions and packages without launcher activities are not overridden.
+Android may hide the handle on lock or security-sensitive screens. In **Disabled**, tap an installed app that has a launcher screen. Choose **Allow one-tap enable with Shizuku** while Shizuku is running, or **Allow one-tap enable with root**. If neither is available, choose **Enable manually in Android Settings**, tap Enable there and return to EdgeSwitch; it then opens the app. You may turn off automatic enable in EdgeSwitch settings. Only the selected app in the current Android profile is changed. Work-policy restrictions and packages without launcher activities are not overridden.
 
-This version switches apps using Android's normal task-launch behavior. It does not create freeform windows or force-stop, unfreeze, or read other apps. Android and the launched app decide whether an existing screen is restored.
+Single tap and Enter open apps fullscreen. Hold an app in the sidebar to open a floating window or live miniature. These modes require Android 15 or 16, ROM support for freeform windows, overlay permission, and root authorization in your root manager. The sidebar can run independently without root.
 
-There is no internet, accessibility, device usage, or wake-lock permission. A foreground service owns the small visible handle; there is no background polling or periodic update. The app catalog loads on demand. App pins, recent sidebar launches, and settings stay on-device.
+A live miniature shows the existing app on its own Android virtual display. Tap the miniature to expand it or hold and drag to move it. An expanded live window has drag, resize, minimize, maximize and close controls. Use its keyboard button to bring the same task into a native freeform window, then tap the app’s text field. Multiple miniatures can remain live at once. Android can still reclaim tasks under memory pressure.
+
+Use **Recover floating windows** in EdgeSwitch or **Restore all and stop** in the window controls notification to return managed tasks to the phone display. The window service pauses reconciliation when the screen is locked or off and uses lightweight task reads while previews stay on virtual displays.
 
 ## Build from source
 The reference build uses OpenJDK 21 with its compiler module, the Android API 36 platform, Android Build Tools 36.0.0, Bash, and Python 3. There are no third-party app dependencies.
@@ -32,12 +77,14 @@ BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0" ./build.sh
 
 This creates `build/unsigned.apk`. To produce an installable update, set `SIGNING_KEYSTORE`, `SIGNING_PASSWORD_FILE`, and, if necessary, `SIGNING_ALIAS` when invoking the script. The same signing key is needed for an in-place update. Never put a signing key or password in the source ZIP. For matching release builds, leave `ECJ_JAR` unset and use OpenJDK 21, Android Platform 36 revision 2, and Android Build Tools 36.0.0 on Linux. `ECJ_JAR` is supported as a developer fallback but produces a different binary.
 
-## Tests
-`tests/AppOrderTest.java` checks pin order, list persistence, and bounded, deduplicated recents. `tests/EnableCommandTest.java` verifies per-profile command scope and strict package-name validation.
-`tests/device-smoke.sh` runs on a dedicated Android 16 emulator, never on a personal phone. It uses test-only adb commands to grant overlay permission, interacts with the UI, and checks window ownership and activity state.
+## Tests and GitHub Actions
 
-Run `ANDROID_JAR=… bash tests/host-checks.sh` for motion, search, routing, recents and launch flag regression checks.
+Run `ANDROID_JAR=… bash tests/host-checks.sh` for sidebar routing, search, recents, motion and launch flags. The workflow also runs Smart S task identity and window-frame regression tests. Its API 35 and 36 jobs use disposable Google APIs emulators to test live surface pixels, task and activity retention, gestures, keyboard input, multiple miniatures and the sidebar.
+
+GitHub Actions accepts `EDGESWITCH_KEYSTORE_BASE64` and `EDGESWITCH_KEYSTORE_PASSWORD` repository secrets and an optional `EDGESWITCH_KEY_ALIAS` variable. It verifies the signing certificate against the 0.1.9 APK before attaching a signed update.
+
+For additional on-device search tests, run `tests/search-device/build.sh` and `tests/search-device/run.sh` on a disposable emulator. They use a test app and a synthetic contact and check shortcut eligibility, contact consent, app-exposed chat actions, tags and APK sharing.
 
 ## License
 
-EdgeSwitch source code, metadata, and project artwork are available under the [Apache License, Version 2.0](LICENSE).
+The combined EdgeSwitch application includes the GPL-3.0 Smart S Launcher window engine. See [engine provenance and licensing](porting/smart-s-window-engine/PORTING.md) and the [GPL text](porting/smart-s-window-engine/LICENSE). Original EdgeSwitch code carries its [Apache-2.0 license](LICENSES/Apache-2.0.txt).

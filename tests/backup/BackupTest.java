@@ -1,0 +1,227 @@
+package za.co.edgeswitch.sidebar;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Instrumentation;
+import android.content.ComponentName;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+
+public final class BackupTest extends Instrumentation {
+    private Context context;
+    private Activity backup;
+    private Uri document;
+    private SharedPreferences sidebar, tags, windows, presentation, folders;
+    private static final String PIN = "captured:dGVzdC5maXh0dXJl:ZG93bmxvYWQ";
+    private static final String PIN_DATA = "[{\"pkg\":\"test.fixture\",\"id\":\"download\",\"label\":\"Downloads\"}]";
+    private static final String COMPONENT = "floating-layout:test.fixture/.Fixture";
+    private static final String ROOT_PARENT_SETTING = AppLaunch.ROOT_OPT_IN;
+
+    @Override public void onCreate(Bundle state) {super.onCreate(state);start();}
+
+    @Override public void onStart() {
+        Bundle out=new Bundle();
+        try {
+            context=getTargetContext();
+            sidebar=Ui.prefs(context);
+            tags=context.getSharedPreferences("search_tags",0);
+            windows=android.preference.PreferenceManager.getDefaultSharedPreferences(context);
+            presentation=context.getSharedPreferences("floating-window-presentation",0);
+            folders=context.getSharedPreferences("switch-folder-layouts",0);
+            ContentValues v=new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME,"edgeswitch-backup-fixture-"+SystemClock.elapsedRealtime()+".json");
+            v.put(MediaStore.MediaColumns.MIME_TYPE,"application/json");
+            document=context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            require(document!=null,"Could not create test document");
+            try(java.io.OutputStream outFile=context.getContentResolver().openOutputStream(document,"wt")) {
+                require(outFile!=null,"Could not open test document for writing");
+            }
+
+            seed();
+            // Exercise Settings -> Backup/restore, then the exact buttons and results used with SAF.
+            Activity main=startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            ActivityMonitor openBackup=addMonitor(BackupActivity.class.getName(),null,false);
+            click(main,"Backup and restore");
+            backup=openBackup.waitForActivityWithTimeout(20000);
+            removeMonitor(openBackup);
+            require(backup!=null,"Settings did not open backup screen");
+            clickPicker("Create backup",Intent.ACTION_CREATE_DOCUMENT);
+            await(()->length()>0,"Export did not create document content");
+            // Do not reuse the external URI for simulation until export writer has closed.
+            await(()->enabled("Create backup"),"Export did not finish");
+            byte[] bytes;
+            try(InputStream in=context.getContentResolver().openInputStream(document)) {
+                bytes=readBytes(in);
+                BackupData.decode(new ByteArrayInputStream(bytes));
+            }
+            String json=new String(bytes,StandardCharsets.UTF_8);
+            require(!json.contains(ROOT_PARENT_SETTING)&&!json.contains("shortcut_capture_active")
+                    && !json.contains("root_consent"),"Permissions or Home state leaked into export");
+
+            reject(json.replace("\"version\":1","\"version\":2"));
+            reject(json.replace("\"version\":1","\"version\":1,\"version\":1"));
+            reject(json.replace("\"left\":true","\"left\":\"true\""));
+            reject(json.replace("\"left\":true","\"root_consent\":true"));
+            reject(json.replace("test.fixture","bad/pkg"));
+            reject(json.replace("Downloads","Download\\\\u000AOther"));
+            reject(json.replace("Downloads",""));
+            reject(json+"{}");
+            reject(json.substring(0,json.length()-1));
+            expectInvalid(new byte[2 * 1024 * 1024+1]);
+
+            // Simulate a process interruption part-way through writing preferences.
+            java.io.File journal=new java.io.File(context.getNoBackupFilesDir(),"settings-restore-journal.json");
+            try(java.io.FileOutputStream file=new java.io.FileOutputStream(journal)) {file.write(bytes);}
+            clearExample();
+            BackupData.recoverPending(context);
+            require(!journal.exists()&&PIN.equals(sidebar.getString("pins",""))
+                    && "folder".equals(tags.getString(PIN,"")),"Interrupted restore did not roll back");
+
+            clearExample();
+            clickPicker("Restore from backup",Intent.ACTION_OPEN_DOCUMENT);
+            await(()->dialogShowing(),"Snapshot replacement was not confirmed");
+            require(sidebar.getString("pins","").isEmpty(),"Restore wrote before confirmation");
+            choose(DialogInterface.BUTTON_NEGATIVE);
+            require(sidebar.getString("pins","").isEmpty(),"Cancelling changed preferences");
+
+            clickPicker("Restore from backup",Intent.ACTION_OPEN_DOCUMENT);
+            await(()->dialogShowing(),"Second restore confirmation missing");
+            choose(DialogInterface.BUTTON_POSITIVE);
+            await(()->sidebar.getString("pins","").equals(PIN)&&backup.isFinishing(),"Restore did not complete");
+            require(PIN_DATA.equals(sidebar.getString(SavedShortcuts.PREF,"")),"Shortcut identity changed");
+            require(PIN.equals(sidebar.getString("recent","")),"Recents missing");
+            require("folder".equals(tags.getString(PIN,""))&&!tags.contains("added-after-export"),"Tags were not replaced");
+            require("test.iconpack".equals(sidebar.getString("icon_pack","")),"Icon pack missing");
+            require(sidebar.getBoolean(Ui.KEYBOARD_ON_LAUNCH,false)&&sidebar.getInt("handle_y",0)==444,"Sidebar settings missing");
+            require("12 23 345 567".equals(windows.getString(COMPONENT,"")),"Window layout missing");
+            require(!presentation.getBoolean("live_miniature",true)&&folders.getInt("windowsX",0)==55,"Bubble settings missing");
+            require(!sidebar.getBoolean(ROOT_PARENT_SETTING,false)&&!sidebar.getBoolean("shortcut_capture_active",false),
+                    "Restore changed saved privilege or Home session grants");
+            require(!BackupData.hasPending(context),"Restore journal not cleaned up");
+            out.putString("stream","\nPASS: backup & restore buttons, SAF result contract, validation, interrupted restore recovery, confirmation, pins, tags, recents, layout and icon selection.\n");
+            finish(Activity.RESULT_OK,out);
+        } catch(Throwable e) {
+            out.putString("stream","\nFAIL: "+android.util.Log.getStackTraceString(e));
+            finish(Activity.RESULT_CANCELED,out);
+        } finally {
+            if(document!=null) context.getContentResolver().delete(document,null,null);
+        }
+    }
+
+    private void seed() {
+        require(sidebar.edit().putBoolean("left",true).putInt("handle_y",444).putInt("tab",4)
+                .putBoolean(Ui.KEYBOARD_ON_LAUNCH,true).putString("pins",PIN).putString("recent",PIN)
+                .putString(SavedShortcuts.PREF,PIN_DATA).putString("icon_pack","test.iconpack")
+                .putBoolean(ROOT_PARENT_SETTING,true).putBoolean("shortcut_capture_active",true).commit(),"Unable to seed sidebar");
+        require(tags.edit().putString(PIN,"folder").commit(),"Unable to seed tags");
+        require(windows.edit().putString(COMPONENT,"12 23 345 567").commit(),"Unable to seed windows");
+        require(presentation.edit().putBoolean("live_miniature",false).commit(),"Unable to seed presentation");
+        require(folders.edit().putInt("windowsX",55).commit(),"Unable to seed folders");
+    }
+
+    private void clearExample() {
+        sidebar.edit().remove("pins").remove("recent").remove(SavedShortcuts.PREF).remove("icon_pack")
+                .remove("left").remove("handle_y").remove(Ui.KEYBOARD_ON_LAUNCH)
+                .putBoolean(ROOT_PARENT_SETTING,false).putBoolean("shortcut_capture_active",false).commit();
+        tags.edit().remove(PIN).putString("added-after-export","temporary").commit();
+        windows.edit().remove(COMPONENT).commit();
+        presentation.edit().remove("live_miniature").commit();
+        folders.edit().remove("windowsX").commit();
+    }
+
+    private void clickPicker(String label,String action) throws IntentFilter.MalformedMimeTypeException {
+        // Return an app-owned MediaStore URI where Android's document picker returns the selected URI.
+        ActivityResult result=new ActivityResult(Activity.RESULT_OK,new Intent().setData(document));
+        IntentFilter filter=new IntentFilter(action);
+        filter.addCategory(Intent.CATEGORY_OPENABLE);
+        filter.addDataType("*/*");
+        ActivityMonitor blockPicker=addMonitor(filter,result,true);
+        click(backup,label);
+        require(checkMonitorHit(blockPicker,1),"Picker did not request "+action);
+    }
+
+    private void click(Activity activity,String label) {
+        runOnMainSync(()->{
+            View view=find(activity.getWindow().getDecorView(),label);
+            require(view!=null&&view.performClick(),"Missing "+label);
+        });
+    }
+
+    private boolean enabled(String label) {
+        final boolean[] state={false};
+        runOnMainSync(()->{
+            View v=find(backup.getWindow().getDecorView(),label);
+            state[0]=v!=null&&v.isEnabled();
+        });
+        return state[0];
+    }
+
+    private AlertDialog dialog() {
+        try {
+            Field f=BackupActivity.class.getDeclaredField("confirmation");
+            f.setAccessible(true);
+            return (AlertDialog)f.get(backup);
+        } catch(ReflectiveOperationException e) { throw new AssertionError(e); }
+    }
+
+    private boolean dialogShowing() {
+        final boolean[] state={false};
+        runOnMainSync(()->{AlertDialog d=dialog();state[0]=d!=null&&d.isShowing();});
+        return state[0];
+    }
+
+    private void choose(int button) {
+        runOnMainSync(()->require(dialog().getButton(button).performClick(),"Missing confirmation button"));
+        waitForIdleSync();
+    }
+
+    private static View find(View v,String label) {
+        if(v instanceof TextView&&label.contentEquals(((TextView)v).getText())) return v;
+        if(v instanceof ViewGroup) for(int i=0;i<((ViewGroup)v).getChildCount();i++) {
+            View hit=find(((ViewGroup)v).getChildAt(i),label);
+            if(hit!=null) return hit;
+        }
+        return null;
+    }
+
+    private int length() throws IOException {
+        try(InputStream in=context.getContentResolver().openInputStream(document)) {return readBytes(in).length;}
+    }
+
+    private static byte[] readBytes(InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+        byte[] b=new byte[4096];
+        for(int n;(n=in.read(b))!=-1;) out.write(b,0,n);
+        return out.toByteArray();
+    }
+
+    private void reject(String input) throws IOException {expectInvalid(input.getBytes(StandardCharsets.UTF_8));}
+    private void expectInvalid(byte[] input) throws IOException {
+        try { BackupData.decode(new ByteArrayInputStream(input)); }
+        catch(IOException ok) { return; }
+        throw new AssertionError("Malformed backup was accepted");
+    }
+    private interface Check {boolean test() throws Exception;}
+    private void await(Check check,String problem) throws Exception {
+        long end=SystemClock.elapsedRealtime()+75000;
+        do { if(check.test()) return;SystemClock.sleep(150); }while(SystemClock.elapsedRealtime()<end);
+        throw new AssertionError(problem);
+    }
+    private static void require(boolean pass,String message) {if(!pass) throw new AssertionError(message);}
+}

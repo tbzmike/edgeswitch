@@ -16,18 +16,22 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 public final class MainActivity extends Activity {
-    private TextView summary, enable, edge, notifications, rootOff;
-    private TextView motion;
+    private TextView summary, enable, edge, notifications, rootOff, shizukuOff, windows;
+    private TextView motion, iconPacks;
+    private Switch keyboardOnLaunch, contactSearch;
+    private boolean updatingContactSwitch;
     private final BroadcastReceiver state = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { refresh(); }
     };
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        BackupActivity.recoverInterruptedRestore(this);
         Ui.Palette colors = new Ui.Palette(this);
         ScrollView page = new ScrollView(this);
         page.setFillViewport(true);
@@ -51,7 +55,7 @@ public final class MainActivity extends Activity {
         hero.setBackground(Ui.shape(this,colors.container,36));
         int pad = Ui.dp(this,22);
         hero.setPadding(pad,pad,pad,pad);
-        TextView eyebrow = Ui.label(this,"MULTITASKING   /   0.1.5",12,colors.onContainer);
+        TextView eyebrow = Ui.label(this,"MULTITASKING   /   0.1.17",12,colors.onContainer);
         eyebrow.setLetterSpacing(.08f);
         Ui.emphasize(eyebrow);
         Ui.place(this,hero,eyebrow,0);
@@ -74,6 +78,53 @@ public final class MainActivity extends Activity {
             refresh();
         });
         Ui.place(this,content,edge,8);
+        keyboardOnLaunch = new Switch(this);
+        keyboardOnLaunch.setText("Open keyboard on launch");
+        keyboardOnLaunch.setTextColor(colors.text);
+        keyboardOnLaunch.setMinHeight(Ui.dp(this,48));
+        keyboardOnLaunch.setChecked(Ui.prefs(this).getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
+        keyboardOnLaunch.setOnCheckedChangeListener((button,checked) ->
+                Ui.prefs(this).edit().putBoolean(Ui.KEYBOARD_ON_LAUNCH,checked).apply());
+        Ui.place(this,content,keyboardOnLaunch,8);
+        Ui.place(this,content,Ui.label(this,
+                "Focus search and show the keyboard when you open the sidebar.",13,colors.sub),0);
+        contactSearch = new Switch(this);
+        contactSearch.setText("Search contacts");
+        contactSearch.setTextColor(colors.text);
+        contactSearch.setMinHeight(Ui.dp(this,48));
+        contactSearch.setOnCheckedChangeListener((button,checked) -> {
+            if (updatingContactSwitch) return;
+            if (checked && !ContactSearch.permitted(this)) {
+                requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},102);
+                return;
+            }
+            Ui.prefs(this).edit().putBoolean(ContactSearch.OPT_IN,checked).apply();
+            if (!checked) AppLaunch.forgetContactHistory(this);
+        });
+        Ui.place(this,content,contactSearch,8);
+        Ui.place(this,content,Ui.label(this,
+                "Search your phone contacts and supported chat actions on this device. No messages are read.",
+                13,colors.sub),0);
+        TextView manageTags=Ui.action(this,"Manage tags",false,colors);
+        manageTags.setOnClickListener(v->startActivity(new Intent(this,TagSettingsActivity.class)));
+        Ui.pressMotion(manageTags);
+        Ui.place(this,content,manageTags,8);
+        TextView savedShortcuts=Ui.action(this,"Add or manage saved shortcuts",false,colors);
+        savedShortcuts.setOnClickListener(v->startActivity(new Intent(this,ShortcutCaptureActivity.class)));
+        Ui.pressMotion(savedShortcuts);
+        Ui.place(this,content,savedShortcuts,8);
+        iconPacks=Ui.action(this,"Icon pack",false,colors);
+        iconPacks.setOnClickListener(v->IconPacks.choose(this));
+        Ui.pressMotion(iconPacks);
+        Ui.place(this,content,iconPacks,8);
+        TextView backups=Ui.action(this,"Backup and restore",false,colors);
+        backups.setOnClickListener(v->startActivity(new Intent(this,BackupActivity.class)));
+        Ui.pressMotion(backups);
+        Ui.place(this,content,backups,8);
+        TextView updates=Ui.action(this,"Check for updates",false,colors);
+        updates.setOnClickListener(v->ReleaseUpdater.check(this));
+        Ui.pressMotion(updates);
+        Ui.place(this,content,updates,8);
         notifications = Ui.action(this,"Allow sidebar notification (optional)",false,colors);
         notifications.setOnClickListener(v -> {
             if (Build.VERSION.SDK_INT >= 33)
@@ -86,6 +137,12 @@ public final class MainActivity extends Activity {
             refresh();
         });
         Ui.place(this,content,rootOff,8);
+        shizukuOff = Ui.action(this,"Turn off automatic enable with Shizuku",false,colors);
+        shizukuOff.setOnClickListener(v -> {
+            Ui.prefs(this).edit().remove(ShizukuEnable.OPT_IN).apply();
+            refresh();
+        });
+        Ui.place(this,content,shizukuOff,8);
         motion = Ui.action(this,"",false,colors);
         motion.setOnClickListener(v -> {
             boolean reduce = !Ui.prefs(this).getBoolean(Ui.REDUCE_MOTION,false);
@@ -93,12 +150,15 @@ public final class MainActivity extends Activity {
             refreshMotion();
         });
         Ui.place(this,content,motion,8);
+        windows = Ui.action(this,"Recover floating windows",false,colors);
+        windows.setOnClickListener(v -> FloatActivity.recoverWindows(this));
+        Ui.place(this,content,windows,8);
         refreshMotion();
         Ui.place(this,content,Ui.label(this,"How to use it",19,colors.text),26);
         Ui.place(this,content,Ui.label(this,
-                "• Tap the handle over any app.\n• Search for apps or settings. Hold a result to pin or unpin it.\n• Recent shows apps and settings opened through EdgeSwitch.\n• Tap an app under Disabled to enable and open it.\n• Stop the sidebar here or from its notification.",15,colors.sub),8);
+                "• Tap the handle over any app. Hold and drag it to move it.\n• Search for apps or settings. Press Enter to open the top match, or hold a result for options.\n• Recent shows apps and settings opened through EdgeSwitch.\n• Tap an app under Disabled to enable and open it.\n• Stop the sidebar here or from its notification.",15,colors.sub),8);
         Ui.place(this,content,Ui.label(this,
-                "No internet access, accessibility service, or usage-history permission. Some secure screens hide overlays.",13,colors.sub),18);
+                "EdgeSwitch contacts GitHub only when you check for updates. It does not use an accessibility service or usage-history permission. Some secure screens hide overlays.",13,colors.sub),18);
         setContentView(page);
     }
 
@@ -109,24 +169,35 @@ public final class MainActivity extends Activity {
         else registerReceiver(state,filter);
     }
 
-    @Override public void onResume() { super.onResume(); refresh(); }
+    @Override public void onResume() { super.onResume(); FloatActivity.resumeWindows(this); refreshMotion(); refresh(); }
     @Override public void onStop() { unregisterReceiver(state); super.onStop(); }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants) {
         super.onRequestPermissionsResult(request,permissions,grants);
+        if (request==102) Ui.prefs(this).edit().putBoolean(ContactSearch.OPT_IN,
+                grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED).apply();
         refresh();
     }
 
     private void refreshMotion() {
         boolean reduce = Ui.prefs(this).getBoolean(Ui.REDUCE_MOTION,false);
         motion.setText(reduce ? "Reduce motion: On" : "Reduce motion: Off");
-        for (TextView view : new TextView[]{enable,edge,notifications,rootOff,motion}) Ui.pressMotion(view);
+        for (TextView view : new TextView[]{enable,edge,notifications,rootOff,motion,windows}) Ui.pressMotion(view);
     }
 
     private void refresh() {
         boolean allowed = Settings.canDrawOverlays(this);
+        // A denied or revoked Android permission is independent of the in-app switch.
+        keyboardOnLaunch.setChecked(Ui.prefs(this).getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
+        updatingContactSwitch=true;
+        contactSearch.setChecked(ContactSearch.allowed(this));
+        if(!ContactSearch.allowed(this)) AppLaunch.forgetContactHistory(this);
+        updatingContactSwitch=false;
+        windows.setVisibility(FloatActivity.hasWindows(this) ? View.VISIBLE : View.GONE);
         summary.setText(SidebarService.running ? "Sidebar is on" : "Sidebar is off");
         enable.setText(SidebarService.running ? "Stop sidebar" : allowed ? "Start sidebar" : "Allow display over other apps");
         edge.setText(Ui.prefs(this).getBoolean("left",false) ? "Handle: Left  •  Tap for right" : "Handle: Right  •  Tap for left");
+        shizukuOff.setVisibility(Ui.prefs(this).getBoolean(ShizukuEnable.OPT_IN,false)
+                ? View.VISIBLE : View.GONE);
         rootOff.setVisibility(Ui.prefs(this).getBoolean(AppLaunch.ROOT_OPT_IN,false) ? View.VISIBLE : View.GONE);
         notifications.setVisibility(Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

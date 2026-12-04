@@ -15,11 +15,32 @@ import android.view.WindowInsets;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.concurrent.TimeUnit;
+import rikka.shizuku.Shizuku;
 
 public final class EnableActivity extends Activity {
     static final String TARGET = "target";
     private ComponentName target;
-    private TextView note, root, manual;
+    private SearchAction shortcut;
+
+    static Intent forShortcut(android.content.Context c,String key,int mode) {
+        return new Intent(c,EnableActivity.class).putExtra("saved_shortcut",key)
+                .putExtra(FloatActivity.MODE,mode).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    private String targetPackage() { return shortcut!=null?shortcut.packageName:target.getPackageName(); }
+    private TextView note, root, manual, shizuku;
+    private ShizukuEnable shizukuJob;
+    private boolean askingShizuku;
+    private static final int REQUEST_SHIZUKU = 710;
+    private final Shizuku.OnRequestPermissionResultListener shizukuPermission = (code, grant) -> {
+        if (code != REQUEST_SHIZUKU || !askingShizuku || isFinishing() || isDestroyed()) return;
+        askingShizuku = false;
+        setWorking(false);
+        if (grant == PackageManager.PERMISSION_GRANTED && ShizukuEnable.allowed()) {
+            Ui.prefs(this).edit().putBoolean(ShizukuEnable.OPT_IN,true).apply();
+            runShizuku();
+        } else note.setText("Shizuku permission was not granted. You can use root or Android Settings.");
+    };
     private boolean waitingForSettings, working, finished;
     private Thread worker;
 
@@ -27,7 +48,9 @@ public final class EnableActivity extends Activity {
         super.onCreate(b);
         String value = getIntent().getStringExtra(TARGET);
         if (value != null) target = ComponentName.unflattenFromString(value);
-        if (target == null || getPackageName().equals(target.getPackageName())) { finish(); return; }
+        String saved=getIntent().getStringExtra("saved_shortcut");
+        if(saved!=null) shortcut=SavedShortcuts.find(this,saved);
+        if ((target==null&&shortcut==null)||getPackageName().equals(targetPackage())) { finish(); return; }
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
         int inset = Ui.dp(this,24);
@@ -44,12 +67,15 @@ public final class EnableActivity extends Activity {
         screen.setBackgroundColor(p.bg);
         String label;
         try {
-            ApplicationInfo app = getPackageManager().getApplicationInfo(target.getPackageName(),AppLaunch.MATCH_INACTIVE);
+            ApplicationInfo app = getPackageManager().getApplicationInfo(targetPackage(),AppLaunch.MATCH_INACTIVE);
             label = app.loadLabel(getPackageManager()).toString();
-        } catch (PackageManager.NameNotFoundException ex) { label = target.getPackageName(); }
+        } catch (PackageManager.NameNotFoundException ex) { label = targetPackage(); }
         Ui.place(this,screen,Ui.label(this,"Enable " + label,27,p.text),14);
         note = Ui.label(this,"Android only lets a privileged app enable another app automatically.",15,p.sub);
         Ui.place(this,screen,note,12);
+        shizuku = Ui.action(this,"Allow one-tap enable with Shizuku",true,p);
+        shizuku.setOnClickListener(v -> askShizuku());
+        Ui.place(this,screen,shizuku,14);
         root = Ui.action(this,"Allow one-tap enable with root",true,p);
         root.setOnClickListener(v -> runRoot(true));
         Ui.place(this,screen,root,20);
@@ -60,9 +86,14 @@ public final class EnableActivity extends Activity {
         cancel.setOnClickListener(v -> finish());
         Ui.place(this,screen,cancel,8);
         setContentView(screen);
+        Shizuku.addRequestPermissionResultListener(shizukuPermission);
         waitingForSettings = b != null && b.getBoolean("waitingSettings");
-        if (!waitingForSettings) {
-            if (!openIfReady() && Ui.prefs(this).getBoolean(AppLaunch.ROOT_OPT_IN,false)) runRoot(false);
+        if (!waitingForSettings && !openIfReady()) {
+            if (Ui.prefs(this).getBoolean(ShizukuEnable.OPT_IN,false) && ShizukuEnable.allowed()) {
+                runShizuku();
+            } else if (Ui.prefs(this).getBoolean(AppLaunch.ROOT_OPT_IN,false)) {
+                runRoot(false);
+            }
         }
     }
 
@@ -79,18 +110,46 @@ public final class EnableActivity extends Activity {
     }
 
     private boolean openIfReady() {
-        if (finished || target == null) return finished;
+        if (finished || (target==null&&shortcut==null)) return finished;
         PackageManager pm = getPackageManager();
         try {
-            ApplicationInfo app = pm.getApplicationInfo(target.getPackageName(),AppLaunch.MATCH_INACTIVE);
+            ApplicationInfo app = pm.getApplicationInfo(targetPackage(),AppLaunch.MATCH_INACTIVE);
             if (AppLaunch.isDisabled(pm,app)) return false;
+            int mode=getIntent().getIntExtra(FloatActivity.MODE,FloatActivity.NORMAL);
+            if(shortcut!=null) {
+                if(mode==FloatActivity.NORMAL) {
+                    if(!shortcut.open(this)) {
+                        note.setText("App enabled, but the exact shortcut is unavailable. Reconnect or recreate it in its original app.");
+                        return true;
+                    }
+                    AppLaunch.remember(this,shortcut.key);
+                } else {
+                    Intent handoff=FloatActivity.actionIntent(this,shortcut,null,shortcut.key,mode);
+                    if(handoff==null||!FloatActivity.supported(this)) {
+                        note.setText("Enabled. Floating is unavailable. Open the saved shortcut normally.");
+                        return true;
+                    }
+                    startActivity(handoff);
+                }
+                finished=true;
+                finish();
+                return true;
+            }
             Intent intent = AppLaunch.enabledIntent(pm,target);
             if (intent == null) {
                 note.setText("Enabled, but Android found no launchable screen for this app.");
                 return true;
             }
-            startActivity(intent);
-            AppLaunch.remember(this,intent.getComponent());
+            if (mode!=FloatActivity.NORMAL || FloatActivity.manages(intent.getComponent())) {
+                if (!FloatActivity.supported(this)) {
+                    note.setText("Enabled. Floating is unavailable. Tap the app normally to open it.");
+                    return true;
+                }
+                startActivity(FloatActivity.intent(this,intent.getComponent(),mode));
+            } else {
+                startActivity(intent);
+                AppLaunch.remember(this,intent.getComponent());
+            }
             finished = true;
             finish();
             return true;
@@ -109,21 +168,72 @@ public final class EnableActivity extends Activity {
         try {
             waitingForSettings = true;
             startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package",target.getPackageName(),null)));
+                    Uri.fromParts("package",targetPackage(),null)));
         } catch (RuntimeException ex) {
             waitingForSettings = false;
             note.setText("Could not open App info. Enable the app from Android Settings.");
         }
     }
 
+    private void setWorking(boolean busy) {
+        working = busy;
+        root.setEnabled(!busy);
+        manual.setEnabled(!busy);
+        shizuku.setEnabled(!busy);
+    }
+
+    private void askShizuku() {
+        if (working || finished || openIfReady()) return;
+        if (!ShizukuEnable.available()) {
+            note.setText("Start Shizuku v13 or newer first, then tap this button again.");
+            return;
+        }
+        try {
+            if (ShizukuEnable.allowed()) {
+                Ui.prefs(this).edit().putBoolean(ShizukuEnable.OPT_IN,true).apply();
+                runShizuku();
+            } else if (Shizuku.shouldShowRequestPermissionRationale()) {
+                note.setText("Allow EdgeSwitch in Shizuku’s authorized apps, then try again.");
+            } else {
+                askingShizuku = true;
+                setWorking(true);
+                note.setText("Approve EdgeSwitch in Shizuku to enable only apps you tap.");
+                Shizuku.requestPermission(REQUEST_SHIZUKU);
+                shizuku.postDelayed(() -> {
+                    if (!askingShizuku || isFinishing() || isDestroyed()) return;
+                    askingShizuku = false;
+                    setWorking(false);
+                    note.setText("No response from Shizuku. Check its authorization or use Android Settings.");
+                },30000);
+            }
+        } catch (RuntimeException ex) {
+            askingShizuku = false;
+            setWorking(false);
+            note.setText("Shizuku disconnected. Restart it or use another option.");
+        }
+    }
+
+    private void runShizuku() {
+        if (working || finished || openIfReady()) return;
+        setWorking(true);
+        note.setText("Enabling with Shizuku…");
+        shizukuJob = new ShizukuEnable(this,targetPackage(),enabled -> {
+            shizukuJob = null;
+            if (isFinishing() || isDestroyed()) return;
+            setWorking(false);
+            if (openIfReady()) return;
+            if (!enabled && Ui.prefs(this).getBoolean(AppLaunch.ROOT_OPT_IN,false)) runRoot(false);
+            else note.setText("Android did not enable this app with Shizuku. Check Shizuku or use another option.");
+        });
+        shizukuJob.start();
+    }
+
     private void runRoot(boolean saveOnSuccess) {
         if (working || finished || openIfReady()) return;
         final String[] command;
-        try { command = EnableCommand.forPackage(target.getPackageName(),android.os.Process.myUid()); }
+        try { command = EnableCommand.forPackage(targetPackage(),android.os.Process.myUid()); }
         catch (IllegalArgumentException ex) { note.setText("Cannot enable this package."); return; }
-        working = true;
-        root.setEnabled(false);
-        manual.setEnabled(false);
+        setWorking(true);
         note.setText("Waiting for your root manager. Approve only if you want EdgeSwitch to enable apps you tap.");
         worker = new Thread(() -> {
             boolean success = false;
@@ -137,9 +247,7 @@ public final class EnableActivity extends Activity {
             final boolean authorized = success;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                working = false;
-                root.setEnabled(true);
-                manual.setEnabled(true);
+                setWorking(false);
                 if (authorized && saveOnSuccess) Ui.prefs(this).edit().putBoolean(AppLaunch.ROOT_OPT_IN,true).apply();
                 if (!openIfReady()) note.setText("Could not enable with root. Use Android Settings or check your root manager.");
             });
@@ -148,6 +256,8 @@ public final class EnableActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(shizukuPermission);
+        if (shizukuJob != null) shizukuJob.close();
         if (worker != null) worker.interrupt();
         super.onDestroy();
     }
