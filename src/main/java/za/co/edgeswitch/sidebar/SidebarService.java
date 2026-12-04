@@ -848,6 +848,14 @@ public final class SidebarService extends Service {
                     startActionWindow(app,null,mode);
                     return;
                 }
+                if(!app.action.contact && (app.action.savedPin || app.action.isHosted())
+                        && SavedShortcuts.find(this,app.key)!=null) {
+                    // Don't leave the existing task in front while asking Android
+                    // to launch as the package that published this shortcut.
+                    startActivity(SavedShortcutLaunchActivity.intent(this,app.key));
+                    closePanel();
+                    return;
+                }
                 if (!app.action.open(this)) {
                     Toast.makeText(this,app.action.savedPin?"Saved shortcut unavailable. Reconnect or recreate it in its original app.":"This shortcut is no longer available.",Toast.LENGTH_LONG).show();
                     if (app.action.contact) { updateContactSearch(); renderList(); }

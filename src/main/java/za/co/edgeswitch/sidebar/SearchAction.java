@@ -110,7 +110,7 @@ final class SearchAction {
     boolean isHosted() { return intent==null; }
 
     private Intent route(Context c) {
-        return intent!=null?intent:savedPin&&key.startsWith("shortcut:")?
+        return intent!=null?intent:savedPin?
                 ShortcutSearch.staticIntent(c,packageName,shortcutId):null;
     }
 
@@ -128,8 +128,11 @@ final class SearchAction {
                     apps.startShortcut(packageName,shortcutId,null,null,user);
                     return true;
                 }
-            } catch (android.content.ActivityNotFoundException|SecurityException unavailable) { }
+            } catch (android.content.ActivityNotFoundException|SecurityException|IllegalStateException unavailable) { }
         }
+        // Android can drop the pin when the publisher was disabled. Look up only
+        // the same publisher and ID in fresh manifest metadata, even for a pin
+        // originally saved through Add to Home. No fallback to an app icon.
         Intent route=route(c);
         if(route==null) return false;
         ActivityInfo target=resolve(c,route,exactMime);

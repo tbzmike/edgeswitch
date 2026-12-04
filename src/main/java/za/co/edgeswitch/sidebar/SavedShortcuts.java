@@ -79,13 +79,15 @@ final class SavedShortcuts {
 
     static synchronized boolean put(Context c,Item add) {
         List<Item> rows=list(c);
-        rows.removeIf(item->item.key.equals(add.key));
-        if(rows.stream().filter(item->item.captured).count()>=CAPTURE_LIMIT) return false;
-        rows.add(0,add);
+        int existing=-1;
+        for(int i=0;i<rows.size();i++) if(rows.get(i).key.equals(add.key)) { existing=i;break; }
+        if(existing<0) {
+            if(rows.stream().filter(item->item.captured).count()>=CAPTURE_LIMIT) return false;
+            rows.add(0,add);
+        } else rows.set(existing,add);
         SharedPreferences prefs=Ui.prefs(c);
         List<String> pins=AppOrder.decode(prefs.getString("pins",""));
-        pins.remove(add.key);
-        pins.add(0,add.key);
+        if(!pins.contains(add.key)) pins.add(0,add.key);
         return prefs.edit().putString("pins",AppOrder.encode(pins)).putString(PREF,json(rows)).commit();
     }
 
@@ -171,9 +173,19 @@ final class SavedShortcuts {
 
     /** Called only for user-selected pins while EdgeSwitch holds Android's Home role. */
     static int bindPinned(Context c) {
+        Set<String> keys=new HashSet<>(AppOrder.decode(Ui.prefs(c).getString("pins","")));
+        return bind(c,keys);
+    }
+
+    static boolean bindOne(Context c,String key) {
+        return bind(c,Collections.singleton(key))==1;
+    }
+
+    private static int bind(Context c,Set<String> keys) {
         LauncherApps api=c.getSystemService(LauncherApps.class);
         if(api==null) return 0;
-        Set<String> keys=new HashSet<>(AppOrder.decode(Ui.prefs(c).getString("pins","")));
+        try { if(!api.hasShortcutHostPermission()) return 0; }
+        catch(RuntimeException ignored) { return 0; }
         Map<String,Set<String>> requested=new LinkedHashMap<>();
         for(Item item:list(c)) if(keys.contains(item.key)) {
             requested.computeIfAbsent(item.pkg,k->new java.util.LinkedHashSet<>()).add(item.id);

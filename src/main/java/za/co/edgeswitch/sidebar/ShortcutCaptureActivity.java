@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.app.role.RoleManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
@@ -30,6 +31,23 @@ public final class ShortcutCaptureActivity extends Activity {
     private LinearLayout content;
     private Ui.Palette colors;
     private AlertDialog selectedShortcutDialog;
+    private static final String REPAIR="repair_shortcut_key";
+    private String repairMessage;
+    private boolean reconnecting;
+
+    static Intent repairIntent(Context c,String key) {
+        return new Intent(c,ShortcutCaptureActivity.class).putExtra(REPAIR,key)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    private SavedShortcuts.Item repairTarget() {
+        String key=getIntent().getStringExtra(REPAIR);
+        if(key!=null) for(SavedShortcuts.Item item:SavedShortcuts.list(this)) {
+            if(key.equals(item.key)) return item;
+        }
+        return null;
+    }
+
 
     private ComponentName alias() { return new ComponentName(this,getPackageName()+".ShortcutCaptureHome"); }
 
@@ -78,6 +96,11 @@ public final class ShortcutCaptureActivity extends Activity {
     private void draw() {
         content.removeAllViews();
         boolean home=isHome(this);
+        SavedShortcuts.Item repair=repairTarget();
+        if(repair!=null) {
+            drawRepair(repair,home);
+            return;
+        }
         boolean active=Ui.prefs(this).getBoolean(SESSION,false);
         String original=Ui.prefs(this).getString(ORIGINAL,"your usual launcher");
         addText("Saved shortcuts",27);
@@ -117,6 +140,45 @@ public final class ShortcutCaptureActivity extends Activity {
                 .setNegativeButton("Cancel",null).show());
         }
         if(!home) button("Back to EdgeSwitch settings",this::finish);
+    }
+
+    private void drawRepair(SavedShortcuts.Item item,boolean home) {
+        String owner=ownerLabel(item.pkg);
+        addText("Reconnect saved shortcut",27);
+        addText(item.label+" · "+owner,18);
+        addText(repairMessage!=null?repairMessage:
+                "EdgeSwitch kept this pin. Android can drop the connection when its app is frozen.",15);
+        if(reconnecting) {
+            addText("Checking this shortcut…",15);
+            return;
+        }
+        button("Try opening this shortcut",()->openItem(item));
+        if(home) {
+            button("Reconnect this shortcut",()->reconnect(item));
+            button("Open "+owner,()->openApp(item.pkg));
+            addText("If the shortcut is not listed by Android, open its original app and recreate that same shortcut using Add to Home. Then restore your usual Home app.",15);
+            button("Restore "+Ui.prefs(this).getString(ORIGINAL,"your usual launcher"),this::restore);
+        } else {
+            addText("If it still does not open, reconnect it using Android’s Home app chooser. EdgeSwitch will not switch your launcher without your approval.",15);
+            button("Choose EdgeSwitch temporarily",this::requestCapture);
+            button("Open "+owner+" to refresh its shortcuts",()->openApp(item.pkg));
+            button("Back",this::finish);
+        }
+    }
+
+    private void reconnect(SavedShortcuts.Item item) {
+        reconnecting=true;
+        draw();
+        new Thread(()->{
+            boolean connected=SavedShortcuts.bindOne(this,item.key);
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed()) return;
+                reconnecting=false;
+                repairMessage=connected?"Android reconnected this exact shortcut. You can restore your usual launcher."
+                        :"Android did not offer this shortcut. Open its original app and try reconnecting again. If the app no longer offers it, recreate it there.";
+                draw();
+            });
+        },"EdgeSwitch reconnect one pin").start();
     }
 
     private void buttonBusy() {
@@ -170,7 +232,11 @@ public final class ShortcutCaptureActivity extends Activity {
             }
             if(a.open(this)) {AppLaunch.remember(this,a.key);return;}
         }catch(RuntimeException ignored){}
-        Toast.makeText(this,"Shortcut no longer available. Recreate it in its original app.",Toast.LENGTH_LONG).show();
+        if(repairTarget()==null) startActivity(repairIntent(this,item.key));
+        else {
+            repairMessage="It still did not open. The saved pin has not been removed.";
+            draw();
+        }
     }
 
     private void requestCapture() {

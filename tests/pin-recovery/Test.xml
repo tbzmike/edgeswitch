@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.qa019">
+ <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36"/>
+ <application android:label="EdgeSwitch 0.1.19 Instrumentation"/>
+ <instrumentation android:name="za.co.edgeswitch.sidebar.PinRecoveryTest" android:targetPackage="za.co.edgeswitch.sidebar"/>
+</manifest>

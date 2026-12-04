@@ -119,7 +119,9 @@ public final class EnableActivity extends Activity {
             if(shortcut!=null) {
                 if(mode==FloatActivity.NORMAL) {
                     if(!shortcut.open(this)) {
-                        note.setText("App enabled, but the exact shortcut is unavailable. Reconnect or recreate it in its original app.");
+                        finished=true;
+                        startActivity(ShortcutCaptureActivity.repairIntent(this,shortcut.key));
+                        finish();
                         return true;
                     }
                     AppLaunch.remember(this,shortcut.key);
