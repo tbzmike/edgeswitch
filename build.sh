@@ -64,6 +64,6 @@ PY
 if [[ -n "${SIGNING_KEYSTORE:-}" ]]; then
     : "${SIGNING_PASSWORD_FILE:?Set SIGNING_PASSWORD_FILE to a local secret file}"
     "$BUILD_TOOLS/apksigner" sign --ks "$SIGNING_KEYSTORE" --ks-key-alias "${SIGNING_ALIAS:-edgeswitch}" \
-      --ks-pass "file:$SIGNING_PASSWORD_FILE" --out "$out/EdgeSwitch-0.1.17.apk" "$out/unsigned.apk"
-    "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/EdgeSwitch-0.1.17.apk"
+      --ks-pass "file:$SIGNING_PASSWORD_FILE" --out "$out/EdgeSwitch-0.1.18.apk" "$out/unsigned.apk"
+    "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/EdgeSwitch-0.1.18.apk"
 fi

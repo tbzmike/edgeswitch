@@ -88,11 +88,13 @@ public final class FreeformOverlayService extends Service {
     private NativeTaskClient.Task maximizing;
     private NativeTaskClient.Task homeTarget;
     public static void onHomePressed(Context context){
-        homeUntil=SystemClock.elapsedRealtime()+10000;
         FreeformOverlayService service=active.get();
         if(service!=null&&!service.destroyed){
             NativeTaskClient.Task target = service.maximizing != null ? service.maximizing : service.lastMaximized;
-            if(target!=null)service.homeTarget=target;
+            if(target!=null){
+                homeUntil=SystemClock.elapsedRealtime()+10000;
+                service.homeTarget=target;
+            }
             service.requestRefresh();
         }
         else if(FreeformSession.hasJournal(context))resumeIfNeeded(context);
@@ -122,6 +124,10 @@ public final class FreeformOverlayService extends Service {
             }
         }
     }
+    static void previewVisibilityRestored() {
+        FreeformOverlayService service=active.get();
+        if (service!=null && !service.destroyed) service.requestRefresh();
+    }
     static void temporaryVisibilityChanged(){
         FreeformOverlayService service=active.get();
         if(service!=null&&!service.destroyed){
@@ -135,6 +141,7 @@ public final class FreeformOverlayService extends Service {
     private long periodicDeadline;
     private final Runnable periodicPoll=this::periodicRefresh;
     private void periodicRefresh(){
+        if (!screenReady || destroyed || stopping) return;
         if(LiveWindowInput.recentInput() && android.os.SystemClock.elapsedRealtime()<periodicDeadline){
             main.postDelayed(periodicPoll,250);return;
         }
@@ -143,7 +150,9 @@ public final class FreeformOverlayService extends Service {
     private Context windowContext;
     private BubbleFolder folder;
     private WindowManager wm;
-    private boolean destroyed, busy, refreshing, stopping, receiverRegistered, screenReady;
+    private boolean destroyed, busy, refreshing, stopping, receiverRegistered;
+    private volatile boolean screenReady;
+    private volatile long screenEpoch;
     private int dragging;
     private long lastOpen;
     private String signature = "";
@@ -153,9 +162,17 @@ public final class FreeformOverlayService extends Service {
                 if ("homekey".equals(intent.getStringExtra("reason"))) onHomePressed(context);
                 return;
             }
-            screenReady = isScreenReady();
-            if (!screenReady) { main.removeCallbacks(poll); main.removeCallbacks(periodicPoll); removeOverlays(); }
-            else requestRefresh();
+            updateScreenReady(!Intent.ACTION_SCREEN_OFF.equals(intent.getAction()) && isScreenReady());
+            if (!screenReady) {
+                homeUntil=0;
+                homeTarget=null;
+                main.removeCallbacks(poll);
+                main.removeCallbacks(periodicPoll);
+                removeOverlays();
+            } else {
+                framesRequired=true;
+                requestRefresh();
+            }
         }
     };
 
@@ -293,10 +310,9 @@ public final class FreeformOverlayService extends Service {
     /** Recover a same-boot journal after process death. Nothing starts on a clean install/boot. */
     public static void resumeIfNeeded(Context context) {
         FreeformOverlayService service = active.get();
-        if (service != null) {
-            service.requestRefresh();
-            return;
-        }
+        // Settings/launcher onResume can call this repeatedly. An existing service already
+        // owns its journal; only real window actions, Home or screen state events wake it.
+        if (service != null && !service.destroyed) return;
         if (!FreeformSession.hasJournal(context)
                 || !EdgeWindowRoot.authorized()) return;
         try { context.startForegroundService(new Intent(context, FreeformOverlayService.class)); }
@@ -420,9 +436,27 @@ public final class FreeformOverlayService extends Service {
         return power != null && power.isInteractive() && keyguard != null && !keyguard.isKeyguardLocked();
     }
 
+    private void updateScreenReady(boolean ready) {
+        if (screenReady != ready) {
+            // Never publish a result from an earlier screen session after relock/unlock.
+            ++screenEpoch;
+            screenReady = ready;
+        }
+    }
+
     private void requestRefresh() {
         main.removeCallbacks(poll); main.removeCallbacks(periodicPoll);
-        if (!destroyed && !stopping) main.post(poll);
+        if (!destroyed && !stopping && screenReady) {
+            failedSnapshots=0;
+            main.post(poll);
+        }
+    }
+
+    private void stopWhenUnmanaged() {
+        long remaining = 6000 - (SystemClock.elapsedRealtime() - lastOpen);
+        if (remaining <= 0 && PENDING_OPEN.get()==0 && !FreeformSession.hasJournal(this))
+            stopSelf(latestStartId);
+        else if (remaining > 0) later(remaining);
     }
 
     private void later(long millis) {
@@ -435,7 +469,8 @@ public final class FreeformOverlayService extends Service {
 
     private void refresh() {
         if (destroyed || stopping) return;
-        screenReady = isScreenReady();
+        if (!screenReady) return;
+        updateScreenReady(isScreenReady());
         if (!screenReady) { removeOverlays(); return; }
         if (PENDING_OPEN.get() > 0 || busy || refreshing || dragging > 0) { later(650); return; }
         if (!EdgeWindowRoot.authorized()) {
@@ -447,9 +482,8 @@ public final class FreeformOverlayService extends Service {
             return;
         }
         if (!FreeformSession.hasJournal(this)) {
-            if (SystemClock.elapsedRealtime() - lastOpen > 6000 && PENDING_OPEN.get()==0
-                    && !FreeformSession.hasJournal(this)) { stopSelf(latestStartId); return; }
-            later(1000); return;
+            stopWhenUnmanaged();
+            return;
         }
         Rect area = displayAreaFor(wm);
         if (!area.equals(lastDisplayArea)) pendingNormalizationRetries = 3;
@@ -458,6 +492,7 @@ public final class FreeformOverlayService extends Service {
         normalizeOnRefresh = false;
         final boolean includeFrames = framesRequired || keyboardPlacement != null;
         final long generation=OPEN_GENERATION.get();
+        final long epoch=screenEpoch;
         final boolean visibilityChange=visibilityPending;
         final boolean hide=TemporaryFloatingVisibility.hidden();
         final long homeRequest=homeUntil;
@@ -466,14 +501,21 @@ public final class FreeformOverlayService extends Service {
         visibilityPending=false;
         refreshing = true;
         worker.execute(() -> {
-            FreeformSession.Snapshot snapshot;
+            FreeformSession.Snapshot snapshot = null;
             try {
-                if(visibilityChange)FreeformSession.temporaryVisibility(this,area,hide);
-                snapshot = FreeformSession.snapshot(this, area, normalize, includeFrames);
-                if (fitKeyboardWindow(snapshot, area)) snapshot = FreeformSession.snapshot(this, area, false, true);
-       	        if(snapshot!=null&&((home&&target!=null)||FreeformSession.homeFocused(snapshot))){
-                    if(FreeformSession.minimizeMaximizedOnHome(this,area,snapshot,target))
-                        snapshot=FreeformSession.snapshot(this,area,false,false);
+                if (screenReady && screenEpoch == epoch && isScreenReady()) {
+                    if(visibilityChange)FreeformSession.temporaryVisibility(this,area,hide);
+                    if (screenReady && screenEpoch == epoch) {
+                        snapshot = FreeformSession.snapshot(this, area, normalize, includeFrames);
+                        if (screenReady && screenEpoch == epoch && fitKeyboardWindow(snapshot, area)
+                                && screenReady && screenEpoch == epoch)
+                            snapshot = FreeformSession.snapshot(this,area,false,true);
+                        if (screenReady && screenEpoch == epoch && snapshot!=null
+                                && ((home && target!=null) || FreeformSession.homeFocused(snapshot))
+                                && FreeformSession.minimizeMaximizedOnHome(this,area,snapshot,target)
+                                && screenReady && screenEpoch == epoch)
+                            snapshot=FreeformSession.snapshot(this,area,false,false);
+                    }
                 }
             }
             catch (RuntimeException failure) { snapshot = null; }
@@ -481,6 +523,12 @@ public final class FreeformOverlayService extends Service {
             main.post(() -> {
                 if (destroyed) return;
                 refreshing = false;
+                if (!screenReady || screenEpoch != epoch || !isScreenReady()) {
+                    if (normalize) normalizeOnRefresh=true;
+                    if (visibilityChange) visibilityPending=true;
+                    if (screenReady && screenEpoch != epoch) requestRefresh();
+                    return;
+                }
                 // A touch or command can start during a background read. Its worker is queued
                 // after this read; never replace controls or clear command ownership mid-gesture.
                 if (busy || dragging > 0 || stopping || PENDING_OPEN.get() > 0
@@ -493,7 +541,7 @@ public final class FreeformOverlayService extends Service {
                     if(visibilityChange)visibilityPending=true;
                     // Commands recheck task identity. Tolerate a single transient read failure.
                     if (++failedSnapshots >= 2) removeOverlays();
-                    later(failedSnapshots == 1 ? 300 : 1800);
+                    if (failedSnapshots < 3) later(failedSnapshots == 1 ? 300 : 1800);
                     return;
                 }
                 failedSnapshots = 0;
@@ -507,9 +555,7 @@ public final class FreeformOverlayService extends Service {
                     // the service or remove its newly registered decorations.
                     if(FreeformSession.hasJournal(this)){requestRefresh();return;}
                     removeOverlays();
-                    if(SystemClock.elapsedRealtime()-lastOpen>6000 && PENDING_OPEN.get()==0)
-                        stopSelf(latestStartId);
-                    else later(1000);
+                    stopWhenUnmanaged();
                     return;
                 }
                 if(home&&homeUntil==homeRequest){
@@ -537,19 +583,30 @@ public final class FreeformOverlayService extends Service {
                     pendingNormalizationRetries = 0;
                 }
                 if(visibilityPending){requestRefresh();return;}
-                if(homeUntil>SystemClock.elapsedRealtime()){later(250);return;}
+                if(homeUntil>SystemClock.elapsedRealtime() && (homeTarget!=null || lastMaximized!=null)){later(250);return;}
                 framesRequired = false;
-                boolean visible = false;
-                for (NativeTaskClient.Task task : state.tasks) {
-                    FreeformSession.Entry entry = state.entries.get(task.id);
-                    if (entry == null || entry.minimized || !task.visible) continue;
-                    visible = true;
-                    if (task.display == 0) framesRequired = true;
+                boolean livePreview = false;
+                boolean hidden = TemporaryFloatingVisibility.hidden();
+                if (!hidden) {
+                    for (NativeTaskClient.Task task : state.tasks) {
+                        FreeformSession.Entry entry = state.entries.get(task.id);
+                        if (entry == null || entry.minimized || entry.temporarilyHidden || !task.visible
+                                || !entry.component.equals(task.component)) continue;
+                        if (task.display == 0 && (task.mode == 5 || task.mode == 1)) framesRequired = true;
+                    }
+                    for (LiveMiniWindow miniature : miniatures.values()) {
+                        if (!miniature.dead && TemporaryFloatingVisibility.isShown(miniature.view)) {
+                            livePreview = true; break;
+                        }
+                    }
                 }
-                // A virtual-display preview renders directly. It needs no WindowManager
-                // frame inventory until a task returns to the phone display.
-                later(keyboardPlacement != null ? 750 : hasOverlappingNativeWindows ? 1200
-                        : framesRequired ? 1800 : visible ? 4000 : 8000);
+                // A visible preview is fed by Android's surface, not by these reads.
+                // Idle journals and icon-only bubbles wake from explicit actions and screen/Home
+                // events. Only keep a short run of reads when confirming a disappearing task.
+                boolean confirmMissing=state.entries.values().stream().anyMatch(entry -> entry.missingReads > 0);
+                long interval=FreeformRefreshPolicy.next(screenReady,framesRequired,livePreview,confirmMissing,
+                        keyboardPlacement!=null,hasOverlappingNativeWindows);
+                if (interval > 0) later(interval);
             });
         });
     }
@@ -576,7 +633,6 @@ public final class FreeformOverlayService extends Service {
                 Toast.makeText(this, R.string.freeform_recovery_pending, Toast.LENGTH_LONG).show();
                 // Recovery journal stays intact. Don't poll or repeatedly ask for root if the
                 // permission was revoked; the notification still offers a manual retry.
-                if (Settings.canDrawOverlays(this)) later(6000);
             });
         });
     }

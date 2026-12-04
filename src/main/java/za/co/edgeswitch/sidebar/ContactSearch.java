@@ -18,11 +18,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.LinkedHashSet;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 
 final class ContactSearch {
     static final String OPT_IN="search_contacts";
     private static final String CONTACT="contacts", CALL="phone", SMS="sms";
-    private static final int MAX_PEOPLE=16, MAX_ACTIONS=32, MAX_DATA_ROWS=160;
+    private static final int MAX_ACTIONS=32;
     private ContactSearch() {}
 
     static boolean permitted(Context c) {
@@ -37,166 +40,193 @@ final class ContactSearch {
         Result(SearchAction action,int rank) { this.action=action; this.rank=rank; }
     }
 
-    private static final class Person {
+    // One deliberate refresh reads a bounded snapshot. Provider cursors never survive a refresh.
+    private static final int INDEX_PEOPLE=12000, INDEX_DATA=90000, INDEX_NUMBERS=24;
+    private static final String CHAT_MIME_PREFIX="vnd.android.cursor.item/vnd.";
+    private static final class KnownRoute {
+        final SearchAction action;
+        final String scope;
+        KnownRoute(SearchAction action,String scope) { this.action=action;this.scope=scope; }
+    }
+    private static final class IndexPerson {
         final long id;
-        final String lookup, name;
-        final int rank;
-        String number;
-        boolean primary;
-        Person(long id,String lookup,String name,int rank) { this.id=id; this.lookup=lookup; this.name=name; this.rank=rank; }
+        final String lookup,name,normalized;
+        final String[] words;
+        final List<String> numbers=new ArrayList<>();
+        final List<KnownRoute> routes=new ArrayList<>();
+        String preferredNumber;
+        int priority=-1;
+        IndexPerson(long id,String lookup,String name) {
+            this.id=id;this.lookup=lookup;this.name=name;
+            normalized=SearchRank.key(name);
+            words=normalized.split(" ");
+        }
+        String key(String action) {return "ct:"+action+":"+Uri.encode(lookup);}
+        void phone(String phone,int priority) {
+            if(phone==null||phone.isEmpty()||phone.length()>200) return;
+            String digits=ContactIndexMatch.digits(phone);
+            if(!digits.isEmpty()&&numbers.size()<INDEX_NUMBERS&&!numbers.contains(digits)) numbers.add(digits);
+            if(this.priority<priority) {
+                this.priority=priority;
+                preferredNumber=phone;
+                if(!digits.isEmpty()&&!numbers.contains(digits)) {
+                    if(numbers.size()>=INDEX_NUMBERS) numbers.remove(numbers.size()-1);
+                    numbers.add(digits);
+                }
+            }
+        }
     }
 
-    static List<Result> recent(Context c,Map<String,String> apps,List<String> order,CancellationSignal signal) {
-        Map<String,Integer> wanted=AppOrder.contactActions(order);
-        if(wanted.isEmpty()||!allowed(c)) return new ArrayList<>();
-        // Resolve only the stored opaque action keys; never rescan names or store phone numbers.
-        return find(c,"tag recent",apps,wanted,signal);
+    static final class Index {
+        static final Index EMPTY=new Index(Collections.emptyList(),Collections.emptyMap());
+        private final List<IndexPerson> people;
+        private final Map<String,String> scopes;
+        private final Map<String,SearchAction> actions;
+        private Index(List<IndexPerson> people,Map<String,String> scopes) {
+            this.people=people;this.scopes=scopes;
+            Map<String,SearchAction> byKey=new HashMap<>();
+            for(IndexPerson person:people) for(KnownRoute route:person.routes)
+                byKey.putIfAbsent(route.action.key,route.action);
+            actions=Collections.unmodifiableMap(byKey);
+        }
+
+        List<Result> find(String normalized,Map<String,Integer> tagged) {
+            if(normalized.length()<2||people.isEmpty()) return Collections.emptyList();
+            if(normalized.startsWith("tag ")) {
+                List<Result> direct=new ArrayList<>();
+                for(Map.Entry<String,Integer> tag:tagged.entrySet()) {
+                    SearchAction action=actions.get(tag.getKey());
+                    int rank=tag.getValue();
+                    if(action!=null&&rank>=0&&rank<7) direct.add(new Result(action,rank));
+                }
+                direct.sort((a,b)->Integer.compare(a.rank,b.rank));
+                if(direct.size()>MAX_ACTIONS) return new ArrayList<>(direct.subList(0,MAX_ACTIONS));
+                return direct;
+            }
+            ContactSearchPolicy.Query scope=ContactSearchPolicy.parse(normalized,scopes);
+            ContactIndexMatch.Query query=new ContactIndexMatch.Query(scope.key);
+            List<List<Result>> ranked=new ArrayList<>(7);
+            for(int i=0;i<7;i++) ranked.add(new ArrayList<>());
+            for(IndexPerson person:people) {
+                int ordinary=query.rank(person.normalized,person.words,person.numbers);
+                if(ordinary==SearchRank.NO_MATCH&&tagged.isEmpty()) continue;
+                for(KnownRoute route:person.routes) {
+                    int rank=ContactIndexMatch.scoped(ordinary,scope.scope,route.scope,
+                            tagged.getOrDefault(route.action.key,SearchRank.NO_MATCH));
+                    if(rank<0||rank>=ranked.size()) continue;
+                    List<Result> bucket=ranked.get(rank);
+                    if(bucket.size()<MAX_ACTIONS) bucket.add(new Result(route.action,rank));
+                }
+            }
+            List<Result> result=new ArrayList<>(MAX_ACTIONS);
+            for(List<Result> bucket:ranked) for(Result item:bucket) {
+                result.add(item);
+                if(result.size()>=MAX_ACTIONS) return result;
+            }
+            return result;
+        }
+
+        List<Result> recent(List<String> order) {
+            if(actions.isEmpty()) return Collections.emptyList();
+            List<Result> result=new ArrayList<>();
+            for(String key:order) {
+                SearchAction row=actions.get(key);
+                if(row!=null) result.add(new Result(row,0));
+                if(result.size()>=MAX_ACTIONS) break;
+            }
+            return result;
+        }
     }
 
-    static List<Result> find(Context c,String key,Map<String,String> apps,Map<String,Integer> tagged,CancellationSignal signal) {
-        List<Result> results=new ArrayList<>();
-        if(key.length()<2||!allowed(c)) return results;
+    static Index index(Context c,Map<String,String> apps,CancellationSignal signal) {
+        if(!allowed(c)) return Index.EMPTY;
+        signal.throwIfCanceled();
+        Map<Long,IndexPerson> people=new LinkedHashMap<>();
+        try(Cursor cursor=c.getContentResolver().query(Contacts.CONTENT_URI,new String[]{
+                Contacts._ID,Contacts.LOOKUP_KEY,Contacts.DISPLAY_NAME_PRIMARY},null,null,
+                Contacts.DISPLAY_NAME_PRIMARY+" COLLATE LOCALIZED ASC",signal)) {
+            while(cursor!=null && people.size()<INDEX_PEOPLE && cursor.moveToNext()) {
+                signal.throwIfCanceled();
+                long id=cursor.getLong(0);
+                String lookup=cursor.getString(1), name=cursor.getString(2);
+                if(lookup==null||lookup.isEmpty()||name==null||name.isEmpty()) continue;
+                people.put(id,new IndexPerson(id,lookup,name));
+            }
+        }
+        if(people.isEmpty()) return Index.EMPTY;
+        Map<String,String> scopes=contactScopes(apps);
+        Map<String,Boolean> mimeHandlers=new HashMap<>();
+        Map<String,String> mimeOwners=new HashMap<>();
+        Set<String> absentMimes=new HashSet<>();
+        try(Cursor cursor=c.getContentResolver().query(Data.CONTENT_URI,new String[]{
+                Data._ID,Data.CONTACT_ID,Data.MIMETYPE,Data.IS_PRIMARY,Data.IS_SUPER_PRIMARY,Data.DATA1},
+                Data.MIMETYPE+"=? OR "+Data.MIMETYPE+" LIKE ?",
+                new String[]{Phone.CONTENT_ITEM_TYPE,CHAT_MIME_PREFIX+"%"},null,signal)) {
+            int read=0;
+            while(cursor!=null && read++<INDEX_DATA && cursor.moveToNext()) {
+                signal.throwIfCanceled();
+                IndexPerson p=people.get(cursor.getLong(1));
+                if(p==null) continue;
+                String mime=cursor.getString(2);
+                if(Phone.CONTENT_ITEM_TYPE.equals(mime)) {
+                    p.phone(cursor.getString(5),cursor.getInt(4)!=0?2:cursor.getInt(3)!=0?1:0);
+                    continue;
+                }
+                String owner=mimeOwners.get(mime);
+                if(owner==null) {
+                    if(absentMimes.contains(mime)) continue;
+                    owner=ContactSearchPolicy.conversationOwner(mime,apps.keySet());
+                    if(owner==null) {absentMimes.add(mime);continue;}
+                    mimeOwners.put(mime,owner);
+                }
+                boolean present=false;
+                for(KnownRoute route:p.routes) if(owner.equals(route.scope)) {present=true;break;}
+                if(present) continue;
+                Intent view=new Intent(Intent.ACTION_VIEW).setDataAndType(
+                        ContentUris.withAppendedId(Data.CONTENT_URI,cursor.getLong(0)),mime).setPackage(owner);
+                // All rows for this Android MIME use the same data URI path/type family.
+                // A previous positive route is still revalidated on the actual target at launch.
+                Boolean allowed=mimeHandlers.get(mime);
+                if(allowed==null) {
+                    allowed=SearchAction.resolve(c,view,mime)!=null;
+                    mimeHandlers.put(mime,allowed);
+                }
+                if(allowed) addIndexed(p,"chat:"+owner,"Open in "+apps.get(owner),apps.get(owner),owner,owner,view,mime);
+            }
+        }
+        Boolean supportsContact=null,supportsDial=null,supportsSms=null;
+        for(IndexPerson p:people.values()) {
+            signal.throwIfCanceled();
+            Intent pick=new Intent(Intent.ACTION_VIEW,Contacts.getLookupUri(p.id,p.lookup));
+            if(supportsContact==null) supportsContact=SearchAction.resolve(c,pick,null)!=null;
+            if(supportsContact) addIndexed(p,"contact","Open contact","",null,CONTACT,pick,null);
+            if(p.preferredNumber==null) continue;
+            Intent dial=new Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",p.preferredNumber,null));
+            if(supportsDial==null) supportsDial=SearchAction.resolve(c,dial,null)!=null;
+            if(supportsDial) addIndexed(p,"dial","Open dialer","Phone",null,CALL,dial,null);
+            Intent sms=new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",p.preferredNumber,null));
+            if(supportsSms==null) supportsSms=SearchAction.resolve(c,sms,null)!=null;
+            if(supportsSms) addIndexed(p,"text","Open text composer","Messages",null,SMS,sms,null);
+        }
+        signal.throwIfCanceled();
+        if(!allowed(c)) return Index.EMPTY;
+        return new Index(new ArrayList<>(people.values()),scopes);
+    }
+
+    private static void addIndexed(IndexPerson p,String kind,String detail,String appLabel,
+                                   String pkg,String scope,Intent intent,String mime) {
+        p.routes.add(new KnownRoute(SearchAction.contact(p.key(kind),p.name,detail,appLabel,pkg,intent,mime),scope));
+    }
+
+    private static Map<String,String> contactScopes(Map<String,String> apps) {
         Map<String,String> scopes=new LinkedHashMap<>();
-        // A label is an optional filter, never proof that a chat or its address is available.
         for (Map.Entry<String,String> app:apps.entrySet()) scopes.putIfAbsent(SearchRank.key(app.getValue()),app.getKey());
         scopes.remove("");
         scopes.put("contacts",CONTACT);
         scopes.put("phone",CALL);
         scopes.put("sms",SMS);
         scopes.put("messages",SMS);
-        ContactSearchPolicy.Query query=ContactSearchPolicy.parse(key,scopes);
-        boolean tagsOnly=key.startsWith("tag ");
-        Map<Long,Person> people=tagsOnly?new LinkedHashMap<>():ContactSearchPolicy.phoneQuery(query.key)
-                ? byPhone(c,query.key,signal) : byName(c,query.key,signal);
-        addTagged(c,people,tagged.keySet(),signal);
-        if(people.isEmpty()) return results;
-        Map<String,SearchAction> conversations=new LinkedHashMap<>();
-        String scope=tagged.isEmpty()?query.scope:"";
-        readActions(c,people,scope,apps,signal,conversations);
-        for(Person p:people.values()) {
-            signal.throwIfCanceled();
-            if(!allowed(c)||results.size()>=MAX_ACTIONS) break;
-            if(scoped(scope,CONTACT)) add(c,results,p,"contact","","Open contact",null,tagged,query.scope,CONTACT,
-                    new Intent(Intent.ACTION_VIEW,Contacts.getLookupUri(p.id,p.lookup)));
-            if(p.number!=null && scoped(scope,CALL)) add(c,results,p,"dial","Phone","Open dialer",null,tagged,query.scope,CALL,
-                    new Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",p.number,null)));
-            if(p.number!=null && scoped(scope,SMS)) add(c,results,p,"text","Messages","Open text composer",null,tagged,query.scope,SMS,
-                    new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",p.number,null)));
-            for(Map.Entry<String,SearchAction> row:conversations.entrySet()) {
-                if(results.size()>=MAX_ACTIONS) break;
-                if(!row.getKey().startsWith(p.id+":")) continue;
-                SearchAction a=row.getValue();
-                int rank=rank(p,a.key,tagged,query.scope,a.packageName);
-                if(rank!=SearchRank.NO_MATCH) results.add(new Result(a,rank));
-            }
-        }
-        return results;
+        return scopes;
     }
 
-    private static boolean scoped(String scope,String value) { return scope.isEmpty()||scope.equals(value); }
-
-    private static Map<Long,Person> byName(Context c,String term,CancellationSignal signal) {
-        Map<Long,Person> people=new LinkedHashMap<>();
-        Uri filter=Uri.withAppendedPath(Contacts.CONTENT_FILTER_URI,Uri.encode(term))
-                .buildUpon().appendQueryParameter("limit",String.valueOf(MAX_PEOPLE*2)).build();
-        try(Cursor cursor=c.getContentResolver().query(filter,new String[]{
-                Contacts._ID,Contacts.LOOKUP_KEY,Contacts.DISPLAY_NAME_PRIMARY},null,null,null,signal)) {
-            while(cursor!=null && people.size()<MAX_PEOPLE && cursor.moveToNext()) {
-                String name=cursor.getString(2), lookup=cursor.getString(1);
-                if(name==null||lookup==null||name.isEmpty()) continue;
-                int rank=SearchRank.score(term,SearchRank.key(name),"");
-                people.put(cursor.getLong(0),new Person(cursor.getLong(0),lookup,name,
-                        rank==SearchRank.NO_MATCH?4:rank));
-            }
-        }
-        return people;
-    }
-
-    private static Map<Long,Person> byPhone(Context c,String term,CancellationSignal signal) {
-        Map<Long,Person> people=new LinkedHashMap<>();
-        Uri filter=Uri.withAppendedPath(Phone.CONTENT_FILTER_URI,Uri.encode(term.replace(" ","")))
-                .buildUpon().appendQueryParameter("limit",String.valueOf(MAX_PEOPLE*2)).build();
-        try(Cursor cursor=c.getContentResolver().query(filter,new String[]{
-                Phone.CONTACT_ID,Phone.LOOKUP_KEY,Phone.DISPLAY_NAME_PRIMARY,Phone.NUMBER},null,null,null,signal)) {
-            while(cursor!=null && people.size()<MAX_PEOPLE && cursor.moveToNext()) {
-                String name=cursor.getString(2),lookup=cursor.getString(1);
-                if(name==null||lookup==null||name.isEmpty()) continue;
-                long id=cursor.getLong(0);
-                Person p=new Person(id,lookup,name,2);
-                p.number=cursor.getString(3); p.primary=true;
-                people.putIfAbsent(id,p);
-            }
-        }
-        return people;
-    }
-
-    private static void addTagged(Context c,Map<Long,Person> people,Set<String> keys,CancellationSignal signal) {
-        Set<String> lookedUp=new LinkedHashSet<>();
-        for(String code:keys) {
-            String lookup=Uri.decode(code.substring(code.lastIndexOf(':')+1));
-            if(lookup.isEmpty()||!lookedUp.add(lookup)) continue;
-            Uri uri=Uri.withAppendedPath(Contacts.CONTENT_LOOKUP_URI,Uri.encode(lookup));
-            try(Cursor cursor=c.getContentResolver().query(uri,new String[]{
-                    Contacts._ID,Contacts.DISPLAY_NAME_PRIMARY},null,null,null,signal)) {
-                if(cursor==null||!cursor.moveToFirst()) continue;
-                long id=cursor.getLong(0);
-                String name=cursor.getString(1);
-                if(name!=null&&!name.isEmpty()) people.putIfAbsent(id,new Person(id,lookup,name,SearchRank.NO_MATCH));
-            }
-        }
-    }
-
-    private static String contactKey(Person p,String kind) { return "ct:"+kind+":"+Uri.encode(p.lookup); }
-
-    private static int rank(Person p,String key,Map<String,Integer> tagged,String queryScope,String routeScope) {
-        return Math.min(scoped(queryScope,routeScope)?p.rank:SearchRank.NO_MATCH,
-                tagged.getOrDefault(key,SearchRank.NO_MATCH));
-    }
-
-    private static void readActions(Context c,Map<Long,Person> people,String scope,Map<String,String> apps,
-                                    CancellationSignal signal,Map<String,SearchAction> conversations) {
-        String[] args=new String[people.size()];
-        StringBuilder selection=new StringBuilder(Data.CONTACT_ID+" IN (");
-        int i=0;
-        for(Long id:people.keySet()) {
-            if(i>0) selection.append(',');
-            selection.append('?'); args[i++]=String.valueOf(id);
-        }
-        selection.append(')');
-        try(Cursor cursor=c.getContentResolver().query(Data.CONTENT_URI,new String[]{
-                Data._ID,Data.CONTACT_ID,Data.MIMETYPE,Data.IS_PRIMARY,Data.IS_SUPER_PRIMARY,Data.DATA1},
-                selection.toString(),args,Data.IS_SUPER_PRIMARY+" DESC, "+Data.IS_PRIMARY+" DESC",signal)) {
-            int read=0;
-            while(cursor!=null && read++<MAX_DATA_ROWS && cursor.moveToNext()) {
-                signal.throwIfCanceled();
-                Person p=people.get(cursor.getLong(1));
-                if(p==null) continue;
-                String mime=cursor.getString(2);
-                if(Phone.CONTENT_ITEM_TYPE.equals(mime)) {
-                    boolean primary=cursor.getInt(3)!=0||cursor.getInt(4)!=0;
-                    final String number=cursor.getString(5);
-                    if(number!=null&&!number.trim().isEmpty()&&(p.number==null||!p.primary&&primary)) {
-                        p.number=number; p.primary=primary;
-                    }
-                    continue;
-                }
-                String owner=ContactSearchPolicy.conversationOwner(mime,apps.keySet());
-                if(owner==null||!scoped(scope,owner)) continue;
-                String id=p.id+":"+owner;
-                if(conversations.containsKey(id)) continue;
-                Intent view=new Intent(Intent.ACTION_VIEW).setDataAndType(
-                        ContentUris.withAppendedId(Data.CONTENT_URI,cursor.getLong(0)),mime).setPackage(owner);
-                if(SearchAction.resolve(c,view,mime)!=null) conversations.put(id,
-                        SearchAction.contact(contactKey(p,"chat:"+owner),p.name,"Open in "+apps.get(owner),apps.get(owner),owner,view,mime));
-            }
-        }
-    }
-
-    private static void add(Context c,List<Result> results,Person p,String key,String owner,String detail,
-                            String pkg,Map<String,Integer> tagged,String queryScope,String routeScope,Intent intent) {
-        String stable=contactKey(p,key);
-        int rank=rank(p,stable,tagged,queryScope,routeScope);
-        if(rank!=SearchRank.NO_MATCH&&results.size()<MAX_ACTIONS&&SearchAction.resolve(c,intent,null)!=null)
-            results.add(new Result(SearchAction.contact(stable,p.name,detail,owner,pkg,intent,null),rank));
-    }
 }

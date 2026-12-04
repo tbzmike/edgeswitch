@@ -1,0 +1,61 @@
+package za.co.edgeswitch.sidebar;
+
+import android.content.Context;
+import android.os.CancellationSignal;
+
+/** Process-local snapshot. Only explicit refresh (or minimal first open) can query Android. */
+final class ManualData {
+    private ManualData() {}
+    static final class Snapshot {
+        final SidebarService.Catalog catalog;
+        final ContactSearch.Index contacts;
+        final String iconKey;
+        final IconPacks.Pack icons;
+        final boolean contactIssue;
+        Snapshot(SidebarService.Catalog catalog,ContactSearch.Index contacts,String iconKey,IconPacks.Pack icons) {
+            this(catalog,contacts,iconKey,icons,false);
+        }
+        Snapshot(SidebarService.Catalog catalog,ContactSearch.Index contacts,String iconKey,
+                 IconPacks.Pack icons,boolean contactIssue) {
+            this.catalog=catalog;this.contacts=contacts;this.iconKey=iconKey;this.icons=icons;
+            this.contactIssue=contactIssue;
+        }
+    }
+    static volatile Snapshot current=new Snapshot(null,ContactSearch.Index.EMPTY,"",null);
+    private static int requested;
+    // UI owns writes. Reads never launch background work.
+    static int reserve() {return ++requested;}
+    static void commit(Context c,int revision,Snapshot snapshot) {
+        if(revision!=requested) return;
+        current=ContactSearch.allowed(c)?snapshot:
+                new Snapshot(snapshot.catalog,ContactSearch.Index.EMPTY,snapshot.iconKey,snapshot.icons);
+    }
+    static void clearContacts() {
+        Snapshot prior=current;
+        if(prior.contacts!=ContactSearch.Index.EMPTY)
+            current=new Snapshot(prior.catalog,ContactSearch.Index.EMPTY,prior.iconKey,prior.icons);
+    }
+
+    static boolean interactive(Context context) {
+        android.os.PowerManager power=context.getSystemService(android.os.PowerManager.class);
+        return power!=null&&power.isInteractive();
+    }
+
+    static Snapshot collect(Context c,boolean full,CancellationSignal cancel) {
+        cancel.throwIfCanceled();
+        SidebarService.Catalog catalog=SidebarService.buildCatalog(c,full);
+        cancel.throwIfCanceled();
+        ContactSearch.Index contacts=ContactSearch.Index.EMPTY;
+        boolean contactIssue=false;
+        if(full&&ContactSearch.allowed(c)) {
+            try {contacts=ContactSearch.index(c,catalog.labels,cancel);}
+            catch(android.os.OperationCanceledException interrupted) {throw interrupted;}
+            catch(RuntimeException unavailable) {contactIssue=ContactSearch.allowed(c);}
+        }
+        cancel.throwIfCanceled();
+        String choice=IconPacks.selected(c);
+        IconPacks.Pack pack=IconPacks.load(c,choice);
+        cancel.throwIfCanceled();
+        return new Snapshot(catalog,contacts,choice,pack,contactIssue);
+    }
+}

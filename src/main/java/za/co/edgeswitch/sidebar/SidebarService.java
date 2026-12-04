@@ -82,41 +82,26 @@ public final class SidebarService extends Service {
     private LinearLayout itemMenu;
     private TextView empty, allTab, recentTab, pinnedTab, disabledTab, settingsTab;
     private List<Entry> catalog;
-    private Boolean lastDeveloperState;
     private int selected, generation;
     private boolean savingHandlePosition;
-    private boolean screenRegistered, packageRegistered, watching, destroyed;
+    private boolean screenRegistered, watching, destroyed;
+    private boolean initialRequested;
+    private TextView refreshButton;
     private ExecutorService worker;
-    private Future<?> query, contactTask;
-    private ExecutorService contactWorker;
-    private CancellationSignal contactSignal;
+    private Future<?> query, iconTask;
+    private CancellationSignal refreshSignal;
     private final Handler main = new Handler(android.os.Looper.getMainLooper());
-    private Runnable contactDebounce;
     private Tags tags;
     private IconPacks.Pack iconPack;
-    private String loadedIconPack;
     private Map<String,List<String>> tagSnapshot=java.util.Collections.emptyMap();
-    private SharedPreferences.OnSharedPreferenceChangeListener tagChanges=(p,k)->{
-        tagSnapshot=tags.snapshot();
-        if(panel!=null) { updateContactSearch(); renderList(); }
-    };
-    private List<ContactSearch.Result> contactMatches = java.util.Collections.emptyList();
-    private Map<String,String> appLabels = java.util.Collections.emptyMap();
-    private final SharedPreferences.OnSharedPreferenceChangeListener prefListener = (p,key) -> {
-        if (("left".equals(key)||"handle_y".equals(key)) && running && !savingHandlePosition) replaceHandle();
-        else if ("pins".equals(key)&&panel!=null) renderList();
-        else if (IconPacks.PREF.equals(key)) {
-            iconPack=null;
-            loadedIconPack=null;
-            catalog=null;
-            if(panel!=null) loadApps();
-        }
-        else if (SavedShortcuts.PREF.equals(key)) {
-            catalog=null;
-            if(panel!=null) loadApps();
-        }
-        else if ((ContactSearch.OPT_IN.equals(key)
-                || ("recent".equals(key)&&selected==1&&searchKey.isEmpty())) && panel != null) {
+    private List<ContactSearch.Result> contactMatches=java.util.Collections.emptyList();
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefListener=(p,key)->{
+        if (("left".equals(key)||HANDLE_Y.equals(key))&&running&&!savingHandlePosition
+                &&ManualData.interactive(this)) replaceHandle();
+        else if (ContactSearch.OPT_IN.equals(key)&&!ContactSearch.allowed(this)) {
+            ManualData.clearContacts();
+            if(panel!=null) {updateContactSearch();renderList();}
+        } else if (panel!=null&&("pins".equals(key)||("recent".equals(key)&&selected==1&&searchKey.isEmpty()))) {
             updateContactSearch();
             renderList();
         }
@@ -126,20 +111,14 @@ public final class SidebarService extends Service {
             if (!destroyed && !Settings.canDrawOverlays(this)) stopSelf();
         });
     };
-    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) {
-            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) closePanel();
-        }
-    };
-    private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) {
-            if (i.getData()!=null && IconPacks.selected(SidebarService.this)
-                    .equals(i.getData().getSchemeSpecificPart())) {
-                iconPack=null;
-                loadedIconPack=null;
-            }
-            catalog = null;
-            if (panel != null) loadApps();
+    private final BroadcastReceiver screenReceiver=new BroadcastReceiver() {
+        @Override public void onReceive(Context c,Intent i) {
+            if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                closePanel();
+                detach(handle);
+                handle=null;
+            } else if(Intent.ACTION_SCREEN_ON.equals(i.getAction())&&running
+                    &&ManualData.interactive(SidebarService.this)&&!addHandle()) stopSelf();
         }
     };
 
@@ -148,8 +127,6 @@ public final class SidebarService extends Service {
         BackupActivity.recoverInterruptedRestore(this);
         prefs = Ui.prefs(this);
         tags = new Tags(this);
-        tagSnapshot=tags.snapshot();
-        tags.listen(tagChanges);
         if (Build.VERSION.SDK_INT >= 30) {
             android.hardware.display.DisplayManager displayManager = getSystemService(android.hardware.display.DisplayManager.class);
             android.view.Display display = displayManager.getDisplay(android.view.Display.DEFAULT_DISPLAY);
@@ -157,7 +134,6 @@ public final class SidebarService extends Service {
                     : createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null);
         } else windowContext = this;
         wm = windowContext.getSystemService(WindowManager.class);
-        worker = Executors.newSingleThreadExecutor(r -> new Thread(r,"EdgeSwitch catalog"));
         prefs.registerOnSharedPreferenceChangeListener(prefListener);
     }
 
@@ -178,17 +154,13 @@ public final class SidebarService extends Service {
                     .setOnlyAlertOnce(true).setOngoing(true).setVisibility(Notification.VISIBILITY_SECRET).build();
             if (Build.VERSION.SDK_INT >= 34) startForeground(10,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(10,notification);
-            if (!Settings.canDrawOverlays(this) || !addHandle()) { stopSelf(); return START_NOT_STICKY; }
-            IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+            if(!Settings.canDrawOverlays(this)||(ManualData.interactive(this)&&!addHandle())) {
+                stopSelf(); return START_NOT_STICKY;
+            }
+            IntentFilter screen=new IntentFilter(Intent.ACTION_SCREEN_OFF);
+            screen.addAction(Intent.ACTION_SCREEN_ON);
             registerLocal(screenReceiver,screen);
-            screenRegistered = true;
-            IntentFilter packages = new IntentFilter();
-            packages.addAction(Intent.ACTION_PACKAGE_ADDED);
-            packages.addAction(Intent.ACTION_PACKAGE_REMOVED);
-            packages.addAction(Intent.ACTION_PACKAGE_CHANGED);
-            packages.addDataScheme("package");
-            registerLocal(packageReceiver,packages);
-            packageRegistered = true;
+            screenRegistered=true;
             ops = getSystemService(AppOpsManager.class);
             if (ops != null) {
                 ops.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,getPackageName(),opListener);
@@ -353,11 +325,11 @@ public final class SidebarService extends Service {
         closePanel();
         detach(handle);
         handle = null;
-        if (!addHandle()) stopSelf();
+        if (ManualData.interactive(this)&&!addHandle()) stopSelf();
     }
 
     private void showPanel() {
-        if (panel != null || !Settings.canDrawOverlays(this)) return;
+        if(panel!=null||!ManualData.interactive(this)||!Settings.canDrawOverlays(this)) return;
         colors = new Ui.Palette(windowContext);
         Panel frame = new Panel(windowContext);
         frame.setOrientation(LinearLayout.VERTICAL);
@@ -381,11 +353,12 @@ public final class SidebarService extends Service {
         title.setEllipsize(TextUtils.TruncateAt.END);
         bar.addView(title,new LinearLayout.LayoutParams(0,dp(48),1));
         title.setGravity(Gravity.CENTER_VERTICAL);
-        TextView close = Ui.action(windowContext,"Close",false,colors);
-        close.setOnClickListener(v -> closePanel());
+        TextView close=Ui.action(windowContext,"Refresh",false,colors);
+        refreshButton=close;
+        close.setContentDescription("Refresh EdgeSwitch data");
+        close.setOnClickListener(v->refreshData(true));
         Ui.pressMotion(close);
-        bar.addView(close,new LinearLayout.LayoutParams(dp(64),dp(48)));
-        Ui.place(windowContext,frame,bar,0);
+        bar.addView(close,new LinearLayout.LayoutParams(dp(86),dp(48)));
         LinearLayout searchBar = new LinearLayout(windowContext);
         searchBar.setGravity(Gravity.CENTER_VERTICAL);
         search = new EditText(windowContext);
@@ -397,7 +370,7 @@ public final class SidebarService extends Service {
         search.setContentDescription("Search apps & settings");
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-                | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+                | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
         search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         search.setPadding(dp(14),0,dp(10),0);
         search.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search,0,0,0);
@@ -446,11 +419,22 @@ public final class SidebarService extends Service {
                 Toast.makeText(this,"No matching apps or settings.",Toast.LENGTH_SHORT).show();
             return true;
         });
-        Ui.place(windowContext,frame,searchBar,7);
+        frame.header=new LinearLayout(windowContext);
+        frame.header.setOrientation(LinearLayout.VERTICAL);
+        frame.header.setGravity(Gravity.CENTER_VERTICAL);
+        frame.brandBadge=badge;
+        frame.brandTitle=title;
+        frame.titleBar=bar;
+        frame.searchBar=searchBar;
+        Ui.place(windowContext,frame.header,bar,0);
+        Ui.place(windowContext,frame.header,searchBar,7);
+        Ui.place(windowContext,frame,frame.header,0);
         itemMenu=new LinearLayout(windowContext);
         itemMenu.setOrientation(LinearLayout.VERTICAL);
-        itemMenu.setVisibility(View.GONE);
-        Ui.place(windowContext,frame,itemMenu,4);
+        frame.actions=new ActionsScroll(windowContext);
+        frame.actions.setVisibility(View.GONE);
+        frame.actions.addView(itemMenu,new android.widget.ScrollView.LayoutParams(-1,-2));
+        Ui.place(windowContext,frame,frame.actions,4);
 
         LinearLayout tabs = new LinearLayout(windowContext);
         pinnedTab = tab(tabs,"Pinned",0);
@@ -458,6 +442,7 @@ public final class SidebarService extends Service {
         allTab = tab(tabs,"All apps",2);
         disabledTab = tab(tabs,"Disabled",3);
         settingsTab = tab(tabs,"Settings",4);
+        frame.tabs=tabs;
         Ui.place(windowContext,frame,tabs,7);
         empty = Ui.label(windowContext,"Loading apps…",14,colors.sub);
         empty.setPadding(dp(8),dp(14),dp(8),dp(8));
@@ -477,6 +462,7 @@ public final class SidebarService extends Service {
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,0,1);
         lp.topMargin = dp(6);
+        frame.results=list;
         frame.addView(list,lp);
         // Outside the weighted result list: neither action scrolls away with the results.
         LinearLayout footer=new LinearLayout(windowContext);
@@ -493,19 +479,10 @@ public final class SidebarService extends Service {
         footer.addView(keyboard,keyboardLp);
         footer.addView(dismiss,dismissLp);
         frame.keyboardButton=keyboard;
+        frame.footer=footer;
         Ui.place(windowContext,frame,footer,6);
-        int width = windowContext.getResources().getDisplayMetrics().widthPixels;
-        int height = windowContext.getResources().getDisplayMetrics().heightPixels;
-        if (Build.VERSION.SDK_INT >= 30) {
-            android.view.WindowMetrics metrics = wm.getCurrentWindowMetrics();
-            android.graphics.Insets insets = metrics.getWindowInsets().getInsetsIgnoringVisibility(
-                    android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
-            width = metrics.getBounds().width() - insets.left - insets.right;
-            height = metrics.getBounds().height() - insets.top - insets.bottom;
-        }
         try {
-            wm.addView(frame,params(Math.max(1,Math.min(dp(348),width-dp(25))),
-                    Math.max(1,Math.min(dp(610),height-dp(28))),true));
+            wm.addView(frame,panelParams(frame));
         } catch (RuntimeException ex) {
             Log.w("EdgeSwitch","Overlay panel rejected",ex);
             closePanel();
@@ -516,14 +493,14 @@ public final class SidebarService extends Service {
         else frame.requestFocus();
         Ui.panelIn(frame,left());
         selected = AppOrder.safeTab(prefs.getInt("tab",2));
-        boolean developer = DeveloperState.enabled(this);
-        if (lastDeveloperState == null || lastDeveloperState != developer) {
-            catalog = null;
-            lastDeveloperState = developer;
-        }
-        if(catalog!=null) updateContactSearch();
+        tagSnapshot=tags.snapshot();
+        adoptSnapshot();
+        updateContactSearch();
         renderList();
-        if (catalog == null) loadApps();
+        if(catalog==null&&!initialRequested) {
+            initialRequested=true;
+            refreshData(false);
+        } else applySelectedIconPack();
     }
 
     private TextView footerAction(String text,int icon,boolean primary) {
@@ -539,46 +516,16 @@ public final class SidebarService extends Service {
         return button;
     }
 
-    private void cancelContactSearch() {
-        if (contactDebounce!=null) { main.removeCallbacks(contactDebounce); contactDebounce=null; }
-        if (contactSignal!=null) { contactSignal.cancel(); contactSignal=null; }
-        if (contactTask!=null) { contactTask.cancel(true); contactTask=null; }
-        contactMatches=java.util.Collections.emptyList();
-    }
-
+    /** Typing, switching tabs and updating Recents filter the manually loaded contacts in RAM. */
     private void updateContactSearch() {
-        cancelContactSearch();
-        if (panel==null||!ContactSearch.allowed(this)) return;
-        final boolean recent=searchKey.isEmpty()&&selected==1;
-        if (!recent&&searchKey.length()<2) return;
-        final List<String> recentKeys=recent?AppOrder.decode(prefs.getString("recent","")):java.util.Collections.emptyList();
-        if(recent&&AppOrder.contactActions(recentKeys).isEmpty()) return;
-        final String key=searchKey;
-        final Panel owner=panel;
-        final CancellationSignal cancel=new CancellationSignal();
-        final Map<String,String> labels=appLabels;
-        final Map<String,Integer> tagged=Tags.matchingContacts(key,tagSnapshot);
-        contactSignal=cancel;
-        contactDebounce=() -> {
-            contactDebounce=null;
-            if (contactWorker==null) contactWorker=Executors.newSingleThreadExecutor(r -> new Thread(r,"EdgeSwitch contacts"));
-            contactTask=contactWorker.submit(() -> {
-                List<ContactSearch.Result> rows;
-                try { rows=recent?ContactSearch.recent(this,labels,recentKeys,cancel)
-                        :ContactSearch.find(this,key,labels,tagged,cancel); }
-                catch (OperationCanceledException | SecurityException ignored) { return; }
-                catch (RuntimeException unavailable) { rows=java.util.Collections.emptyList(); }
-                final List<ContactSearch.Result> latest=rows;
-                main.post(() -> {
-                    if (destroyed||panel!=owner||contactSignal!=cancel||!key.equals(searchKey)
-                            ||(recent&&selected!=1)||!ContactSearch.allowed(this)) return;
-                    contactTask=null;
-                    contactMatches=latest;
-                    renderList();
-                });
-            });
-        };
-        main.postDelayed(contactDebounce,recent?0:220);
+        contactMatches=java.util.Collections.emptyList();
+        if(panel==null||!ContactSearch.allowed(this)) return;
+        ContactSearch.Index contacts=ManualData.current.contacts;
+        if(contacts==ContactSearch.Index.EMPTY) return;
+        if(searchKey.isEmpty()&&selected==1)
+            contactMatches=contacts.recent(AppOrder.decode(prefs.getString("recent","")));
+        else if(searchKey.length()>=2)
+            contactMatches=contacts.find(searchKey,Tags.matchingContacts(searchKey,tagSnapshot));
     }
 
     private TextView tab(LinearLayout tabs,String label,int id) {
@@ -591,12 +538,12 @@ public final class SidebarService extends Service {
             if (selected == id && searchKey.isEmpty()) return;
             selected = id;
             dismissItemMenu();
+            boolean clearing=!searchKey.isEmpty();
             if (search != null && search.length() != 0) search.setText("");
             hideKeyboard();
             if (panel != null) panel.requestFocus();
             prefs.edit().putInt("tab",id).apply();
-            updateContactSearch();
-            renderList();
+            if(!clearing) {updateContactSearch();renderList();}
             Ui.selectPulse(v);
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1);
@@ -605,27 +552,78 @@ public final class SidebarService extends Service {
         return button;
     }
 
-    private void loadApps() {
-        if (query != null) query.cancel(true);
-        int ticket = ++generation;
-        String iconChoice = IconPacks.selected(this);
-        boolean readIconPack = !iconChoice.equals(loadedIconPack);
-        query = worker.submit(() -> {
-            Catalog snapshot=buildCatalog(this);
-            IconPacks.Pack nextIcons = readIconPack ? IconPacks.load(this,iconChoice) : null;
-            getMainExecutorCompat(() -> {
-                if (destroyed || ticket != generation || panel == null) return;
-                query = null;
-                if (readIconPack) {
-                    iconPack=nextIcons;
-                    loadedIconPack=iconChoice;
-                }
-                catalog = snapshot.items;
-                appLabels = snapshot.labels;
-                updateContactSearch();
+    private ExecutorService foregroundWorker() {
+        if(worker==null) worker=Executors.newSingleThreadExecutor(r->new Thread(r,"EdgeSwitch foreground refresh"));
+        return worker;
+    }
+
+    private void adoptSnapshot() {
+        ManualData.Snapshot snapshot=ManualData.current;
+        catalog=snapshot.catalog==null?null:snapshot.catalog.items;
+        iconPack=IconPacks.selected(this).equals(snapshot.iconKey)?snapshot.icons:null;
+    }
+
+    private void applySelectedIconPack() {
+        final String choice=IconPacks.selected(this);
+        if(choice.equals(ManualData.current.iconKey)) return;
+        if(iconTask!=null) iconTask.cancel(true);
+        final Panel owner=panel;
+        if(owner==null||!ManualData.interactive(this)) return;
+        iconTask=foregroundWorker().submit(()->{
+            IconPacks.Pack selectedPack=IconPacks.load(this,choice);
+            main.post(()->{
+                if(destroyed||panel!=owner||!ManualData.interactive(this)||!choice.equals(IconPacks.selected(this))) return;
+                ManualData.Snapshot previous=ManualData.current;
+                ManualData.current=new ManualData.Snapshot(previous.catalog,previous.contacts,choice,selectedPack);
+                iconTask=null;
+                adoptSnapshot();
                 renderList();
             });
         });
+    }
+
+    private void refreshData(boolean full) {
+        final Panel owner=panel;
+        if(owner==null||!ManualData.interactive(this)) return;
+        if(query!=null) {
+            if(!full||refreshButton==null||!refreshButton.isEnabled()) return;
+            cancelRefresh();
+        }
+        if(iconTask!=null) {iconTask.cancel(true);iconTask=null;}
+        final int ticket=++generation;
+        final int revision=ManualData.reserve();
+        final CancellationSignal cancel=new CancellationSignal();
+        refreshSignal=cancel;
+        if(full&&refreshButton!=null) {refreshButton.setText("Updating");refreshButton.setEnabled(false);}
+        query=foregroundWorker().submit(()->{
+            ManualData.Snapshot snapshot=null;
+            try {snapshot=ManualData.collect(getApplicationContext(),full,cancel);}
+            catch(OperationCanceledException ignored) {return;}
+            catch(RuntimeException ex) {Log.w("EdgeSwitch","Requested data refresh could not finish",ex);}
+            final ManualData.Snapshot result=snapshot;
+            main.post(()->{
+                if(destroyed||panel!=owner||ticket!=generation||cancel.isCanceled()||!ManualData.interactive(this)) return;
+                query=null;
+                refreshSignal=null;
+                if(refreshButton!=null) {refreshButton.setText("Refresh");refreshButton.setEnabled(true);}
+                if(result==null) {Toast.makeText(this,"Could not refresh. Tap Refresh to try again.",Toast.LENGTH_SHORT).show();renderList();return;}
+                ManualData.commit(this,revision,result);
+                if(full) tagSnapshot=tags.snapshot();
+                adoptSnapshot();
+                updateContactSearch();
+                renderList();
+                if(full) Toast.makeText(this,result.contactIssue?
+                        "Data refreshed, but Android could not load contacts.":"EdgeSwitch data refreshed",Toast.LENGTH_SHORT).show();
+            });
+        });
+        renderList();
+    }
+
+    private void cancelRefresh() {
+        ++generation;
+        if(refreshSignal!=null) {refreshSignal.cancel();refreshSignal=null;}
+        if(query!=null) {query.cancel(true);query=null;}
+        if(iconTask!=null) {iconTask.cancel(true);iconTask=null;}
     }
 
     static final class Catalog {
@@ -634,7 +632,9 @@ public final class SidebarService extends Service {
         Catalog(List<Entry> items,Map<String,String> labels){this.items=items;this.labels=labels;}
     }
 
-    static Catalog buildCatalog(Context context) {
+    static Catalog buildCatalog(Context context) { return buildCatalog(context,true); }
+
+    static Catalog buildCatalog(Context context,boolean includeShortcuts) {
     List<Entry> apps = new ArrayList<>();
     Map<String,String> labels = new java.util.LinkedHashMap<>();
     Map<ActivityInfo,String> shortcutSources = new java.util.LinkedHashMap<>();
@@ -695,7 +695,9 @@ public final class SidebarService extends Service {
                 details.add(new Entry(app.label,app.name.getPackageName(),appPage));
         apps.addAll(details);
         Map<String,Boolean> frozenShortcuts=new HashMap<>();
-        for(SearchAction action:ShortcutSearch.collect(context,shortcutSources)) {
+        List<SearchAction> actions=includeShortcuts?ShortcutSearch.collect(context,shortcutSources):
+                SavedShortcuts.actions(context,labels);
+        for(SearchAction action:actions) {
             boolean frozen=action.savedPin&&frozenShortcuts.computeIfAbsent(action.packageName,pkg->SearchAction.frozen(context,pkg));
             apps.add(new Entry(action,frozen));
         }
@@ -763,13 +765,14 @@ public final class SidebarService extends Service {
             }
         }
         empty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
-        empty.setText(catalog == null ? "Loading apps…" : !searchKey.isEmpty() ? "No matching apps, shortcuts, or contacts." : selected == 0 ? "Open All apps and hold an app to pin it."
+        empty.setText(catalog==null ? (query!=null?"Loading apps…":"Tap Refresh to load data.") : !searchKey.isEmpty() ? "No matches. Tap Refresh if data has changed." : selected == 0 ? "Open All apps and hold an app to pin it."
                 : selected == 1 ? "Apps, settings, shortcuts and contacts you open here appear in Recent." : selected == 3 ? "No disabled apps with a launcher screen." : selected == 4 ? "No supported Android Settings shortcuts found." : "No launchable apps found.");
         list.setAdapter(new Rows(visible,pins));
     }
 
     private void dismissItemMenu(){
-        if(itemMenu!=null){itemMenu.removeAllViews();itemMenu.setVisibility(View.GONE);}
+        if(itemMenu!=null) itemMenu.removeAllViews();
+        if(panel!=null&&panel.actions!=null) panel.actions.setVisibility(View.GONE);
     }
 
     private void showItemMenu(Entry app){
@@ -777,7 +780,10 @@ public final class SidebarService extends Service {
         hideKeyboard();
         if(panel!=null)panel.requestFocus();
         dismissItemMenu();
-        itemMenu.setVisibility(View.VISIBLE);
+        if(panel!=null&&panel.actions!=null) {
+            panel.actions.scrollTo(0,0);
+            panel.actions.setVisibility(View.VISIBLE);
+        }
         TextView title=Ui.label(windowContext,app.label,15,colors.text);
         Ui.emphasize(title);
         Ui.place(windowContext,itemMenu,title,3);
@@ -823,7 +829,8 @@ public final class SidebarService extends Service {
         try {
             if (app.action != null) {
                 if (app.action.contact && !ContactSearch.allowed(this)) {
-                    cancelContactSearch();
+                    ManualData.clearContacts();
+                    contactMatches=java.util.Collections.emptyList();
                     renderList();
                     return;
                 }
@@ -844,7 +851,7 @@ public final class SidebarService extends Service {
                 if (!app.action.open(this)) {
                     Toast.makeText(this,app.action.savedPin?"Saved shortcut unavailable. Reconnect or recreate it in its original app.":"This shortcut is no longer available.",Toast.LENGTH_LONG).show();
                     if (app.action.contact) { updateContactSearch(); renderList(); }
-                    else { catalog=null; loadApps(); }
+                    else renderList();
                     return;
                 }
                 AppLaunch.remember(this,app.key);
@@ -855,8 +862,7 @@ public final class SidebarService extends Service {
                 Intent shortcut = app.page != null ? SystemPages.resolve(this,app.page) : SystemPages.appSettings(this,app.infoPackage,app.appPage);
                 if (shortcut == null) {
                     Toast.makeText(this,"This Android screen is not available on this device.",Toast.LENGTH_SHORT).show();
-                    catalog = null;
-                    loadApps();
+                    renderList();
                     return;
                 }
                 if(mode!=FloatActivity.NORMAL) {
@@ -898,8 +904,7 @@ public final class SidebarService extends Service {
             }
             Log.w("EdgeSwitch","Could not open a chosen launcher activity",ex);
             Toast.makeText(this,"Could not open " + app.label,Toast.LENGTH_SHORT).show();
-            catalog = null;
-            loadApps();
+            renderList();
         }
     }
 
@@ -922,9 +927,10 @@ public final class SidebarService extends Service {
 
     private void closePanel() {
         hideKeyboard();
-        cancelContactSearch();
-        if (query != null) { query.cancel(true); query = null; }
-        ++generation;
+        cancelRefresh();
+        if(worker!=null) {worker.shutdownNow();worker=null;}
+        contactMatches=java.util.Collections.emptyList();
+        refreshButton=null;
         Panel old = panel;
         panel = null;
         detach(old);
@@ -943,35 +949,74 @@ public final class SidebarService extends Service {
         catch (IllegalArgumentException ignored) { /* Window already removed by Android. */ }
     }
 
+    private WindowManager.LayoutParams panelParams(Panel frame) {
+        Point size=safeSize();
+        boolean wide=SidebarGeometry.widePanel(size.x,size.y,dp(510));
+        frame.reflow(wide);
+        return params(SidebarGeometry.width(size.x,dp(wide?20:25),dp(348),dp(570),wide),
+                SidebarGeometry.height(size.y,dp(wide?16:28),dp(610)),true);
+    }
+
     @Override public void onConfigurationChanged(Configuration change) {
         super.onConfigurationChanged(change);
-        catalog = null;
-        if (running) replaceHandle();
+        // Wait for the window context's configuration, not a second catalog/index load.
+        main.removeCallbacks(resizeOverlays);
+        main.post(resizeOverlays);
     }
+
+    private final Runnable resizeOverlays=()->{
+        if(!running||destroyed||!ManualData.interactive(this)) return;
+        if(handle!=null&&handle.isAttachedToWindow()) {
+            WindowManager.LayoutParams current=(WindowManager.LayoutParams)handle.getLayoutParams();
+            WindowManager.LayoutParams fresh=params(dp(32),dp(72),false);
+            current.copyFrom(fresh); // HandleDrag keeps a reference to this object.
+            try {wm.updateViewLayout(handle,current);}
+            catch(IllegalArgumentException ignored) { /* Overlay removed while rotation was applied. */ }
+        }
+        if(panel!=null&&panel.isAttachedToWindow()) {
+            try {wm.updateViewLayout(panel,panelParams(panel));}
+            catch(IllegalArgumentException ignored) { /* Overlay removed while rotation was applied. */ }
+        }
+    };
+
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (panel == null) catalog = null;
+        if (panel==null&&level>=TRIM_MEMORY_RUNNING_LOW&&level!=TRIM_MEMORY_UI_HIDDEN) {
+            catalog=null;
+            iconPack=null;
+            ManualData.clearContacts();
+        }
     }
     @Override public void onDestroy() {
         destroyed = true;
+        main.removeCallbacks(resizeOverlays);
         running = false;
         closePanel();
         detach(handle);
         handle = null;
         if (watching) ops.stopWatchingMode(opListener);
         if (screenRegistered) unregisterReceiver(screenReceiver);
-        if (packageRegistered) unregisterReceiver(packageReceiver);
         prefs.unregisterOnSharedPreferenceChangeListener(prefListener);
-        tags.unlisten(tagChanges);
-        worker.shutdownNow();
-        if(contactWorker!=null) contactWorker.shutdownNow();
         stopForeground(STOP_FOREGROUND_REMOVE);
         announce();
         super.onDestroy();
     }
     @Override public IBinder onBind(Intent intent) { return null; }
 
+    private final class ActionsScroll extends android.widget.ScrollView {
+        int limit;
+        ActionsScroll(Context context) { super(context); }
+        @Override protected void onMeasure(int w,int h) {
+            if(limit>0) h=MeasureSpec.makeMeasureSpec(limit,MeasureSpec.AT_MOST);
+            super.onMeasure(w,h);
+        }
+    }
+
     private final class Panel extends LinearLayout {
+        private LinearLayout header,titleBar,searchBar,tabs,footer;
+        private View brandBadge,brandTitle,results;
+        private ActionsScroll actions;
+        private boolean wide;
         private EditText pendingEditor;
         private TextView keyboardButton;
         private final ViewTreeObserver.OnGlobalLayoutListener legacyLayout=() -> {
@@ -995,6 +1040,34 @@ public final class SidebarService extends Service {
         };
 
         Panel(Context context) { super(context); }
+
+        void reflow(boolean landscape) {
+            wide=landscape;
+            setPadding(dp(12),dp(wide?4:10),dp(12),dp(wide?4:12));
+            header.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+            brandBadge.setVisibility(wide?View.GONE:View.VISIBLE);
+            brandTitle.setVisibility(wide?View.GONE:View.VISIBLE);
+            LinearLayout.LayoutParams barLp=new LinearLayout.LayoutParams(wide?-2:-1,-2);
+            if(wide) barLp.rightMargin=dp(6);
+            titleBar.setLayoutParams(barLp);
+            LinearLayout.LayoutParams searchLp=new LinearLayout.LayoutParams(wide?0:-1,-2,wide?1:0);
+            searchLp.topMargin=dp(wide?0:7);
+            searchBar.setLayoutParams(searchLp);
+            gap(tabs,wide?3:7);
+            gap(results,wide?2:6);
+            gap(footer,wide?3:6);
+        }
+
+        private void gap(View child,int pixels) {
+            LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)child.getLayoutParams();
+            p.topMargin=dp(pixels);
+            child.setLayoutParams(p);
+        }
+
+        @Override protected void onMeasure(int w,int h) {
+            if(actions!=null) actions.limit=SidebarGeometry.menuLimit(MeasureSpec.getSize(h),dp(wide?130:260));
+            super.onMeasure(w,h);
+        }
 
         void openKeyboardOnce(EditText editor) {
             if (!editor.requestFocus()) return;

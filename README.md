@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.17
+# EdgeSwitch 0.1.18
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.18
+
+- The top **Refresh** button updates Android settings routes, apps, shortcuts, tags, and optional contacts. The first sidebar open only loads the basic list; contact indexing always starts from a manual refresh. Close stays in the footer.
+- Recents still update when an item opens. Searching filters the in-memory snapshot; EdgeSwitch does not schedule periodic indexing or rescan on package broadcasts. Screen off closes the sidebar and cancels refresh work. The enabled sidebar still has its idle Android service so it can restore its handle when the screen wakes.
+- The sidebar and settings adapt to landscape. Contact snapshots stay in memory, not in the backup, and need a refresh after Android stops the app process.
 
 ## New in 0.1.17
 

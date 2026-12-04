@@ -26,7 +26,8 @@ public final class TemporaryFloatingVisibility {
     public static void restoreOnHome(){
         boolean selective=miniaturesHidden||!hiddenKeys.isEmpty();
         miniaturesHidden=false;hiddenKeys.clear();
-        if(hidden)setHidden(false);else if(selective)refreshVisibility();
+        if(hidden)setHidden(false);
+        else if(selective){refreshVisibility();FreeformOverlayService.previewVisibilityRestored();}
     }
     static void hideMiniatures(){if(!miniaturesHidden){miniaturesHidden=true;refreshVisibility();}}
     static void hideOne(String key){if(key!=null&&hiddenKeys.add(key))refreshVisibility();}
@@ -36,6 +37,10 @@ public final class TemporaryFloatingVisibility {
         if(w.miniature==miniature&&java.util.Objects.equals(w.key,key))return;
         boolean before=invisible(w);w.miniature=miniature;w.key=key;
         if(before!=invisible(w))try{apply(view,w);}catch(RuntimeException ignored){}
+    }
+    static boolean isShown(View view){
+        Window window=windows.get(view);
+        return window!=null && view.getParent()!=null && view.getVisibility()==View.VISIBLE && !invisible(window);
     }
     private static boolean invisible(Window w){return hidden||(w.miniature&&(miniaturesHidden||hiddenKeys.contains(w.key)));}
     static void hide(){setHidden(true);}

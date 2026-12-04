@@ -9,8 +9,8 @@ compile() {
  else java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$ANDROID_JAR" -d "$out" "$@"; fi
 }
 src=src/main/java/za/co/edgeswitch/sidebar
-compile "$src"/{AppOrder,EnableCommand,SearchRank,SettingsSearch,ExpressiveMotion,HandlePosition,SearchSubmit,ContactSearchPolicy,TagRules,SidebarImePolicy,ReleasePolicy}.java tests/{AppOrderTest,EnableCommandTest,SearchRankTest,SettingsSearchTest,ExpressiveMotionTest,HandlePositionTest,SearchSubmitTest,ExtendedSearchTest,SidebarImeTest,ReleasePolicyTest}.java
-for t in AppOrder EnableCommand SearchRank SettingsSearch ExpressiveMotion HandlePosition SearchSubmit ExtendedSearch SidebarIme ReleasePolicy; do java -cp "$out" "za.co.edgeswitch.sidebar.${t}Test"; done
+compile "$src"/{AppOrder,EnableCommand,SearchRank,SettingsSearch,ExpressiveMotion,HandlePosition,SearchSubmit,ContactSearchPolicy,TagRules,SidebarImePolicy,ReleasePolicy,SidebarGeometry}.java tests/{AppOrderTest,EnableCommandTest,SearchRankTest,SettingsSearchTest,ExpressiveMotionTest,HandlePositionTest,SearchSubmitTest,ExtendedSearchTest,SidebarImeTest,ReleasePolicyTest}.java tests/landscape/SidebarGeometryTest.java
+for t in AppOrder EnableCommand SearchRank SettingsSearch ExpressiveMotion HandlePosition SearchSubmit ExtendedSearch SidebarIme ReleasePolicy SidebarGeometry; do java -cp "$out" "za.co.edgeswitch.sidebar.${t}Test"; done
 compile $(find tests/router-host -name '*.java') "$src/SearchRank.java" "$src/SettingsSearch.java" "$src/SystemPages.java" tests/SettingsResolverTest.java tests/CatalogActions.java
 java -cp "$out" za.co.edgeswitch.sidebar.SettingsResolverTest
 java -cp "$out" za.co.edgeswitch.sidebar.CatalogActions verify
@@ -29,3 +29,9 @@ java -cp "$out" za.co.edgeswitch.sidebar.LaunchFlagsTest
 native=src/main/java/fr/neamar/kiss/freeform
 compile "$native/FreeformTaskPolicy.java" "$native/ActionTaskPolicy.java" tests/ActionTaskPolicyTest.java
 java -cp "$out" fr.neamar.kiss.freeform.ActionTaskPolicyTest
+
+bash tests/contact-index/host.sh
+if [[ -f tests/FreeformRefreshPolicyTest.java ]]; then
+    compile "$native/FreeformRefreshPolicy.java" tests/FreeformRefreshPolicyTest.java
+    java -cp "$out" fr.neamar.kiss.freeform.FreeformRefreshPolicyTest
+fi

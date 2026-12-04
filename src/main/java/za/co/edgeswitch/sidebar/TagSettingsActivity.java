@@ -38,11 +38,10 @@ public final class TagSettingsActivity extends Activity {
     private SidebarService.Catalog catalog;
     private Ui.Palette palette;
     private EditText filter;
-    private TextView empty;
+    private TextView empty, refresh;
     private ListView list;
     private CancellationSignal cancel;
     private boolean destroyed,sharing;
-    private final Runnable contactLookup=this::findContacts;
     private List<ContactSearch.Result> contacts=Collections.emptyList();
 
     @Override public void onCreate(Bundle state) {
@@ -68,6 +67,9 @@ public final class TagSettingsActivity extends Activity {
         title.setAccessibilityHeading(true);
         Ui.place(this,layout,title,12);
         Ui.place(this,layout,Ui.label(this,"Hold an item here to manage its tags and app options.",14,palette.sub),4);
+        refresh=Ui.action(this,"Refresh data",true,palette);
+        refresh.setOnClickListener(v->refreshData());
+        Ui.place(this,layout,refresh,7);
         filter=new EditText(this);
         filter.setSingleLine(true);
         filter.setHint("Find an item to tag");
@@ -75,7 +77,7 @@ public final class TagSettingsActivity extends Activity {
         filter.setHintTextColor(palette.sub);
         filter.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         Ui.place(this,layout,filter,6);
-        empty=Ui.label(this,"Loading searchable items…",14,palette.sub);
+        empty=Ui.label(this,"Tap Refresh data to load searchable items.",14,palette.sub);
         Ui.place(this,layout,empty,8);
         list=new ListView(this);
         list.setAdapter(new Rows());
@@ -90,36 +92,51 @@ public final class TagSettingsActivity extends Activity {
             @Override public void onTextChanged(CharSequence s,int start,int before,int count){ queueFilter(); }
             @Override public void afterTextChanged(Editable e){}
         });
-        worker.execute(()->{
-            SidebarService.Catalog loaded=SidebarService.buildCatalog(getApplicationContext());
-            ui.post(()->{if(!destroyed){catalog=loaded;queueFilter();}});
-        });
+        queueFilter();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        queueFilter();
+    }
+
+    @Override protected void onStop() {
+        if(cancel!=null) {cancel.cancel();cancel=null;}
+        if(refresh!=null) {refresh.setEnabled(true);refresh.setText("Refresh data");}
+        super.onStop();
     }
 
     private String query(){return SearchRank.key(filter.getText().toString());}
     private void queueFilter() {
-        ui.removeCallbacks(contactLookup);
-        if(cancel!=null) {cancel.cancel();cancel=null;}
-        contacts=Collections.emptyList();
+        ManualData.Snapshot snapshot=ManualData.current;
+        catalog=snapshot.catalog;
+        String key=query();
+        contacts=key.length()>=2&&ContactSearch.allowed(this)?
+                snapshot.contacts.find(key,Tags.matchingContacts(key,tags.snapshot())):Collections.emptyList();
         render();
-        if(catalog!=null&&query().length()>=2&&ContactSearch.allowed(this))
-            ui.postDelayed(contactLookup,220);
     }
 
-    private void findContacts() {
-        final String key=query();
-        final SidebarService.Catalog state=catalog;
+    private void refreshData() {
+        if(cancel!=null||!ManualData.interactive(this)) return;
         final CancellationSignal signal=new CancellationSignal();
         cancel=signal;
+        final int revision=ManualData.reserve();
+        refresh.setEnabled(false);
+        refresh.setText("Refreshing…");
         worker.execute(()->{
-            List<ContactSearch.Result> found;
-            try {found=ContactSearch.find(getApplicationContext(),key,state.labels,
-                    Tags.matchingContacts(key,tags.snapshot()),signal);}
-            catch(RuntimeException e){return;}
+            ManualData.Snapshot loaded=null;
+            try {loaded=ManualData.collect(getApplicationContext(),true,signal);}
+            catch(android.os.OperationCanceledException ignored) {return;}
+            catch(RuntimeException ex) {android.util.Log.i("EdgeSwitch","Tag refresh did not finish");}
+            final ManualData.Snapshot result=loaded;
             ui.post(()->{
-                if(destroyed||cancel!=signal||!key.equals(query())||!ContactSearch.allowed(this)) return;
-                contacts=found;
-                render();
+                if(destroyed||cancel!=signal||signal.isCanceled()||!ManualData.interactive(this)) return;
+                cancel=null;
+                refresh.setEnabled(true);
+                refresh.setText("Refresh data");
+                if(result==null) Toast.makeText(this,"Could not refresh. Please try again.",Toast.LENGTH_SHORT).show();
+                else ManualData.commit(this,revision,result);
+                queueFilter();
             });
         });
     }
@@ -142,7 +159,7 @@ public final class TagSettingsActivity extends Activity {
             for(List<SidebarService.Entry> bucket:buckets) shown.addAll(bucket);
         }
         empty.setVisibility(shown.isEmpty()?View.VISIBLE:View.GONE);
-        empty.setText(catalog==null?"Loading searchable items…":"No matching items.");
+        empty.setText(catalog==null?(cancel==null?"Tap Refresh data to load searchable items.":"Refreshing…"):"No matching items.");
         ((Rows)list.getAdapter()).notifyDataSetChanged();
     }
 

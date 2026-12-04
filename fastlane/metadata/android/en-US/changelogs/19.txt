@@ -1,0 +1,3 @@
+Use Refresh in the sidebar header to update searchable apps, shortcuts, tags, and optional contacts. Recents update as you use them.
+No automatic sidebar indexing while idle or with the screen off.
+Landscape sidebar and settings adapt to the shorter screen.

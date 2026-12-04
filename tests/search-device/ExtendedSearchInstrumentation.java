@@ -30,19 +30,19 @@ public final class ExtendedSearchInstrumentation extends Instrumentation {
             require(feature!=null,"published shortcut not discovered");
             require(feature.open(c),"published shortcut not launched");
             Ui.prefs(c).edit().putBoolean(ContactSearch.OPT_IN,false).commit();
-            require(ContactSearch.find(c,"edgeprobe",catalog.labels,Collections.emptyMap(),
-                    new CancellationSignal()).isEmpty(),"opt-out performed contact lookup");
+            require(ContactSearch.index(c,catalog.labels,new CancellationSignal())
+                    .find("edgeprobe",Collections.emptyMap()).isEmpty(),"opt-out performed contact lookup");
             require(ContactSearch.permitted(c),"emulator test must grant READ_CONTACTS");
             Ui.prefs(c).edit().putBoolean(ContactSearch.OPT_IN,true).commit();
-            List<ContactSearch.Result> rows=ContactSearch.find(c,"edge chat fixture edgeprobe",catalog.labels,
-                    Collections.emptyMap(),new CancellationSignal());
+            ContactSearch.Index contactIndex=ContactSearch.index(c,catalog.labels,new CancellationSignal());
+            List<ContactSearch.Result> rows=contactIndex.find("edge chat fixture edgeprobe",Collections.emptyMap());
             require(rows.size()==1,"expected one app-exposed chat result, got "+rows.size());
             SearchAction contact=rows.get(0).action;
             require(FIXTURE.equals(contact.packageName)&&contact.open(c),"chat contact did not launch its owning app");
             taggedContact=contact.key;
             tags.add(taggedContact,Collections.singletonList("device-only-test-tag"));
-            List<ContactSearch.Result> tagged=ContactSearch.find(c,"tag device only test tag",catalog.labels,
-                    Tags.matchingContacts("tag device only test tag",tags.snapshot()),new CancellationSignal());
+            List<ContactSearch.Result> tagged=contactIndex.find("tag device only test tag",
+                    Tags.matchingContacts("tag device only test tag",tags.snapshot()));
             require(tagged.size()==1&&taggedContact.equals(tagged.get(0).action.key),"tag did not resolve the exact contact action");
             // Inspect the chosen-share payload without sending it anywhere.
             Intent chooser=ApkShareProvider.prepare(c,FIXTURE);
