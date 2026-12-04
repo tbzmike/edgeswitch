@@ -837,7 +837,7 @@ public final class SidebarService extends Service {
                 if(!app.action.contact&&SearchAction.frozen(this,app.action.packageName)) {
                     SavedShortcuts.remember(this,java.util.Collections.singletonMap(app.key,app.action));
                     if(SavedShortcuts.find(this,app.key)==null) {
-                        Toast.makeText(this,"This app is frozen. Pin this shortcut to keep it for later.",Toast.LENGTH_LONG).show();
+                        Toast.makeText(this,"This app is frozen and the shortcut could not be saved.",Toast.LENGTH_LONG).show();
                         return;
                     }
                     startActivity(EnableActivity.forShortcut(this,app.key,mode));

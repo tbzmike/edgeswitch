@@ -21,7 +21,7 @@ import java.util.Map;
 /** Local display records; Android retains and launches the real intents for pins owned by EdgeSwitch. */
 final class SavedShortcuts {
     static final String PREF="user_captured_shortcuts";
-    private static final int CAPTURE_LIMIT=100, INDEX_LIMIT=1000;
+    static final int CAPTURE_LIMIT=100, INDEX_LIMIT=4096;
     static final class Item {
         final String pkg,id,label,key;
         final boolean captured;
@@ -128,21 +128,27 @@ final class SavedShortcuts {
         Set<String> keys=protectedKeys(c);
         List<Item> rows=list(c);
         Map<String,Item> saved=new LinkedHashMap<>();
-        int count=0;
-        for(Item item:rows) {
-            if(item.captured||keys.contains(item.key)) {
-                saved.put(item.key,item);
-                if(!item.captured) count++;
-            }
-        }
+        // Keep prior records when Android hides a frozen app or this process loses Home access.
+        // Captures, pins and tags take priority if an unusually large catalog reaches its limit.
+        for(Item item:rows) if(item.captured||keys.contains(item.key)) saved.put(item.key,item);
+        int count=(int)saved.values().stream().filter(item->!item.captured).count();
         for(SearchAction action:visible.values()) {
-            if(!keys.contains(action.key)||!action.key.startsWith("shortcut:")||action.shortcutId()==null) continue;
+            if(!action.key.startsWith("shortcut:")||action.shortcutId()==null) continue;
             Item item=checked(action.packageName,action.shortcutId(),action.label,false);
             if(item==null) continue;
             if(saved.containsKey(item.key)) saved.put(item.key,item);
             else if(count<INDEX_LIMIT) {saved.put(item.key,item);count++;}
         }
-        String data=json(new ArrayList<>(saved.values()));
+        for(Item item:rows) if(!item.captured&&!saved.containsKey(item.key)&&count<INDEX_LIMIT) {
+            saved.put(item.key,item);count++;
+        }
+        List<Item> ordered=new ArrayList<>();
+        for(Item item:rows) {
+            Item kept=saved.remove(item.key);
+            if(kept!=null) ordered.add(kept);
+        }
+        ordered.addAll(saved.values());
+        String data=json(ordered);
         SharedPreferences prefs=Ui.prefs(c);
         if(!data.equals(prefs.getString(PREF,"[]"))) prefs.edit().putString(PREF,data).apply();
     }
@@ -153,22 +159,35 @@ final class SavedShortcuts {
         return null;
     }
 
+    static String owner(Context c,String pkg,Map<String,String> owners) {
+        String cached=owners.get(pkg);
+        if(cached!=null) return cached;
+        try {
+            PackageManager pm=c.getPackageManager();
+            return pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE).loadLabel(pm).toString();
+        } catch(PackageManager.NameNotFoundException|RuntimeException ignored) { return pkg; }
+    }
+
     static SearchAction action(Context c,Item item,Map<String,String> owners) {
-        String owner=owners.get(item.pkg);
-        if(owner==null) {
-            try {
-                PackageManager pm=c.getPackageManager();
-                owner=pm.getApplicationInfo(item.pkg,AppLaunch.MATCH_INACTIVE).loadLabel(pm).toString();
-            } catch(PackageManager.NameNotFoundException|RuntimeException ignored) { owner=item.pkg; }
-        }
-        return SearchAction.saved(item.key,item.label,owner,item.pkg,item.id,Process.myUserHandle());
+        return SearchAction.saved(item.key,item.label,owner(c,item.pkg,owners),item.pkg,item.id,Process.myUserHandle());
     }
 
     static List<SearchAction> actions(Context c,Map<String,String> owners) {
         List<SearchAction> result=new ArrayList<>();
-        Set<String> keys=protectedKeys(c);
-        for(Item item:list(c)) if(item.captured||keys.contains(item.key)) result.add(action(c,item,owners));
+        Map<String,String> labels=new LinkedHashMap<>(owners);
+        for(Item item:list(c)) {
+            if(Thread.currentThread().isInterrupted()) break;
+            labels.putIfAbsent(item.pkg,owner(c,item.pkg,labels));
+            result.add(action(c,item,labels));
+        }
         return result;
+    }
+
+    /** Explicit user action while EdgeSwitch is temporarily the Home app. */
+    static int bindCatalog(Context c) {
+        Set<String> keys=new HashSet<>();
+        for(Item item:list(c)) keys.add(item.key);
+        return bind(c,keys);
     }
 
     /** Called only for user-selected pins while EdgeSwitch holds Android's Home role. */
@@ -192,6 +211,7 @@ final class SavedShortcuts {
         }
         int ready=0;
         for(Map.Entry<String,Set<String>> entry:requested.entrySet()) {
+            if(Thread.currentThread().isInterrupted()) break;
             try {
                 LauncherApps.ShortcutQuery q=new LauncherApps.ShortcutQuery().setPackage(entry.getKey())
                         .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED|
@@ -205,7 +225,7 @@ final class SavedShortcuts {
                     if(wanted) matched++;
                     if(info.isPinned()||wanted) keep.add(info.getId());
                 }
-                if(matched>0) {
+                if(matched>0 && !Thread.currentThread().isInterrupted()) {
                     api.pinShortcuts(entry.getKey(),new ArrayList<>(keep),Process.myUserHandle());
                     ready+=matched;
                 }

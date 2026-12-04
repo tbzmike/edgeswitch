@@ -130,7 +130,7 @@ final class BackupData {
                 if(pkg==null||pkg.length()>255||!PACKAGE.matcher(pkg).matches()
                         ||id==null||id.isEmpty()||id.length()>1024||!safeSingleLine(id)
                         ||label==null||label.trim().isEmpty()||label.length()>160||!safeSingleLine(label)) return false;
-                if(type==null ? ++captured>100 : ++indexed>1000) return false;
+                if(type==null ? ++captured>SavedShortcuts.CAPTURE_LIMIT : ++indexed>SavedShortcuts.INDEX_LIMIT) return false;
                 if(!identities.add((type==null?"c:":"s:")+pkg+":"+id)) return false;
             }
             r.endArray();

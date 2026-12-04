@@ -34,10 +34,11 @@ public final class ShortcutCaptureActivity extends Activity {
     private static final String REPAIR="repair_shortcut_key";
     private String repairMessage;
     private boolean reconnecting;
+    private Thread catalogWorker;
 
-    static Intent repairIntent(Context c,String key) {
-        return new Intent(c,ShortcutCaptureActivity.class).putExtra(REPAIR,key)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    static Intent repairIntent(Activity activity,String key) {
+        // Open above the current activity, not as the root intent of a task Android may reuse.
+        return new Intent(activity,ShortcutCaptureActivity.class).putExtra(REPAIR,key);
     }
 
     private SavedShortcuts.Item repairTarget() {
@@ -109,6 +110,27 @@ public final class ShortcutCaptureActivity extends Activity {
             if(getPackageManager().getLaunchIntentForPackage(SOLID)!=null)
                 button("Open Solid Explorer",()->openApp(SOLID));
             button("Open an app to create a shortcut",this::chooseApp);
+            button("Index and save launcher shortcuts",()->{
+                buttonBusy();
+                int revision=ManualData.reserve();
+                catalogWorker=new Thread(()->{
+                    Thread task=Thread.currentThread();
+                    SidebarService.Catalog catalog=SidebarService.buildCatalog(this);
+                    int count=task.isInterrupted()?0:SavedShortcuts.bindCatalog(this);
+                    runOnUiThread(()->{
+                        if(catalogWorker!=task||isFinishing()||isDestroyed()) return;
+                        catalogWorker=null;
+                        ManualData.Snapshot prior=ManualData.current;
+                        ManualData.commit(this,revision,new ManualData.Snapshot(catalog,prior.contacts,prior.iconKey,
+                                prior.icons,prior.contactIssue));
+                        Toast.makeText(this,count==0?"No available launcher shortcuts were connected."
+                                : "Connected "+count+" launcher shortcut"+(count==1?"":"s")+".",
+                                Toast.LENGTH_LONG).show();
+                        draw();
+                    });
+                },"EdgeSwitch shortcut index");
+                catalogWorker.start();
+            });
             button("Reconnect all saved pins",()->{
                 buttonBusy();
                 new Thread(()->{
@@ -125,7 +147,7 @@ public final class ShortcutCaptureActivity extends Activity {
             });
             button("Restore "+original,this::restore);
         } else {
-            addText("Add folder or other shortcuts that apps send only to Home. Android will ask you to select EdgeSwitch Shortcut Capture temporarily. Your current launcher and its layout stay installed. Switch it back after capturing. No root needed.",15);
+            addText("Index launcher-only app shortcuts, or capture a folder or other shortcut sent through Add to Home. Android will ask you to select EdgeSwitch Shortcut Capture temporarily. Your current launcher and its layout stay installed. Switch it back after capturing. No root needed.",15);
             button(active?"Choose EdgeSwitch Shortcut Capture":"Start shortcut capture",this::requestCapture);
             if(active) button("Cancel capture",()->{endCapture();draw();});
         }
@@ -275,6 +297,14 @@ public final class ShortcutCaptureActivity extends Activity {
         catch(RuntimeException ex) {
             Toast.makeText(this,"Open Android Settings → Default apps → Home app.",Toast.LENGTH_LONG).show();
         }
+    }
+
+    @Override protected void onStop() {
+        if(catalogWorker!=null) {
+            catalogWorker.interrupt();
+            catalogWorker=null;
+        }
+        super.onStop();
     }
 
     @Override protected void onDestroy() {

@@ -1,6 +1,7 @@
 package za.co.edgeswitch.sidebar;
 
 import android.content.Context;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.LauncherApps;
@@ -27,15 +28,13 @@ final class ShortcutSearch {
     static List<SearchAction> collect(Context c,Map<ActivityInfo,String> launchers) {
         Map<String,SearchAction> result=new LinkedHashMap<>();
         Map<String,String> owners=new LinkedHashMap<>();
-        java.util.Set<String> kept=SavedShortcuts.protectedKeys(c);
         for(Map.Entry<ActivityInfo,String> entry:launchers.entrySet()) {
             if(Thread.currentThread().isInterrupted()) break;
             ActivityInfo a=entry.getKey();
             owners.put(a.packageName,entry.getValue());
             try {
-                if(!AppLaunch.isDisabled(c.getPackageManager(),a.applicationInfo)) readStatic(c,a,entry.getValue(),result,null);
-                else if(kept.stream().anyMatch(key->key.startsWith("shortcut:"+a.packageName+":")))
-                    readStatic(c,a,entry.getValue(),result,kept);
+                boolean frozen=AppLaunch.isDisabled(c.getPackageManager(),a.applicationInfo);
+                readStatic(c,a,entry.getValue(),result,frozen);
             }
             catch(Exception ignored) { /* Malformed or stale shortcut metadata is app-specific. */ }
         }
@@ -49,7 +48,8 @@ final class ShortcutSearch {
                     List<ShortcutInfo> entries=api.getShortcuts(query,Process.myUserHandle());
                     if(entries!=null) for(ShortcutInfo s:entries) {
                         String owner=owners.get(s.getPackage());
-                        if(!s.isEnabled()||s.getShortLabel()==null||owner==null) continue;
+                        if(!s.isEnabled()||s.getShortLabel()==null||c.getPackageName().equals(s.getPackage())) continue;
+                        if(owner==null) owner=SavedShortcuts.owner(c,s.getPackage(),owners);
                         String key=key(s.getPackage(),s.getId());
                         result.putIfAbsent(key,SearchAction.hosted(key,s.getShortLabel().toString(),owner,s.getPackage(),
                                 s.getId(),Process.myUserHandle()));
@@ -64,7 +64,7 @@ final class ShortcutSearch {
         return new ArrayList<>(result.values());
     }
 
-    private static void readStatic(Context c,ActivityInfo a,String owner,Map<String,SearchAction> result,java.util.Set<String> frozenKeys) throws Exception {
+    private static void readStatic(Context c,ActivityInfo a,String owner,Map<String,SearchAction> result,boolean frozen) throws Exception {
         if(a.metaData==null||!a.metaData.containsKey(METADATA)) return;
         PackageManager pm=c.getPackageManager();
         try(XmlResourceParser p=a.loadXmlMetaData(pm,METADATA)) {
@@ -91,14 +91,33 @@ final class ShortcutSearch {
                 if(candidate.getPackage()!=null && !a.packageName.equals(candidate.getPackage())) continue;
                 candidate.setPackage(a.packageName).setFlags(0).setClipData(null);
                 String key=key(a.packageName,id);
-                if(candidate.getSelector()!=null||(frozenKeys==null?SearchAction.resolve(c,candidate,null)==null
-                        :!frozenKeys.contains(key))) continue;
+                if(candidate.getSelector()!=null||(frozen?!potentialRoute(c,candidate):SearchAction.resolve(c,candidate,null)==null)) continue;
                 String label=resources.getText(labelId).toString().trim();
-                if(!label.isEmpty()) result.putIfAbsent(key,frozenKeys==null?
+                if(!label.isEmpty()) result.putIfAbsent(key,!frozen?
                         SearchAction.shortcut(key,label,owner,a.packageName,id,candidate):
                         SearchAction.saved(key,label,owner,a.packageName,id,Process.myUserHandle()));
             }
         }
+    }
+
+    // For frozen publishers, confirm the published target without waking the app.
+    // The normal launch path re-resolves again after thawing.
+    private static boolean potentialRoute(Context c,Intent intent) {
+        PackageManager pm=c.getPackageManager();
+        ComponentName component=intent.getComponent();
+        if(component!=null) {
+            try { return externallyAvailable(c,pm.getActivityInfo(component,AppLaunch.MATCH_INACTIVE)); }
+            catch(PackageManager.NameNotFoundException absent) { return false; }
+        }
+        for(ResolveInfo match:pm.queryIntentActivities(intent,AppLaunch.MATCH_INACTIVE|PackageManager.MATCH_DEFAULT_ONLY))
+            if(externallyAvailable(c,match.activityInfo)) return true;
+        return false;
+    }
+
+    private static boolean externallyAvailable(Context c,ActivityInfo info) {
+        return info!=null&&info.exported&&info.applicationInfo!=null
+                && (info.permission==null||c.checkSelfPermission(info.permission)==PackageManager.PERMISSION_GRANTED)
+                && AppLaunch.isLauncherComponentEnabled(c.getPackageManager(),info);
     }
 
     static void refreshProtected(Context c) {
@@ -111,7 +130,7 @@ final class ShortcutSearch {
         Map<String,SearchAction> actions=new LinkedHashMap<>();
         for(ResolveInfo match:launcher) {
             if(match.activityInfo==null||!match.activityInfo.exported) continue;
-            try {readStatic(c,match.activityInfo,pkg,actions,null);} catch(Exception ignored) {}
+            try {readStatic(c,match.activityInfo,pkg,actions,false);} catch(Exception ignored) {}
         }
         SearchAction exact=actions.get(key(pkg,id));
         return exact==null?null:exact.publicIntent();
