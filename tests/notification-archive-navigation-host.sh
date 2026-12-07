@@ -24,9 +24,11 @@ assert back.index('selection.finish()')<back.index('controller.hide(')<back.inde
 assert 'if (returning || isFinishing()) return;' in back
 assert 'setAction(SidebarService.OPEN_FROM_ARCHIVE)' in back
 assert 'new Intent(this,NotificationArchiveActivity.class)' not in s
-assert 'if (fromArchive && (running || searchOnly))' in s
-assert 'searchOnly = openSearch || fromArchive;' in s
-assert 'if (searchOnly) showPanel(openSearch);' in s
+assert 'if ((fromArchive||fromFiles) && (running || searchOnly))' in s
+active=s.split('if ((fromArchive||fromFiles) && (running || searchOnly))',1)[1].split('return START_NOT_STICKY;',1)[0]
+assert 'showPanel(false);' in active and 'if(fromFiles) showFiles(filesState);' in active
+assert 'searchOnly = openSearch || fromArchive || fromFiles;' in s
+assert 'showPanel(openSearch && !fromFiles);' in s
 assert 'running = !searchOnly;' in s
 print('Archive Back integration: both entry points, isolated task, modern + legacy Back, IME/selection precedence, and temporary panel service verified.')
 PY

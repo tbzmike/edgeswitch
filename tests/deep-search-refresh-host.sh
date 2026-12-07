@@ -11,7 +11,7 @@ from pathlib import Path
 p=Path('src/main/java/za/co/edgeswitch/sidebar')
 service=(p/'SidebarService.java').read_text()
 manual=(p/'ManualData.java').read_text()
-assert 'close.setOnClickListener(v->refreshData(true))' in service
+assert 'close.setOnClickListener(v->{if(filesPanel!=null)filesPanel.refresh();else refreshData(true);})' in service
 assert 'ManualData.commit(this,revision,result,full)' in service
 assert 'deepSettings=full?SystemPages.discover(context,cancel):SystemPages.cached(context)' in service
 assert 'appFeatures=full?AppFeatureSearch.collect(context,cancel):AppFeatureSearch.cached(context)' in service
