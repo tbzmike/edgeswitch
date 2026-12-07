@@ -1,6 +1,10 @@
-# EdgeSwitch 0.1.37
+# EdgeSwitch 0.1.38
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## App usage history
+
+Tap the **App usage** chart icon in the EdgeSwitch panel, grant Android’s **Usage access**, then tap **Refresh usage**. This viewer uses Smart S Launcher’s Overview, Heatmap, Timeline, Detailed and Installs layouts. EdgeSwitch reads Android’s records on demand, keeps the snapshot in memory and never starts a usage tracker, writes a usage database or uploads usage data. Android keeps detailed events for only a short time; older periods may show daily totals but not a timeline. Installs shows first install and last update data available for currently visible installed apps, not an uninstall log. Recents is unchanged.
 
 ## New in 0.1.37
 

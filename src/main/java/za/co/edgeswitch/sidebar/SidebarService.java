@@ -526,6 +526,19 @@ public final class SidebarService extends Service {
         archive.setOnClickListener(v->openNotificationArchive(frame));
         LinearLayout.LayoutParams archiveSize=new LinearLayout.LayoutParams(dp(48),dp(48));
         archiveSize.setMarginEnd(dp(5));
+        ImageView usage=new ImageView(windowContext);
+        usage.setImageResource(R.drawable.ic_sidebar_usage);
+        usage.setImageTintList(android.content.res.ColorStateList.valueOf(colors.text));
+        usage.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        usage.setContentDescription(getString(R.string.sidebar_usage));
+        usage.setTooltipText(getString(R.string.sidebar_usage));
+        usage.setFocusable(true);
+        Ui.ripple(usage,Ui.shape(windowContext,colors.surface,18),colors.text);
+        Ui.pressMotion(usage);
+        usage.setOnClickListener(v->openAppUsage(frame));
+        LinearLayout.LayoutParams usageSize=new LinearLayout.LayoutParams(dp(48),dp(48));
+        usageSize.setMarginEnd(dp(5));
+        bar.addView(usage,usageSize);
         bar.addView(archive,archiveSize);
         bar.addView(close,new LinearLayout.LayoutParams(dp(86),dp(48)));
         LinearLayout searchBar = new LinearLayout(windowContext);
@@ -1557,6 +1570,16 @@ public final class SidebarService extends Service {
         if (search == null || search.getWindowToken() == null) return;
         InputMethodManager ime = windowContext.getSystemService(InputMethodManager.class);
         if (ime != null) ime.hideSoftInputFromWindow(search.getWindowToken(),0);
+    }
+
+    private void openAppUsage(Panel owner) {
+        if(panel!=owner||splitFirst!=null)return;
+        try {
+            startActivity(AppUsageActivity.panelIntent(this));
+            closePanel();
+        } catch(android.content.ActivityNotFoundException | SecurityException blocked) {
+            Toast.makeText(this,R.string.sidebar_usage_unavailable,Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openNotificationArchive(Panel owner) {

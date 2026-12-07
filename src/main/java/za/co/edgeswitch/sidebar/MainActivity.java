@@ -183,6 +183,10 @@ public final class MainActivity extends Activity {
         });
         Ui.pressMotion(archive);
         Ui.place(this,controls,archive,8);
+        TextView usage=Ui.action(this,getString(R.string.sidebar_usage),false,colors);
+        usage.setOnClickListener(v->startActivity(new Intent(this,AppUsageActivity.class)));
+        Ui.pressMotion(usage);
+        Ui.place(this,controls,usage,8);
         TextView backups=Ui.action(this,"Backup and restore",false,colors);
         backups.setOnClickListener(v->startActivity(new Intent(this,BackupActivity.class)));
         Ui.pressMotion(backups);

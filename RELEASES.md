@@ -36,3 +36,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Match common typing mistakes, such as “chst” for “chat”, while keeping literal matches ahead of typo matches.
 - Resize the EdgeSwitch panel from any edge or corner without resizing launched apps.
 - Add or remove tags using the Tags button on each search result, without leaving the panel.
+
+## 0.1.38
+- Add the Smart S–style Usage history viewer with five tabs and no background tracking.
+- Read Android usage data only on Refresh after Usage access is granted; do not modify Recents.

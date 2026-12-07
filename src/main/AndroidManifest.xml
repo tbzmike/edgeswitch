@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="38" android:versionName="0.1.37">
+    package="za.co.edgeswitch.sidebar" android:versionCode="39" android:versionName="0.1.38">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <permission android:name="za.co.edgeswitch.sidebar.permission.REQUEST_SPLIT" android:protectionLevel="signature" />
     <permission android:name="za.co.edgeswitch.sidebar.permission.APP_SHORTCUT_MENU" android:protectionLevel="signature" />
@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <uses-permission android:name="android.permission.INTERNET" />
     <queries>
@@ -137,6 +138,10 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <activity android:name=".AppUsageActivity" android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:excludeFromRecents="true" android:taskAffinity=""
+            android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
         <activity android:name=".NotificationArchiveActivity" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity=""
             android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
