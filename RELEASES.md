@@ -1,9 +1,28 @@
 # Publishing stable EdgeSwitch builds
 
-For each stable release, check the version name and increment the version code, run the tests, and verify the APK's package name and signing-certificate fingerprint against the last stable release. Use the matching source tree and the original release signer. Keep the signer and its credentials outside Git and out of release assets.
+Publish every new signed release build to GitHub so the in-app updater can detect it. For each release, check the version name and increment the version code, run the tests, and verify the APK's package name and signing-certificate fingerprint against the last stable release. Use the matching source tree and the original release signer. Keep the signer and its credentials outside Git and out of release assets.
 
 1. Commit the exact source used to build the signed APK, including license notices and any release notes. Tag that commit with the version, for example `v0.1.17`.
 2. On GitHub, publish a stable release for that tag and label it **Latest**. Attach the matching signed `EdgeSwitch-X.Y.Z.apk` and source ZIP, and record their SHA-256 checksums. Do not mark unsigned builds or test previews as Latest.
 3. Confirm the release returned by `/repos/tbzmike/edgeswitch/releases/latest` is the intended tag and check the downloadable APK and source checksums. EdgeSwitch uses this endpoint when the user taps **Check for updates**.
 
 F-Droid or other store submissions are separate from a GitHub release.
+
+## 0.1.26 (private PixelOS test)
+- Native split-screen action on compatible Pixel Launcher 907 using Pixel Swipe Bridge 0.2.4.
+- Independent installed-app search for the second app; long press and normal tap outside the picker are unchanged.
+
+## 0.1.27 (private test)
+- Add per-app shortcuts to long press without removing window actions.
+- Show app package names when browsing, filtering or adding tags.
+- Let the sidebar panel snap left, centre or right using its own draggable grip.
+
+## 0.1.28 (private test)
+- Centre the popup by default while retaining chosen left and right placements.
+- Slide the panel in from the bottom or top, and obey Reduce motion.
+- Harmonize panel surfaces with the system's dynamic wallpaper palette.
+
+## 0.1.35
+- Include the local notification archive in explicit backups and merge it on restore.
+- Route Back from the archive to the EdgeSwitch panel.
+- Keep signed GitHub releases discoverable via the in-app updater.

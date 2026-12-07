@@ -25,7 +25,8 @@ final class BubbleMenu {
     static void install(View anchor, int type, Runnable open, View.OnTouchListener drag) {
         install(anchor,type,new Actions(open,null,null,null),drag,false);
     }
-    private static View.OnTouchListener recognizer(View anchor,View.OnTouchListener drag,Runnable[] dismiss,boolean swipe){
+    private static View.OnTouchListener recognizer(View anchor,View.OnTouchListener drag,
+                                                   Runnable[] dismiss,Runnable swipeUp,boolean globalHold){
         return new View.OnTouchListener() {
             boolean tracking, moved, held;
             float startX, startY;
@@ -64,7 +65,7 @@ final class BubbleMenu {
                     view.setPressed(true);
                     FloatingHoldTimes timing=FloatingHoldTimes.read(view.getContext());
                     view.postDelayed(hold,timing.menuMillis());
-                    view.postDelayed(hideHold,timing.hideMillis());
+                    if (globalHold) view.postDelayed(hideHold,timing.hideMillis());
                     return true;
                 }
                 if (!tracking) return true;
@@ -84,8 +85,8 @@ final class BubbleMenu {
                     tracking = false;
                     view.setPressed(false);
                     float dx=event.getRawX()-startX,dy=event.getRawY()-startY;
-                    if(!held&&swipe&&quickUp(dx,dy,event.getEventTime()-started,view.getResources().getDisplayMetrics().density)){
-                        cancelDrag();TemporaryFloatingVisibility.hideMiniatures();return true;
+                    if(!held&&swipeUp!=null&&quickUp(dx,dy,event.getEventTime()-started,view.getResources().getDisplayMetrics().density)){
+                        cancelDrag();swipeUp.run();return true;
                     }
                     if (!held && !moved) {
                         cancelDrag();
@@ -105,15 +106,23 @@ final class BubbleMenu {
         return miniature(anchor,type,new Actions(open,null,null,null),drag,true);
     }
     static View.OnTouchListener miniature(View anchor,int type,Actions actions,View.OnTouchListener drag,boolean swipe){
+        return configure(anchor,type,actions,drag,
+                swipe?TemporaryFloatingVisibility::hideMiniatures:null,true);
+    }
+    static View.OnTouchListener liveMiniature(View anchor,int type,Actions actions,View.OnTouchListener drag){
+        return configure(anchor,type,actions,drag,actions.hide,false);
+    }
+    private static View.OnTouchListener configure(View anchor,int type,Actions actions,
+                                                   View.OnTouchListener drag,Runnable swipeUp,boolean globalHold){
         final Runnable[] dismiss={null};
         anchor.setOnLongClickListener(view->{
             if(dismiss[0]!=null)dismiss[0].run();
-            show(view,type,actions,dismiss);return true;
+            show(view,type,actions,dismiss,!globalHold);return true;
         });
-        return recognizer(anchor,drag,dismiss,swipe);
+        return recognizer(anchor,drag,dismiss,swipeUp,globalHold);
     }
 
-    private static void show(View anchor,int type,Actions actions,Runnable[] activeDismiss) {
+    private static void show(View anchor,int type,Actions actions,Runnable[] activeDismiss,boolean liveMiniature) {
         WindowManager wm=anchor.getContext().getSystemService(WindowManager.class);
         if(wm==null || !anchor.isAttachedToWindow()) return;
         float d=anchor.getResources().getDisplayMetrics().density;
@@ -166,7 +175,13 @@ final class BubbleMenu {
             if(e.getActionMasked()==MotionEvent.ACTION_OUTSIDE){dismiss.run();return true;}
             return false;
         });
-        try { TemporaryFloatingVisibility.add(wm,button,lp);menus.put(owner,button);activeDismiss[0] = dismiss;anchor.addOnAttachStateChangeListener(lifetime); }
+        try {
+            TemporaryFloatingVisibility.add(wm,button,lp);
+            if (liveMiniature) TemporaryFloatingVisibility.markLiveMiniature(button,true,false,null);
+            menus.put(owner,button);
+            activeDismiss[0] = dismiss;
+            anchor.addOnAttachStateChangeListener(lifetime);
+        }
         catch(WindowManager.BadTokenException ignored) { }
     }
 }

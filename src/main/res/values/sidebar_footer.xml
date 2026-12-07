@@ -3,4 +3,6 @@
     <string name="sidebar_hide_keyboard">Hide keyboard</string>
     <string name="sidebar_close">Close</string>
     <string name="sidebar_close_panel">Close EdgeSwitch panel</string>
+    <string name="sidebar_archive">Notification archive</string>
+    <string name="sidebar_archive_unavailable">Couldn’t open the notification archive.</string>
 </resources>

@@ -120,6 +120,36 @@ final class ShortcutSearch {
                 && AppLaunch.isLauncherComponentEnabled(c.getPackageManager(),info);
     }
 
+    /** Explicit, package-only menu lookup; never indexes the rest of the phone. */
+    static List<SearchAction> forApp(Context context,String pkg,String owner) {
+        Map<String,SearchAction> result=new LinkedHashMap<>();
+        PackageManager pm=context.getPackageManager();
+        Intent main=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg);
+        boolean frozen=SearchAction.frozen(context,pkg);
+        for(ResolveInfo match:pm.queryIntentActivities(main,AppLaunch.MATCH_INACTIVE|PackageManager.GET_META_DATA)) {
+            if(Thread.currentThread().isInterrupted()) return new ArrayList<>();
+            if(match.activityInfo==null||!match.activityInfo.exported) continue;
+            try { readStatic(context,match.activityInfo,owner,result,frozen); }
+            catch(Exception ignored) { /* Unavailable publisher metadata. */ }
+        }
+        try {
+            LauncherApps api=context.getSystemService(LauncherApps.class);
+            if(!frozen && api!=null && api.hasShortcutHostPermission()) {
+                LauncherApps.ShortcutQuery query=new LauncherApps.ShortcutQuery().setPackage(pkg)
+                        .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST|LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC);
+                List<ShortcutInfo> found=api.getShortcuts(query,Process.myUserHandle());
+                if(found!=null) for(ShortcutInfo shortcut:found) if(shortcut.isEnabled()
+                        && pkg.equals(shortcut.getPackage()) && shortcut.getShortLabel()!=null) {
+                    String id=shortcut.getId();
+                    String key=key(pkg,id);
+                    result.putIfAbsent(key,SearchAction.hosted(key,shortcut.getShortLabel().toString(),
+                            owner,pkg,id,Process.myUserHandle()));
+                }
+            }
+        } catch(RuntimeException unavailable) { /* EdgeSwitch may not be the current launcher. */ }
+        return new ArrayList<>(result.values());
+    }
+
     static void refreshProtected(Context c) {
         SidebarService.buildCatalog(c);
     }

@@ -15,7 +15,6 @@ import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.PathInterpolator;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -27,11 +26,9 @@ final class Ui {
 
     static final class Palette {
         final int bg, panel, surface, text, sub, accent, onAccent, container, onContainer, outline;
-        Palette(Context c) {
+        Palette(Context c) { this(c,false); }
+        Palette(Context c,boolean sidebar) {
             boolean dark = dark(c);
-            bg = color(c, android.R.color.system_surface_light, android.R.color.system_surface_dark, dark, 0xfff5f4ff, 0xff131321);
-            panel = color(c, android.R.color.system_surface_container_light, android.R.color.system_surface_container_dark, dark, 0xffeae9fa, 0xff222236);
-            surface = color(c, android.R.color.system_surface_container_highest_light, android.R.color.system_surface_container_highest_dark, dark, 0xffdeddf0, 0xff36364d);
             text = color(c, android.R.color.system_on_surface_light, android.R.color.system_on_surface_dark, dark, 0xff191824, 0xffeeeafa);
             sub = color(c, android.R.color.system_on_surface_variant_light, android.R.color.system_on_surface_variant_dark, dark, 0xff47455a, 0xffcdc6db);
             accent = color(c, android.R.color.system_primary_light, android.R.color.system_primary_dark, dark, 0xff50479d, 0xffc9bfff);
@@ -39,6 +36,17 @@ final class Ui {
             container = color(c, android.R.color.system_primary_container_light, android.R.color.system_primary_container_dark, dark, 0xffe5ddff, 0xff453780);
             onContainer = color(c, android.R.color.system_on_primary_container_light, android.R.color.system_on_primary_container_dark, dark, 0xff1b1251, 0xffe6ddff);
             outline = color(c, android.R.color.system_outline_light, android.R.color.system_outline_dark, dark, 0xff78758d, 0xff9994aa);
+            int base = color(c,android.R.color.system_surface_light,android.R.color.system_surface_dark,
+                    dark,0xfff5f4ff,0xff131321);
+            int middle = color(c,android.R.color.system_surface_container_light,android.R.color.system_surface_container_dark,
+                    dark,0xffeae9fa,0xff222236);
+            int high = color(c,android.R.color.system_surface_container_high_light,android.R.color.system_surface_container_high_dark,
+                    dark,0xffe6e5f7,0xff2c2b42);
+            int highest = color(c,android.R.color.system_surface_container_highest_light,android.R.color.system_surface_container_highest_dark,
+                    dark,0xffdeddf0,0xff36364d);
+            bg=sidebar ? PanelTones.tint(middle,accent,dark?.06:.04,text,sub) : base;
+            panel=sidebar ? PanelTones.tint(high,accent,dark?.12:.09,text,sub) : middle;
+            surface=sidebar ? PanelTones.tint(highest,accent,dark?.10:.07,text,sub) : highest;
         }
     }
 
@@ -112,24 +120,6 @@ final class Ui {
         release.setInterpolator(ExpressiveMotion::fast);
         states.addState(new int[0],release);
         v.setStateListAnimator(states);
-    }
-    static void panelIn(View v,boolean left) {
-        if (!motion(v.getContext())) return;
-        v.setTranslationX(dp(v.getContext(),32)*(left ? -1 : 1));
-        v.setAlpha(0f);
-        v.animate().translationX(0f).setInterpolator(ExpressiveMotion::spatial).setDuration(290).start();
-        ObjectAnimator alpha=ObjectAnimator.ofFloat(v,View.ALPHA,1f);
-        alpha.setDuration(155);
-        alpha.setInterpolator(new PathInterpolator(.2f,0f,0f,1f));
-        alpha.start();
-        v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            public void onViewAttachedToWindow(View view) {}
-            public void onViewDetachedFromWindow(View view) {
-                alpha.cancel();
-                view.animate().cancel();
-                view.removeOnAttachStateChangeListener(this);
-            }
-        });
     }
     static void selectPulse(View v) {
         if (!motion(v.getContext())) return;

@@ -35,3 +35,19 @@ if [[ -f tests/FreeformRefreshPolicyTest.java ]]; then
     compile "$native/FreeformRefreshPolicy.java" tests/FreeformRefreshPolicyTest.java
     java -cp "$out" fr.neamar.kiss.freeform.FreeformRefreshPolicyTest
 fi
+compile "$src/HomeDismiss.java" tests/HomeDismissTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.HomeDismissTest
+compile "$src/LauncherSearchSession.java" tests/LauncherSearchSessionTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.LauncherSearchSessionTest
+compile "$src/PixelSwipePolicy.java" tests/PixelSwipePolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.PixelSwipePolicyTest
+compile "$native/MiniatureVisibilityPolicy.java" tests/window-engine/MiniatureVisibilityPolicyTest.java
+java -cp "$out" fr.neamar.kiss.freeform.MiniatureVisibilityPolicyTest
+compile "$src/SearchRank.java" "$src/SplitPickerPolicy.java" tests/SplitPickerPolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.SplitPickerPolicyTest
+compile "$src/SidebarPlacement.java" tests/SidebarPlacementTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.SidebarPlacementTest
+compile "$src/ShortcutMenuPolicy.java" tests/ShortcutMenuPolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.ShortcutMenuPolicyTest
+compile "$src/ExpressiveMotion.java" "$src/PanelEntrance.java" "$src/PanelTones.java" tests/PanelAppearanceTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.PanelAppearanceTest

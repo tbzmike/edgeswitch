@@ -1,6 +1,15 @@
-# EdgeSwitch 0.1.18
+# EdgeSwitch 0.1.35
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## Notification archive
+
+The bell in the sidebar opens EdgeSwitch’s searchable local archive. On supported rooted Android 16 phones, you can opt in to read-only imports from Android’s saved notification history. EdgeSwitch keeps imported entries for up to 30 days, without adding a live notification listener or changing Android’s own history.
+
+- Search, select and copy text, share via Android’s chooser, or open the originating app.
+- Optional timed imports can be set from 1 to 12 hours. The separate plug-in trigger needs the existing sidebar service to be running.
+- Back from the archive returns to the EdgeSwitch panel when Android allows the overlay.
+- Manual backups include the local notification archive. Keep the backup private: it can contain personal notification text.
 
 ## New in 0.1.18
 

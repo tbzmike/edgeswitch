@@ -22,8 +22,8 @@ import android.widget.Toast;
 
 public final class MainActivity extends Activity {
     private TextView summary, enable, edge, notifications, rootOff, shizukuOff, windows;
-    private TextView motion, iconPacks;
-    private Switch keyboardOnLaunch, contactSearch;
+    private TextView motion, iconPacks, panelDock, panelOpening;
+    private Switch keyboardOnLaunch, contactSearch, pixelSwipe;
     private boolean updatingContactSwitch;
     private final BroadcastReceiver state = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { refresh(); }
@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
         hero.setBackground(Ui.shape(this,colors.container,36));
         int pad = Ui.dp(this,22);
         hero.setPadding(pad,pad,pad,pad);
-        TextView eyebrow = Ui.label(this,"MULTITASKING   /   0.1.18",12,colors.onContainer);
+        TextView eyebrow = Ui.label(this,"MULTITASKING",12,colors.onContainer);
         eyebrow.setLetterSpacing(.08f);
         Ui.emphasize(eyebrow);
         Ui.place(this,hero,eyebrow,0);
@@ -91,6 +91,25 @@ public final class MainActivity extends Activity {
             refresh();
         });
         Ui.place(this,controls,edge,8);
+        panelDock=Ui.action(this,"",false,colors);
+        panelDock.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                .setTitle("Panel position")
+                .setSingleChoiceItems(new String[]{"Left","Centre","Right"},readPanelDock(),(dialog,which)->{
+                    Ui.prefs(this).edit().putInt(SidebarPlacement.PREF,which).apply();
+                    dialog.dismiss();
+                    refreshPanelSettings();
+                }).setNegativeButton("Cancel",null).show());
+        Ui.place(this,controls,panelDock,8);
+        panelOpening=Ui.action(this,"",false,colors);
+        panelOpening.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                .setTitle("Panel entrance")
+                .setSingleChoiceItems(new String[]{"Slide up from bottom","Slide down from top"},
+                        Ui.prefs(this).getBoolean(PanelEntrance.FROM_TOP,false)?1:0,(dialog,which)->{
+                            Ui.prefs(this).edit().putBoolean(PanelEntrance.FROM_TOP,which==1).apply();
+                            dialog.dismiss();
+                            refreshPanelSettings();
+                        }).setNegativeButton("Cancel",null).show());
+        Ui.place(this,controls,panelOpening,8);
         keyboardOnLaunch = new Switch(this);
         keyboardOnLaunch.setText("Open keyboard on launch");
         keyboardOnLaunch.setTextColor(colors.text);
@@ -101,6 +120,28 @@ public final class MainActivity extends Activity {
         Ui.place(this,controls,keyboardOnLaunch,8);
         Ui.place(this,controls,Ui.label(this,
                 "Focus search and show the keyboard when you open the sidebar.",13,colors.sub),0);
+        pixelSwipe = new Switch(this);
+        pixelSwipe.setText("Swipe up to search in EdgeSwitch");
+        pixelSwipe.setTextColor(colors.text);
+        pixelSwipe.setMinHeight(Ui.dp(this,48));
+        pixelSwipe.setChecked(Ui.prefs(this).getBoolean(PixelSwipePolicy.PREF, true));
+        pixelSwipe.setOnCheckedChangeListener((button,checked) ->
+                Ui.prefs(this).edit().putBoolean(PixelSwipePolicy.PREF,checked).apply());
+        Ui.place(this,controls,pixelSwipe,8);
+        Ui.place(this,controls,Ui.label(this,
+                "Requires the Pixel Swipe Bridge. Turning this off keeps the search-bar tap working. No restart needed.",
+                13,colors.sub),0);
+        Switch startAtBoot = new Switch(this);
+        startAtBoot.setText("Start sidebar after restart");
+        startAtBoot.setTextColor(colors.text);
+        startAtBoot.setMinHeight(Ui.dp(this,48));
+        startAtBoot.setChecked(Ui.prefs(this).getBoolean(SidebarStartupReceiver.OPT_IN,false));
+        startAtBoot.setOnCheckedChangeListener((button,checked) ->
+                Ui.prefs(this).edit().putBoolean(SidebarStartupReceiver.OPT_IN,checked).apply());
+        Ui.place(this,controls,startAtBoot,8);
+        Ui.place(this,controls,Ui.label(this,
+                "Show the sidebar handle after you unlock following a restart. Pixel Launcher search does not need this on.",
+                13,colors.sub),0);
         contactSearch = new Switch(this);
         contactSearch.setText("Search contacts");
         contactSearch.setTextColor(colors.text);
@@ -130,6 +171,18 @@ public final class MainActivity extends Activity {
         iconPacks.setOnClickListener(v->IconPacks.choose(this));
         Ui.pressMotion(iconPacks);
         Ui.place(this,controls,iconPacks,8);
+        TextView archive=Ui.action(this,"Notification archive (root test)",false,colors);
+        archive.setOnClickListener(v->{
+            if (!Settings.canDrawOverlays(this)) {
+                startActivity(new Intent(this,NotificationArchiveActivity.class));
+                return;
+            }
+            startActivity(NotificationArchiveActivity.panelTaskIntent(this));
+            // The archive has its own transient task. Do not put Settings below it on Back.
+            finish();
+        });
+        Ui.pressMotion(archive);
+        Ui.place(this,controls,archive,8);
         TextView backups=Ui.action(this,"Backup and restore",false,colors);
         backups.setOnClickListener(v->startActivity(new Intent(this,BackupActivity.class)));
         Ui.pressMotion(backups);
@@ -191,16 +244,29 @@ public final class MainActivity extends Activity {
         refresh();
     }
 
+    private int readPanelDock() {
+        return SidebarPlacement.normalize(Ui.prefs(this).getInt(SidebarPlacement.PREF,SidebarPlacement.DEFAULT));
+    }
+
+    private void refreshPanelSettings() {
+        String[] placements={"Left","Centre","Right"};
+        panelDock.setText("Panel position: "+placements[readPanelDock()]);
+        panelOpening.setText(Ui.prefs(this).getBoolean(PanelEntrance.FROM_TOP,false)
+                ? "Panel entrance: From top" : "Panel entrance: From bottom");
+    }
+
     private void refreshMotion() {
         boolean reduce = Ui.prefs(this).getBoolean(Ui.REDUCE_MOTION,false);
         motion.setText(reduce ? "Reduce motion: On" : "Reduce motion: Off");
-        for (TextView view : new TextView[]{enable,edge,notifications,rootOff,motion,windows}) Ui.pressMotion(view);
+        for (TextView view : new TextView[]{enable,edge,notifications,rootOff,motion,windows,panelDock,panelOpening}) Ui.pressMotion(view);
     }
 
     private void refresh() {
         boolean allowed = Settings.canDrawOverlays(this);
+        refreshPanelSettings();
         // A denied or revoked Android permission is independent of the in-app switch.
         keyboardOnLaunch.setChecked(Ui.prefs(this).getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
+        pixelSwipe.setChecked(Ui.prefs(this).getBoolean(PixelSwipePolicy.PREF,true));
         updatingContactSwitch=true;
         contactSearch.setChecked(ContactSearch.allowed(this));
         if(!ContactSearch.allowed(this)) { ManualData.clearContacts(); AppLaunch.forgetContactHistory(this); }

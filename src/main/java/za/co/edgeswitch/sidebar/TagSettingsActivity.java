@@ -72,7 +72,7 @@ public final class TagSettingsActivity extends Activity {
         Ui.place(this,layout,refresh,7);
         filter=new EditText(this);
         filter.setSingleLine(true);
-        filter.setHint("Find an item to tag");
+        filter.setHint("Find an item by name or package");
         filter.setTextColor(palette.text);
         filter.setHintTextColor(palette.sub);
         filter.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
@@ -149,8 +149,7 @@ public final class TagSettingsActivity extends Activity {
             for(int i=0;i<=6;i++) buckets.add(new ArrayList<>());
             java.util.Map<String,List<String>> snapshot=tags.snapshot();
             for(SidebarService.Entry item:catalog.items) {
-                int ordinary=key.isEmpty()?0:key.startsWith("tag ")?SearchRank.NO_MATCH
-                        :item.match(key,item.appPage!=null?SettingsSearch.appTarget(key,item.appPage):"");
+                int ordinary=ordinaryRank(item,key);
                 int rank=Math.min(ordinary,TagRules.rank(key,snapshot.getOrDefault(item.key,Collections.emptyList())));
                 if(rank!=SearchRank.NO_MATCH) buckets.get(rank).add(item);
             }
@@ -163,6 +162,16 @@ public final class TagSettingsActivity extends Activity {
         ((Rows)list.getAdapter()).notifyDataSetChanged();
     }
 
+    static int ordinaryRank(SidebarService.Entry item,String key) {
+        if(key.isEmpty()) return 0;
+        if(key.startsWith("tag ")) return SearchRank.NO_MATCH;
+        int rank=item.match(key,item.appPage!=null?SettingsSearch.appTarget(key,item.appPage):"");
+        String pkg=packageFor(item);
+        // The normal app ranking already matches package fragments for launcher rows.
+        // For actions/Settings, match an exact package without flooding short name queries.
+        return pkg!=null && key.equals(SearchRank.key(pkg)) ? Math.min(rank,5) : rank;
+    }
+
     private void menu(SidebarService.Entry item) {
         List<String> actions=new ArrayList<>(Arrays.asList("Add tag","Auto-tag by context"));
         if(!tags.get(item.key).isEmpty()) actions.add("Remove tag");
@@ -171,7 +180,7 @@ public final class TagSettingsActivity extends Activity {
             actions.add("App info");
             actions.add("Share APK");
         }
-        new AlertDialog.Builder(this).setTitle(item.label).setItems(actions.toArray(new String[0]),(d,i)->{
+        new AlertDialog.Builder(this).setTitle(describe(item)).setItems(actions.toArray(new String[0]),(d,i)->{
             switch(actions.get(i)) {
                 case "Add tag":enterTag(item);break;
                 case "Remove tag":removeTag(item);break;
@@ -193,8 +202,11 @@ public final class TagSettingsActivity extends Activity {
         input.setHint("Tag name");
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});
         LinearLayout frame=new LinearLayout(this);
+        frame.setOrientation(LinearLayout.VERTICAL);
         int side=Ui.dp(this,20);
         frame.setPadding(side,0,side,0);
+        if(packageFor(item)!=null)
+            frame.addView(Ui.label(this,describe(item),14,palette.sub),new LinearLayout.LayoutParams(-1,-2));
         frame.addView(input,new LinearLayout.LayoutParams(-1,-2));
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Add tag").setView(frame)
                 .setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();
@@ -248,11 +260,16 @@ public final class TagSettingsActivity extends Activity {
                 .setNegativeButton("Cancel",null).show();
     }
 
-    private static String packageFor(SidebarService.Entry item) {
+    static String packageFor(SidebarService.Entry item) {
         if(item.name!=null) return item.name.getPackageName();
         if(item.infoPackage!=null) return item.infoPackage;
         if(item.action!=null&&!item.action.contact) return item.action.packageName;
         return null;
+    }
+
+    private static String describe(SidebarService.Entry item) {
+        String pkg=packageFor(item);
+        return pkg==null?item.label:item.label+"\n"+pkg;
     }
 
     private void appInfo(String pkg) {
@@ -301,13 +318,18 @@ public final class TagSettingsActivity extends Activity {
                 row.setPadding(pad,pad,pad,pad);
                 row.addView(Ui.label(TagSettingsActivity.this,"",16,palette.text));
                 row.addView(Ui.label(TagSettingsActivity.this,"",13,palette.sub));
+                row.addView(Ui.label(TagSettingsActivity.this,"",13,palette.sub));
             }
             SidebarService.Entry item=getItem(index);
             ((TextView)row.getChildAt(0)).setText(item.label);
+            TextView packageName=(TextView)row.getChildAt(1);
+            String pkg=packageFor(item);
+            packageName.setText(pkg);
+            packageName.setVisibility(pkg==null?View.GONE:View.VISIBLE);
             List<String> current=tags.get(item.key);
             String kind=item.action!=null?item.action.detail:item.page!=null||item.appPage!=null?
                     "Android Settings":item.disabled?"Disabled app":"App";
-            ((TextView)row.getChildAt(1)).setText(current.isEmpty()?kind:kind+" · "+String.join(", ",current));
+            ((TextView)row.getChildAt(2)).setText(current.isEmpty()?kind:kind+" · "+String.join(", ",current));
             return row;
         }
     }

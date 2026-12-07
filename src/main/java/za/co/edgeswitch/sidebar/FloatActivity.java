@@ -193,11 +193,12 @@ public final class FloatActivity extends Activity {
             finish();
             return;
         }
+        if (mode == NORMAL) FreeformOverlayService.resumeIfNeeded(this);
         Context app = getApplicationContext();
         new Thread(() -> {
             int result;
             try {
-                result = mode == NORMAL ? FreeformOverlayService.fullscreenSelected(app, name)
+                result = mode == NORMAL ? FreeformOverlayService.launcherSelected(app, name)
                         : FreeformOverlayService.openManaged(app, name, mode == MINIATURE);
                 if (result == FreeformOverlayService.OPEN_VERIFIED) AppLaunch.remember(app, name);
             } catch (RuntimeException failure) {

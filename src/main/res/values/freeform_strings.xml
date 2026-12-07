@@ -46,4 +46,12 @@
     <string-array name="smart_sidebar_gestures"><item>Tap</item><item>Swipe inward</item><item>Both</item></string-array>
     <string-array name="smart_sidebar_gesture_values"><item>tap</item><item>swipe</item><item>both</item></string-array>
     <string name="freeform_back">Back in this window</string>
+    <string name="hidden_miniatures">Hidden miniatures</string>
+    <plurals name="hidden_miniature_count">
+        <item quantity="one">%d hidden miniature</item>
+        <item quantity="other">%d hidden miniatures</item>
+    </plurals>
+    <string name="hidden_miniature_show">Show</string>
+    <string name="hidden_miniature_show_app">Show %1$s miniature</string>
+    <string name="hidden_miniature_unavailable">This miniature is no longer available.</string>
 </resources>

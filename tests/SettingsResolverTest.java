@@ -23,6 +23,14 @@ public final class SettingsResolverTest {
         check(wifiRoute.getComponent().getPackageName().equals("com.android.settings"));
         check((wifiRoute.getFlags()&0x10000000)!=0);
         check((context.pm.lastFlags&0x00100000)!=0);
+        SystemPages.Page history=Arrays.stream(SystemPages.ALL)
+                .filter(p -> "notification-history".equals(p.id)).findFirst().get();
+        check(history.parent.equals("Notifications"));
+        check(history.actions.length==2);
+        check(SystemPages.resolve(context,history).getAction().equals("android.settings.NOTIFICATION_HISTORY"));
+        context.pm.rejectedAction="android.settings.NOTIFICATION_HISTORY";
+        check(SystemPages.resolve(context,history).getAction().equals("android.settings.NOTIFICATION_SETTINGS"));
+        context.pm.rejectedAction=null;
         Intent details=SystemPages.appInfo(context,"com.example.notes");
         check(details.getAction().equals("android.settings.APPLICATION_DETAILS_SETTINGS"));
         check(details.getData().toString().equals("package:com.example.notes"));
@@ -47,7 +55,7 @@ public final class SettingsResolverTest {
         context.pm.feature=true;
         context.pm.choices=Arrays.asList(fake,protectedPage,hidden);
         check(SystemPages.resolve(context,wifi)==null);
-        System.out.println("Settings resolver: 20 checks passed");
+        System.out.println("Settings resolver: 24 checks passed");
     }
     private static ResolveInfo handler(String name,int flags,String permission){
         ResolveInfo result=new ResolveInfo();

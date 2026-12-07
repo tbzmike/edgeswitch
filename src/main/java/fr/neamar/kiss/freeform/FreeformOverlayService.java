@@ -73,6 +73,43 @@ public final class FreeformOverlayService extends Service {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final List<View> overlays = new ArrayList<>();
     private final java.util.Map<Integer, LiveMiniWindow> miniatures = new java.util.LinkedHashMap<>();
+    private final java.util.Map<Integer, NativeTaskClient.Task> hiddenMiniatures = new java.util.LinkedHashMap<>();
+
+    /** A UI projection of one verified task. The task handle never leaves this process. */
+    public static final class HiddenMiniature {
+        public final CharSequence label;
+        public final Drawable icon;
+        private final NativeTaskClient.Task task;
+
+        private HiddenMiniature(NativeTaskClient.Task task, CharSequence label, Drawable icon) {
+            this.task = task;
+            this.label = label;
+            this.icon = icon;
+        }
+    }
+
+    // Called on the application's main thread only, while opening the sidebar by its handle.
+    public static java.util.List<HiddenMiniature> listHiddenMiniatures() {
+        FreeformOverlayService service = active.get();
+        if (service == null || service.destroyed || service.stopping || !service.isScreenReady())
+            return java.util.Collections.emptyList();
+        java.util.List<HiddenMiniature> items = new ArrayList<>();
+        for (NativeTaskClient.Task task : service.hiddenMiniatures.values())
+            items.add(new HiddenMiniature(task, service.nativeLabel(task), service.nativeIcon(task)));
+        return items;
+    }
+
+    public static boolean showHiddenMiniature(HiddenMiniature item) {
+        FreeformOverlayService service = active.get();
+        if (item == null || service == null || service.destroyed || service.stopping || !service.isScreenReady())
+            return false;
+        NativeTaskClient.Task current = service.hiddenMiniatures.get(item.task.id);
+        if (current == null || !FreeformTaskPolicy.same(item.task.id, item.task.component,
+                current.id, current.component) || current.user != item.task.user) return false;
+        service.operate(current, "showMiniature", null);
+        return true;
+    }
+
     private final java.util.Map<Integer, Decoration> decorations = new java.util.HashMap<>();
     private final java.util.Map<View, android.graphics.Point> overlayOrigins = new java.util.IdentityHashMap<>();
     private GestureRun activeGesture;
@@ -234,10 +271,11 @@ public final class FreeformOverlayService extends Service {
     public static int openManaged(Context context, ComponentName component, boolean miniature) {
         try {
             Rect area=displayArea(context);
-            FreeformSession.OpenResult result = FreeformSession.open(context, component, area, true);
+            FreeformSession.OpenResult result = FreeformSession.open(context, component, area, true, miniature);
             if (miniature && result == FreeformSession.OpenResult.VERIFIED
                     && !FreeformSession.minimizeSelected(context,component,area)) return OPEN_UNVERIFIED;
             switch (result) {
+                case REVEALED_MINIATURE:
                 case VERIFIED: return OPEN_VERIFIED;
                 case REQUESTED_UNVERIFIED: return OPEN_UNVERIFIED;
                 case AMBIGUOUS: return OPEN_AMBIGUOUS;
@@ -290,8 +328,8 @@ public final class FreeformOverlayService extends Service {
 
     public static boolean hasManaged(Context context){return FreeformSession.hasJournal(context);}
     public static boolean manages(ComponentName component) { return FreeformSession.manages(component); }
-    public static int fullscreenSelected(Context context,ComponentName component){
-        try{return FreeformSession.fullscreenSelected(context,component,displayArea(context));}
+    public static int launcherSelected(Context context,ComponentName component){
+        try{return FreeformSession.launcherSelected(context,component,displayArea(context));}
         finally {
             FreeformOverlayService service=active.get();
             if(service!=null)service.main.post(service::requestRefresh);
@@ -643,6 +681,7 @@ public final class FreeformOverlayService extends Service {
     }
 
     private void removeOverlays() {
+        hiddenMiniatures.clear();
         if (folder != null) folder.clear();
         for (int id : new ArrayList<>(miniatures.keySet())) removeMiniature(id);
         removeWindowControls();
@@ -799,6 +838,18 @@ public final class FreeformOverlayService extends Service {
         try { area = displayAreaFor(wm); }
         catch (RuntimeException unavailable) { return; }
         if (area.isEmpty()) return;
+        hiddenMiniatures.entrySet().removeIf(item -> {
+            FreeformSession.Entry e = state.entries.get(item.getKey());
+            return e == null || !e.liveWindow || !e.minimized || !e.miniatureHidden
+                    || e.missingReads == 0 || !e.component.equals(item.getValue().component)
+                    || LiveBubbleDisplays.previewSize(item.getValue()) == null;
+        });
+        for (NativeTaskClient.Task task : state.tasks) {
+            FreeformSession.Entry entry = state.entries.get(task.id);
+            if (entry != null && entry.liveWindow && entry.minimized && entry.miniatureHidden
+                    && entry.component.equals(task.component) && task.type == 1 && task.user == NativeTaskClient.USER)
+                hiddenMiniatures.put(task.id, task);
+        }
         syncMiniatures(state,area);
         lastMaximized=null;
         for(NativeTaskClient.Task t:state.tasks){
@@ -819,7 +870,7 @@ public final class FreeformOverlayService extends Service {
         }
         for (FreeformSession.Entry e : state.entries.values()) {
             key.append('|').append(e.id).append(':').append(e.component).append(':')
-                    .append(e.minimized).append(':').append(e.liveWindow).append(':').append(e.bubbleX).append(':').append(e.bubbleY);
+                    .append(e.minimized).append(':').append(e.liveWindow).append(':').append(e.miniatureHidden).append(':').append(e.bubbleX).append(':').append(e.bubbleY);
         }
         for (LiveMiniWindow live : miniatures.values()) {
             if (!live.miniature) key.append('|').append(live.task.id).append(':').append(live.bounds);
@@ -877,7 +928,7 @@ public final class FreeformOverlayService extends Service {
         java.util.List<NativeTaskClient.Task> minimized = new java.util.ArrayList<>();
         for (NativeTaskClient.Task task : state.tasks) {
             FreeformSession.Entry e = state.entries.get(task.id);
-            if (e != null && e.component.equals(task.component)
+            if (e != null && !e.miniatureHidden && e.component.equals(task.component)
                     && ((e.temporarilyHidden && task.display>0) || (e.minimized && !e.liveWindow) || (e.liveWindow && task.display>0
                     && LiveBubbleDisplays.previewSize(task)==null))) minimized.add(task);
         }
@@ -885,7 +936,7 @@ public final class FreeformOverlayService extends Service {
         // Individual controls keep their existing behavior in separate mode.
         for (NativeTaskClient.Task task : state.tasks) {
             FreeformSession.Entry entry = state.entries.get(task.id);
-            if (grouped || entry == null || !entry.component.equals(task.component)) continue;
+            if (grouped || entry == null || entry.miniatureHidden || !entry.component.equals(task.component)) continue;
             boolean recoverLive=task.display>0&&(entry.temporarilyHidden||(entry.liveWindow&&LiveBubbleDisplays.previewSize(task)==null));
             if (!recoverLive && (!entry.minimized || entry.liveWindow)) continue;
             int sameApp = 0;
@@ -931,7 +982,18 @@ public final class FreeformOverlayService extends Service {
             }
             mini.update(entry,area);
         }
-        for(int id:new ArrayList<>(miniatures.keySet()))if(!wanted.contains(id))removeMiniature(id);
+        for (int id : new ArrayList<>(miniatures.keySet())) {
+            if (wanted.contains(id)) continue;
+            LiveMiniWindow present = miniatures.get(id);
+            FreeformSession.Entry entry = state.entries.get(id);
+            // A verified live display can outlast a transient task-list omission.
+            // Keep its thumbnail through the journal's existing confirmation reads.
+            if (present != null && entry != null && entry.liveWindow && entry.minimized
+                    && entry.missingReads > 0 && entry.component.equals(present.task.component)
+                    && LiveBubbleDisplays.previewSize(present.task) != null) {
+                present.update(entry,area);
+            } else removeMiniature(id);
+        }
     }
 
     /** One view, one texture and one exact virtual display. Hang-up is a layout-only operation. */
@@ -1011,10 +1073,12 @@ public final class FreeformOverlayService extends Service {
             icon.setOnTouchListener(move);label.setOnTouchListener(move);
             grip.setOnTouchListener(localGesture(true,false));
             texture.setOnClickListener(v->{if(miniature)operate(task,"restore",null);});
-            View.OnTouchListener miniatureGesture=BubbleMenu.miniature(texture,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    menuActions(task),miniTouch,true);
+            View.OnTouchListener miniatureGesture=BubbleMenu.liveMiniature(texture,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    new BubbleMenu.Actions(()->operate(task,"restore",null),()->operate(task,"maximize",null),
+                            ()->operate(task,"hideMiniature",null),()->operate(task,"close",null)),miniTouch);
             texture.setOnTouchListener((v,e)->{
-                if(dead||stopping||TemporaryFloatingVisibility.hidden()){input.cancel();return true;}
+                if(dead||stopping||(!miniature&&TemporaryFloatingVisibility.hidden())){input.cancel();return true;}
                 // A miniature tap can queue a restore while the drag position is saved.
                 if(miniature)return miniatureGesture.onTouch(v,e);
                 if(busy&&e.getActionMasked()==MotionEvent.ACTION_DOWN)return true;
@@ -1057,7 +1121,8 @@ public final class FreeformOverlayService extends Service {
             boolean small=entry.minimized;
             if(initialized && miniature!=small)input.cancel();
             miniature=small;
-            TemporaryFloatingVisibility.mark(view,small,TemporaryFloatingVisibility.taskKey(task));
+            TemporaryFloatingVisibility.markLiveMiniature(view,small,entry.miniatureHidden,
+                    TemporaryFloatingVisibility.taskKey(task));
             bar.setVisibility(small?View.GONE:View.VISIBLE);
             grip.setVisibility(small?View.GONE:View.VISIBLE);
             Rect target;

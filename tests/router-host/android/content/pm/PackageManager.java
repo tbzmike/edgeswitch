@@ -10,12 +10,13 @@ public class PackageManager {
         FEATURE_NFC="android.hardware.nfc", FEATURE_TELEPHONY="android.hardware.telephony";
     public static final String FEATURE_FINGERPRINT="android.hardware.fingerprint", FEATURE_FACE="android.hardware.biometrics.face";
     public ResolveInfo preferred;
+    public String rejectedAction;
     public List<ResolveInfo> choices=Collections.emptyList();
     public boolean feature=true,installed=true;
     public int lastFlags;
     public boolean hasSystemFeature(String value){return feature;}
-    public ResolveInfo resolveActivity(Intent i,int flags){lastFlags=flags;return preferred;}
-    public List<ResolveInfo> queryIntentActivities(Intent i,int flags){lastFlags=flags;return choices;}
+    public ResolveInfo resolveActivity(Intent i,int flags){lastFlags=flags;return i.getAction().equals(rejectedAction)?null:preferred;}
+    public List<ResolveInfo> queryIntentActivities(Intent i,int flags){lastFlags=flags;return i.getAction().equals(rejectedAction)?Collections.emptyList():choices;}
     public ApplicationInfo getApplicationInfo(String p,int flags) throws NameNotFoundException{
         if(!installed) throw new NameNotFoundException();
         return new ApplicationInfo();

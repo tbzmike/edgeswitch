@@ -28,6 +28,11 @@ a shell wm dismiss-keyguard
 a shell logcat -c
 results=$(mktemp)
 trap 'rm -f "$results"' EXIT
-a shell am instrument -w -r "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
-grep -F 'EdgeSwitch live window checks passed.' "$results"
+if [[ "${MINIATURE_ONLY:-0}" == 1 ]]; then
+    a shell am instrument -w -r -e miniatureOnly true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
+    grep -F 'EdgeSwitch hidden miniature checks passed.' "$results"
+else
+    a shell am instrument -w -r "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
+    grep -F 'EdgeSwitch live window checks passed.' "$results"
+fi
 grep -qx 'INSTRUMENTATION_CODE: -1' "$results"

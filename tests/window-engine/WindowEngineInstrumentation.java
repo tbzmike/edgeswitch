@@ -32,11 +32,12 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private static final int FIRST_COLOR = 0xffbd24d6, FIRST_PULSE = 0xffd68f24, SECOND_COLOR = 0xff106f65;
     private Context app;
     private UiAutomation ui;
-    private boolean actionOnly;
+    private boolean actionOnly, miniatureOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         actionOnly=arguments!=null&&"true".equals(arguments.getString("actionOnly"));
+        miniatureOnly=arguments!=null&&"true".equals(arguments.getString("miniatureOnly"));
         start();
     }
 
@@ -51,9 +52,11 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         try {
             require("0".equals(shell("su 0 id -u").trim()), "A root-enabled emulator is required");
             installTransport();
-            if(actionOnly) exerciseAction();
+            if (miniatureOnly) exerciseHiddenMiniatures();
+            else if (actionOnly) exerciseAction();
             else exerciseWindows();
-            result.putString("stream",actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
+            result.putString("stream",miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
+                    actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
             result.putString("stream", "\n" + android.util.Log.getStackTraceString(failure) + "\n");
@@ -85,6 +88,112 @@ public final class WindowEngineInstrumentation extends Instrumentation {
                 .contains("exact-action:edge-test://conversation/17:original-data"));
         Rect miniature=window(task.id,true);
         waitPixels(miniature,SECOND_COLOR);
+    }
+
+    /** Two real displays: hide one, use the sidebar to restore it, then reopen by normal selection. */
+    private void exerciseHiddenMiniatures() {
+        ComponentName first = new ComponentName(FIXTURE, FIXTURE + ".FixtureActivity");
+        ComponentName second = new ComponentName(FIXTURE, FIXTURE + ".SecondActivity");
+        app.startActivity(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        Rect startSidebar = labeledNode("Start sidebar");
+        tap(startSidebar.centerX(), startSidebar.centerY());
+        waitFor("sidebar handle", () -> frame("EdgeSwitch handle") != null);
+        runOnMainSync(() -> EdgeWindowRoot.saveConsent(app));
+
+        shell("am start -W --display 0 -n " + first.flattenToString());
+        open(first, true);
+        NativeTaskClient.Task original = waitTask(first, -1);
+        String originalInstance = instance(original.id,original.display,0);
+        Rect firstFrame = window(original.id, true);
+        waitPixels(firstFrame, FIRST_COLOR);
+        shell("am start -W --display 0 -n " + second.flattenToString());
+        open(second, true);
+        NativeTaskClient.Task peer = waitTask(second, -1);
+        Rect peerFrame = window(peer.id,true);
+        waitPixels(peerFrame, SECOND_COLOR);
+
+        hideBySwipe(original.id);
+        waitFor("the swiped thumbnail alone is hidden", () -> hiddenCount() == 1);
+        waitPixels(peerFrame, SECOND_COLOR);
+        runOnMainSync(TemporaryFloatingVisibility::restoreOnHome);
+        require(hiddenCount() == 1, "Home restored an intentionally hidden thumbnail");
+
+        Rect handle = frame("EdgeSwitch handle");
+        require(handle != null, "Expected sidebar handle");
+        tap(handle.centerX(), handle.centerY());
+        labeledNode(app.getString(R.string.hidden_miniatures));
+        Rect show = labeledNode(app.getString(R.string.hidden_miniature_show));
+        tap(show.centerX(), show.centerY());
+        waitFor("per-row Show restores the requested thumbnail", () -> hiddenCount() == 0);
+        Rect restored = window(original.id,true);
+        waitPixels(restored,FIRST_COLOR);
+        require(restored.equals(firstFrame), "After Show the thumbnail did not return to its unoccupied position");
+        require(waitTask(first,-1).id == original.id, "Show launched a replacement task");
+
+        hideBySwipe(original.id);
+        waitFor("thumbnail can be hidden again", () -> hiddenCount() == 1);
+        require(FreeformOverlayService.launcherSelected(app, first) == 1, "Normal search route failed");
+        waitFor("normal search reveals the same miniature", () -> hiddenCount() == 0);
+        sameLiveTask(original, first);
+        Rect selected = window(original.id,true);
+        waitPixels(selected,FIRST_COLOR);
+        require(originalInstance.equals(instance(original.id,original.display,0)), "Search recreation changed the app instance");
+
+        // This hold exceeds the configured long-press interval, but never invokes a global hide.
+        shell("input swipe " + selected.centerX() + " " + selected.centerY() + " " +
+                selected.centerX() + " " + selected.centerY() + " " + (FloatingHoldTimes.read(app).menuMillis()+250));
+        Rect close = labeledNode("Close window");
+        tap(close.centerX(),close.centerY());
+        waitFor("long-press Close removes only the selected miniature", () -> frame("EdgeSwitch live window " + original.id) == null);
+        sameLiveTask(peer,second);
+        waitPixels(peerFrame,SECOND_COLOR);
+        runOnMainSync(() -> FreeformOverlayService.restoreAndStop(app));
+        waitFor("cleanup clears the window journal", () -> !FreeformOverlayService.hasManaged(app));
+    }
+
+    private void hideBySwipe(int taskId) {
+        Rect p = window(taskId,true);
+        int y = p.bottom - dp(9);
+        shell("input swipe " + p.centerX() + " " + y + " " + p.centerX() + " " + Math.max(0,y-dp(94)) + " 130");
+    }
+
+    private int hiddenCount() {
+        int[] n = new int[1];
+        runOnMainSync(() -> n[0] = FreeformOverlayService.listHiddenMiniatures().size());
+        return n[0];
+    }
+
+    private void sameLiveTask(NativeTaskClient.Task expected, ComponentName component) {
+        NativeTaskClient.Task actual = waitTask(component,-1);
+        require(actual.id == expected.id && actual.display == expected.display,
+                "The same local app task and live display must be retained");
+    }
+
+    private Rect labeledNode(String label) {
+        Rect[] result = {null};
+        waitFor(label, () -> {
+            for (android.view.accessibility.AccessibilityWindowInfo win : ui.getWindows()) {
+                Rect match = nodeLabel(win.getRoot(),label);
+                if (match != null) { result[0] = match; return true; }
+            }
+            return false;
+        });
+        return result[0];
+    }
+
+    private static Rect nodeLabel(android.view.accessibility.AccessibilityNodeInfo node, String label) {
+        if (node == null) return null;
+        if (node.isVisibleToUser() && (label.contentEquals(String.valueOf(node.getText()))
+                || label.contentEquals(String.valueOf(node.getContentDescription())))) {
+            Rect r = new Rect();
+            node.getBoundsInScreen(r);
+            if (!r.isEmpty()) return r;
+        }
+        for (int n=0; n<node.getChildCount(); n++) {
+            Rect r = nodeLabel(node.getChild(n),label);
+            if (r!=null) return r;
+        }
+        return null;
     }
 
     private void exerciseWindows() {

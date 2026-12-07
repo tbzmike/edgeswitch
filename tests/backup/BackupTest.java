@@ -32,6 +32,8 @@ public final class BackupTest extends Instrumentation {
     private static final String PIN_DATA = "[{\"pkg\":\"test.fixture\",\"id\":\"download\",\"label\":\"Downloads\"}]";
     private static final String COMPONENT = "floating-layout:test.fixture/.Fixture";
     private static final String ROOT_PARENT_SETTING = AppLaunch.ROOT_OPT_IN;
+    private static final String ARCHIVED="Saved fixture notification";
+    private static final String NEWER="Newer fixture notification";
 
     @Override public void onCreate(Bundle state) {super.onCreate(state);start();}
 
@@ -45,8 +47,8 @@ public final class BackupTest extends Instrumentation {
             presentation=context.getSharedPreferences("floating-window-presentation",0);
             folders=context.getSharedPreferences("switch-folder-layouts",0);
             ContentValues v=new ContentValues();
-            v.put(MediaStore.MediaColumns.DISPLAY_NAME,"edgeswitch-backup-fixture-"+SystemClock.elapsedRealtime()+".json");
-            v.put(MediaStore.MediaColumns.MIME_TYPE,"application/json");
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME,"edgeswitch-backup-fixture-"+SystemClock.elapsedRealtime()+".zip");
+            v.put(MediaStore.MediaColumns.MIME_TYPE,"application/zip");
             document=context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
             require(document!=null,"Could not create test document");
             try(java.io.OutputStream outFile=context.getContentResolver().openOutputStream(document,"wt")) {
@@ -54,6 +56,7 @@ public final class BackupTest extends Instrumentation {
             }
 
             seed();
+            seedNotification('a',ARCHIVED,System.currentTimeMillis()-60000,true);
             // Exercise Settings -> Backup/restore, then the exact buttons and results used with SAF.
             Activity main=startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             ActivityMonitor openBackup=addMonitor(BackupActivity.class.getName(),null,false);
@@ -65,10 +68,19 @@ public final class BackupTest extends Instrumentation {
             await(()->length()>0,"Export did not create document content");
             // Do not reuse the external URI for simulation until export writer has closed.
             await(()->enabled("Create backup"),"Export did not finish");
+            byte[] zipBytes;
+            try(InputStream in=context.getContentResolver().openInputStream(document)) {zipBytes=readBytes(in);}
+            try(BackupDocument saved=BackupDocument.read(context,new ByteArrayInputStream(zipBytes))){
+                require(saved.archivedCount==1,"Saved archive did not reach the backup document");
+            }
             byte[] bytes;
-            try(InputStream in=context.getContentResolver().openInputStream(document)) {
-                bytes=readBytes(in);
+            try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(zipBytes))){
+                require("settings.json".equals(zip.getNextEntry().getName()),"Settings entry missing");
+                bytes=readBytes(zip);
                 BackupData.decode(new ByteArrayInputStream(bytes));
+            }
+            try(BackupDocument old=BackupDocument.read(context,new ByteArrayInputStream(bytes))){
+                require(old.archivedCount==0,"Legacy settings backup contains unexpected archive rows");
             }
             String json=new String(bytes,StandardCharsets.UTF_8);
             require(!json.contains(ROOT_PARENT_SETTING)&&!json.contains("shortcut_capture_active")
@@ -94,11 +106,15 @@ public final class BackupTest extends Instrumentation {
                     && "folder".equals(tags.getString(PIN,"")),"Interrupted restore did not roll back");
 
             clearExample();
+            NotificationArchiveStore.clear(context);
+            seedNotification('b',NEWER,System.currentTimeMillis(),true);
+            seedNotification('c',"Expired fixture",System.currentTimeMillis()-NotificationArchivePolicy.RETENTION_MS-60000,false);
             clickPicker("Restore from backup",Intent.ACTION_OPEN_DOCUMENT);
             await(()->dialogShowing(),"Snapshot replacement was not confirmed");
             require(sidebar.getString("pins","").isEmpty(),"Restore wrote before confirmation");
             choose(DialogInterface.BUTTON_NEGATIVE);
             require(sidebar.getString("pins","").isEmpty(),"Cancelling changed preferences");
+            require(archiveTitles().equals(java.util.Collections.singletonList(NEWER)),"Cancelling changed the archive");
 
             clickPicker("Restore from backup",Intent.ACTION_OPEN_DOCUMENT);
             await(()->dialogShowing(),"Second restore confirmation missing");
@@ -114,7 +130,15 @@ public final class BackupTest extends Instrumentation {
             require(!sidebar.getBoolean(ROOT_PARENT_SETTING,false)&&!sidebar.getBoolean("shortcut_capture_active",false),
                     "Restore changed saved privilege or Home session grants");
             require(!BackupData.hasPending(context),"Restore journal not cleaned up");
-            out.putString("stream","\nPASS: backup & restore buttons, SAF result contract, validation, interrupted restore recovery, confirmation, pins, tags, recents, layout and icon selection.\n");
+            require(archiveTitles().equals(java.util.Arrays.asList(NEWER,ARCHIVED)),"Archive restore did not safely merge");
+            try(BackupDocument repeated=BackupDocument.read(context,new ByteArrayInputStream(zipBytes))){
+                require(repeated.restore(context)==0,"Re-import duplicated notifications");
+            }
+            try(BackupDocument old=BackupDocument.read(context,new ByteArrayInputStream(bytes))){
+                require(old.restore(context)==0&&archiveTitles().equals(java.util.Arrays.asList(NEWER,ARCHIVED)),
+                        "Old backup changed existing notifications");
+            }
+            out.putString("stream","\nPASS: backup & restore buttons, SAF result contract, validation, interrupted restore recovery, confirmation, pins, tags, recents, layout, icon selection, archive merge and legacy compatibility.\n");
             finish(Activity.RESULT_OK,out);
         } catch(Throwable e) {
             out.putString("stream","\nFAIL: "+android.util.Log.getStackTraceString(e));
@@ -122,6 +146,23 @@ public final class BackupTest extends Instrumentation {
         } finally {
             if(document!=null) context.getContentResolver().delete(document,null,null);
         }
+    }
+
+    private void seedNotification(char key,String title,long stamp,boolean eligible)throws IOException{
+        char[] stable=new char[64];
+        java.util.Arrays.fill(stable,key);
+        java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+        BackupArchive.Writer writer=new BackupArchive.Writer(bytes);
+        writer.row(new BackupArchive.Row(new String(stable),stamp,"test.fixture",title,"Example body"));
+        writer.finish();
+        require(NotificationArchiveStore.mergeBackup(context,new ByteArrayInputStream(bytes.toByteArray()))==(eligible?1:0),
+                "Wrong archive eligibility");
+    }
+
+    private java.util.List<String> archiveTitles(){
+        java.util.ArrayList<String> titles=new java.util.ArrayList<>();
+        for(NotificationArchiveWire.Row row:NotificationArchiveStore.page(context,0,""))titles.add(row.title);
+        return titles;
     }
 
     private void seed() {
@@ -153,6 +194,10 @@ public final class BackupTest extends Instrumentation {
         filter.addDataType("*/*");
         ActivityMonitor blockPicker=addMonitor(filter,result,true);
         click(backup,label);
+        if(Intent.ACTION_CREATE_DOCUMENT.equals(action)){
+            require(dialogShowing(),"Privacy warning did not appear");
+            choose(DialogInterface.BUTTON_POSITIVE);
+        }
         require(checkMonitorHit(blockPicker,1),"Picker did not request "+action);
     }
 

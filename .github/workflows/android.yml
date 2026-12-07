@@ -30,9 +30,16 @@ jobs:
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
           echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
           echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+          version=$(python -c 'import xml.etree.ElementTree as E; print(E.parse("src/main/AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "EDGESWITCH_VERSION=$version" >> "$GITHUB_ENV"
       - name: Run host regression tests
         run: |
           bash tests/host-checks.sh
+          bash tests/backup/host-check.sh
+          bash tests/notification-archive-navigation-host.sh
+          bash tests/notification-archive-interaction-host.sh
+          bash tests/notification-archive-schedule-host.sh
           junit="$RUNNER_TEMP/junit.jar"
           curl --fail --silent --show-error --location \
             https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar \
@@ -47,8 +54,8 @@ jobs:
           "$BUILD_TOOLS/zipalign" -c 4 build/unsigned.apk
           "$BUILD_TOOLS/aapt" dump badging build/unsigned.apk | head -1
           mkdir -p dist
-          cp build/unsigned.apk dist/EdgeSwitch-0.1.16-unsigned.apk
-          git archive --format=zip --prefix=EdgeSwitch-0.1.16/ --output=dist/EdgeSwitch-0.1.16-source.zip HEAD
+          cp build/unsigned.apk "dist/EdgeSwitch-${EDGESWITCH_VERSION}-unsigned.apk"
+          git archive --format=zip --prefix="EdgeSwitch-${EDGESWITCH_VERSION}/" --output="dist/EdgeSwitch-${EDGESWITCH_VERSION}-source.zip" HEAD
       - name: Sign with the EdgeSwitch update key when configured
         if: github.event_name != 'pull_request'
         env:
@@ -67,12 +74,12 @@ jobs:
           printf '%s' "$RELEASE_KEY_B64" | base64 --decode > "$keydir/release.keystore"
           printf '%s\n' "$RELEASE_PASSWORD" > "$keydir/password"
           SIGNING_KEYSTORE="$keydir/release.keystore" SIGNING_PASSWORD_FILE="$keydir/password" bash build.sh
-          "$BUILD_TOOLS/apksigner" verify --print-certs build/EdgeSwitch-0.1.16.apk \
+          "$BUILD_TOOLS/apksigner" verify --print-certs "build/EdgeSwitch-${EDGESWITCH_VERSION}.apk" \
             | grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER_SHA256"
-          cp build/EdgeSwitch-0.1.16.apk dist/
+          cp "build/EdgeSwitch-${EDGESWITCH_VERSION}.apk" dist/
       - uses: actions/upload-artifact@v4
         with:
-          name: EdgeSwitch-0.1.16
+          name: EdgeSwitch-${{ env.EDGESWITCH_VERSION }}
           path: dist/
           if-no-files-found: error
 

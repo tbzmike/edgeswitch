@@ -18,7 +18,7 @@ public final class TemporaryFloatingVisibility {
     private static final class Window {
         final WindowManager wm;
         WindowManager.LayoutParams desired, applied;
-        boolean miniature;String key;
+        boolean miniature, liveMiniature, intentionallyHidden;String key;
         Window(WindowManager wm,WindowManager.LayoutParams p){this.wm=wm;desired=p;}
     }
     private TemporaryFloatingVisibility(){}
@@ -33,16 +33,25 @@ public final class TemporaryFloatingVisibility {
     static void hideOne(String key){if(key!=null&&hiddenKeys.add(key))refreshVisibility();}
     static String taskKey(NativeTaskClient.Task task){return task.id+"|"+task.component;}
     static void mark(View view,boolean miniature,String key){
+        mark(view,miniature,false,false,key);
+    }
+    static void markLiveMiniature(View view,boolean miniature,boolean intentionallyHidden,String key){
+        mark(view,miniature,miniature,intentionallyHidden,key);
+    }
+    private static void mark(View view,boolean miniature,boolean live,boolean explicitlyHidden,String key){
         Window w=windows.get(view);if(w==null)return;
-        if(w.miniature==miniature&&java.util.Objects.equals(w.key,key))return;
-        boolean before=invisible(w);w.miniature=miniature;w.key=key;
+        boolean before=invisible(w);
+        w.miniature=miniature;w.liveMiniature=live;w.intentionallyHidden=explicitlyHidden;w.key=key;
         if(before!=invisible(w))try{apply(view,w);}catch(RuntimeException ignored){}
     }
     static boolean isShown(View view){
         Window window=windows.get(view);
         return window!=null && view.getParent()!=null && view.getVisibility()==View.VISIBLE && !invisible(window);
     }
-    private static boolean invisible(Window w){return hidden||(w.miniature&&(miniaturesHidden||hiddenKeys.contains(w.key)));}
+    private static boolean invisible(Window w){
+        return MiniatureVisibilityPolicy.invisible(w.liveMiniature,w.intentionallyHidden,hidden,
+                w.miniature&&(miniaturesHidden||hiddenKeys.contains(w.key)));
+    }
     static void hide(){setHidden(true);}
     private static void setHidden(boolean value){
         if(hidden==value)return;

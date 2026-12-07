@@ -25,12 +25,13 @@ public final class BackupActivity extends Activity {
     private static final ExecutorService IO=Executors.newSingleThreadExecutor();
     private TextView exportButton, importButton;
     private AlertDialog confirmation;
+    private BackupDocument pendingDocument;
     private boolean busy;
     private static final String SCOPE =
-            "The backup includes your EdgeSwitch settings, pins, tags, recents, icon pack selection and saved window layouts. "
+            "The backup includes your EdgeSwitch settings, pins, tags, recents, icon pack, saved window layouts and saved notification archive. "
           + "It does not contain other apps or their data, active windows, or Android permissions. "
           + "Some saved shortcuts may need to be added again after reinstalling or switching phones. "
-          + "The file can contain private shortcut names, tags and recent activity; keep it somewhere you trust.";
+          + "It is not encrypted and can contain private notification text and other personal data. Save it only somewhere you trust.";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -54,7 +55,10 @@ public final class BackupActivity extends Activity {
         Ui.place(this,content,title,6);
         Ui.place(this,content,Ui.label(this,SCOPE,15,colors.sub),10);
         exportButton=Ui.action(this,"Create backup",true,colors);
-        exportButton.setOnClickListener(v->choose(SAVE));
+        exportButton.setOnClickListener(v->confirmation=new AlertDialog.Builder(this)
+                .setTitle("Back up private notification text?")
+                .setMessage("The backup includes your saved notifications. The file is not encrypted. Choose a trusted location, and don’t share it unless you mean to share that information.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Choose location",(d,w)->choose(SAVE)).show());
         Ui.place(this,content,exportButton,16);
         importButton=Ui.action(this,"Restore from backup",false,colors);
         importButton.setOnClickListener(v->choose(OPEN));
@@ -67,8 +71,8 @@ public final class BackupActivity extends Activity {
         Intent i=new Intent(request==SAVE?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE);
         if(request==SAVE) {
-            i.setType("application/json");
-            i.putExtra(Intent.EXTRA_TITLE,"EdgeSwitch-backup.json");
+            i.setType("application/zip");
+            i.putExtra(Intent.EXTRA_TITLE,"EdgeSwitch-backup.zip");
         } else {
             // Document providers can label JSON as text/plain or application/octet-stream.
             // The contents, not the supplied type or file name, are fully validated before restore.
@@ -93,12 +97,9 @@ public final class BackupActivity extends Activity {
         IO.execute(()->{
             boolean ok=false;
             try {
-                BackupData.recoverPending(app);
-                byte[] data=BackupData.encode(BackupData.readCurrent(app));
                 try(OutputStream out=app.getContentResolver().openOutputStream(selected,"wt")) {
                     if(out==null) throw new IOException("No output stream");
-                    out.write(data);
-                    out.flush();
+                    BackupDocument.write(app,out);
                 }
                 ok=true;
             }catch(IOException|RuntimeException ignored) {}
@@ -111,36 +112,46 @@ public final class BackupActivity extends Activity {
         setBusy(true);
         Context app=getApplicationContext();
         IO.execute(()->{
-            BackupData.Snapshot backup=null;
-            try(InputStream in=app.getContentResolver().openInputStream(selected)) { backup=BackupData.decode(in); }
+            BackupDocument backup=null;
+            try(InputStream in=app.getContentResolver().openInputStream(selected)) { backup=BackupDocument.read(app,in); }
             catch(IOException|RuntimeException ignored) {}
-            BackupData.Snapshot loaded=backup;
+            BackupDocument loaded=backup;
             runOnUiThread(()->{
-                if(!alive()) return;
+                if(!alive()) {if(loaded!=null)loaded.close();return;}
                 setBusy(false);
                 if(loaded==null) { toast("This file is not a supported EdgeSwitch backup, or could not be read.");return; }
+                pendingDocument=loaded;
+                String notifications=loaded.archivedCount==0?"Your current notification archive won’t be changed."
+                        :"The backup includes "+loaded.archivedCount+" archived notifications. Entries within 30 days merge with your archive without replacing saved notifications or adding duplicates.";
                 confirmation=new AlertDialog.Builder(this).setTitle("Restore EdgeSwitch?")
                         .setMessage("This replaces your current EdgeSwitch settings, pins, tags, recents and saved layouts with the ones in this backup. "
-                                +"Create a backup first if you want to keep your current setup.")
-                        .setPositiveButton("Restore",(dialog,which)->apply(loaded))
-                        .setNegativeButton("Cancel",null).show();
+                                +notifications)
+                        .setPositiveButton("Restore",(dialog,which)->{
+                            pendingDocument=null;
+                            apply(loaded);
+                        })
+                        .setNegativeButton("Cancel",null).create();
+                confirmation.setOnDismissListener(dialog->{
+                    if(pendingDocument==loaded){pendingDocument=null;loaded.close();}
+                });
+                confirmation.show();
             });
         });
     }
 
-    private void apply(BackupData.Snapshot loaded) {
+    private void apply(BackupDocument loaded) {
         setBusy(true);
         Context app=getApplicationContext();
         IO.execute(()->{
-            boolean ok=false;
-            try { BackupData.restore(app,loaded);ok=true; }
+            int added=-1;
+            try(BackupDocument backup=loaded){added=backup.restore(app);}
             catch(IOException|RuntimeException ignored) {}
-            boolean restored=ok;
+            final int restored=added;
             runOnUiThread(()->{
                 if(!alive()) return;
                 setBusy(false);
-                if(restored) {
-                    toast("EdgeSwitch backup restored.");
+                if(restored>=0) {
+                    toast(restored==0?"EdgeSwitch backup restored.":"EdgeSwitch backup restored. "+restored+" archived notifications added.");
                     setResult(RESULT_OK);
                     finish();
                 } else toast("Could not finish restoring. Reopen EdgeSwitch before trying again.");
@@ -165,6 +176,7 @@ public final class BackupActivity extends Activity {
     }
     @Override protected void onDestroy() {
         if(confirmation!=null) confirmation.dismiss();
+        if(pendingDocument!=null){pendingDocument.close();pendingDocument=null;}
         super.onDestroy();
     }
 }
