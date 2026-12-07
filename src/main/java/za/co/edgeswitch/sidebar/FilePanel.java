@@ -409,7 +409,9 @@ final class FilePanel extends LinearLayout {
             FilesFolders.forget(ctx);
             if(!SharedFiles.own(tree)) {
                 Uri root=SharedFiles.main(ctx);
+                boolean showingFavorites=favorites;
                 switchStorage(root,FilesFolders.title(root));
+                favorites=showingFavorites;
             }
             browse();
         });

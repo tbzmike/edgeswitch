@@ -49,14 +49,19 @@ a shell 'printf "Download QA note\n" > /sdcard/Download/EdgeSwitchQA.txt'
 a shell 'printf "# Shared storage read-only QA\n" > /sdcard/Documents/EdgeSwitchSharedQA/SharedNote.md'
 open_panel
 tap 'Allow storage access'
-a shell dumpsys activity activities | grep -E 'com.android.settings' >/dev/null
-a shell appops set --uid "$pkg" MANAGE_EXTERNAL_STORAGE allow
+tap 'Allow access to manage all files'
+sleep .5
 a shell input keyevent KEYCODE_BACK
 waitxy 'Internal storage' >/dev/null
 panel
 tap '▸  Download|Download'
+read -r x y <<< "$(waitxy 'EdgeSwitchQA.txt')"
+a shell input swipe "$x" "$y" "$x" "$y" 740
+tap 'Add to favorites'
+tap Favorites
 tap 'EdgeSwitchQA.txt'
 waitxy 'Download QA note*' >/dev/null
+tap 'Back to favorites'
 tap 'Back to files'
 tap Up
 tap 'Search files and folders'
