@@ -21,6 +21,17 @@ public final class EnableActivity extends Activity {
     static final String TARGET = "target";
     private ComponentName target;
     private SearchAction shortcut;
+    private FilesOpener.File chosenFile;
+    private FilesOpener.Choice chosenOpener;
+
+    static Intent forFile(android.content.Context context,FilesOpener.File file,
+                          FilesOpener.Choice opener,boolean remember) {
+        return new Intent(context,EnableActivity.class).setData(file.uri)
+                .putExtra(TARGET,opener.component.flattenToString())
+                .putExtra("file_title",file.title).putExtra("file_mime",file.mime)
+                .putExtra("opener_mime",opener.mime).putExtra("keep_opener",remember)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
 
     static Intent forShortcut(android.content.Context c,String key,int mode) {
         return new Intent(c,EnableActivity.class).putExtra("saved_shortcut",key)
@@ -51,6 +62,17 @@ public final class EnableActivity extends Activity {
         String saved=getIntent().getStringExtra("saved_shortcut");
         if(saved!=null) shortcut=SavedShortcuts.find(this,saved);
         if ((target==null&&shortcut==null)||getPackageName().equals(targetPackage())) { finish(); return; }
+        if(getIntent().getData()!=null) {
+            if(target==null||saved!=null) {finish();return;}
+            chosenFile=FilesOpener.inspect(this,getIntent().getData(),getIntent().getStringExtra("file_title"),
+                    getIntent().getStringExtra("file_mime"));
+            if(chosenFile!=null)for(FilesOpener.Choice choice:FilesOpener.choices(this,chosenFile))
+                if(target.equals(choice.component)&&choice.mime.equals(getIntent().getStringExtra("opener_mime"))) {
+                    chosenOpener=choice;
+                    break;
+                }
+            if(chosenOpener==null) {finish();return;}
+        }
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
         int inset = Ui.dp(this,24);
@@ -115,6 +137,17 @@ public final class EnableActivity extends Activity {
         try {
             ApplicationInfo app = pm.getApplicationInfo(targetPackage(),AppLaunch.MATCH_INACTIVE);
             if (AppLaunch.isDisabled(pm,app)) return false;
+            if(chosenFile!=null) {
+                if(!FilesOpener.launch(this,chosenFile,chosenOpener)) {
+                    note.setText("Enabled, but this app can no longer open the selected file.");
+                    return true;
+                }
+                if(getIntent().getBooleanExtra("keep_opener",false))
+                    FilesOpener.remember(this,chosenFile,chosenOpener);
+                finished=true;
+                finish();
+                return true;
+            }
             int mode=getIntent().getIntExtra(FloatActivity.MODE,FloatActivity.NORMAL);
             if(shortcut!=null) {
                 if(mode==FloatActivity.NORMAL) {

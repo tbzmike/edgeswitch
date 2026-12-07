@@ -40,3 +40,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 0.1.38
 - Add the Smart S–style Usage history viewer with five tabs and no background tracking.
 - Read Android usage data only on Refresh after Usage access is granted; do not modify Recents.
+
+## 0.1.39
+- Add a floating-panel Files tab with read-only selected folders, subtree search, media filters, and bidirectional sorting.
+- Preview TXT and Markdown locally; open in compatible apps, including disabled apps through the existing enable flow. Remember or clear default openers.
+- Offer optional full screen without losing the file preview.

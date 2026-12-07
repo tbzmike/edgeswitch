@@ -45,3 +45,8 @@ if [[ "${TEST_WINDOW_ENGINE:-0}" == 1 ]]; then
     build_test tests/window-engine/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-window-test.apk \
         tests/window-engine/WindowEngineInstrumentation.java
 fi
+
+if [[ "${TEST_FILE_HANDLER:-0}" == 1 ]]; then
+    build_test tests/file-handler/src/main/AndroidManifest.xml "$ANDROID_JAR" build/emulator-file-handler.apk \
+        tests/file-handler/src/main/java/za/co/edgeswitch/filehandler/*.java
+fi

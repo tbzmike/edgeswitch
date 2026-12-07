@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  package="za.co.edgeswitch.filehandler" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+  <application android:label="Fixture Text Reader">
+    <activity android:name=".ReadActivity" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:scheme="content" android:mimeType="text/*"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

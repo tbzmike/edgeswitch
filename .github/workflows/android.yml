@@ -43,6 +43,8 @@ jobs:
           bash tests/deep-search-refresh-host.sh
           bash tests/sidebar-resize-host.sh
           bash tests/app-usage-host.sh
+          bash tests/file-catalog-host.sh
+          bash tests/file-opener-host.sh
           bash tests/app-feature-search/host.sh
           junit="$RUNNER_TEMP/junit.jar"
           curl --fail --silent --show-error --location \
@@ -115,7 +117,7 @@ jobs:
           export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
           export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
           TEST_WINDOW_ENGINE=1 bash build.sh
-          TEST_WINDOW_ENGINE=1 bash tests/build-test-apks.sh
+          TEST_FILE_HANDLER=1 TEST_WINDOW_ENGINE=1 bash tests/build-test-apks.sh
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}

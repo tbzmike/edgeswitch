@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.38
+# EdgeSwitch 0.1.39
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## Files tab
+
+**Files** opens a read-only browser inside the resizable EdgeSwitch panel. **Choose folder** uses Android’s picker and grants read access only to that tree. Browse folders, search their contents, filter by media type, or sort by name, size and modification time in either direction. **Refresh** rereads that folder; filtering or sorting an already loaded view does not rescan storage.
+
+TXT and Markdown preview locally as selectable text. **Open with** offers compatible apps and passes only a read grant for the selected document. Long-press a file to override a saved choice. Disabled compatible apps are listed; choosing one can use the existing Shizuku/root authorization or Android’s manual enable flow. **Defaults** clears EdgeSwitch’s saved choices or forgets the folder. **Full screen** is optional; Back returns to the floating Files tab. No storage-wide permission, indexing service, editing, or background file scan.
 
 ## App usage history
 

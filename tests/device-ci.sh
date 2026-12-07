@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p diagnostics
 status=0
+bash tests/files-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk 2>&1 | tee diagnostics/files.txt || status=1
 bash tests/app-usage-device.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/app-usage.txt || status=1
 bash tests/fuzzy-search-device.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/fuzzy-search.txt || status=1
 bash tests/search-tags-device.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/search-tags.txt || status=1

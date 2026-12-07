@@ -1,0 +1,58 @@
+package za.co.edgeswitch.sidebar;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.UriPermission;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+
+final class FilesFolders {
+    private FilesFolders() {}
+    static boolean allowed(Context context, Uri tree) {
+        if(tree==null || !"content".equals(tree.getScheme()) || !DocumentsContract.isTreeUri(tree)) return false;
+        try {
+            for(UriPermission permission:context.getContentResolver().getPersistedUriPermissions())
+                if(permission.isReadPermission() && tree.equals(permission.getUri())) return true;
+        } catch (RuntimeException unavailable) { }
+        return false;
+    }
+    static Uri current(Context context) {
+        String value=context.getSharedPreferences("files_folders",Context.MODE_PRIVATE).getString("active","");
+        Uri uri=value.isEmpty()?null:Uri.parse(value);
+        return allowed(context,uri)?uri:null;
+    }
+    static void select(Context context,Uri tree) {
+        if(allowed(context,tree)) context.getSharedPreferences("files_folders",Context.MODE_PRIVATE)
+                .edit().putString("active",tree.toString()).apply();
+    }
+    static boolean accept(Context context,Intent result) {
+        if(result==null || (result.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0) return false;
+        Uri tree=result.getData();
+        if(tree==null || !"content".equals(tree.getScheme()) || !DocumentsContract.isTreeUri(tree)) return false;
+        Uri before=current(context);
+        try {
+            context.getContentResolver().takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if(!allowed(context,tree))return false;
+            select(context,tree);
+            if(before!=null&&!before.equals(tree)) release(context,before);
+            return true;
+        } catch (RuntimeException blocked) { return false; }
+    }
+    static void forget(Context context) {
+        Uri before=current(context);
+        if(before!=null)release(context,before);
+        context.getSharedPreferences("files_folders",Context.MODE_PRIVATE).edit().remove("active").apply();
+    }
+    private static void release(Context context,Uri tree) {
+        try {context.getContentResolver().releasePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+        catch(RuntimeException ignored) { }
+    }
+    static String title(Uri tree) {
+        if(tree==null) return "Selected folder";
+        try {
+            String id=DocumentsContract.getTreeDocumentId(tree);
+            int split=Math.max(id.lastIndexOf('/'),id.lastIndexOf(':'));
+            return split+1<id.length()?id.substring(split+1):"Selected folder";
+        } catch (RuntimeException unknown) { return "Selected folder"; }
+    }
+}

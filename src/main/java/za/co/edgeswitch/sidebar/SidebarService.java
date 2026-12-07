@@ -7,6 +7,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.os.Bundle;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -68,6 +69,7 @@ import java.util.concurrent.Future;
 
 public final class SidebarService extends Service {
     static final String STATE = "za.co.edgeswitch.sidebar.STATE";
+    static final String OPEN_FILES = "za.co.edgeswitch.sidebar.OPEN_FILES";
     static final String OPEN_FROM_ARCHIVE = "za.co.edgeswitch.sidebar.OPEN_FROM_ARCHIVE";
     private static final String STOP = "za.co.edgeswitch.sidebar.STOP";
     private static final String CHANNEL = "sidebar";
@@ -81,6 +83,9 @@ public final class SidebarService extends Service {
     private Panel panel;
     private Ui.Palette colors;
     private ListView list;
+    private FilePanel filesPanel;
+    private TextView filesTab;
+    private int previousHiddenVisibility=View.GONE;
     private EditText search;
     private String searchKey = "";
     private LinearLayout itemMenu;
@@ -195,10 +200,13 @@ public final class SidebarService extends Service {
         lastStartId = startId;
         if (intent != null && STOP.equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
         boolean openSearch = intent != null && OpenSearchActivity.ACTION.equals(intent.getAction());
+        boolean fromFiles = intent != null && OPEN_FILES.equals(intent.getAction());
         boolean fromArchive = intent != null && OPEN_FROM_ARCHIVE.equals(intent.getAction());
+        Bundle filesState=fromFiles?intent.getBundleExtra(FilePanel.STATE):null;
         long searchId = openSearch ? intent.getLongExtra(OpenSearchActivity.SESSION_ID, 0) : 0;
-        if (fromArchive && (running || searchOnly)) {
+        if ((fromArchive||fromFiles) && (running || searchOnly)) {
             showPanel(false);
+            if(fromFiles) showFiles(filesState);
             return START_NOT_STICKY;
         }
         if (running || (searchOnly && openSearch)) {
@@ -214,7 +222,7 @@ public final class SidebarService extends Service {
             watching = false;
         }
         try {
-            searchOnly = openSearch || fromArchive;
+            searchOnly = openSearch || fromArchive || fromFiles;
             NotificationManager nm = getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Sidebar control",NotificationManager.IMPORTANCE_LOW));
             PendingIntent settings = PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class)
@@ -245,7 +253,10 @@ public final class SidebarService extends Service {
                 watching = true;
             }
             running = !searchOnly;
-            if (searchOnly) showPanel(openSearch);
+            if (searchOnly) {
+                showPanel(openSearch && !fromFiles);
+                if(fromFiles) showFiles(filesState);
+            }
             else announce();
         } catch (RuntimeException ex) {
             if (openSearch) OpenSearchActivity.SESSION.panelClosed(searchId);
@@ -481,6 +492,7 @@ public final class SidebarService extends Service {
         if (panel != null) {
             if (forceKeyboard && search != null) {
                 panel.finishEntrance(false);
+                if(filesPanel!=null) leaveFiles();
                 panel.openKeyboardOnce(search);
             }
             return;
@@ -512,7 +524,7 @@ public final class SidebarService extends Service {
         TextView close=Ui.action(windowContext,"Refresh",false,colors);
         refreshButton=close;
         close.setContentDescription("Refresh EdgeSwitch data");
-        close.setOnClickListener(v->refreshData(true));
+        close.setOnClickListener(v->{if(filesPanel!=null)filesPanel.refresh();else refreshData(true);});
         Ui.pressMotion(close);
         ImageView archive=new ImageView(windowContext);
         archive.setImageResource(R.drawable.ic_sidebar_archive);
@@ -659,6 +671,7 @@ public final class SidebarService extends Service {
         allTab = tab(tabs,"All apps",2);
         disabledTab = tab(tabs,"Disabled",3);
         settingsTab = tab(tabs,"Settings",4);
+        filesTab = tab(tabs,"Files",5);
         frame.tabs=tabs;
         Ui.place(windowContext,frame,tabs,7);
         empty = Ui.label(windowContext,"Loading apps…",14,colors.sub);
@@ -811,6 +824,8 @@ public final class SidebarService extends Service {
         button.setEllipsize(TextUtils.TruncateAt.END);
         button.setPadding(dp(3),dp(5),dp(3),dp(5));
         button.setOnClickListener(v -> {
+            if(id==5) { showFiles(null); return; }
+            if(filesPanel!=null) leaveFiles();
             if (selected == id && searchKey.isEmpty()) return;
             selected = id;
             dismissItemMenu();
@@ -1036,9 +1051,9 @@ public final class SidebarService extends Service {
     private void renderList() {
         if (panel == null) return;
         if (splitFirst!=null) { renderSplit(); return; }
-        TextView[] tabs = {pinnedTab,recentTab,allTab,disabledTab,settingsTab};
+        TextView[] tabs = {pinnedTab,recentTab,allTab,disabledTab,settingsTab,filesTab};
         for (int i = 0; i < tabs.length; i++) {
-            boolean active = searchKey.isEmpty() && i == selected;
+            boolean active = filesPanel!=null ? i==5 : searchKey.isEmpty() && i == selected;
             TextView tab = tabs[i];
             if (tab.getTag() != null && tab.isSelected() == active) continue;
             tab.setTag(Boolean.TRUE);
@@ -1049,6 +1064,7 @@ public final class SidebarService extends Service {
                     active ? colors.onAccent : colors.text);
             tab.setPadding(dp(2),dp(5),dp(2),dp(5));
         }
+        if(filesPanel!=null)return;
         List<String> pins = AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible = new ArrayList<>();
         if (catalog != null || (!searchKey.isEmpty()&&!contactMatches.isEmpty())) {
@@ -1572,6 +1588,51 @@ public final class SidebarService extends Service {
         if (ime != null) ime.hideSoftInputFromWindow(search.getWindowToken(),0);
     }
 
+    private void showFiles(Bundle state) {
+        if(panel==null||splitFirst!=null||filesPanel!=null)return;
+        hideKeyboard();
+        panel.pendingEditor=null;
+        panel.requestFocus();
+        dismissItemMenu();
+        panel.searchBar.setVisibility(View.GONE);
+        panel.footer.setVisibility(View.GONE);
+        if(panel.hiddenPanel!=null) {
+            previousHiddenVisibility=panel.hiddenPanel.getVisibility();
+            panel.hiddenPanel.setVisibility(View.GONE);
+        }
+        list.setVisibility(View.GONE);
+        empty.setVisibility(View.GONE);
+        refreshButton.setContentDescription("Refresh files");
+        filesPanel=new FilePanel(windowContext,colors,new FilePanel.Host() {
+            @Override public void pickFolder(){ launchFileWindow(FilesFolderPickerActivity.launch(SidebarService.this)); }
+            @Override public void fullscreen(Bundle state){launchFileWindow(FilesActivity.fullscreen(SidebarService.this,state));}
+            @Override public void externalOpened(){ closePanel(); }
+        },false,state);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,0,1);
+        params.topMargin=dp(5);
+        panel.addView(filesPanel,panel.indexOfChild(panel.footer),params);
+        renderList();
+    }
+
+    private void launchFileWindow(Intent intent){
+        try {startActivity(intent);closePanel();}
+        catch(RuntimeException blocked){Toast.makeText(this,"Android couldn’t open that screen.",Toast.LENGTH_SHORT).show();}
+    }
+
+    private void leaveFiles() {
+        if(filesPanel==null||panel==null)return;
+        hideKeyboard();
+        filesPanel.close();
+        panel.removeView(filesPanel);
+        filesPanel=null;
+        panel.searchBar.setVisibility(View.VISIBLE);
+        panel.footer.setVisibility(View.VISIBLE);
+        if(panel.hiddenPanel!=null)panel.hiddenPanel.setVisibility(previousHiddenVisibility);
+        list.setVisibility(View.VISIBLE);
+        refreshButton.setContentDescription("Refresh EdgeSwitch data");
+        renderList();
+    }
+
     private void openAppUsage(Panel owner) {
         if(panel!=owner||splitFirst!=null)return;
         try {
@@ -1615,6 +1676,7 @@ public final class SidebarService extends Service {
         }
         hideKeyboard();
         dismissItemMenu();
+        if(filesPanel!=null){filesPanel.close();filesPanel=null;}
         clearSplitState();
         splitCaption=null;
         cancelRefresh();
@@ -1630,7 +1692,7 @@ public final class SidebarService extends Service {
         searchKey = "";
         itemMenu = null;
         empty = null;
-        pinnedTab = recentTab = allTab = disabledTab = settingsTab = null;
+        pinnedTab = recentTab = allTab = disabledTab = settingsTab = filesTab = null;
         long finishedSearch = launcherSearchId;
         launcherSearchId = 0;
         OpenSearchActivity.SESSION.panelClosed(finishedSearch);
@@ -2134,7 +2196,12 @@ public final class SidebarService extends Service {
         @Override public boolean dispatchKeyEvent(KeyEvent e) {
             if (e.getKeyCode() == KeyEvent.KEYCODE_BACK || e.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
                 if (e.getAction() == KeyEvent.ACTION_UP)
-                    post(() -> { if(editingResultTags) dismissItemMenu(); else if(splitFirst!=null) cancelSplit(); else closePanel(); });
+                    post(() -> {
+                        if(filesPanel!=null) { if(!filesPanel.back())leaveFiles(); }
+                        else if(editingResultTags) dismissItemMenu();
+                        else if(splitFirst!=null) cancelSplit();
+                        else closePanel();
+                    });
                 return true;
             }
             return super.dispatchKeyEvent(e);

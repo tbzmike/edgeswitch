@@ -1,0 +1,36 @@
+package za.co.edgeswitch.filehandler;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.widget.TextView;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+
+public final class ReadActivity extends Activity {
+    @Override public void onCreate(Bundle b) {
+        super.onCreate(b);
+        TextView text=new TextView(this);
+        text.setPadding(20,100,20,20);
+        text.setTextSize(18);
+        String result="READ_FAILED";
+        Uri uri=getIntent().getData();
+        if(uri!=null && (getIntent().getFlags()&Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==0
+                && checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION)!=PackageManager.PERMISSION_GRANTED) {
+            try(InputStream in=getContentResolver().openInputStream(uri)) {
+                if(in!=null) {
+                    ByteArrayOutputStream body=new ByteArrayOutputStream();
+                    byte[] buf=new byte[256];
+                    int n=in.read(buf);
+                    if(n>0)body.write(buf,0,n);
+                    result="READ_ONLY_OK\n"+body.toString("UTF-8");
+                }
+            } catch (Exception ignored) {}
+        }
+        text.setText(result);
+        setContentView(text);
+    }
+}
