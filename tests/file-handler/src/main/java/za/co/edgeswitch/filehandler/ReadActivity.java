@@ -15,7 +15,7 @@ public final class ReadActivity extends Activity {
         TextView text=new TextView(this);
         text.setPadding(20,100,20,20);
         text.setTextSize(18);
-        String result="READ_FAILED";
+        String result="READ_FAILED: missing URI or unexpected write grant";
         Uri uri=getIntent().getData();
         if(uri!=null && (getIntent().getFlags()&Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==0
                 && checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),
@@ -28,7 +28,7 @@ public final class ReadActivity extends Activity {
                     if(n>0)body.write(buf,0,n);
                     result="READ_ONLY_OK\n"+body.toString("UTF-8");
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception error) { result="READ_FAILED: "+error.getClass().getSimpleName()+" "+error.getMessage(); }
         }
         text.setText(result);
         setContentView(text);
