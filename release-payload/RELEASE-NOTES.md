@@ -1,0 +1,3 @@
+- Swipe the floating panel’s tabs sideways to see more. Labels stay on one line.
+- Files lets you start at internal storage and switch to mounted storage volumes after Android’s optional **All files access** grant. No folder picker is required in this mode.
+- Files remains read-only and scans only when you browse, search, or refresh. Android’s protected app folders stay unavailable. **Storage → Choose folder** is still available for narrower access.
