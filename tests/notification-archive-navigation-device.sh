@@ -55,10 +55,12 @@ panel
 secure_panel
 tap 'Archive options'
 waitxy 'Archive options' >/dev/null
-a shell input keyevent KEYCODE_BACK
+tap 'Back'
 tap 'Search notification text'
 a shell input text 'archiveqa'
-a shell input keyevent KEYCODE_BACK
+waitxy archiveqa >/dev/null
+# A hardware Back can close the embedded viewer when the test's IME is already hidden.
+# Use the explicit screen control; this verifies the mode switch without an IME race.
 tap 'Open notification archive fullscreen'
 waitxy archiveqa >/dev/null
 ! panel
