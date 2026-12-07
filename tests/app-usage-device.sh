@@ -70,7 +70,15 @@ tap 'HEATMAP VIEW'
 wait_xy 'Android snapshot*' >/dev/null
 tap 'Filter usage'
 wait_xy 'Filter usage history' >/dev/null
-tap 'Cancel'
+tap 'CANCEL'
+read -r _ tab_y <<<"$(wait_xy 'OVERVIEW')"
+width=$(a shell wm size | tr -d '\r' | awk -F'[: x]+' '/size:/{ w=$3 } END{print w}')
+[[ "$width" =~ ^[0-9]+$ ]] && ((width>100))
+a shell input swipe "$((width*9/10))" "$tab_y" "$((width/10))" "$tab_y" 460
+tap 'INSTALLS HISTORY'
+wait_xy 'Edge Test App' >/dev/null
+wait_xy '↓ installed*' >/dev/null
+echo 'PASS: current app installation appears in the two-column installs view.'
 a shell input keyevent KEYCODE_BACK
 wait_xy 'App usage' >/dev/null
 echo 'PASS: denied Usage access, manual-only import, non-EdgeSwitch usage event, viewer navigation and Back to panel.'

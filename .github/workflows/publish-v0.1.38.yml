@@ -58,14 +58,14 @@ jobs:
         working-directory: release-payload
         run: |
           sha256sum --check SHA256SUMS
-          test "$(unzip -z EdgeSwitch-0.1.38-source.zip | tail -1)" = 'ae0e07707191efc5dbf31eb1526323448f5a32c9'
+          test "$(unzip -z EdgeSwitch-0.1.38-source.zip | tail -1)" = '90facb33c7e44f54552430839cea267ebf0359d5'
       - name: Publish the signed build from its matching source
         working-directory: release-payload
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create v0.1.38 EdgeSwitch-0.1.38.apk EdgeSwitch-0.1.38-source.zip \
-            --target ae0e07707191efc5dbf31eb1526323448f5a32c9 --latest --title 'EdgeSwitch 0.1.38' --notes-file RELEASE-NOTES.md
+            --target 90facb33c7e44f54552430839cea267ebf0359d5 --latest --title 'EdgeSwitch 0.1.38' --notes-file RELEASE-NOTES.md
       - name: Verify the in-app updater endpoint and assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,7 +73,7 @@ jobs:
           gh api repos/tbzmike/edgeswitch/releases/latest > "$RUNNER_TEMP/latest.json"
           jq -e '
             .tag_name == "v0.1.38" and .draft == false and .prerelease == false and
-            any(.assets[]; .name == "EdgeSwitch-0.1.38.apk" and .digest == "sha256:e9e5f53bcebb3e9a503ad68d990be10abcefca49e2821ffeda79acd5a5c1c164") and
-            any(.assets[]; .name == "EdgeSwitch-0.1.38-source.zip" and .digest == "sha256:3d80b56b99de0082baeb74f9e0dce169fe4ade7eed4be004c1f2b8fddf201c3c")
+            any(.assets[]; .name == "EdgeSwitch-0.1.38.apk" and .digest == "sha256:f940872ceb7944b21205df8b5611e6d8034189fa8713c1ec0a2c2d7c5dc371e0") and
+            any(.assets[]; .name == "EdgeSwitch-0.1.38-source.zip" and .digest == "sha256:fbd0b3c573ab68643af4617816b774bd28435de56289eedaf774870ebb80a2d1")
           ' "$RUNNER_TEMP/latest.json"
           jq '{tag_name, html_url, assets:[.assets[]|{name, digest, browser_download_url}]}' "$RUNNER_TEMP/latest.json"

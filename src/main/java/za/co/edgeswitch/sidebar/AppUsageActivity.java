@@ -399,7 +399,7 @@ public final class AppUsageActivity extends Activity {
         CheckBox system = check("System apps explicitly used", showSystemApps);
         CheckBox screen = check("Screen / lock / unlock / boot events", showScreenEvents);
         CheckBox interaction = check("User interaction & shortcut events", showInteractionEvents);
-        CheckBox packages = check("Install / update / uninstall events", showPackageEvents);
+        CheckBox packages = check("Install & last update records", showPackageEvents);
         box.addView(user);
         box.addView(system);
         box.addView(screen);
