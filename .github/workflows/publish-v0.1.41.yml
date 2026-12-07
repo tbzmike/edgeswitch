@@ -45,7 +45,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash -e -o pipefail -c 'apk=release-payload/EdgeSwitch-0.1.41.apk; case "${{ matrix.suite }}" in shared) bash tests/shared-files-device.sh "$apk" build/emulator-file-handler.apk ;; folder) bash tests/files-device.sh "$apk" build/emulator-fixture.apk build/emulator-file-handler.apk && bash tests/file-favorites-device.sh "$apk" build/emulator-fixture.apk ;; tabs) bash tests/sidebar-tabs-device.sh "$apk" ;; esac'
+          script: bash -e -o pipefail -c 'apk=release-payload/EdgeSwitch-0.1.41.apk; case "${{ matrix.suite }}" in shared) bash -x tests/shared-files-device.sh "$apk" build/emulator-file-handler.apk ;; folder) bash -x tests/files-device.sh "$apk" build/emulator-fixture.apk build/emulator-file-handler.apk && bash -x tests/file-favorites-device.sh "$apk" build/emulator-fixture.apk ;; tabs) bash tests/sidebar-tabs-device.sh "$apk" ;; esac'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -62,14 +62,14 @@ jobs:
         working-directory: release-payload
         run: |
           sha256sum --check SHA256SUMS
-          test "$(unzip -z EdgeSwitch-0.1.41-source.zip | tail -1)" = '85815ce667a4c9dfbf695d6583d136fc0e3b641f'
+          test "$(unzip -z EdgeSwitch-0.1.41-source.zip | tail -1)" = '79c895fa9733803629dc1e4c9b1f5f36bc5e4524'
       - name: Publish the signed build from its matching source
         working-directory: release-payload
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create v0.1.41 EdgeSwitch-0.1.41.apk EdgeSwitch-0.1.41-source.zip \
-            --target 85815ce667a4c9dfbf695d6583d136fc0e3b641f --latest --title 'EdgeSwitch 0.1.41' --notes-file RELEASE-NOTES.md
+            --target 79c895fa9733803629dc1e4c9b1f5f36bc5e4524 --latest --title 'EdgeSwitch 0.1.41' --notes-file RELEASE-NOTES.md
       - name: Verify the in-app updater endpoint and assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,7 +77,7 @@ jobs:
           gh api repos/tbzmike/edgeswitch/releases/latest > "$RUNNER_TEMP/latest.json"
           jq -e '
             .tag_name == "v0.1.41" and .draft == false and .prerelease == false and
-            any(.assets[]; .name == "EdgeSwitch-0.1.41.apk" and .digest == "sha256:71dd0e8713622e771886c99118f6ce7d8b500296824bb5758227a1b2972748e6") and
-            any(.assets[]; .name == "EdgeSwitch-0.1.41-source.zip" and .digest == "sha256:1bf3e9ced7bc91f6adbefab9c47e13c75304723a2683922834a122d4b9299d41")
+            any(.assets[]; .name == "EdgeSwitch-0.1.41.apk" and .digest == "sha256:7e11fb332441e93552a128e898e0ea850f175371a69a7190b6c909c5aa1483ce") and
+            any(.assets[]; .name == "EdgeSwitch-0.1.41-source.zip" and .digest == "sha256:b865ec10ccc285550d676cbc7dd2f1823afaf1ffd2f152e531f34992cc02c528")
           ' "$RUNNER_TEMP/latest.json"
           jq '{tag_name, html_url, assets:[.assets[]|{name, digest, browser_download_url}]}' "$RUNNER_TEMP/latest.json"
