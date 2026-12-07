@@ -13,6 +13,8 @@ a shell pm clear "$pkg"
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
+trap 'dump > diagnostics/search-tags-ui.xml 2>/dev/null || true; a exec-out screencap -p > diagnostics/search-tags-ui.png || true' ERR
+mkdir -p diagnostics
 open_panel(){ a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"; }
 dump(){
   a shell rm -f /sdcard/edgeswitch-tags.xml
@@ -38,14 +40,10 @@ wait_xy(){
   echo "Missing UI element: $1" >&2; return 1
 }
 tap(){ local p; p=$(wait_xy "$1"); a shell input tap $p; }
-hold(){
-  local p; p=$(wait_xy "$1")
-  a shell input swipe $p $p 750
-}
 open_panel
 tap 'Search apps & settings'
 a shell input text 'Edge%sTest%sApp'
-hold 'Edge Test App'
+tap 'Tags for Edge Test App'
 tap 'Add tag'
 tap 'Tag name'
 a shell input text 'tagzebrafixture'
@@ -56,7 +54,7 @@ open_panel
 tap 'Search apps & settings'
 a shell input text 'tag%stagzebrafixture'
 wait_xy 'Edge Test App' >/dev/null
-hold 'Edge Test App'
+tap 'Tags for Edge Test App'
 tap 'Remove tag'
 tap 'tagzebrafixture'
 wait_xy 'No matches. Tap Refresh if data has changed.' >/dev/null

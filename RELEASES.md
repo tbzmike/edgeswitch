@@ -35,4 +35,4 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 0.1.37
 - Match common typing mistakes, such as “chst” for “chat”, while keeping literal matches ahead of typo matches.
 - Resize the EdgeSwitch panel from any edge or corner without resizing launched apps.
-- Add or remove tags from a search result's long-press menu, without leaving the panel.
+- Add or remove tags using the Tags button on each search result, without leaving the panel.

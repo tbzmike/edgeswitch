@@ -6,7 +6,7 @@ A native, standalone Android sidebar. It does not replace the default launcher.
 
 - EdgeSwitch tolerates common typing mistakes, such as `chst` for `chat`. Results that match what you actually typed stay ahead of typo matches.
 - Drag the panel's edge marks or corners to resize the panel itself. The separate handle and floating app windows are unchanged.
-- Hold a search result and choose **Add tag** or **Remove tag** without leaving the panel. You can still manage tags in Settings.
+- Tap **Tags** on a search result and choose **Add tag** or **Remove tag** without leaving the panel. You can still manage tags in Settings.
 
 ## Deeper search
 

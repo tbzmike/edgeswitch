@@ -1104,11 +1104,6 @@ public final class SidebarService extends Service {
         TextView title=Ui.label(windowContext,app.label,15,colors.text);
         Ui.emphasize(title);
         Ui.place(windowContext,itemMenu,title,3);
-        if(!searchKey.isEmpty()) {
-            menuButton("Add tag",()->editResultTags(app,false),true);
-            if(!tags.get(app.key).isEmpty())
-                menuButton("Remove tag",()->editResultTags(app,true),true);
-        }
         if(app.name!=null) addAppShortcutSection(app);
         if(app.name!=null||app.action!=null||app.page!=null||app.appPage!=null){
             boolean floating=FloatActivity.supported(this);
@@ -1124,6 +1119,20 @@ public final class SidebarService extends Service {
             boolean pinned=AppOrder.decode(prefs.getString("pins","")).contains(app.key);
             menuButton(pinned?"Unpin":"Pin",()->togglePin(app),true);
         }
+        menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private void showResultTagChoices(Entry app) {
+        if(panel==null || itemMenu==null || searchKey.isEmpty() || splitFirst!=null) return;
+        hideKeyboard();
+        panel.requestFocus();
+        dismissItemMenu();
+        editingResultTags=true;
+        panel.actions.setVisibility(View.VISIBLE);
+        panel.actions.scrollTo(0,0);
+        menuButton("Add tag",()->editResultTags(app,false),true);
+        if(!tags.get(app.key).isEmpty())
+            menuButton("Remove tag",()->editResultTags(app,true),true);
         menuButton("Cancel",this::dismissItemMenu,true);
     }
 
@@ -2175,6 +2184,10 @@ public final class SidebarService extends Service {
             row.detail.setText(pin ? kind.isEmpty() ? "Pinned" : kind + " · Pinned" : kind);
             row.detail.setVisibility(!pin && kind.isEmpty() ? View.GONE : View.VISIBLE);
             row.mark.setText(pin ? "●" : "");
+            boolean editTags=!pickingSplit && !searchKey.isEmpty();
+            row.tagButton.setVisibility(editTags ? View.VISIBLE : View.GONE);
+            row.tagButton.setContentDescription(editTags ? "Tags for "+e.label : null);
+            row.tagButton.setOnClickListener(editTags ? v->showResultTagChoices(e) : null);
             boolean first = index == 0, last = index == getCount()-1;
             int position = (first ? 1 : 0) | (last ? 2 : 0);
             if (!Integer.valueOf(position).equals(row.getTag())) {
@@ -2212,7 +2225,7 @@ public final class SidebarService extends Service {
         }
     }
     private final class Row extends LinearLayout {
-        final TextView label,detail,mark;
+        final TextView label,detail,mark,tagButton;
         final ImageView icon;
         Row() {
             super(windowContext);
@@ -2235,6 +2248,12 @@ public final class SidebarService extends Service {
             addView(copy,text);
             mark = Ui.label(windowContext,"",11,colors.accent);
             addView(mark,new LayoutParams(dp(14),ViewGroup.LayoutParams.WRAP_CONTENT));
+            tagButton=Ui.action(windowContext,"Tags",false,colors);
+            tagButton.setSingleLine(true);
+            tagButton.setTextSize(12);
+            tagButton.setPadding(dp(6),0,dp(6),0);
+            tagButton.setFocusable(false);
+            addView(tagButton,new LayoutParams(dp(48),dp(48)));
         }
     }
 }
