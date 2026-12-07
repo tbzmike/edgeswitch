@@ -74,7 +74,7 @@ final class FilePanel extends LinearLayout {
                 ?wanted:SharedFiles.main(c);
         if(tree==null)tree=selected;
         if(tree!=null) {
-            folders.add(FilesCatalog.root(tree)); names.add(FilesFolders.title(tree));
+            folders.add(rootOf(tree)); names.add(FilesFolders.title(tree));
         }
         restore(state);
         LinearLayout top=row();
@@ -175,6 +175,12 @@ final class FilePanel extends LinearLayout {
                 }
             }
         }
+    }
+
+    private static Uri rootOf(Uri tree) {
+        return SharedFiles.own(tree)
+                ?android.provider.DocumentsContract.buildDocumentUriUsingTree(tree,"/")
+                :FilesCatalog.root(tree);
     }
 
     private boolean sameTree(Uri value){
@@ -391,7 +397,7 @@ final class FilePanel extends LinearLayout {
 
     private void switchStorage(Uri newTree,String title) {
         tree=newTree;folders.clear();names.clear();cached=null;favorites=false;
-        if(newTree!=null){folders.add(FilesCatalog.root(newTree));names.add(title);}
+        if(newTree!=null){folders.add(rootOf(newTree));names.add(title);}
         kind=FilesCatalog.Kind.ALL;
         term="";field.setText("");
     }
