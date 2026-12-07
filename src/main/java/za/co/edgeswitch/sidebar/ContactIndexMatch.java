@@ -42,7 +42,7 @@ final class ContactIndexMatch {
             }
             if(prefixes) return 2;
             if(name.contains(key)) return 3;
-            return substrings?4:SearchRank.NO_MATCH;
+            return substrings?4:SearchRank.fuzzy(tokens,name,words);
         }
     }
 

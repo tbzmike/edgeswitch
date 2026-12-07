@@ -105,8 +105,8 @@ final class ContactSearch {
             }
             ContactSearchPolicy.Query scope=ContactSearchPolicy.parse(normalized,scopes);
             ContactIndexMatch.Query query=new ContactIndexMatch.Query(scope.key);
-            List<List<Result>> ranked=new ArrayList<>(7);
-            for(int i=0;i<7;i++) ranked.add(new ArrayList<>());
+            List<List<Result>> ranked=new ArrayList<>(SearchRank.RANK_COUNT);
+            for(int i=0;i<SearchRank.RANK_COUNT;i++) ranked.add(new ArrayList<>());
             for(IndexPerson person:people) {
                 int ordinary=query.rank(person.normalized,person.words,person.numbers);
                 if(ordinary==SearchRank.NO_MATCH&&tagged.isEmpty()) continue;

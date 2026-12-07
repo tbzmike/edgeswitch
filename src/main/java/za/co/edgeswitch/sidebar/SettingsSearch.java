@@ -32,7 +32,7 @@ final class SettingsSearch {
         int direct=settingsScore(query,label,aliases);
         if(path.isEmpty() || direct == 0) return direct;
         int contextual=SearchRank.score(query,path,"");
-        return contextual==SearchRank.NO_MATCH ? direct : Math.min(direct,Math.min(6,contextual+2));
+        return Math.min(direct,SearchRank.demote(contextual,2));
     }
 
     static int settingsScore(String query,String label,String[] aliases) {
@@ -40,7 +40,7 @@ final class SettingsSearch {
         for(String alias:aliases) {
             int rank=SearchRank.score(query,alias,"");
             if(rank==0) return 0;
-            if(rank!=SearchRank.NO_MATCH) best=Math.min(best,rank+1);
+            best=Math.min(best,SearchRank.demote(rank,1));
         }
         return best;
     }

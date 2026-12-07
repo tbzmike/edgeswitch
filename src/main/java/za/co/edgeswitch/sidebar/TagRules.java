@@ -30,6 +30,6 @@ final class TagRules {
         for(String tag:tags) best=Math.min(best,SearchRank.score(key,SearchRank.key(tag),""));
         if(best==SearchRank.NO_MATCH||only) return best;
         // Normal searches still prioritize exact item names; “tag ...” explicitly searches tags.
-        return Math.min(6,best+1);
+        return SearchRank.demote(best,1);
     }
 }

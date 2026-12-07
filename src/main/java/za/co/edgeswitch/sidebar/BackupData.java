@@ -57,7 +57,12 @@ final class BackupData {
                     case "left": case Ui.REDUCE_MOTION: case Ui.KEYBOARD_ON_LAUNCH: case ContactSearch.OPT_IN:
                     case SidebarStartupReceiver.OPT_IN: case PixelSwipePolicy.PREF: case PanelEntrance.FROM_TOP:
                         return Kind.BOOLEAN;
-                    case "handle_y": case SidebarPlacement.PREF: case "tab": return Kind.INTEGER;
+                    case "handle_y": case SidebarPlacement.PREF: case "tab":
+                    case "panel_portrait_width": case "panel_portrait_height": case "panel_portrait_dock":
+                    case "panel_portrait_x": case "panel_portrait_y":
+                    case "panel_landscape_width": case "panel_landscape_height": case "panel_landscape_dock":
+                    case "panel_landscape_x": case "panel_landscape_y":
+                        return Kind.INTEGER;
                     case "pins": case "recent": case SavedShortcuts.PREF: case "icon_pack":
                         return Kind.STRING;
                     default: return null;
@@ -159,6 +164,11 @@ final class BackupData {
                 int n=(Integer)value;
                 if (key.equals("handle_y")) return n>=-1000&&n<=1000;
                 if (key.equals(SidebarPlacement.PREF)) return n>=0&&n<=2;
+                if (group.equals(SIDEBAR)&&(key.startsWith("panel_portrait_")||key.startsWith("panel_landscape_"))) {
+                    if(key.endsWith("_dock")) return n>=0&&n<=2;
+                    if(key.endsWith("_x")||key.endsWith("_y")) return n>=0&&n<=10000;
+                    return n>=1&&n<=65536;
+                }
                 if (key.equals("tab")) return n>=0&&n<=4;
                 if (key.equals(FloatingHoldTimes.MENU_KEY)) return n>=1&&n<=9;
                 if (key.equals(FloatingHoldTimes.HIDE_KEY)) return n>=2&&n<=10;

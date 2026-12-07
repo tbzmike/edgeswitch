@@ -135,6 +135,8 @@ public final class SidebarService extends Service {
     private CancellationSignal refreshSignal;
     private final Handler main = new Handler(android.os.Looper.getMainLooper());
     private Tags tags;
+    private EditText tagEditor;
+    private boolean editingResultTags;
     private IconPacks.Pack iconPack;
     private Map<String,List<String>> tagSnapshot=java.util.Collections.emptyMap();
     private List<ContactSearch.Result> contactMatches=java.util.Collections.emptyList();
@@ -304,8 +306,16 @@ public final class SidebarService extends Service {
         if(panel!=owner || !owner.isAttachedToWindow()) return;
         if(save) prefs.edit().putInt(SidebarPlacement.PREF,dock).apply();
         WindowManager.LayoutParams lp=(WindowManager.LayoutParams)owner.getLayoutParams();
-        lp.gravity=Gravity.CENTER_VERTICAL|panelGravity(dock);
-        lp.x=dock==SidebarPlacement.CENTER?0:dp(9);
+        if(owner.customSize) {
+            Point size=safeSize();
+            SidebarResize.Frame current=panelFrame(lp,size);
+            setPanelFrame(lp,new SidebarResize.Frame(dockedLeft(dock,size.x-lp.width),current.top,
+                    lp.width,lp.height));
+            if(save) savePanelFrame(owner,lp,size);
+        } else {
+            lp.gravity=Gravity.CENTER_VERTICAL|panelGravity(dock);
+            lp.x=dock==SidebarPlacement.CENTER?0:dp(9);
+        }
         try {wm.updateViewLayout(owner,lp);}
         catch(IllegalArgumentException ignored) {return;}
         if(save) owner.announceForAccessibility(dock==SidebarPlacement.LEFT?"Panel on the left":
@@ -326,6 +336,10 @@ public final class SidebarService extends Service {
                 HandlePosition.travel(safeSize().y,height));
         if (isPanel) p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED;
+        if(isPanel && Build.VERSION.SDK_INT>=30) {
+            p.setFitInsetsTypes(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            p.setFitInsetsIgnoringVisibility(true);
+        }
         p.setTitle(isPanel ? "EdgeSwitch panel" : "EdgeSwitch handle");
         return p;
     }
@@ -1028,7 +1042,7 @@ public final class SidebarService extends Service {
             if (!searchKey.isEmpty()) {
                 // Rank the app snapshot and the contacts returned for the current query.
                 List<List<Entry>> ranked = new ArrayList<>();
-                for (int i=0;i<=6;i++) ranked.add(new ArrayList<>());
+                for (int i=0;i<SearchRank.RANK_COUNT;i++) ranked.add(new ArrayList<>());
                 java.util.EnumMap<SettingsSearch.AppPage,String> appQueries=new java.util.EnumMap<>(SettingsSearch.AppPage.class);
                 for(SettingsSearch.AppPage appPage:SettingsSearch.AppPage.values())
                     appQueries.put(appPage,SettingsSearch.appTarget(searchKey,appPage));
@@ -1068,6 +1082,9 @@ public final class SidebarService extends Service {
     }
 
     private void dismissItemMenu(){
+        if(tagEditor!=null) hideKeyboard();
+        tagEditor=null;
+        editingResultTags=false;
         ++menuGeneration;
         menuLaunching=false;
         if(menuLoad!=null) {menuLoad.cancel(true);menuLoad=null;}
@@ -1087,6 +1104,11 @@ public final class SidebarService extends Service {
         TextView title=Ui.label(windowContext,app.label,15,colors.text);
         Ui.emphasize(title);
         Ui.place(windowContext,itemMenu,title,3);
+        if(!searchKey.isEmpty()) {
+            menuButton("Add tag",()->editResultTags(app,false),true);
+            if(!tags.get(app.key).isEmpty())
+                menuButton("Remove tag",()->editResultTags(app,true),true);
+        }
         if(app.name!=null) addAppShortcutSection(app);
         if(app.name!=null||app.action!=null||app.page!=null||app.appPage!=null){
             boolean floating=FloatActivity.supported(this);
@@ -1103,6 +1125,73 @@ public final class SidebarService extends Service {
             menuButton(pinned?"Unpin":"Pin",()->togglePin(app),true);
         }
         menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private void editResultTags(Entry app,boolean remove) {
+        if(panel==null || itemMenu==null || searchKey.isEmpty() || splitFirst!=null) return;
+        dismissItemMenu();
+        editingResultTags=true;
+        panel.actions.setVisibility(View.VISIBLE);
+        panel.actions.scrollTo(0,0);
+        if(remove) {
+            for(String tag:tags.get(app.key)) {
+                menuButton(tag,()->{
+                    tags.remove(app.key,tag);
+                    finishResultTagEdit();
+                },true);
+            }
+        } else {
+            LinearLayout row=new LinearLayout(windowContext);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            EditText editor=new EditText(windowContext);
+            tagEditor=editor;
+            editor.setSingleLine(true);
+            editor.setHint("Tag name");
+            editor.setContentDescription("Tag name");
+            editor.setTextColor(colors.text);
+            editor.setHintTextColor(colors.sub);
+            editor.setInputType(InputType.TYPE_CLASS_TEXT);
+            editor.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                    | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            editor.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});
+            row.addView(editor,new LinearLayout.LayoutParams(0,-2,1));
+            Runnable save=()->{
+                if(tagEditor!=editor) return;
+                String value=editor.getText().toString();
+                String key=SearchRank.key(value);
+                if(key.isEmpty()) { editor.setError("Enter a tag name"); return; }
+                List<String> current=tags.get(app.key);
+                for(String old:current) if(SearchRank.key(old).equals(key)) {
+                    editor.setError("This tag is already on the result");
+                    return;
+                }
+                if(current.size()>=16) { editor.setError("Remove a tag before adding another"); return; }
+                tags.add(app.key,java.util.Collections.singletonList(value));
+                if(app.action!=null && !app.action.contact && app.action.shortcutId()!=null)
+                    SavedShortcuts.remember(this,java.util.Collections.singletonMap(app.key,app.action));
+                finishResultTagEdit();
+            };
+            TextView saveButton=Ui.action(windowContext,"Save tag",true,colors);
+            saveButton.setOnClickListener(v->save.run());
+            row.addView(saveButton,new LinearLayout.LayoutParams(-2,-2));
+            Ui.place(windowContext,itemMenu,row,3);
+            editor.setOnEditorActionListener((v,id,event)->{
+                if(id!=EditorInfo.IME_ACTION_DONE && (event==null || event.getKeyCode()!=KeyEvent.KEYCODE_ENTER))
+                    return false;
+                if(event==null || (event.getAction()==KeyEvent.ACTION_UP && !event.isCanceled())) save.run();
+                return true;
+            });
+            panel.openKeyboardOnce(editor);
+        }
+        menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private void finishResultTagEdit() {
+        dismissItemMenu();
+        if(panel!=null) panel.requestFocus();
+        tagSnapshot=tags.snapshot();
+        updateContactSearch();
+        renderList();
     }
 
     private void addAppShortcutSection(Entry app) {
@@ -1306,7 +1395,7 @@ public final class SidebarService extends Service {
         List<Entry> results=new ArrayList<>();
         if(splitApps!=null) {
             List<List<Entry>> ranked=new ArrayList<>();
-            for(int i=0;i<=6;i++) ranked.add(new ArrayList<>());
+            for(int i=0;i<SearchRank.RANK_COUNT;i++) ranked.add(new ArrayList<>());
             for(Entry app:splitApps) {
                 int score=SplitPickerPolicy.rank(searchKey,app.searchLabel,app.searchPackage);
                 if(score!=SearchRank.NO_MATCH) ranked.get(score).add(app);
@@ -1524,9 +1613,61 @@ public final class SidebarService extends Service {
     private WindowManager.LayoutParams panelParams(Panel frame) {
         Point size=safeSize();
         boolean wide=SidebarGeometry.widePanel(size.x,size.y,dp(510));
-        frame.reflow(wide);
-        return params(SidebarGeometry.width(size.x,dp(wide?20:25),dp(348),dp(570),wide),
-                SidebarGeometry.height(size.y,dp(wide?16:28),dp(610)),true);
+        String prefix=resizePrefs(size);
+        int savedW=prefs.getInt(prefix+"width",0),savedH=prefs.getInt(prefix+"height",0);
+        frame.customSize=savedW>0&&savedH>0;
+        int w=frame.customSize ? SidebarResize.bound(dp(savedW),Math.min(size.x,dp(296)),size.x)
+                : SidebarGeometry.width(size.x,dp(wide?20:25),dp(348),dp(570),wide);
+        int h=frame.customSize ? SidebarResize.bound(dp(savedH),Math.min(size.y,dp(300)),size.y)
+                : SidebarGeometry.height(size.y,dp(wide?16:28),dp(610));
+        frame.reflow(wide&&w>=dp(352));
+        WindowManager.LayoutParams lp=params(w,h,true);
+        if(frame.customSize) {
+            int dock=panelPosition();
+            int x=prefs.getInt(prefix+"dock",-1)==dock
+                    ? SidebarResize.offset(prefs.getInt(prefix+"x",5000),size.x-w) : dockedLeft(dock,size.x-w);
+            setPanelFrame(lp,new SidebarResize.Frame(x,
+                    SidebarResize.offset(prefs.getInt(prefix+"y",5000),size.y-h),w,h));
+        }
+        return lp;
+    }
+
+    private String resizePrefs(Point size) {
+        return size.x>size.y?"panel_landscape_":"panel_portrait_";
+    }
+
+    private int dockedLeft(int dock,int travel) {
+        travel=Math.max(0,travel);
+        return dock==SidebarPlacement.LEFT?Math.min(dp(9),travel)
+                :dock==SidebarPlacement.RIGHT?Math.max(0,travel-dp(9)):travel/2;
+    }
+
+    private SidebarResize.Frame panelFrame(WindowManager.LayoutParams lp,Point size) {
+        int h=Math.max(1,Math.min(lp.height,size.y)),w=Math.max(1,Math.min(lp.width,size.x));
+        int x=lp.x,y=lp.y, roomX=size.x-w,roomY=size.y-h;
+        int gravity=lp.gravity&Gravity.HORIZONTAL_GRAVITY_MASK;
+        if(gravity==Gravity.RIGHT) x=roomX-x;
+        else if(gravity==Gravity.CENTER_HORIZONTAL) x=roomX/2+x;
+        if((lp.gravity&Gravity.VERTICAL_GRAVITY_MASK)==Gravity.CENTER_VERTICAL) y=roomY/2+y;
+        return new SidebarResize.Frame(SidebarResize.bound(x,0,roomX),
+                SidebarResize.bound(y,0,roomY),w,h);
+    }
+
+    private static void setPanelFrame(WindowManager.LayoutParams lp,SidebarResize.Frame r) {
+        lp.gravity=Gravity.TOP|Gravity.LEFT;
+        lp.x=r.left; lp.y=r.top; lp.width=r.width; lp.height=r.height;
+    }
+
+    private void savePanelFrame(Panel owner,WindowManager.LayoutParams lp,Point size) {
+        owner.customSize=true;
+        SidebarResize.Frame r=panelFrame(lp,size);
+        float density=windowContext.getResources().getDisplayMetrics().density;
+        String prefix=resizePrefs(size);
+        prefs.edit().putInt(prefix+"width",Math.round(r.width/density))
+                .putInt(prefix+"height",Math.round(r.height/density))
+                .putInt(prefix+"dock",panelPosition())
+                .putInt(prefix+"x",SidebarResize.fraction(r.left,size.x-r.width))
+                .putInt(prefix+"y",SidebarResize.fraction(r.top,size.y-r.height)).apply();
     }
 
     @Override public void onConfigurationChanged(Configuration change) {
@@ -1547,6 +1688,7 @@ public final class SidebarService extends Service {
         }
         if(panel!=null&&panel.isAttachedToWindow()) {
             try {
+                panel.cancelResize(false);
                 panel.finishEntrance(true);
                 wm.updateViewLayout(panel,panelParams(panel));
                 if(splitFirst!=null) renderSplit();
@@ -1595,9 +1737,8 @@ public final class SidebarService extends Service {
                 start=event.getRawX();
                 slot=panelPosition();
                 initialWidth=safeSize().x;
-                int width=owner.getWidth(), max=Math.max(0,initialWidth-width);
-                initialX=slot==SidebarPlacement.LEFT?Math.min(dp(9),max):slot==SidebarPlacement.CENTER
-                        ?max/2:Math.max(0,max-dp(9));
+                WindowManager.LayoutParams lp=(WindowManager.LayoutParams)owner.getLayoutParams();
+                initialX=panelFrame(lp,safeSize()).left;
                 pointer=event.getPointerId(0);
                 moving=false;
                 grip.setPressed(true);
@@ -1616,7 +1757,7 @@ public final class SidebarService extends Service {
                 if(!moving && Math.abs(delta)>ViewConfiguration.get(windowContext).getScaledTouchSlop()) moving=true;
                 if(moving) {
                     WindowManager.LayoutParams lp=(WindowManager.LayoutParams)owner.getLayoutParams();
-                    lp.gravity=Gravity.CENTER_VERTICAL|Gravity.LEFT;
+                    lp.gravity=(lp.gravity&Gravity.VERTICAL_GRAVITY_MASK)|Gravity.LEFT;
                     lp.x=HandlePosition.bound(initialX+Math.round(delta),0,Math.max(0,initialWidth-owner.getWidth()));
                     try {wm.updateViewLayout(owner,lp);} catch(IllegalArgumentException ignored) {}
                 }
@@ -1647,10 +1788,16 @@ public final class SidebarService extends Service {
         private LinearLayout header,titleBar,searchBar,tabs,footer;
         private View brandBadge,brandTitle,results;
         private ActionsScroll actions;
-        private boolean wide;
+        private boolean wide, reflowed, customSize;
+        private SidebarResize.Frame resizeStart;
+        private Point resizeScreen;
+        private int resizeEdges,resizePointer,originalGravity,originalX,originalY,originalW,originalH;
+        private float resizeX,resizeY;
+        private boolean resizing;
+        private final android.graphics.Paint resizeMarks=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private android.animation.ValueAnimator entrance;
         private Runnable finishKeyboard;
-        private int entryDistance, entryInner;
+        private int entryDistance, entryInner, entryBaseY;
         private boolean entryTop, entryPrepared;
         private EditText pendingEditor;
         private TextView keyboardButton,dismissButton,archiveTimestamp;
@@ -1659,7 +1806,7 @@ public final class SidebarService extends Service {
         };
         private final Runnable showLaunchKeyboard = () -> {
             EditText editor = pendingEditor;
-            if (editor == null || panel != this || search != editor
+            if (editor == null || panel != this || (search != editor && tagEditor != editor)
                     || !editor.isAttachedToWindow() || !hasWindowFocus()) return;
             pendingEditor = null;
             if (!editor.isFocused()) return;
@@ -1684,7 +1831,8 @@ public final class SidebarService extends Service {
             // A nearly full-height landscape panel has little room to travel. Add a brief
             // inward reveal there without adding an extra window or moving the handle.
             entryInner=Math.max(0,dp(48)-entryDistance);
-            layout.y=PanelEntrance.offset(top,entryDistance,0);
+            entryBaseY=layout.y;
+            layout.y=entryBaseY+PanelEntrance.offset(top,entryDistance,0);
             setTranslationY(PanelEntrance.offset(top,entryInner,0));
             setAlpha(0f);
             entryPrepared=true;
@@ -1701,7 +1849,7 @@ public final class SidebarService extends Service {
                 if (entrance!=anim || panel!=this || !isAttachedToWindow()) return;
                 float progress=(Float)a.getAnimatedValue();
                 WindowManager.LayoutParams lp=(WindowManager.LayoutParams)getLayoutParams();
-                int y=PanelEntrance.offset(entryTop,entryDistance,progress);
+                int y=entryBaseY+PanelEntrance.offset(entryTop,entryDistance,progress);
                 if(lp.y!=y) {
                     lp.y=y;
                     try {wm.updateViewLayout(this,lp);}
@@ -1731,8 +1879,8 @@ public final class SidebarService extends Service {
             finishKeyboard=null;
             if(panel!=this || !isAttachedToWindow()) return;
             WindowManager.LayoutParams lp=(WindowManager.LayoutParams)getLayoutParams();
-            if(lp.y!=0) {
-                lp.y=0;
+            if(lp.y!=entryBaseY) {
+                lp.y=entryBaseY;
                 try {wm.updateViewLayout(this,lp);}
                 catch(IllegalArgumentException removed) {return;}
             }
@@ -1740,8 +1888,10 @@ public final class SidebarService extends Service {
         }
 
         void reflow(boolean landscape) {
+            if(reflowed&&wide==landscape)return;
+            reflowed=true;
             wide=landscape;
-            setPadding(dp(12),dp(wide?4:10),dp(12),dp(wide?4:12));
+            setPadding(dp(12),dp(12),dp(12),dp(12));
             header.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
             brandBadge.setVisibility(wide?View.GONE:View.VISIBLE);
             brandTitle.setVisibility(wide?View.GONE:View.VISIBLE);
@@ -1782,7 +1932,7 @@ public final class SidebarService extends Service {
         }
 
         void toggleKeyboard() {
-            EditText editor=search;
+            EditText editor=tagEditor!=null?tagEditor:search;
             if(panel!=this||editor==null||!editor.isAttachedToWindow()) return;
             if(keyboardVisible()) {
                 pendingEditor=null;
@@ -1833,6 +1983,7 @@ public final class SidebarService extends Service {
         }
 
         @Override protected void onDetachedFromWindow() {
+            cancelResize(false);
             finishEntrance(false);
             pendingEditor = null;
             removeCallbacks(showLaunchKeyboard);
@@ -1840,7 +1991,107 @@ public final class SidebarService extends Service {
                 getViewTreeObserver().removeOnGlobalLayoutListener(legacyLayout);
             super.onDetachedFromWindow();
         }
+
+        @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
+            super.dispatchDraw(canvas);
+            resizeMarks.setColor(resizing?colors.accent:PanelTones.blend(colors.panel,colors.outline,.68));
+            resizeMarks.setStrokeWidth(dp(2));
+            resizeMarks.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            float x=getWidth()/2f,y=getHeight()/2f,margin=dp(5),length=dp(13);
+            canvas.drawLine(x-length,margin,x+length,margin,resizeMarks);
+            canvas.drawLine(x-length,getHeight()-margin,x+length,getHeight()-margin,resizeMarks);
+            canvas.drawLine(margin,y-length,margin,y+length,resizeMarks);
+            canvas.drawLine(getWidth()-margin,y-length,getWidth()-margin,y+length,resizeMarks);
+        }
+
+        @Override protected void onSizeChanged(int w,int h,int oldW,int oldH) {
+            super.onSizeChanged(w,h,oldW,oldH);
+            if(Build.VERSION.SDK_INT>=29) {
+                // When stretched flush with a screen edge, reserve only the visible side grips.
+                // Leave the rest of the panel edge available for Android's Back gesture.
+                int depth=Math.min(w/2,dp(11)), reach=Math.min(h/2,dp(23)), mid=h/2;
+                setSystemGestureExclusionRects(java.util.Arrays.asList(
+                        new Rect(0,mid-reach,depth,mid+reach),
+                        new Rect(w-depth,mid-reach,w,mid+reach)));
+            }
+        }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            // Reserve only the padded rim; never take an ongoing list scroll, tab, or text gesture.
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN && panel==this) {
+                resizeEdges=SidebarResize.hit(e.getX(),e.getY(),getWidth(),getHeight(),dp(11),dp(32));
+                if(resizeEdges!=0) {
+                    finishEntrance(true);
+                    WindowManager.LayoutParams lp=(WindowManager.LayoutParams)getLayoutParams();
+                    originalGravity=lp.gravity; originalX=lp.x; originalY=lp.y;
+                    originalW=lp.width; originalH=lp.height;
+                    resizeScreen=safeSize();
+                    resizeStart=panelFrame(lp,resizeScreen);
+                    resizePointer=e.getPointerId(0);
+                    resizeX=e.getRawX(); resizeY=e.getRawY();
+                    return true;
+                }
+            }
+            return super.onInterceptTouchEvent(e);
+        }
+
+        private void cancelResize(boolean restore) {
+            if(resizeStart==null)return;
+            boolean active=resizing;
+            resizeStart=null;
+            resizing=false;
+            if(active)invalidate();
+            if(!active||!restore||panel!=this||!isAttachedToWindow())return;
+            WindowManager.LayoutParams lp=(WindowManager.LayoutParams)getLayoutParams();
+            lp.gravity=originalGravity;
+            lp.x=originalX; lp.y=originalY; lp.width=originalW; lp.height=originalH;
+            reflow(SidebarGeometry.widePanel(resizeScreen.x,resizeScreen.y,dp(510))&&lp.width>=dp(352));
+            try { wm.updateViewLayout(this,lp); } catch(IllegalArgumentException ignored) {}
+        }
+
+        private boolean resizeTouch(MotionEvent e) {
+            int type=e.getActionMasked();
+            if(type==MotionEvent.ACTION_CANCEL||type==MotionEvent.ACTION_POINTER_DOWN
+                    ||e.getPointerId(0)!=resizePointer||panel!=this) {
+                cancelResize(true);
+                return true;
+            }
+            Point size=resizeScreen; // Configuration changes cancel the in-progress drag.
+            if(type==MotionEvent.ACTION_MOVE||type==MotionEvent.ACTION_UP) {
+                int dx=Math.round(e.getRawX()-resizeX),dy=Math.round(e.getRawY()-resizeY);
+                int slop=ViewConfiguration.get(windowContext).getScaledTouchSlop();
+                if(!resizing && (((resizeEdges&(SidebarResize.LEFT|SidebarResize.RIGHT))!=0&&Math.abs(dx)>slop)
+                        ||((resizeEdges&(SidebarResize.TOP|SidebarResize.BOTTOM))!=0&&Math.abs(dy)>slop))) {
+                    resizing=true;
+                    invalidate();
+                }
+                if(resizing) {
+                    SidebarResize.Frame next=SidebarResize.drag(resizeStart,resizeEdges,dx,dy,size.x,size.y,
+                            dp(296),dp(300));
+                    WindowManager.LayoutParams lp=(WindowManager.LayoutParams)getLayoutParams();
+                    SidebarResize.Frame current=panelFrame(lp,size);
+                    if(next.left!=current.left||next.top!=current.top
+                            ||next.width!=current.width||next.height!=current.height) {
+                        setPanelFrame(lp,next);
+                        reflow(SidebarGeometry.widePanel(size.x,size.y,dp(510))&&lp.width>=dp(352));
+                        try {wm.updateViewLayout(this,lp);}
+                        catch(IllegalArgumentException ignored) {cancelResize(false);return true;}
+                    }
+                    if(type==MotionEvent.ACTION_UP) {
+                        if(next.left!=resizeStart.left||next.top!=resizeStart.top
+                                ||next.width!=resizeStart.width||next.height!=resizeStart.height) {
+                            savePanelFrame(this,lp,size);
+                            announceForAccessibility(getString(R.string.sidebar_resized));
+                        } else cancelResize(true);
+                    }
+                }
+                if(type==MotionEvent.ACTION_UP) cancelResize(false);
+            }
+            return true;
+        }
+
         @Override public boolean onTouchEvent(MotionEvent e) {
+            if(resizeStart!=null) return resizeTouch(e);
             if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
                 // Let WindowManager finish dispatch before removing its input window.
                 post(SidebarService.this::closePanel);
@@ -1851,7 +2102,7 @@ public final class SidebarService extends Service {
         @Override public boolean dispatchKeyEvent(KeyEvent e) {
             if (e.getKeyCode() == KeyEvent.KEYCODE_BACK || e.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
                 if (e.getAction() == KeyEvent.ACTION_UP)
-                    post(() -> { if(splitFirst!=null) cancelSplit(); else closePanel(); });
+                    post(() -> { if(editingResultTags) dismissItemMenu(); else if(splitFirst!=null) cancelSplit(); else closePanel(); });
                 return true;
             }
             return super.dispatchKeyEvent(e);

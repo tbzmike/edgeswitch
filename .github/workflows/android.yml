@@ -41,6 +41,7 @@ jobs:
           bash tests/notification-archive-interaction-host.sh
           bash tests/notification-archive-schedule-host.sh
           bash tests/deep-search-refresh-host.sh
+          bash tests/sidebar-resize-host.sh
           bash tests/app-feature-search/host.sh
           junit="$RUNNER_TEMP/junit.jar"
           curl --fail --silent --show-error --location \

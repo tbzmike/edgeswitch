@@ -3,6 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p diagnostics
 status=0
+bash tests/fuzzy-search-device.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/fuzzy-search.txt || status=1
+bash tests/search-tags-device.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/search-tags.txt || status=1
+bash tests/sidebar-resize-device.sh build/emulator-app.apk 2>&1 | tee diagnostics/sidebar-resize.txt || status=1
 if ! bash tests/window-engine/device.sh 2>&1 | tee diagnostics/live-windows.txt; then
     status=1
     timeout 15 adb logcat -d > diagnostics/logcat.txt || true

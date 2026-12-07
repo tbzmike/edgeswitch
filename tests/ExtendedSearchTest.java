@@ -36,6 +36,10 @@ public final class ExtendedSearchTest {
         List<String> many=new java.util.ArrayList<>();
         for(int i=0;i<30;i++) many.add("tag-"+i);
         require(TagRules.merge(Collections.emptyList(),many).size()==16,"tag size limit");
-        System.out.println("Extended search: 18 checks passed (shortcut rank, chat scope, contact type, and tags).");
+        require(ContactSearchPolicy.shortcutRank("chst","open chat","camera")==SearchRank.FUZZY_WORD,"shortcut typo");
+        require(ContactSearchPolicy.shortcutRank("camrea","open chat","camera")==SearchRank.NO_MATCH,"typo in app name does not flood");
+        require(TagRules.rank("homr",tags)>SearchRank.LAST_LITERAL,"tag typo remains behind literal matches");
+        require(TagRules.rank("tag homr",tags)==SearchRank.FUZZY_WORD,"tag-only typo");
+        System.out.println("Extended search checks passed (shortcut rank, chat scope, contact type, and tags).");
     }
 }

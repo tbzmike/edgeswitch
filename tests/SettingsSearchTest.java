@@ -3,6 +3,10 @@ package za.co.edgeswitch.sidebar;
 public final class SettingsSearchTest {
     private static int checks;
     public static void main(String[] args) {
+        int child=SettingsSearch.withParent("devleoper options","developer options",new String[0],"settings system developer options");
+        int parent=SettingsSearch.withParent("devleoper options","usb debugging",new String[0],"settings developer options usb debugging");
+        int literal=SettingsSearch.withParent("devleoper options","devleoper options",new String[0],"settings");
+        eq(literal<child && child<parent && parent!=SearchRank.NO_MATCH,true);
         eq(SettingsSearch.infoTarget("app info whatsapp"),"whatsapp");
         eq(SettingsSearch.infoTarget("whatsapp app settings"),"whatsapp");
         eq(SettingsSearch.infoTarget("permissions camera"),"camera");

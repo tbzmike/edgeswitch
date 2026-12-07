@@ -31,3 +31,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Expand the local index with nested installed Settings preferences and app-published features.
 - Rebuild the deeper index on manual Refresh and recheck a route before launching.
 - Keep stable search keys for previously pinned Settings destinations when a more specific route is available.
+
+## 0.1.37
+- Match common typing mistakes, such as “chst” for “chat”, while keeping literal matches ahead of typo matches.
+- Resize the EdgeSwitch panel from any edge or corner without resizing launched apps.
+- Add or remove tags from a search result's long-press menu, without leaving the panel.

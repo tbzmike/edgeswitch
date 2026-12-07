@@ -146,7 +146,7 @@ public final class TagSettingsActivity extends Activity {
         shown.clear();
         if(catalog!=null) {
             List<List<SidebarService.Entry>> buckets=new ArrayList<>();
-            for(int i=0;i<=6;i++) buckets.add(new ArrayList<>());
+            for(int i=0;i<SearchRank.RANK_COUNT;i++) buckets.add(new ArrayList<>());
             java.util.Map<String,List<String>> snapshot=tags.snapshot();
             for(SidebarService.Entry item:catalog.items) {
                 int ordinary=ordinaryRank(item,key);

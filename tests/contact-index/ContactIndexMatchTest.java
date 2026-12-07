@@ -9,7 +9,7 @@ public final class ContactIndexMatchTest {
         final String label=SearchRank.key("Zöe de Klerk");
         final String[] words=label.split(" ");
         final java.util.List<String> numbers=Arrays.asList("27824551234","01234567890");
-        for(String query:Arrays.asList("zoe de klerk","zoe","zoe kle","de kl","de klerk","oe er","not zoo","klerk zo","")) {
+        for(String query:Arrays.asList("zoe de klerk","zoe","zoe kle","de kl","de klerk","oe er","not zoo","klerk zo","zklerk zoe","zoe kelrk","")) {
             int expected=SearchRank.score(query,label,"");
             int actual=new ContactIndexMatch.Query(query).rank(label,words,numbers);
             if(expected!=actual) throw new AssertionError(query+": expected "+expected+", got "+actual);

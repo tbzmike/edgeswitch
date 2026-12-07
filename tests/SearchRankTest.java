@@ -14,6 +14,25 @@ public final class SearchRankTest {
         eq(SearchRank.score("example app","other","com example app"),6);
         eq(SearchRank.score("settings editor","settings","com example settings"),SearchRank.NO_MATCH);
         eq(SearchRank.score("","settings","com example settings"),SearchRank.NO_MATCH);
+        eq(SearchRank.score(SearchRank.key("CHST"),"chat",""),SearchRank.FUZZY_WHOLE);
+        eq(SearchRank.score("caht","chat",""),SearchRank.FUZZY_WHOLE);
+        eq(SearchRank.score("chatt","chat",""),SearchRank.FUZZY_WHOLE);
+        eq(SearchRank.score("wirless","wireless",""),SearchRank.FUZZY_WHOLE);
+        eq(SearchRank.score("chst","start chat",""),SearchRank.FUZZY_WORD);
+        eq(SearchRank.score("chst","chatgpt",""),SearchRank.FUZZY_PREFIX);
+        eq(SearchRank.score("xhats","whatsapp",""),SearchRank.NO_MATCH);
+        eq(SearchRank.score("chsz","chatgpt",""),SearchRank.NO_MATCH);
+        eq(SearchRank.score("wirless debuggign","wireless debugging",""),SearchRank.FUZZY_TWO_WORDS);
+        eq(SearchRank.score("wi fi","wi fi settings",""),1);
+        eq(SearchRank.score("chs","chat",""),SearchRank.NO_MATCH);
+        eq(SearchRank.score("chsz","chat",""),SearchRank.NO_MATCH);
+        eq(SearchRank.score("chst","other","com chat"),SearchRank.NO_MATCH);
+        eq(SearchRank.score("chst","chat","com chst"),6);
+        eq(SearchRank.score("chst","chst",""),0);
+        eq(SearchRank.score("1235","1234",""),SearchRank.NO_MATCH);
+        eq(SearchRank.score("chst missing","chat",""),SearchRank.NO_MATCH);
+        eq(SearchRank.demote(SearchRank.FUZZY_WHOLE,2),SearchRank.FUZZY_TWO_WORDS);
+        eq(SearchRank.demote(SearchRank.NO_MATCH,2),SearchRank.NO_MATCH);
         System.out.println("Search ranking: "+count+" checks passed");
     }
     static void eq(Object a,Object b) {
