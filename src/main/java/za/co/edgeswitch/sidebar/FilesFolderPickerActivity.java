@@ -13,6 +13,19 @@ public final class FilesFolderPickerActivity extends Activity {
     static Intent launch(Context context) {
         return new Intent(context,FilesFolderPickerActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
+    static Intent storage(Context context) {
+        return launch(context).putExtra("storage",true);
+    }
+    static Intent storageSettings(Context context){
+        return new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                android.net.Uri.fromParts("package",context.getPackageName(),null));
+    }
+    static Bundle selected(Context context) {
+        Bundle state=new Bundle();
+        android.net.Uri tree=FilesFolders.current(context);
+        if(tree!=null)state.putString("tree",tree.toString());
+        return state;
+    }
     static Intent picker() {
         return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
@@ -20,10 +33,10 @@ public final class FilesFolderPickerActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         if(state==null) {
-            try { startActivityForResult(picker(),TREE); }
+            try { startActivityForResult(getIntent().getBooleanExtra("storage",false)?storageSettings(this):picker(),TREE); }
             catch (RuntimeException unavailable) {
                 Toast.makeText(this,"Android’s folder picker is unavailable.",Toast.LENGTH_SHORT).show();
-                returnToFiles();
+                returnToFiles(false);
             }
         }
     }
@@ -32,11 +45,12 @@ public final class FilesFolderPickerActivity extends Activity {
         if(request!=TREE)return;
         if(result==RESULT_OK&&!FilesFolders.accept(this,data))
             Toast.makeText(this,"Android didn’t grant read access to that folder.",Toast.LENGTH_SHORT).show();
-        returnToFiles();
+        returnToFiles(result==RESULT_OK&&!getIntent().getBooleanExtra("storage",false));
     }
-    private void returnToFiles(){
+    private void returnToFiles(boolean useSelected){
         if(Settings.canDrawOverlays(this)) try {
-            startForegroundService(new Intent(this,SidebarService.class).setAction(SidebarService.OPEN_FILES));
+            startForegroundService(new Intent(this,SidebarService.class).setAction(SidebarService.OPEN_FILES)
+                    .putExtra(FilePanel.STATE,useSelected?selected(this):null));
         } catch (RuntimeException unavailable) { /* The handle can reopen it. */ }
         finish();
     }

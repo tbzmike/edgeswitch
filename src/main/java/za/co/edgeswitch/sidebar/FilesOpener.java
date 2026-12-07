@@ -32,7 +32,7 @@ final class FilesOpener {
         // arbitrary (possibly foreign) content/file URIs into permission grants.
         try {
             if(uri==null || !"content".equals(uri.getScheme()) || !DocumentsContract.isTreeUri(uri)
-                    || !DocumentsContract.isDocumentUri(context,uri)
+                    || (!SharedFiles.own(uri)&&!DocumentsContract.isDocumentUri(context,uri))
                     || !hasReadGrant(context,uri)
                     || DocumentsContract.Document.MIME_TYPE_DIR.equals(supplied)) return null;
         } catch(RuntimeException unavailable) { return null; }
@@ -116,6 +116,10 @@ final class FilesOpener {
     }
 
     private static boolean hasReadGrant(Context context,Uri uri) {
+        if(SharedFiles.own(uri)) {
+            java.io.File file=SharedFiles.document(context,uri);
+            return file!=null&&file.isFile()&&file.canRead();
+        }
         return context.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),
                 Intent.FLAG_GRANT_READ_URI_PERMISSION)==PackageManager.PERMISSION_GRANTED;
     }

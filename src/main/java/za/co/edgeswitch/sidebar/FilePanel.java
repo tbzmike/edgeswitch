@@ -31,6 +31,7 @@ import java.util.concurrent.Future;
 final class FilePanel extends LinearLayout {
     interface Host {
         void pickFolder();
+        void storagePermission();
         void fullscreen(Bundle state);
         void externalOpened();
     }
@@ -67,13 +68,17 @@ final class FilePanel extends LinearLayout {
     FilePanel(Context c,Ui.Palette colors,Host host,boolean full,Bundle state) {
         super(c);ctx=c;this.colors=colors;this.host=host;
         setOrientation(VERTICAL);
-        tree=FilesFolders.current(c);
+        Uri wanted=state==null?null:Uri.parse(state.getString("tree",""));
+        Uri selected=FilesFolders.current(c);
+        tree=wanted!=null&&(wanted.equals(selected)||SharedFiles.own(wanted))&&FilesFolders.allowed(c,wanted)
+                ?wanted:SharedFiles.main(c);
+        if(tree==null)tree=selected;
         if(tree!=null) {
             folders.add(FilesCatalog.root(tree)); names.add(FilesFolders.title(tree));
         }
         restore(state);
         LinearLayout top=row();
-        TextView folder=action("Choose folder",host::pickFolder);
+        TextView folder=action("Storage",this::storage);
         top.addView(folder,new LayoutParams(0,dp(38),1));
         add(top,"Defaults",this::defaults);
         if(!full) add(top,"Full screen",()->host.fullscreen(state()));
@@ -156,9 +161,17 @@ final class FilePanel extends LinearLayout {
             if(uri!=null) {
                 Uri document=Uri.parse(uri);
                 if(sameTree(document)) {
-                    FilesOpener.File file=FilesOpener.inspect(ctx,document,state.getString("preview_name"),
-                            state.getString("preview_mime"));
-                    if(file!=null&&file.preview)preview(file);
+                    showDetail(PREVIEW,"Restoring preview…");
+                    final long token=revision;
+                    work=worker.submit(()->{
+                        FilesOpener.File file=FilesOpener.inspect(ctx,document,state.getString("preview_name"),
+                                state.getString("preview_mime"));
+                        post(()->{
+                            if(closed||token!=revision)return;
+                            if(file!=null&&file.preview)preview(file);
+                            else browse();
+                        });
+                    });
                 }
             }
         }
@@ -293,7 +306,10 @@ final class FilePanel extends LinearLayout {
             return;
         }
         if(tree==null || folders.isEmpty() || !FilesFolders.allowed(ctx,tree)) {
-            status.setText("Choose a folder to browse. EdgeSwitch only requests read access.");
+            status.setText("Browse shared storage or grant access to a single folder.");
+            showDetail(MENU,"Files");
+            view=BROWSER;
+            storageOptions();
             return;
         }
         final long token=revision;
@@ -308,8 +324,9 @@ final class FilePanel extends LinearLayout {
         status.setText(q.isEmpty()?"Opening folder…":"Searching this folder and subfolders…");
         work=worker.submit(()->{
             try {
-                FilesCatalog.Result value=reuse!=null?reuse:FilesCatalog.query(ctx,myTree,dir,q,FilesCatalog.Kind.ALL,
-                        FilesCatalog.Order.NAME,true,signal);
+                FilesCatalog.Result value=reuse!=null?reuse:SharedFiles.own(myTree)
+                        ?SharedFiles.query(ctx,myTree,dir,q,signal)
+                        :FilesCatalog.query(ctx,myTree,dir,q,FilesCatalog.Kind.ALL,FilesCatalog.Order.NAME,true,signal);
                 List<FilesCatalog.Entry> shown=new ArrayList<>();
                 for(FilesCatalog.Entry e:value.entries) {
                     signal.throwIfCanceled();
@@ -325,7 +342,7 @@ final class FilePanel extends LinearLayout {
                     if(value.limited) status.append(" · Partial results");
                 });
             } catch (Exception unavailable) {
-                post(()->{if(!closed&&token==revision)status.setText("Couldn’t read this folder. Choose it again or tap Refresh.");});
+                post(()->{if(!closed&&token==revision)status.setText("Couldn’t read this folder. Check Storage or tap Refresh.");});
             }
         });
     }
@@ -350,6 +367,35 @@ final class FilePanel extends LinearLayout {
         for(FilesCatalog.Order o:FilesCatalog.Order.values()) option(orderLabel(o),()->{order=o;browse();});
         option(backLabel(),this::browse);
     }
+    private void storage() {
+        showDetail(MENU,"Storage");
+        storageOptions();
+    }
+
+    private void storageOptions() {
+        for(SharedFiles.Volume volume:SharedFiles.volumes(ctx).values())
+            option(volume.title,()->{switchStorage(volume.tree(),volume.title);browse();});
+        if(android.os.Build.VERSION.SDK_INT>=30&&!SharedFiles.permitted()) {
+            TextView info=Ui.label(ctx,"Android’s All files access opens shared storage. EdgeSwitch only reads files and never browses private app folders.",14,colors.sub);
+            detailContent.addView(info,new LayoutParams(-1,-2));
+            option("Allow storage access",host::storagePermission);
+        }
+        Uri selected=FilesFolders.current(ctx);
+        if(selected!=null)option("Selected folder: "+FilesFolders.title(selected),()->{
+            switchStorage(selected,FilesFolders.title(selected));browse();
+        });
+        option("Choose folder",host::pickFolder);
+        if(tree!=null)option(backLabel(),this::browse);
+        else if(!FileFavorites.list(ctx).isEmpty())option("Favorites",()->{favorites=true;browse();});
+    }
+
+    private void switchStorage(Uri newTree,String title) {
+        tree=newTree;folders.clear();names.clear();cached=null;favorites=false;
+        if(newTree!=null){folders.add(FilesCatalog.root(newTree));names.add(title);}
+        kind=FilesCatalog.Kind.ALL;
+        term="";field.setText("");
+    }
+
     private void defaults() {
         showDetail(MENU,"Saved openers");
         TextView info=Ui.label(ctx,"Remembered choices apply only inside EdgeSwitch.",14,colors.sub);
@@ -359,9 +405,13 @@ final class FilePanel extends LinearLayout {
             Toast.makeText(ctx,changed?"File defaults cleared":"No file defaults saved",Toast.LENGTH_SHORT).show();
             browse();
         });
-        if(tree!=null)option("Forget chosen folder",()->{
-            FilesFolders.forget(ctx);tree=null;folders.clear();names.clear();cached=null;
-            term="";field.setText("");browse();
+        if(FilesFolders.current(ctx)!=null)option("Forget chosen folder",()->{
+            FilesFolders.forget(ctx);
+            if(!SharedFiles.own(tree)) {
+                Uri root=SharedFiles.main(ctx);
+                switchStorage(root,FilesFolders.title(root));
+            }
+            browse();
         });
         option(backLabel(),this::browse);
     }
@@ -403,14 +453,16 @@ final class FilePanel extends LinearLayout {
 
     private void openFavorite(FileFavorites.Favorite favorite,boolean forceChooser) {
         showDetail(MENU,"Opening favorite…");
-        if(tree==null || !tree.equals(favorite.tree) || !FilesFolders.allowed(ctx,tree)) {
-            status.setText("Choose the original folder to open this favorite: "+FilesFolders.title(favorite.tree));
-            option("Choose folder",host::pickFolder);
+        if(!FilesFolders.allowed(ctx,favorite.tree)) {
+            status.setText(SharedFiles.own(favorite.tree)?"This storage is disconnected or not authorized."
+                    :"Choose the original folder to open this favorite: "+FilesFolders.title(favorite.tree));
+            if(SharedFiles.own(favorite.tree))option("Storage",this::storage);
+            else option("Choose folder",host::pickFolder);
             option("Back to favorites",this::browse);
             return;
         }
         final long token=revision;
-        final Uri selected=tree;
+        final Uri selected=favorite.tree;
         final CancellationSignal signal=new CancellationSignal();
         cancellation=signal;
         work=worker.submit(()->{
@@ -425,8 +477,12 @@ final class FilePanel extends LinearLayout {
                         return;
                     }
                     if(entry.directory) {
+                        if(!selected.equals(tree)) switchStorage(selected,FilesFolders.title(selected));
                         favorites=false;
                         while(folders.size()>1){folders.remove(folders.size()-1);names.remove(names.size()-1);}
+                    } else if(!selected.equals(tree)) {
+                        switchStorage(selected,FilesFolders.title(selected));
+                        favorites=true;
                     }
                     openEntry(entry,forceChooser);
                 });
@@ -616,9 +672,9 @@ final class FilePanel extends LinearLayout {
             FileRow row=recycled instanceof FileRow?(FileRow)recycled:new FileRow();
             FileFavorites.Favorite item=getItem(i);
             row.name.setText((item.directory?"▸  ":"")+item.name);
-            boolean selected=item.tree.equals(tree);
+            boolean selected=FilesFolders.allowed(ctx,item.tree);
             row.meta.setText((item.directory?"Folder":"File")+" · "+FilesFolders.title(item.tree)
-                    +(selected?"":" · Choose original folder"));
+                    +(selected?"":" · Storage unavailable"));
             row.meta.setVisibility(VISIBLE);
             return row;
         }

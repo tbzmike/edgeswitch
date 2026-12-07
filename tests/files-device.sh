@@ -2,6 +2,7 @@
 # Disposable emulator only. Uses a synthetic SAF provider and handler, not user files.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
+source tests/sidebar-tab-navigation.sh
 adb=${ADB:-adb}; ev=${EV:-emulator-5554}
 a(){ timeout 28 "$adb" -s "$ev" "$@"; }
 pkg=za.co.edgeswitch.sidebar
@@ -33,7 +34,7 @@ waitxy(){
 }
 tap(){ local p; p=$(waitxy "$1"); a shell input tap $p; }
 panel(){ a shell dumpsys window windows | grep -F 'EdgeSwitch panel}' >/dev/null; }
-open_panel(){ a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"; tap Files; panel; }
+open_panel(){ a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"; waitxy "Pinned|All apps|Files" >/dev/null; for _ in {1..4}; do if xy Files >/dev/null; then tap Files; panel; return; fi; scroll_sidebar_tabs forward; done; return 1; }
 a install -r --no-incremental "$1"
 a install -r --no-incremental "$2"
 a install -r --no-incremental "$3"

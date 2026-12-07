@@ -10,6 +10,7 @@ final class FilesFolders {
     private FilesFolders() {}
     static boolean allowed(Context context, Uri tree) {
         if(tree==null || !"content".equals(tree.getScheme()) || !DocumentsContract.isTreeUri(tree)) return false;
+        if(SharedFiles.own(tree))return SharedFiles.volume(context,tree)!=null;
         try {
             for(UriPermission permission:context.getContentResolver().getPersistedUriPermissions())
                 if(permission.isReadPermission() && tree.equals(permission.getUri())) return true;
@@ -49,6 +50,7 @@ final class FilesFolders {
     }
     static String title(Uri tree) {
         if(tree==null) return "Selected folder";
+        if(SharedFiles.own(tree))return SharedFiles.title(tree);
         try {
             String id=DocumentsContract.getTreeDocumentId(tree);
             int split=Math.max(id.lastIndexOf('/'),id.lastIndexOf(':'));

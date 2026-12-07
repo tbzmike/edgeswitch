@@ -2,6 +2,7 @@
 # Use only against a disposable Android emulator; native Pixel split is not asserted on AOSP.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
+source tests/sidebar-tab-navigation.sh
 adb=${ADB:-adb}; ev=${EV:-emulator-5554}
 a(){ timeout 30 "$adb" -s "$ev" "$@"; }
 pkg=za.co.edgeswitch.sidebar
@@ -48,6 +49,8 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 open_panel
 if xy 'Hide keyboard' >/dev/null; then tap 'Hide keyboard'; fi
+scroll_sidebar_tabs forward
+scroll_sidebar_tabs forward
 tap 'Pairs'
 tap 'Create app pair'
 wait_xy 'Choose first app' >/dev/null
@@ -68,6 +71,8 @@ wait_xy 'Open pair: *' >/dev/null
 a shell am force-stop "$pkg"
 open_panel
 if xy 'Hide keyboard' >/dev/null; then tap 'Hide keyboard'; fi
+scroll_sidebar_tabs forward
+scroll_sidebar_tabs forward
 tap 'Pairs'
 wait_xy 'Open pair: *' >/dev/null
 tap 'Remove pair: *'

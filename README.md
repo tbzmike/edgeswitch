@@ -1,6 +1,11 @@
-# EdgeSwitch 0.1.40
+# EdgeSwitch 0.1.41
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.41
+
+- Swipe sideways along the floating panel’s single-line tabs to see more.
+- Files starts at internal shared storage after a one-time **Allow storage access** grant. **Storage** switches to other mounted volumes or a picker-selected folder. Private app folders remain inaccessible.
 
 ## New in 0.1.40
 
@@ -10,9 +15,9 @@ A native, standalone Android sidebar. It does not replace the default launcher.
 
 ## Files tab
 
-**Files** opens a read-only browser inside the resizable EdgeSwitch panel. **Choose folder** uses Android’s picker and grants read access only to that tree. Browse folders, search their contents, filter by media type, or sort by name, size and modification time in either direction. **Refresh** rereads that folder; filtering or sorting an already loaded view does not rescan storage.
+**Files** opens a read-only browser inside the resizable EdgeSwitch panel. On Android 11 and newer, **Allow storage access** uses Android’s optional All files access permission. EdgeSwitch uses it only for reading shared folders. **Storage → Choose folder** uses Android’s picker if you prefer narrower read access. Browse folders, search their contents, filter by media type, or sort by name, size and modification time in either direction. **Refresh** rereads that folder; filtering or sorting an already loaded view does not rescan storage.
 
-TXT and Markdown preview locally as selectable text. **Open with** offers compatible apps and passes only a read grant for the selected document. Long-press a file to override a saved choice. Disabled compatible apps are listed; choosing one can use the existing Shizuku/root authorization or Android’s manual enable flow. **Defaults** clears EdgeSwitch’s saved choices or forgets the folder. **Full screen** is optional; Back returns to the floating Files tab. No storage-wide permission, indexing service, editing, or background file scan.
+TXT and Markdown preview locally as selectable text. **Open with** offers compatible apps and passes only a read grant for the selected document. Long-press a file to override a saved choice. Disabled compatible apps are listed; choosing one can use the existing Shizuku/root authorization or Android’s manual enable flow. **Defaults** clears EdgeSwitch’s saved choices or forgets the folder. **Full screen** is optional; Back returns to the floating Files tab. No indexing service, editing, or background file scan.
 
 ## App usage history
 

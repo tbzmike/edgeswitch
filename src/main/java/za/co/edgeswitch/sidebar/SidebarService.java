@@ -678,7 +678,7 @@ public final class SidebarService extends Service {
         frame.actions.addView(itemMenu,new android.widget.ScrollView.LayoutParams(-1,-2));
         Ui.place(windowContext,frame,frame.actions,4);
 
-        LinearLayout tabs = new LinearLayout(windowContext);
+        SidebarTabStrip tabs = new SidebarTabStrip(windowContext);
         pinnedTab = tab(tabs,"Pinned",0);
         recentTab = tab(tabs,"Recent",1);
         allTab = tab(tabs,"All apps",2);
@@ -743,6 +743,7 @@ public final class SidebarService extends Service {
             if(showKeyboard && panel==frame && search!=null) frame.openKeyboardOnce(search);
         });
         selected = AppOrder.safeTab(prefs.getInt("tab",2));
+        tabs.showTab(new TextView[]{pinnedTab,recentTab,allTab,disabledTab,settingsTab}[selected]);
         tagSnapshot=tags.snapshot();
         adoptSnapshot();
         updateContactSearch();
@@ -831,13 +832,14 @@ public final class SidebarService extends Service {
             contactMatches=contacts.find(searchKey,Tags.matchingContacts(searchKey,tagSnapshot));
     }
 
-    private TextView tab(LinearLayout tabs,String label,int id) {
+    private TextView tab(SidebarTabStrip tabs,String label,int id) {
         TextView button = Ui.action(windowContext,label,false,colors);
         button.setTextSize(12);
-        button.setMaxLines(2);
-        button.setEllipsize(TextUtils.TruncateAt.END);
-        button.setPadding(dp(3),dp(5),dp(3),dp(5));
+        button.setSingleLine(true);
+        button.setEllipsize(null);
+        button.setPadding(dp(12),dp(5),dp(12),dp(5));
         button.setOnClickListener(v -> {
+            tabs.showTab(v);
             if(id==5) { showFiles(null); return; }
             if(filesPanel!=null) leaveFiles();
             if(id==6) {showSavedAppPairs();return;}
@@ -852,9 +854,7 @@ public final class SidebarService extends Service {
             if(!clearing) {updateContactSearch();renderList();}
             Ui.selectPulse(v);
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1);
-        if (id > 0) lp.leftMargin = dp(3);
-        tabs.addView(button,lp);
+        tabs.addTab(button);
         return button;
     }
 
@@ -1077,7 +1077,7 @@ public final class SidebarService extends Service {
             Ui.ripple(tab,active ? Ui.shape(windowContext,colors.accent,23)
                     : Ui.segmented(windowContext,colors.surface,23,8,i==0,i==tabs.length-1),
                     active ? colors.onAccent : colors.text);
-            tab.setPadding(dp(2),dp(5),dp(2),dp(5));
+            tab.setPadding(dp(12),dp(5),dp(12),dp(5));
         }
         if(filesPanel!=null||hasViewer())return;
         List<String> pins = AppOrder.decode(prefs.getString("pins",""));
@@ -1746,6 +1746,7 @@ public final class SidebarService extends Service {
         refreshButton.setContentDescription("Refresh files");
         filesPanel=new FilePanel(windowContext,colors,new FilePanel.Host() {
             @Override public void pickFolder(){ launchFileWindow(FilesFolderPickerActivity.launch(SidebarService.this)); }
+            @Override public void storagePermission(){ launchFileWindow(FilesFolderPickerActivity.storage(SidebarService.this)); }
             @Override public void fullscreen(Bundle state){launchFileWindow(FilesActivity.fullscreen(SidebarService.this,state));}
             @Override public void externalOpened(){ closePanel(); }
         },false,state);
@@ -2106,7 +2107,8 @@ public final class SidebarService extends Service {
     }
 
     private final class Panel extends LinearLayout {
-        private LinearLayout header,titleBar,searchBar,tabs,footer;
+        private LinearLayout header,titleBar,searchBar,footer;
+        private SidebarTabStrip tabs;
         private View brandBadge,brandTitle,results;
         private ActionsScroll actions;
         private boolean wide, reflowed, customSize;

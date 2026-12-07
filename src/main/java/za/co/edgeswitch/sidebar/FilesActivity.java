@@ -15,7 +15,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 public final class FilesActivity extends Activity {
-    private static final int TREE=509;
+    private static final int TREE=509, STORAGE=510;
     private FilePanel browser;
     private LinearLayout root;
     private Ui.Palette colors;
@@ -55,6 +55,10 @@ public final class FilesActivity extends Activity {
                 try {startActivityForResult(FilesFolderPickerActivity.picker(),TREE);}
                 catch(RuntimeException unavailable){Toast.makeText(FilesActivity.this,"Android’s folder picker is unavailable.",Toast.LENGTH_SHORT).show();}
             }
+            @Override public void storagePermission(){
+                try {startActivityForResult(FilesFolderPickerActivity.storageSettings(FilesActivity.this),STORAGE);}
+                catch(RuntimeException unavailable){Toast.makeText(FilesActivity.this,"Storage settings unavailable.",Toast.LENGTH_SHORT).show();}
+            }
             @Override public void fullscreen(Bundle state) {}
             @Override public void externalOpened() {}
         },true,state);
@@ -63,8 +67,9 @@ public final class FilesActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if(request==STORAGE){rebuild(null);return;}
         if(request==TREE && result==RESULT_OK) {
-            if(FilesFolders.accept(this,data)) rebuild(null);
+            if(FilesFolders.accept(this,data)) rebuild(FilesFolderPickerActivity.selected(this));
             else Toast.makeText(this,"Android didn’t grant read access to that folder.",Toast.LENGTH_SHORT).show();
         }
     }

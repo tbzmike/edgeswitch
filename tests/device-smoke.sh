@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname "$0")/sidebar-tab-navigation.sh"
 ADB=${ADB:-adb}
 EV=${EV:-emulator-5554}
 apk=${1:-build/EdgeSwitch-0.1.14.apk}
@@ -32,7 +33,7 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
-xy() {
+dump() {
   local i
   for i in 1 2 3; do
     a shell rm -f /sdcard/edgeswitch-test.xml
@@ -40,6 +41,10 @@ xy() {
     if a exec-out cat /sdcard/edgeswitch-test.xml > "$tmp" && grep -q '<hierarchy' "$tmp"; then break; fi
     sleep 1
   done
+  cat "$tmp"
+}
+xy() {
+  dump > /dev/null
   python3 - "$tmp" "$1" <<'PY'
 import xml.etree.ElementTree as E, sys, re
 for n in E.parse(sys.argv[1]).iter('node'):
@@ -127,6 +132,7 @@ if [[ -n $fixture ]]; then
   sleep 2
   a shell input tap "$left_x" "$mid_y"
   sleep 2
+  scroll_sidebar_tabs forward
   tap 'Disabled'
   tap 'Edge Test App'
   tap 'Enable manually in Android Settings'

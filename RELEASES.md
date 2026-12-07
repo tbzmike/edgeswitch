@@ -50,3 +50,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Add file and folder favourites and saved split-screen app pairs inside the floating panel, without background indexing.
 - Open App usage and Notification archive in secure floating viewers first, with optional fullscreen and state-preserving return.
 - Keep usage imports manual and the existing archive retention and import settings unchanged.
+
+## 0.1.41
+
+- Single-line, horizontally scrollable floating panel tabs.
+- On-demand, read-only shared storage browsing from the Files tab, with a narrower folder-picker fallback.

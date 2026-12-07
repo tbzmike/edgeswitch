@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="41" android:versionName="0.1.40">
+    package="za.co.edgeswitch.sidebar" android:versionCode="42" android:versionName="0.1.41">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <permission android:name="za.co.edgeswitch.sidebar.permission.REQUEST_SPLIT" android:protectionLevel="signature" />
     <permission android:name="za.co.edgeswitch.sidebar.permission.APP_SHORTCUT_MENU" android:protectionLevel="signature" />
     <uses-permission android:name="za.co.edgeswitch.sidebar.permission.APP_SHORTCUT_MENU" />
@@ -170,6 +171,8 @@
         <provider android:name=".PixelSwipeSettingsProvider"
             android:authorities="za.co.edgeswitch.sidebar.pixel_swipe"
             android:exported="true" android:grantUriPermissions="false" />
+        <provider android:name=".SharedFileProvider" android:authorities="za.co.edgeswitch.sidebar.sharedfiles"
+            android:exported="false" android:grantUriPermissions="true" />
         <provider android:name=".ApkShareProvider" android:authorities="za.co.edgeswitch.sidebar.apkshare"
             android:exported="false" android:grantUriPermissions="true" />
         <activity android:name=".FloatActivity" android:exported="false"
