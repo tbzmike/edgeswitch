@@ -1,0 +1,32 @@
+name: Publish EdgeSwitch 0.1.36
+on:
+  push:
+    branches: [release-staging/v0.1.36]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify approved release assets
+        working-directory: release-payload
+        run: sha256sum --check SHA256SUMS
+      - name: Publish the signed build from the matching main commit
+        working-directory: release-payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.36 EdgeSwitch-0.1.36.apk EdgeSwitch-0.1.36-source.zip \
+            --target 6394f7487318e65689c42073fbbb8cb246b1c0bd --latest --title 'EdgeSwitch 0.1.36' --notes-file RELEASE-NOTES.md
+      - name: Verify the in-app updater endpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/tbzmike/edgeswitch/releases/latest > "$RUNNER_TEMP/latest.json"
+          jq -e '
+            .tag_name == "v0.1.36" and .draft == false and .prerelease == false and
+            any(.assets[]; .name == "EdgeSwitch-0.1.36.apk" and .digest == "sha256:d67e24592b14978a51e4046ca381213e6e2970f9d53925ea68cba11b6d107d07") and
+            any(.assets[]; .name == "EdgeSwitch-0.1.36-source.zip" and .digest == "sha256:de3382c88630211430e07b67e656e130cc2004302dd3e21d3d18e16a5996c246")
+          ' "$RUNNER_TEMP/latest.json"
+          jq '{tag_name, html_url, assets:[.assets[]|{name, digest, browser_download_url}]}' "$RUNNER_TEMP/latest.json"
