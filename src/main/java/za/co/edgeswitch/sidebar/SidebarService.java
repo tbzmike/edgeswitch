@@ -106,7 +106,7 @@ public final class SidebarService extends Service {
     private Future<?> splitLoad;
     private TextView splitCaption;
     private int splitTicket;
-    private boolean splitLaunching, splitSaving;
+    private boolean splitLaunching, splitSaving, splitFromTray;
     private String previousSearch;
     private boolean savingHandlePosition;
     private boolean screenRegistered, homeRegistered, watching, destroyed;
@@ -628,11 +628,11 @@ public final class SidebarService extends Service {
                     event==null?0:event.getAction(),event!=null && event.isCanceled());
             if(decision==SearchSubmit.IGNORE) return false;
             if(decision==SearchSubmit.CONSUME) return true;
-            if (splitFirst != null) {
+            if (inSplitPicker()) {
                 if (!searchKey.isEmpty() && !splitLaunching && list!=null)
                     for(int i=0;i<list.getCount();i++) {
                         Entry e=(Entry)list.getItemAtPosition(i);
-                        if (splitBlock(e)==null) { chooseSecond(e); break; }
+                        if (splitBlock(e)==null) { pickSplitApp(e); break; }
                     }
                 return true;
             }
@@ -701,7 +701,7 @@ public final class SidebarService extends Service {
         list.setVerticalScrollBarEnabled(true);
         list.setOnItemClickListener((p,item,pos,id) -> open((Entry)p.getItemAtPosition(pos)));
         list.setOnItemLongClickListener((p,item,pos,id) -> {
-            if (splitFirst==null) showItemMenu((Entry)p.getItemAtPosition(pos));
+            if (!inSplitPicker()) showItemMenu((Entry)p.getItemAtPosition(pos));
             return true;
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,0,1);
@@ -715,7 +715,7 @@ public final class SidebarService extends Service {
         TextView dismiss=footerAction(getString(R.string.sidebar_close),R.drawable.ic_sidebar_back,false);
         dismiss.setContentDescription(getString(R.string.sidebar_close_panel));
         keyboard.setOnClickListener(v -> frame.toggleKeyboard());
-        dismiss.setOnClickListener(v -> { if(splitFirst!=null) cancelSplit(); else closePanel(); });
+        dismiss.setOnClickListener(v -> { if(inSplitPicker()) cancelSplit(); else closePanel(); });
         LinearLayout.LayoutParams keyboardLp=new LinearLayout.LayoutParams(0,dp(48),1);
         keyboardLp.rightMargin=dp(4);
         LinearLayout.LayoutParams dismissLp=new LinearLayout.LayoutParams(0,dp(48),1);
@@ -822,7 +822,7 @@ public final class SidebarService extends Service {
     /** Typing, switching tabs and updating Recents filter the manually loaded contacts in RAM. */
     private void updateContactSearch() {
         contactMatches=java.util.Collections.emptyList();
-        if(panel==null||splitFirst!=null||!ContactSearch.allowed(this)) return;
+        if(panel==null||inSplitPicker()||!ContactSearch.allowed(this)) return;
         ContactSearch.Index contacts=ManualData.current.contacts;
         if(contacts==ContactSearch.Index.EMPTY) return;
         if(searchKey.isEmpty()&&selected==1)
@@ -1065,7 +1065,7 @@ public final class SidebarService extends Service {
 
     private void renderList() {
         if (panel == null) return;
-        if (splitFirst!=null) { renderSplit(); return; }
+        if (inSplitPicker()) { renderSplit(); return; }
         TextView[] tabs = {pinnedTab,recentTab,allTab,disabledTab,settingsTab,filesTab,pairsTab};
         for (int i = 0; i < tabs.length; i++) {
             boolean active = filesPanel!=null ? i==5 : searchKey.isEmpty() && i == selected;
@@ -1168,7 +1168,7 @@ public final class SidebarService extends Service {
     }
 
     private void showResultTagChoices(Entry app) {
-        if(panel==null || itemMenu==null || searchKey.isEmpty() || splitFirst!=null) return;
+        if(panel==null || itemMenu==null || searchKey.isEmpty() || inSplitPicker()) return;
         hideKeyboard();
         panel.requestFocus();
         dismissItemMenu();
@@ -1182,7 +1182,7 @@ public final class SidebarService extends Service {
     }
 
     private void editResultTags(Entry app,boolean remove) {
-        if(panel==null || itemMenu==null || searchKey.isEmpty() || splitFirst!=null) return;
+        if(panel==null || itemMenu==null || searchKey.isEmpty() || inSplitPicker()) return;
         dismissItemMenu();
         editingResultTags=true;
         panel.actions.setVisibility(View.VISIBLE);
@@ -1359,7 +1359,7 @@ public final class SidebarService extends Service {
     }
 
     private void open(Entry app) {
-        if (splitFirst!=null) chooseSecond(app);
+        if (inSplitPicker()) pickSplitApp(app);
         else if(app!=null && app.action!=null && publisherRecents.get(app.key)==app.action
                 && !SearchAction.frozen(this,app.action.packageName) && NativeSplitRequest.compatible(this)) {
             if(!menuLaunching) openPublisherShortcut(panel,menuGeneration,app.action.packageName,
@@ -1367,13 +1367,15 @@ public final class SidebarService extends Service {
         } else open(app,FloatActivity.NORMAL);
     }
 
+    private boolean inSplitPicker() { return splitFromTray || splitFirst!=null; }
+
     private void beginSplit(Entry first,boolean saveOnly) {
-        if(panel==null||first.name==null||splitFirst!=null||splitLaunching) return;
-        if(!SavedAppPairs.activeLauncher(this,first.name)) {
+        if(panel==null||search==null||inSplitPicker()||splitLaunching||(first==null&&!saveOnly)) return;
+        if(first!=null&&!SavedAppPairs.activeLauncher(this,first.name)) {
             Toast.makeText(this,"This app is no longer available.",Toast.LENGTH_SHORT).show();
             return;
         }
-        if(!saveOnly && FloatActivity.manages(first.name)) {
+        if(first!=null && !saveOnly && FloatActivity.manages(first.name)) {
             Toast.makeText(this,"Restore this miniature or floating window to fullscreen first.",
                     Toast.LENGTH_SHORT).show();
             return;
@@ -1381,6 +1383,7 @@ public final class SidebarService extends Service {
         dismissItemMenu();
         previousSearch=search.getText().toString();
         splitFirst=first;
+        splitFromTray=first==null;
         splitSaving=saveOnly;
         splitApps=null;
         panel.tabs.setVisibility(View.GONE);
@@ -1391,13 +1394,12 @@ public final class SidebarService extends Service {
         panel.dismissButton.setText("Back");
         panel.dismissButton.setContentDescription("Back to EdgeSwitch");
         splitCaption.setVisibility(View.VISIBLE);
-        boolean splitTryAvailable=NativeSplitRequest.compatible(this);
-        splitCaption.setOnClickListener(splitTryAvailable ? v->{
+        boolean canSwitchMode=!splitFromTray&&NativeSplitRequest.compatible(this);
+        splitCaption.setOnClickListener(canSwitchMode ? v->{
             if(!splitLaunching) { splitSaving=!splitSaving; updateSplitCaption(); }
         }:null);
-        splitCaption.setClickable(splitTryAvailable);
-        search.setHint("Search for second app");
-        search.setContentDescription("Choose second app");
+        splitCaption.setClickable(canSwitchMode);
+        updateSplitSearch();
         search.setText("");
         updateContactSearch();
         final Panel owner=panel;
@@ -1408,7 +1410,7 @@ public final class SidebarService extends Service {
             catch (RuntimeException ex) { Log.w("EdgeSwitch","Could not list split-screen apps",ex); }
             final List<Entry> result=fresh;
             if(!Thread.currentThread().isInterrupted()) main.post(()->{
-                if(panel!=owner || splitTicket!=ticket || splitFirst==null) return;
+                if(panel!=owner || splitTicket!=ticket || !inSplitPicker()) return;
                 splitLoad=null;
                 splitApps=result;
                 renderList();
@@ -1417,8 +1419,15 @@ public final class SidebarService extends Service {
         renderList();
     }
 
+    private void updateSplitSearch() {
+        boolean first=splitFirst==null;
+        search.setHint(first?"Search for first app":"Search for second app");
+        search.setContentDescription(first?"Choose first app":"Choose second app");
+    }
+
     private void cancelSplit() {
         String restore=previousSearch;
+        boolean restoreTray=splitFromTray;
         clearSplitState();
         if(panel==null) return;
         panel.titleBar.setVisibility(View.VISIBLE);
@@ -1434,6 +1443,7 @@ public final class SidebarService extends Service {
         search.setText(restore==null ? "" : restore);
         updateContactSearch();
         renderList();
+        if(restoreTray) showSavedAppPairs();
     }
 
     private void clearSplitState() {
@@ -1443,12 +1453,13 @@ public final class SidebarService extends Service {
         splitApps=null;
         splitLaunching=false;
         splitSaving=false;
+        splitFromTray=false;
         previousSearch=null;
     }
 
     private String splitBlock(Entry item) {
         if (item==null || item.name==null) return "No app to open";
-        if (!SplitPickerPolicy.distinct(splitFirst.name.getPackageName(),item.name.getPackageName()))
+        if (splitFirst!=null&&!SplitPickerPolicy.distinct(splitFirst.name.getPackageName(),item.name.getPackageName()))
             return "Already chosen as the first app";
         if (item.disabled) return "App is disabled or frozen";
         return null;
@@ -1457,7 +1468,8 @@ public final class SidebarService extends Service {
     private void updateSplitCaption() {
         boolean landscape=windowContext.getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
         String mode=splitSaving?"Save pair":"Open split";
-        splitCaption.setText(mode+" · "+(landscape?"Left: ":"Top: ")+splitFirst.label);
+        splitCaption.setText(splitFirst==null?"Save pair · Select the first app"
+                :mode+" · "+(landscape?"Left: ":"Top: ")+splitFirst.label);
         splitCaption.setContentDescription(splitCaption.isClickable()
                 ? mode+" · Tap to switch between saving and opening" : mode);
     }
@@ -1480,6 +1492,23 @@ public final class SidebarService extends Service {
         list.setAdapter(new Rows(results,java.util.Collections.emptyList(),true));
     }
 
+    private void pickSplitApp(Entry app) {
+        if(!inSplitPicker()||splitLaunching||app==null) return;
+        if(splitFirst!=null) {
+            chooseSecond(app);
+            return;
+        }
+        String blocked=splitBlock(app);
+        if(blocked!=null || !SavedAppPairs.activeLauncher(this,app.name)) {
+            Toast.makeText(this,blocked!=null?blocked:"This app is no longer available.",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        splitFirst=app;
+        updateSplitSearch();
+        search.setText("");
+        renderList();
+    }
+
     private void chooseSecond(Entry second) {
         if(splitFirst==null||splitLaunching||second==null) return;
         String blocked=splitBlock(second);
@@ -1492,16 +1521,17 @@ public final class SidebarService extends Service {
                 return;
             }
             hideKeyboard();
+            boolean alreadyReturnsToTray=splitFromTray;
             cancelSplit();
             Toast.makeText(this,"App pair saved.",Toast.LENGTH_SHORT).show();
-            showSavedAppPairs();
+            if(!alreadyReturnsToTray) showSavedAppPairs();
             return;
         }
         launchSplitPair(splitFirst.name,second.name,false);
     }
 
     private void showSavedAppPairs() {
-        if(panel==null||itemMenu==null||splitFirst!=null) return;
+        if(panel==null||itemMenu==null||inSplitPicker()) return;
         hideKeyboard();
         panel.requestFocus();
         dismissItemMenu();
@@ -1510,9 +1540,10 @@ public final class SidebarService extends Service {
         TextView heading=Ui.label(windowContext,"Saved app pairs",15,colors.text);
         Ui.emphasize(heading);
         Ui.place(windowContext,itemMenu,heading,3);
+        menuButton("Create app pair",()->beginSplit(null,true),true);
         List<AppPairLedger.Pair> pairs=SavedAppPairs.load(this);
         if(pairs.isEmpty()) Ui.place(windowContext,itemMenu,
-                Ui.label(windowContext,"Hold an app and choose Create app pair.",13,colors.sub),3);
+                Ui.label(windowContext,"No saved app pairs yet.",13,colors.sub),3);
         else {
             if(!NativeSplitRequest.compatible(this)) Ui.place(windowContext,itemMenu,
                     Ui.label(windowContext,"Pairs can be saved here. Opening requires a compatible Pixel Launcher and Pixel Swipe Bridge.",
@@ -1698,7 +1729,7 @@ public final class SidebarService extends Service {
     }
 
     private void showFiles(Bundle state) {
-        if(panel==null||splitFirst!=null||filesPanel!=null)return;
+        if(panel==null||inSplitPicker()||filesPanel!=null)return;
         if(hasViewer())leaveViewer();
         hideKeyboard();
         panel.pendingEditor=null;
@@ -1746,7 +1777,7 @@ public final class SidebarService extends Service {
     private boolean hasViewer() { return usageViewer!=null||archiveViewer!=null; }
 
     private boolean prepareViewer() {
-        if(panel==null||splitFirst!=null)return false;
+        if(panel==null||inSplitPicker())return false;
         if(hasViewer())leaveViewer();
         if(filesPanel!=null)leaveFiles();
         hideKeyboard();
@@ -1981,7 +2012,7 @@ public final class SidebarService extends Service {
                 panel.cancelResize(false);
                 panel.finishEntrance(true);
                 wm.updateViewLayout(panel,panelParams(panel));
-                if(splitFirst!=null) renderSplit();
+                if(inSplitPicker()) renderSplit();
             }
             catch(IllegalArgumentException ignored) { /* Overlay removed while rotation was applied. */ }
         }
@@ -2397,7 +2428,7 @@ public final class SidebarService extends Service {
                         else if(archiveViewer!=null) {if(!archiveViewer.consumeBack())leaveViewer();}
                         else if(filesPanel!=null) { if(!filesPanel.back())leaveFiles(); }
                         else if(editingResultTags) dismissItemMenu();
-                        else if(splitFirst!=null) cancelSplit();
+                        else if(inSplitPicker()) cancelSplit();
                         else closePanel();
                     });
                 return true;
@@ -2463,7 +2494,7 @@ public final class SidebarService extends Service {
             String kind = e.action!=null ? e.action.detail+(e.disabled?" · App frozen":"") : e.disabled ? "Disabled app" : e.page != null
                     ? SystemPages.detail(e.page) : e.infoPackage != null ? "Android Settings" : "";
             if(kind==null)kind="Android Settings";
-            if(pickingSplit && splitFirst!=null) {
+            if(pickingSplit && inSplitPicker()) {
                 String blocked=splitBlock(e);
                 if(blocked!=null) kind=blocked;
                 row.setAlpha(blocked==null?1f:.57f);

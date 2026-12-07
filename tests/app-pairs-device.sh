@@ -47,15 +47,21 @@ a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 open_panel
-tap 'Search apps & settings'
-a shell input text 'Edge%sTest%sApp'
 if xy 'Hide keyboard' >/dev/null; then tap 'Hide keyboard'; fi
-read -r x y <<<"$(wait_xy 'Edge Test App')"
-a shell input swipe "$x" "$y" "$x" "$y" 950
+tap 'Pairs'
 tap 'Create app pair'
+wait_xy 'Choose first app' >/dev/null
+tap 'Back to EdgeSwitch'
+wait_xy 'Saved app pairs' >/dev/null
+tap 'Create app pair'
+tap 'Choose first app'
+a shell input text 'Edge%sTest%sApp'
+wait_xy 'Edge Test App' >/dev/null
+a shell input keyevent KEYCODE_ENTER
 tap 'Choose second app'
 a shell input text 'com.android.settings'
-tap 'Settings'
+wait_xy 'Settings' >/dev/null
+a shell input keyevent KEYCODE_ENTER
 wait_xy 'Saved app pairs' >/dev/null
 wait_xy 'Open pair: *' >/dev/null
 # A fresh service/process must read the saved pair, not just show a stale view.
@@ -65,5 +71,5 @@ if xy 'Hide keyboard' >/dev/null; then tap 'Hide keyboard'; fi
 tap 'Pairs'
 wait_xy 'Open pair: *' >/dev/null
 tap 'Remove pair: *'
-wait_xy 'Hold an app and choose Create app pair.' >/dev/null
+wait_xy 'No saved app pairs yet.' >/dev/null
 echo 'PASS: created an exact pair through the floating picker, reopened it after restart, and removed it in the Pairs tray.'
