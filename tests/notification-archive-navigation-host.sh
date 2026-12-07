@@ -13,22 +13,21 @@ assert 'android:exported="false"' in section
 assert 'android:excludeFromRecents="true"' in section and 'android:taskAffinity=""' in section
 assert 'android:enableOnBackInvokedCallback="true"' in section
 assert 'Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP' in a
-assert 'startActivity(NotificationArchiveActivity.panelTaskIntent(this));' in s
-settings=m.split('archive.setOnClickListener',1)[1].split('});',1)[0]
-assert settings.index('startActivity(NotificationArchiveActivity.panelTaskIntent(this));')<settings.index('finish();')
-assert 'onBackPressed(){\n        returnToPanel();' in a
+assert 'WindowManager.LayoutParams.FLAG_SECURE' in a
 assert 'archiveBack=this::returnToPanel' in a
 assert 'unregisterOnBackInvokedCallback(archiveBack)' in a
-back=a.split('private void returnToPanel()',1)[1].split('@Override',1)[0]
-assert back.index('selection.finish()')<back.index('controller.hide(')<back.index('startForegroundService')
-assert 'if (returning || isFinishing()) return;' in back
-assert 'setAction(SidebarService.OPEN_FROM_ARCHIVE)' in back
-assert 'new Intent(this,NotificationArchiveActivity.class)' not in s
-assert 'if ((fromArchive||fromFiles) && (running || searchOnly))' in s
-active=s.split('if ((fromArchive||fromFiles) && (running || searchOnly))',1)[1].split('return START_NOT_STICKY;',1)[0]
-assert 'showPanel(false);' in active and 'if(fromFiles) showFiles(filesState);' in active
-assert 'searchOnly = openSearch || fromArchive || fromFiles;' in s
-assert 'showPanel(openSearch && !fromFiles);' in s
-assert 'running = !searchOnly;' in s
-print('Archive Back integration: both entry points, isolated task, modern + legacy Back, IME/selection precedence, and temporary panel service verified.')
+back=a.split('private void returnToPanel()',1)[1].split('private void showFloating',1)[0]
+assert back.index('selection.finish()')<back.index('archive.consumeBack()')<back.index('showFloating(')
+assert 'setAction(SidebarService.OPEN_FROM_ARCHIVE).putExtra(EXTRA_VIEW_STATE,state)' in a
+assert 'archive.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_FROM_ARCHIVE))' in m
+assert 'if ((fromArchive||fromFiles||fromUsage) && (running || searchOnly))' in s
+assert 'searchOnly = openSearch || fromArchive || fromFiles || fromUsage;' in s
+assert 'if(fromArchive) showArchive(archiveState);' in s
+assert 'panel.addView(archiveViewer,' in s
+assert 'current.flags|=WindowManager.LayoutParams.FLAG_SECURE;' in s
+assert 'archiveViewer.consumeBack()' in s and 'running = !searchOnly;' in s
+v=(p/'NotificationArchiveView.java').read_text()
+assert 'Back to EdgeSwitch panel' in v and 'Open notification archive fullscreen' in v
+assert 'if(inline!=null)' in v
+print('Archive navigation: both entries float first, secure overlay, optional fullscreen and Back preserve state.')
 PY

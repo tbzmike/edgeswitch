@@ -51,13 +51,13 @@ final class FilePanel extends LinearLayout {
     private String term="";
     private FilesCatalog.Kind kind=FilesCatalog.Kind.ALL;
     private FilesCatalog.Order order=FilesCatalog.Order.NAME;
-    private boolean ascending=true;
+    private boolean ascending=true,favorites;
     private final LinearLayout controls;
     private final ListView list;
     private final ScrollView detail;
     private final LinearLayout detailContent;
     private final EditText field;
-    private final TextView location,status,type,sort,direction;
+    private final TextView location,status,type,sort,direction,favoritesButton;
     private int view=BROWSER;
     private FilesOpener.File openFile;
     private Uri cacheDir;
@@ -111,6 +111,10 @@ final class FilePanel extends LinearLayout {
         controls.addView(filtering);
         LinearLayout path=row();
         add(path,"Up",this::navigateUp);
+        favoritesButton=action("Favorites",()->{
+            hideIme(); favorites=!favorites;browse();
+        });
+        path.addView(favoritesButton,new LayoutParams(-2,dp(38)));
         location=Ui.label(c,"",12,colors.sub);
         location.setSingleLine(true);
         location.setEllipsize(android.text.TextUtils.TruncateAt.START);
@@ -123,11 +127,20 @@ final class FilePanel extends LinearLayout {
         list=new ListView(c);
         list.setDivider(null);
         list.setVerticalScrollBarEnabled(true);
-        list.setOnItemClickListener((parent,v,pos,id)->openEntry((FilesCatalog.Entry)parent.getItemAtPosition(pos),false));
+        list.setOnItemClickListener((parent,v,pos,id)->{
+            Object row=parent.getItemAtPosition(pos);
+            if(row instanceof FileFavorites.Favorite)openFavorite((FileFavorites.Favorite)row,false);
+            else if(row instanceof FilesCatalog.Entry)openEntry((FilesCatalog.Entry)row,false);
+        });
         list.setOnItemLongClickListener((parent,v,pos,id)->{
-            FilesCatalog.Entry entry=(FilesCatalog.Entry)parent.getItemAtPosition(pos);
-            if(entry==null||entry.directory)return false;
-            openEntry(entry,true);
+            Object row=parent.getItemAtPosition(pos);
+            if(row instanceof FileFavorites.Favorite) {
+                FileFavorites.Favorite favorite=(FileFavorites.Favorite)row;
+                favoriteActions(favorite,null);
+            } else if(row instanceof FilesCatalog.Entry && tree!=null) {
+                FilesCatalog.Entry entry=(FilesCatalog.Entry)row;
+                favoriteActions(FileFavorites.from(tree,entry),entry);
+            } else return false;
             return true;
         });
         addView(list,new LayoutParams(-1,0,1));
@@ -162,6 +175,7 @@ final class FilePanel extends LinearLayout {
 
     Bundle state() {
         Bundle b=new Bundle();
+        b.putBoolean("favorites",favorites);
         if(tree!=null) {
             b.putString("tree",tree.toString());
             ArrayList<String> paths=new ArrayList<>();
@@ -179,7 +193,9 @@ final class FilePanel extends LinearLayout {
         return b;
     }
     private void restore(Bundle b) {
-        if(b==null || tree==null || !tree.toString().equals(b.getString("tree"))) return;
+        if(b==null)return;
+        favorites=b.getBoolean("favorites");
+        if(tree==null || !tree.toString().equals(b.getString("tree"))) return;
         ArrayList<String> paths=b.getStringArrayList("paths"),labels=b.getStringArrayList("names");
         if(paths!=null && labels!=null && paths.size()==labels.size()&&paths.size()<=100) {
             for(int i=1;i<paths.size();i++) {
@@ -193,10 +209,11 @@ final class FilePanel extends LinearLayout {
             order=FilesCatalog.Order.valueOf(b.getString("sort","NAME"));} catch (IllegalArgumentException ignored) {}
         ascending=b.getBoolean("asc",true);
     }
-    EditText editor(){ return view==BROWSER?field:null; }
+    EditText editor(){ return view==BROWSER&&!favorites?field:null; }
     void refresh(){cached=null;browse();}
     boolean back() {
         if(view==PREVIEW || view==CHOOSER || view==MENU) { browse(); return true; }
+        if(favorites){favorites=false;browse();return true;}
         if(!term.isEmpty()){ term="";field.setText("");browse();return true; }
         if(folders.size()>1){navigateUp();return true;}
         return false;
@@ -224,6 +241,7 @@ final class FilePanel extends LinearLayout {
         LayoutParams p=new LayoutParams(-2,dp(38));p.setMarginStart(dp(3));
         parent.addView(action(label,task),p);
     }
+    private String backLabel(){return favorites?"Back to favorites":"Back to files";}
     private void option(String label,Runnable task) {
         LayoutParams p=new LayoutParams(-1,dp(48));p.topMargin=dp(4);
         detailContent.addView(action(label,task),p);
@@ -239,7 +257,8 @@ final class FilePanel extends LinearLayout {
     }
     private void navigateUp(){
         hideIme();
-        if(!term.isEmpty()){term="";field.setText("");}
+        if(favorites) favorites=false;
+        else if(!term.isEmpty()){term="";field.setText("");}
         else if(folders.size()>1){folders.remove(folders.size()-1);names.remove(names.size()-1);}
         browse();
     }
@@ -262,7 +281,17 @@ final class FilePanel extends LinearLayout {
         sort.setText("Sort: "+orderLabel(order));
         direction.setText(ascending?"↑":"↓");
         direction.setContentDescription(ascending?"Ascending; switch to descending":"Descending; switch to ascending");
-        location.setText(String.join(" / ",names));
+        favoritesButton.setText(favorites?"Back to files":"Favorites");
+        location.setText(favorites?"Favorites":String.join(" / ",names));
+        controls.getChildAt(0).setVisibility(favorites?GONE:VISIBLE);
+        controls.getChildAt(1).setVisibility(favorites?GONE:VISIBLE);
+        if(favorites){
+            List<FileFavorites.Favorite> saved=FileFavorites.list(ctx);
+            list.setAdapter(new FavoriteRows(saved));
+            status.setText(saved.isEmpty()?"No favorites. Hold a file or folder to add one."
+                    :saved.size()+(saved.size()==1?" favorite":" favorites"));
+            return;
+        }
         if(tree==null || folders.isEmpty() || !FilesFolders.allowed(ctx,tree)) {
             status.setText("Choose a folder to browse. EdgeSwitch only requests read access.");
             return;
@@ -314,12 +343,12 @@ final class FilePanel extends LinearLayout {
     private void types(){
         showDetail(MENU,"Filter by type");
         for(FilesCatalog.Kind k:FilesCatalog.Kind.values()) option(kindLabel(k),()->{kind=k;browse();});
-        option("Back to files",this::browse);
+        option(backLabel(),this::browse);
     }
     private void sorts(){
         showDetail(MENU,"Sort files by");
         for(FilesCatalog.Order o:FilesCatalog.Order.values()) option(orderLabel(o),()->{order=o;browse();});
-        option("Back to files",this::browse);
+        option(backLabel(),this::browse);
     }
     private void defaults() {
         showDetail(MENU,"Saved openers");
@@ -334,8 +363,77 @@ final class FilePanel extends LinearLayout {
             FilesFolders.forget(ctx);tree=null;folders.clear();names.clear();cached=null;
             term="";field.setText("");browse();
         });
-        option("Back to files",this::browse);
+        option(backLabel(),this::browse);
     }
+    private void favoriteActions(FileFavorites.Favorite favorite,FilesCatalog.Entry entry) {
+        showDetail(MENU,favorite.name);
+        if(FileFavorites.contains(ctx,favorite))option("Remove favorite",()->{
+            FileFavorites.remove(ctx,favorite);
+            browse();
+        });
+        else if(entry!=null)option("Add to favorites",()->addFavorite(favorite));
+        if(favorite.directory)option("Open folder",()->{
+            if(entry!=null)openEntry(entry,false); else openFavorite(favorite,false);
+        });
+        else option("Open with",()->{
+            if(entry!=null)openEntry(entry,true); else openFavorite(favorite,true);
+        });
+        option(favorites?"Back to favorites":"Back to files",this::browse);
+    }
+
+    private void addFavorite(FileFavorites.Favorite favorite) {
+        showDetail(MENU,"Adding favorite…");
+        final long token=revision;
+        final Uri selected=tree;
+        final CancellationSignal signal=new CancellationSignal();
+        cancellation=signal;
+        work=worker.submit(()->{
+            try {
+                FileFavorites.Save saved=FileFavorites.add(ctx,selected,favorite,signal);
+                post(()->{
+                    if(closed||token!=revision)return;
+                    browse();
+                    Toast.makeText(ctx,saved==FileFavorites.Save.ADDED?"Added to favorites"
+                            :saved==FileFavorites.Save.FULL?"Favorites is full (100 items)"
+                            :"This file or folder is no longer available",Toast.LENGTH_SHORT).show();
+                });
+            } catch(android.os.OperationCanceledException canceled) { /* Closed or changed page. */ }
+        });
+    }
+
+    private void openFavorite(FileFavorites.Favorite favorite,boolean forceChooser) {
+        showDetail(MENU,"Opening favorite…");
+        if(tree==null || !tree.equals(favorite.tree) || !FilesFolders.allowed(ctx,tree)) {
+            status.setText("Choose the original folder to open this favorite: "+FilesFolders.title(favorite.tree));
+            option("Choose folder",host::pickFolder);
+            option("Back to favorites",this::browse);
+            return;
+        }
+        final long token=revision;
+        final Uri selected=tree;
+        final CancellationSignal signal=new CancellationSignal();
+        cancellation=signal;
+        work=worker.submit(()->{
+            try {
+                FilesCatalog.Entry entry=FileFavorites.resolve(ctx,selected,favorite,signal);
+                post(()->{
+                    if(closed||token!=revision)return;
+                    if(entry==null) {
+                        status.setText("This favorite is no longer available.");
+                        option("Remove favorite",()->{FileFavorites.remove(ctx,favorite);browse();});
+                        option("Back to favorites",this::browse);
+                        return;
+                    }
+                    if(entry.directory) {
+                        favorites=false;
+                        while(folders.size()>1){folders.remove(folders.size()-1);names.remove(names.size()-1);}
+                    }
+                    openEntry(entry,forceChooser);
+                });
+            } catch(android.os.OperationCanceledException canceled) { /* Closed or changed page. */ }
+        });
+    }
+
     private void openEntry(FilesCatalog.Entry entry,boolean forceChooser) {
         if(entry.directory) {
             if(folders.size()>=100) {status.setText("Choose this folder directly to browse deeper.");return;}
@@ -354,7 +452,7 @@ final class FilePanel extends LinearLayout {
             List<FilesOpener.Choice> candidates=file==null?java.util.Collections.emptyList():FilesOpener.choices(ctx,file);
             post(()->{
                 if(closed||token!=revision)return;
-                if(file==null){status.setText("This file isn’t available.");option("Back to files",this::browse);return;}
+                if(file==null){status.setText("This file isn’t available.");option(backLabel(),this::browse);return;}
                 if(forceChooser){choices(file,candidates);return;}
                 FilesOpener.Choice saved=FilesOpener.remembered(ctx,file,candidates);
                 if(saved!=null) {
@@ -394,7 +492,7 @@ final class FilePanel extends LinearLayout {
         if(FilesOpener.remembered(ctx,file,candidates)!=null) option("Clear default for this type",()->{
             FilesOpener.forget(ctx,file); choices(file,candidates);
         });
-        option("Back to files",this::browse);
+        option(backLabel(),this::browse);
     }
     private void enableAndOpen(FilesOpener.File file,FilesOpener.Choice choice,boolean remember) {
         showDetail(CHOOSER,"Enabling "+choice.label+"…");
@@ -446,14 +544,14 @@ final class FilePanel extends LinearLayout {
                 host.externalOpened();
             } catch(RuntimeException blocked){status.setText("Couldn’t open Android’s enable options.");}
         });
-        option("Back to files",this::browse);
+        option(backLabel(),this::browse);
     }
     private void preview(FilesOpener.File file){preview(file,null);}
     private void preview(FilesOpener.File file,FilesOpener.Choice remember) {
         showDetail(PREVIEW,"Read only · "+file.title);
         openFile=file;
         LinearLayout buttons=row();
-        add(buttons,"Back to files",this::browse);
+        add(buttons,backLabel(),this::browse);
         add(buttons,"Open with",()->choose(file));
         detailContent.addView(buttons);
         TextView text=Ui.label(ctx,"Opening preview…",14,colors.text);
@@ -505,6 +603,23 @@ final class FilePanel extends LinearLayout {
             if(e.modified>0) {if(line.length()>0)line.append(" · ");line.append(dates.format(new Date(e.modified)));}
             if(!term.isEmpty()&&!e.path.isEmpty()){if(line.length()>0)line.append(" · ");line.append(e.path);}
             row.meta.setText(line);row.meta.setVisibility(line.length()==0?GONE:VISIBLE);
+            return row;
+        }
+    }
+    private final class FavoriteRows extends BaseAdapter {
+        private final List<FileFavorites.Favorite> saved;
+        FavoriteRows(List<FileFavorites.Favorite> saved) {this.saved=saved;}
+        @Override public int getCount(){return saved.size();}
+        @Override public FileFavorites.Favorite getItem(int i){return saved.get(i);}
+        @Override public long getItemId(int i){return i;}
+        @Override public View getView(int i,View recycled,ViewGroup parent) {
+            FileRow row=recycled instanceof FileRow?(FileRow)recycled:new FileRow();
+            FileFavorites.Favorite item=getItem(i);
+            row.name.setText((item.directory?"▸  ":"")+item.name);
+            boolean selected=item.tree.equals(tree);
+            row.meta.setText((item.directory?"Folder":"File")+" · "+FilesFolders.title(item.tree)
+                    +(selected?"":" · Choose original folder"));
+            row.meta.setVisibility(VISIBLE);
             return row;
         }
     }

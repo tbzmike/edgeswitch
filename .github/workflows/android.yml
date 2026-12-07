@@ -45,6 +45,7 @@ jobs:
           bash tests/app-usage-host.sh
           bash tests/file-catalog-host.sh
           bash tests/file-opener-host.sh
+          bash tests/app-pairs-host.sh
           bash tests/app-feature-search/host.sh
           junit="$RUNNER_TEMP/junit.jar"
           curl --fail --silent --show-error --location \

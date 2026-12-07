@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="40" android:versionName="0.1.39">
+    package="za.co.edgeswitch.sidebar" android:versionCode="41" android:versionName="0.1.40">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <permission android:name="za.co.edgeswitch.sidebar.permission.REQUEST_SPLIT" android:protectionLevel="signature" />
     <permission android:name="za.co.edgeswitch.sidebar.permission.APP_SHORTCUT_MENU" android:protectionLevel="signature" />
@@ -148,6 +148,9 @@
         <activity android:name=".FilesActivity" android:exported="false" android:taskAffinity=""
             android:excludeFromRecents="true" android:enableOnBackInvokedCallback="true"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity android:name=".UsageAccessHandoffActivity" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity=""
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity android:name=".AppUsageActivity" android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar"

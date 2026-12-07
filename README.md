@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.39
+# EdgeSwitch 0.1.40
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.40
+
+- In **Files**, hold a document or folder to add it to **Favorites**. Favorites are references, not copies and not a storage index. Opening one rechecks read permission to its original folder.
+- Hold an app and choose **Create app pair** to select the second app and save it. Open or remove saved pairs from the floating **Pairs** tab. Opening uses the existing native split-screen bridge on compatible ROMs; saving does not require the bridge.
+- **App usage** and **Notification archive** open in the floating panel by default. Each has optional **Full screen** and a way back to the same floating view. Usage refresh stays manual.
 
 ## Files tab
 

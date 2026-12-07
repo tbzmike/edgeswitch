@@ -69,6 +69,7 @@ import java.util.concurrent.Future;
 
 public final class SidebarService extends Service {
     static final String STATE = "za.co.edgeswitch.sidebar.STATE";
+    static final String OPEN_USAGE = "za.co.edgeswitch.sidebar.OPEN_USAGE";
     static final String OPEN_FILES = "za.co.edgeswitch.sidebar.OPEN_FILES";
     static final String OPEN_FROM_ARCHIVE = "za.co.edgeswitch.sidebar.OPEN_FROM_ARCHIVE";
     private static final String STOP = "za.co.edgeswitch.sidebar.STOP";
@@ -84,7 +85,11 @@ public final class SidebarService extends Service {
     private Ui.Palette colors;
     private ListView list;
     private FilePanel filesPanel;
-    private TextView filesTab;
+    private AppUsageView usageViewer;
+    private NotificationArchiveView archiveViewer;
+    private int viewerHiddenMiniatures=View.GONE;
+    private boolean viewerSecureWasSet;
+    private TextView filesTab,pairsTab;
     private int previousHiddenVisibility=View.GONE;
     private EditText search;
     private String searchKey = "";
@@ -101,7 +106,7 @@ public final class SidebarService extends Service {
     private Future<?> splitLoad;
     private TextView splitCaption;
     private int splitTicket;
-    private boolean splitLaunching;
+    private boolean splitLaunching, splitSaving;
     private String previousSearch;
     private boolean savingHandlePosition;
     private boolean screenRegistered, homeRegistered, watching, destroyed;
@@ -202,11 +207,16 @@ public final class SidebarService extends Service {
         boolean openSearch = intent != null && OpenSearchActivity.ACTION.equals(intent.getAction());
         boolean fromFiles = intent != null && OPEN_FILES.equals(intent.getAction());
         boolean fromArchive = intent != null && OPEN_FROM_ARCHIVE.equals(intent.getAction());
+        boolean fromUsage = intent != null && OPEN_USAGE.equals(intent.getAction());
+        Bundle usageState=fromUsage?intent.getBundleExtra(AppUsageView.STATE):null;
+        Bundle archiveState=fromArchive?intent.getBundleExtra(NotificationArchiveActivity.EXTRA_VIEW_STATE):null;
         Bundle filesState=fromFiles?intent.getBundleExtra(FilePanel.STATE):null;
         long searchId = openSearch ? intent.getLongExtra(OpenSearchActivity.SESSION_ID, 0) : 0;
-        if ((fromArchive||fromFiles) && (running || searchOnly)) {
+        if ((fromArchive||fromFiles||fromUsage) && (running || searchOnly)) {
             showPanel(false);
             if(fromFiles) showFiles(filesState);
+            if(fromArchive) showArchive(archiveState);
+            if(fromUsage) showUsage(usageState);
             return START_NOT_STICKY;
         }
         if (running || (searchOnly && openSearch)) {
@@ -222,7 +232,7 @@ public final class SidebarService extends Service {
             watching = false;
         }
         try {
-            searchOnly = openSearch || fromArchive || fromFiles;
+            searchOnly = openSearch || fromArchive || fromFiles || fromUsage;
             NotificationManager nm = getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Sidebar control",NotificationManager.IMPORTANCE_LOW));
             PendingIntent settings = PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class)
@@ -256,6 +266,8 @@ public final class SidebarService extends Service {
             if (searchOnly) {
                 showPanel(openSearch && !fromFiles);
                 if(fromFiles) showFiles(filesState);
+                if(fromArchive) showArchive(archiveState);
+                if(fromUsage) showUsage(usageState);
             }
             else announce();
         } catch (RuntimeException ex) {
@@ -492,6 +504,7 @@ public final class SidebarService extends Service {
         if (panel != null) {
             if (forceKeyboard && search != null) {
                 panel.finishEntrance(false);
+                if(hasViewer()) leaveViewer();
                 if(filesPanel!=null) leaveFiles();
                 panel.openKeyboardOnce(search);
             }
@@ -535,7 +548,7 @@ public final class SidebarService extends Service {
         archive.setFocusable(true);
         Ui.ripple(archive,Ui.shape(windowContext,colors.surface,18),colors.text);
         Ui.pressMotion(archive);
-        archive.setOnClickListener(v->openNotificationArchive(frame));
+        archive.setOnClickListener(v->{if(frame==panel)showArchive(null);});
         LinearLayout.LayoutParams archiveSize=new LinearLayout.LayoutParams(dp(48),dp(48));
         archiveSize.setMarginEnd(dp(5));
         ImageView usage=new ImageView(windowContext);
@@ -547,7 +560,7 @@ public final class SidebarService extends Service {
         usage.setFocusable(true);
         Ui.ripple(usage,Ui.shape(windowContext,colors.surface,18),colors.text);
         Ui.pressMotion(usage);
-        usage.setOnClickListener(v->openAppUsage(frame));
+        usage.setOnClickListener(v->{if(frame==panel)showUsage(null);});
         LinearLayout.LayoutParams usageSize=new LinearLayout.LayoutParams(dp(48),dp(48));
         usageSize.setMarginEnd(dp(5));
         bar.addView(usage,usageSize);
@@ -672,6 +685,7 @@ public final class SidebarService extends Service {
         disabledTab = tab(tabs,"Disabled",3);
         settingsTab = tab(tabs,"Settings",4);
         filesTab = tab(tabs,"Files",5);
+        pairsTab = tab(tabs,"Pairs",6);
         frame.tabs=tabs;
         Ui.place(windowContext,frame,tabs,7);
         empty = Ui.label(windowContext,"Loading apps…",14,colors.sub);
@@ -826,6 +840,7 @@ public final class SidebarService extends Service {
         button.setOnClickListener(v -> {
             if(id==5) { showFiles(null); return; }
             if(filesPanel!=null) leaveFiles();
+            if(id==6) {showSavedAppPairs();return;}
             if (selected == id && searchKey.isEmpty()) return;
             selected = id;
             dismissItemMenu();
@@ -1051,7 +1066,7 @@ public final class SidebarService extends Service {
     private void renderList() {
         if (panel == null) return;
         if (splitFirst!=null) { renderSplit(); return; }
-        TextView[] tabs = {pinnedTab,recentTab,allTab,disabledTab,settingsTab,filesTab};
+        TextView[] tabs = {pinnedTab,recentTab,allTab,disabledTab,settingsTab,filesTab,pairsTab};
         for (int i = 0; i < tabs.length; i++) {
             boolean active = filesPanel!=null ? i==5 : searchKey.isEmpty() && i == selected;
             TextView tab = tabs[i];
@@ -1064,7 +1079,7 @@ public final class SidebarService extends Service {
                     active ? colors.onAccent : colors.text);
             tab.setPadding(dp(2),dp(5),dp(2),dp(5));
         }
-        if(filesPanel!=null)return;
+        if(filesPanel!=null||hasViewer())return;
         List<String> pins = AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible = new ArrayList<>();
         if (catalog != null || (!searchKey.isEmpty()&&!contactMatches.isEmpty())) {
@@ -1133,6 +1148,7 @@ public final class SidebarService extends Service {
         TextView title=Ui.label(windowContext,app.label,15,colors.text);
         Ui.emphasize(title);
         Ui.place(windowContext,itemMenu,title,3);
+        if(app.name!=null && !app.disabled) menuButton("Create app pair",()->beginSplit(app,true),true);
         if(app.name!=null) addAppShortcutSection(app);
         if(app.name!=null||app.action!=null||app.page!=null||app.appPage!=null){
             boolean floating=FloatActivity.supported(this);
@@ -1142,7 +1158,7 @@ public final class SidebarService extends Service {
                     Ui.label(windowContext,"Floating requires Android 15 or newer and device support for freeform windows.",12,colors.sub),4);
         }
         if(app.name!=null && !app.disabled && NativeSplitRequest.compatible(this))
-            menuButton("Split screen",()->beginSplit(app),true);
+            menuButton("Split screen",()->beginSplit(app,false),true);
         if(app.action!=null && app.action.contact) menuButton("Open",()->open(app),true);
         else {
             boolean pinned=AppOrder.decode(prefs.getString("pins","")).contains(app.key);
@@ -1351,9 +1367,13 @@ public final class SidebarService extends Service {
         } else open(app,FloatActivity.NORMAL);
     }
 
-    private void beginSplit(Entry first) {
-        if (panel==null || first.name==null || splitFirst!=null) return;
-        if (FloatActivity.manages(first.name)) {
+    private void beginSplit(Entry first,boolean saveOnly) {
+        if(panel==null||first.name==null||splitFirst!=null||splitLaunching) return;
+        if(!SavedAppPairs.activeLauncher(this,first.name)) {
+            Toast.makeText(this,"This app is no longer available.",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if(!saveOnly && FloatActivity.manages(first.name)) {
             Toast.makeText(this,"Restore this miniature or floating window to fullscreen first.",
                     Toast.LENGTH_SHORT).show();
             return;
@@ -1361,6 +1381,7 @@ public final class SidebarService extends Service {
         dismissItemMenu();
         previousSearch=search.getText().toString();
         splitFirst=first;
+        splitSaving=saveOnly;
         splitApps=null;
         panel.tabs.setVisibility(View.GONE);
         if(panel.hiddenPanel!=null) panel.hiddenPanel.setVisibility(View.GONE);
@@ -1370,6 +1391,11 @@ public final class SidebarService extends Service {
         panel.dismissButton.setText("Back");
         panel.dismissButton.setContentDescription("Back to EdgeSwitch");
         splitCaption.setVisibility(View.VISIBLE);
+        boolean splitTryAvailable=NativeSplitRequest.compatible(this);
+        splitCaption.setOnClickListener(splitTryAvailable ? v->{
+            if(!splitLaunching) { splitSaving=!splitSaving; updateSplitCaption(); }
+        }:null);
+        splitCaption.setClickable(splitTryAvailable);
         search.setHint("Search for second app");
         search.setContentDescription("Choose second app");
         search.setText("");
@@ -1416,6 +1442,7 @@ public final class SidebarService extends Service {
         splitFirst=null;
         splitApps=null;
         splitLaunching=false;
+        splitSaving=false;
         previousSearch=null;
     }
 
@@ -1427,9 +1454,16 @@ public final class SidebarService extends Service {
         return null;
     }
 
-    private void renderSplit() {
+    private void updateSplitCaption() {
         boolean landscape=windowContext.getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
-        splitCaption.setText((landscape?"Left: ":"Top: ")+splitFirst.label);
+        String mode=splitSaving?"Save pair":"Open split";
+        splitCaption.setText(mode+" · "+(landscape?"Left: ":"Top: ")+splitFirst.label);
+        splitCaption.setContentDescription(splitCaption.isClickable()
+                ? mode+" · Tap to switch between saving and opening" : mode);
+    }
+
+    private void renderSplit() {
+        updateSplitCaption();
         List<Entry> results=new ArrayList<>();
         if(splitApps!=null) {
             List<List<Entry>> ranked=new ArrayList<>();
@@ -1449,29 +1483,104 @@ public final class SidebarService extends Service {
     private void chooseSecond(Entry second) {
         if(splitFirst==null||splitLaunching||second==null) return;
         String blocked=splitBlock(second);
-        if (blocked==null && FloatActivity.manages(second.name))
-            blocked="Restore this miniature or floating window to fullscreen first.";
-        if (blocked!=null) { Toast.makeText(this,blocked,Toast.LENGTH_SHORT).show(); return; }
+        if(blocked!=null) { Toast.makeText(this,blocked,Toast.LENGTH_SHORT).show(); return; }
+        if(splitSaving) {
+            if(!SavedAppPairs.activeLauncher(this,splitFirst.name)
+                    || !SavedAppPairs.activeLauncher(this,second.name)
+                    || !SavedAppPairs.save(this,splitFirst.name,second.name)) {
+                Toast.makeText(this,"Couldn’t save. One of these apps is no longer available.",Toast.LENGTH_SHORT).show();
+                return;
+            }
+            hideKeyboard();
+            cancelSplit();
+            Toast.makeText(this,"App pair saved.",Toast.LENGTH_SHORT).show();
+            showSavedAppPairs();
+            return;
+        }
+        launchSplitPair(splitFirst.name,second.name,false);
+    }
+
+    private void showSavedAppPairs() {
+        if(panel==null||itemMenu==null||splitFirst!=null) return;
+        hideKeyboard();
+        panel.requestFocus();
+        dismissItemMenu();
+        panel.actions.setVisibility(View.VISIBLE);
+        panel.actions.scrollTo(0,0);
+        TextView heading=Ui.label(windowContext,"Saved app pairs",15,colors.text);
+        Ui.emphasize(heading);
+        Ui.place(windowContext,itemMenu,heading,3);
+        List<AppPairLedger.Pair> pairs=SavedAppPairs.load(this);
+        if(pairs.isEmpty()) Ui.place(windowContext,itemMenu,
+                Ui.label(windowContext,"Hold an app and choose Create app pair.",13,colors.sub),3);
+        else {
+            if(!NativeSplitRequest.compatible(this)) Ui.place(windowContext,itemMenu,
+                    Ui.label(windowContext,"Pairs can be saved here. Opening requires a compatible Pixel Launcher and Pixel Swipe Bridge.",
+                            13,colors.sub),3);
+            // Reuse the normal catalog for labels; application state is checked only at selection.
+            Map<String,String> labels=new HashMap<>();
+            if(catalog!=null) for(Entry entry:catalog) if(entry.name!=null) labels.put(entry.key,entry.label);
+            for(AppPairLedger.Pair pair:pairs) {
+                String title=labels.getOrDefault(pair.first,AppPairLedger.pkg(pair.first))+" + "
+                        +labels.getOrDefault(pair.second,AppPairLedger.pkg(pair.second));
+                LinearLayout row=new LinearLayout(windowContext);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                TextView open=Ui.action(windowContext,title,false,colors);
+                open.setMaxLines(2);
+                open.setEllipsize(TextUtils.TruncateAt.END);
+                open.setContentDescription("Open pair: "+title);
+                open.setOnClickListener(v->launchSplitPair(ComponentName.unflattenFromString(pair.first),
+                        ComponentName.unflattenFromString(pair.second),true));
+                row.addView(open,new LinearLayout.LayoutParams(0,-2,1));
+                TextView remove=Ui.action(windowContext,"Remove",false,colors);
+                remove.setContentDescription("Remove pair: "+title);
+                remove.setOnClickListener(v->{
+                    SavedAppPairs.remove(this,pair);
+                    showSavedAppPairs();
+                });
+                LinearLayout.LayoutParams removeLp=new LinearLayout.LayoutParams(-2,-2);
+                removeLp.setMarginStart(dp(4));
+                row.addView(remove,removeLp);
+                Ui.place(windowContext,itemMenu,row,4);
+            }
+        }
+        menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private void launchSplitPair(ComponentName first,ComponentName second,boolean fromSaved) {
+        if(panel==null||splitLaunching) return;
         if(!NativeSplitRequest.compatible(this)) {
-            Toast.makeText(this,"Native split screen is not available through this launcher.",Toast.LENGTH_LONG).show();
+            Toast.makeText(this,"Native split screen requires a compatible Pixel Launcher and Pixel Swipe Bridge.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if(first==null || second==null || !SplitPickerPolicy.distinct(first.getPackageName(),second.getPackageName())
+                || !SavedAppPairs.activeLauncher(this,first)||!SavedAppPairs.activeLauncher(this,second)) {
+            Toast.makeText(this,"One of these apps is disabled, changed or no longer installed.",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if(FloatActivity.manages(first)||FloatActivity.manages(second)) {
+            Toast.makeText(this,"Restore the miniature or floating app to fullscreen first.",
+                    Toast.LENGTH_SHORT).show();
             return;
         }
         final Panel owner=panel;
-        final int ticket=++splitTicket;
-        final Entry first=splitFirst;
+        final int ticket=++splitTicket,menu=menuGeneration;
         splitLaunching=true;
         hideKeyboard();
-        NativeSplitRequest.send(this,main,first.name,second.name,result->{
-            if(panel!=owner || ticket!=splitTicket || !splitLaunching) return;
+        NativeSplitRequest.send(this,main,first,second,result->{
+            if(panel!=owner||ticket!=splitTicket||!splitLaunching) return;
             splitLaunching=false;
+            if(fromSaved&&menu!=menuGeneration) return;
             if(result==android.app.Activity.RESULT_OK) {
-                // Acknowledgement means the ROM accepted delivery, not that the pair is visible.
+                // The bridge acknowledges the request, not the ROM's final window layout.
                 closePanel();
             } else {
                 String message=result==NativeSplitRequest.UNSUPPORTED
                         ? "One of these apps does not support split screen."
                         : result==NativeSplitRequest.APP_CHANGED ? "An app changed or is no longer available."
-                        : "Split screen did not reach Pixel Launcher. Check that Pixel Swipe Bridge 0.2.4 is enabled and restart the launcher.";
+                        : "Split screen did not reach Pixel Launcher. Check that Pixel Swipe Bridge is enabled and restart the launcher.";
                 Toast.makeText(this,message,Toast.LENGTH_LONG).show();
             }
         });
@@ -1590,6 +1699,7 @@ public final class SidebarService extends Service {
 
     private void showFiles(Bundle state) {
         if(panel==null||splitFirst!=null||filesPanel!=null)return;
+        if(hasViewer())leaveViewer();
         hideKeyboard();
         panel.pendingEditor=null;
         panel.requestFocus();
@@ -1633,24 +1743,108 @@ public final class SidebarService extends Service {
         renderList();
     }
 
-    private void openAppUsage(Panel owner) {
-        if(panel!=owner||splitFirst!=null)return;
-        try {
-            startActivity(AppUsageActivity.panelIntent(this));
-            closePanel();
-        } catch(android.content.ActivityNotFoundException | SecurityException blocked) {
-            Toast.makeText(this,R.string.sidebar_usage_unavailable,Toast.LENGTH_SHORT).show();
+    private boolean hasViewer() { return usageViewer!=null||archiveViewer!=null; }
+
+    private boolean prepareViewer() {
+        if(panel==null||splitFirst!=null)return false;
+        if(hasViewer())leaveViewer();
+        if(filesPanel!=null)leaveFiles();
+        hideKeyboard();
+        panel.pendingEditor=null;
+        panel.requestFocus();
+        dismissItemMenu();
+        WindowManager.LayoutParams current=(WindowManager.LayoutParams)panel.getLayoutParams();
+        viewerSecureWasSet=(current.flags&WindowManager.LayoutParams.FLAG_SECURE)!=0;
+        current.flags|=WindowManager.LayoutParams.FLAG_SECURE;
+        try {wm.updateViewLayout(panel,current);}
+        catch (RuntimeException unavailable) {
+            if(!viewerSecureWasSet)current.flags&=~WindowManager.LayoutParams.FLAG_SECURE;
+            Toast.makeText(this,"Couldn’t secure the floating viewer.",Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        panel.header.setVisibility(View.GONE);
+        panel.tabs.setVisibility(View.GONE);
+        panel.archiveTimestamp.setVisibility(View.GONE);
+        panel.footer.setVisibility(View.GONE);
+        if(panel.hiddenPanel!=null) {
+            viewerHiddenMiniatures=panel.hiddenPanel.getVisibility();
+            panel.hiddenPanel.setVisibility(View.GONE);
+        }
+        list.setVisibility(View.GONE);
+        empty.setVisibility(View.GONE);
+        return true;
+    }
+
+    private void showUsage(Bundle state) {
+        if(!prepareViewer())return;
+        final Panel owner=panel;
+        usageViewer=new AppUsageView(windowContext,new AppUsageView.Host(){
+            @Override public void closeUsage(){if(panel==owner)leaveViewer();}
+            @Override public void fullscreenUsage(Bundle state){
+                if(panel==owner) launchFileWindow(AppUsageActivity.fullscreenIntent(SidebarService.this,state));
+            }
+            @Override public void requestUsageAccess(){
+                if(panel==owner&&usageViewer!=null)
+                    launchFileWindow(UsageAccessHandoffActivity.open(SidebarService.this,usageViewer.handoff()));
+            }
+            @Override public void externalOpened(){if(panel==owner)closePanel();}
+        },state,false);
+        panel.addView(usageViewer,panel.indexOfChild(panel.footer),new LinearLayout.LayoutParams(-1,0,1));
+    }
+
+    private void showArchive(Bundle state) {
+        if(!prepareViewer())return;
+        final Panel owner=panel;
+        archiveViewer=new NotificationArchiveView(windowContext,true,state,new NotificationArchiveView.Host(){
+            @Override public void closeArchive(){if(panel==owner)leaveViewer();}
+            @Override public void switchMode(Bundle state){
+                if(panel==owner) launchFileWindow(NotificationArchiveActivity.panelTaskIntent(SidebarService.this,state));
+            }
+            @Override public void launchExternal(Intent intent){
+                if(panel==owner) {
+                    startActivity(new Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    closePanel();
+                }
+            }
+            @Override public void launchExternal(android.content.IntentSender sender)
+                    throws android.content.IntentSender.SendIntentException {
+                if(panel==owner) {
+                    startIntentSender(sender,null,Intent.FLAG_ACTIVITY_NEW_TASK,Intent.FLAG_ACTIVITY_NEW_TASK,0);
+                    closePanel();
+                }
+            }
+        });
+        panel.addView(archiveViewer,panel.indexOfChild(panel.footer),new LinearLayout.LayoutParams(-1,0,1));
+    }
+
+    private void disposeViewers() {
+        if(usageViewer!=null) {
+            usageViewer.close();
+            if(panel!=null)panel.removeView(usageViewer);
+            usageViewer=null;
+        }
+        if(archiveViewer!=null){
+            archiveViewer.dispose();
+            if(panel!=null)panel.removeView(archiveViewer);
+            archiveViewer=null;
         }
     }
 
-    private void openNotificationArchive(Panel owner) {
-        if(panel!=owner||splitFirst!=null)return;
-        try {
-            startActivity(NotificationArchiveActivity.panelTaskIntent(this));
-            closePanel();
-        } catch(android.content.ActivityNotFoundException | SecurityException blocked) {
-            Toast.makeText(this,R.string.sidebar_archive_unavailable,Toast.LENGTH_SHORT).show();
-        }
+    private void leaveViewer() {
+        if(!hasViewer()||panel==null)return;
+        hideKeyboard();
+        disposeViewers();
+        WindowManager.LayoutParams current=(WindowManager.LayoutParams)panel.getLayoutParams();
+        if(!viewerSecureWasSet) current.flags&=~WindowManager.LayoutParams.FLAG_SECURE;
+        try {wm.updateViewLayout(panel,current);}
+        catch(IllegalArgumentException detached){return;}
+        panel.header.setVisibility(View.VISIBLE);
+        panel.tabs.setVisibility(View.VISIBLE);
+        panel.archiveTimestamp.setVisibility(View.VISIBLE);
+        panel.footer.setVisibility(View.VISIBLE);
+        if(panel.hiddenPanel!=null)panel.hiddenPanel.setVisibility(viewerHiddenMiniatures);
+        list.setVisibility(View.VISIBLE);
+        renderList();
     }
 
     private void closePanel() {
@@ -1677,6 +1871,7 @@ public final class SidebarService extends Service {
         hideKeyboard();
         dismissItemMenu();
         if(filesPanel!=null){filesPanel.close();filesPanel=null;}
+        disposeViewers();
         clearSplitState();
         splitCaption=null;
         cancelRefresh();
@@ -1692,7 +1887,7 @@ public final class SidebarService extends Service {
         searchKey = "";
         itemMenu = null;
         empty = null;
-        pinnedTab = recentTab = allTab = disabledTab = settingsTab = filesTab = null;
+        pinnedTab = recentTab = allTab = disabledTab = settingsTab = filesTab = pairsTab = null;
         long finishedSearch = launcherSearchId;
         launcherSearchId = 0;
         OpenSearchActivity.SESSION.panelClosed(finishedSearch);
@@ -1716,6 +1911,7 @@ public final class SidebarService extends Service {
                 : SidebarGeometry.height(size.y,dp(wide?16:28),dp(610));
         frame.reflow(wide&&w>=dp(352));
         WindowManager.LayoutParams lp=params(w,h,true);
+        if(hasViewer())lp.flags|=WindowManager.LayoutParams.FLAG_SECURE;
         if(frame.customSize) {
             int dock=panelPosition();
             int x=prefs.getInt(prefix+"dock",-1)==dock
@@ -2197,7 +2393,9 @@ public final class SidebarService extends Service {
             if (e.getKeyCode() == KeyEvent.KEYCODE_BACK || e.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
                 if (e.getAction() == KeyEvent.ACTION_UP)
                     post(() -> {
-                        if(filesPanel!=null) { if(!filesPanel.back())leaveFiles(); }
+                        if(usageViewer!=null) {if(!usageViewer.back())leaveViewer();}
+                        else if(archiveViewer!=null) {if(!archiveViewer.consumeBack())leaveViewer();}
+                        else if(filesPanel!=null) { if(!filesPanel.back())leaveFiles(); }
                         else if(editingResultTags) dismissItemMenu();
                         else if(splitFirst!=null) cancelSplit();
                         else closePanel();

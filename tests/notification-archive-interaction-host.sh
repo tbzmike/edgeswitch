@@ -9,7 +9,7 @@ java -cp "$out" za.co.edgeswitch.sidebar.NotificationArchiveInteractionTest
 python - <<'PY'
 from pathlib import Path
 p=Path('src/main/java/za/co/edgeswitch/sidebar')
-a=(p/'NotificationArchiveActivity.java').read_text()
+a=(p/'NotificationArchiveView.java').read_text()
 assert 'title=selectable(17)' in a and 'body=selectable(15)' in a and 'raw=selectable(16)' in a
 assert 'adapter.notifyDataSetChanged()' in a and 'text.setSpan(new BackgroundColorSpan' in a
 t=(p/'ArchiveSelectableText.java').read_text()

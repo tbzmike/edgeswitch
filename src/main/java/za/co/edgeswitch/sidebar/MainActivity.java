@@ -172,19 +172,11 @@ public final class MainActivity extends Activity {
         Ui.pressMotion(iconPacks);
         Ui.place(this,controls,iconPacks,8);
         TextView archive=Ui.action(this,"Notification archive (root test)",false,colors);
-        archive.setOnClickListener(v->{
-            if (!Settings.canDrawOverlays(this)) {
-                startActivity(new Intent(this,NotificationArchiveActivity.class));
-                return;
-            }
-            startActivity(NotificationArchiveActivity.panelTaskIntent(this));
-            // The archive has its own transient task. Do not put Settings below it on Back.
-            finish();
-        });
+        archive.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_FROM_ARCHIVE));
         Ui.pressMotion(archive);
         Ui.place(this,controls,archive,8);
         TextView usage=Ui.action(this,getString(R.string.sidebar_usage),false,colors);
-        usage.setOnClickListener(v->startActivity(new Intent(this,AppUsageActivity.class)));
+        usage.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_USAGE));
         Ui.pressMotion(usage);
         Ui.place(this,controls,usage,8);
         TextView backups=Ui.action(this,"Backup and restore",false,colors);
@@ -302,4 +294,20 @@ public final class MainActivity extends Activity {
             Toast.makeText(this,"Could not start. Check Android’s display-over-apps setting.",Toast.LENGTH_LONG).show();
         }
     }
+    private void openFloatingViewer(String action) {
+        if(!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this,"Allow display over other apps to use the floating viewer.",Toast.LENGTH_LONG).show();
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.fromParts("package",getPackageName(),null))); }
+            catch (RuntimeException ignored) { }
+            return;
+        }
+        try {
+            startForegroundService(new Intent(this,SidebarService.class).setAction(action));
+            finish();
+        } catch(RuntimeException unavailable) {
+            Toast.makeText(this,"Couldn’t open the floating EdgeSwitch viewer.",Toast.LENGTH_SHORT).show();
+        }
+    }
+
 }

@@ -45,3 +45,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Add a floating-panel Files tab with read-only selected folders, subtree search, media filters, and bidirectional sorting.
 - Preview TXT and Markdown locally; open in compatible apps, including disabled apps through the existing enable flow. Remember or clear default openers.
 - Offer optional full screen without losing the file preview.
+
+## 0.1.40
+- Add file and folder favourites and saved split-screen app pairs inside the floating panel, without background indexing.
+- Open App usage and Notification archive in secure floating viewers first, with optional fullscreen and state-preserving return.
+- Keep usage imports manual and the existing archive retention and import settings unchanged.
