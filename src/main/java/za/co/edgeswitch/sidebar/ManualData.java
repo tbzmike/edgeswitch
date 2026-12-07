@@ -26,7 +26,14 @@ final class ManualData {
     // UI owns writes. Reads never launch background work.
     static int reserve() {return ++requested;}
     static void commit(Context c,int revision,Snapshot snapshot) {
+        commit(c,revision,snapshot,false);
+    }
+    static void commit(Context c,int revision,Snapshot snapshot,boolean saveSearchIndex) {
         if(revision!=requested) return;
+        if(saveSearchIndex && snapshot.catalog!=null && snapshot.catalog.searchIndexUpdated) {
+            AppFeatureSearch.commit(c,snapshot.catalog.appFeatures);
+            SystemPages.commit(c,snapshot.catalog.deepSettings);
+        }
         current=ContactSearch.allowed(c)?snapshot:
                 new Snapshot(snapshot.catalog,ContactSearch.Index.EMPTY,snapshot.iconKey,snapshot.icons);
     }
@@ -43,7 +50,7 @@ final class ManualData {
 
     static Snapshot collect(Context c,boolean full,CancellationSignal cancel) {
         cancel.throwIfCanceled();
-        SidebarService.Catalog catalog=SidebarService.buildCatalog(c,full);
+        SidebarService.Catalog catalog=SidebarService.buildCatalog(c,full,cancel);
         cancel.throwIfCanceled();
         ContactSearch.Index contacts=ContactSearch.Index.EMPTY;
         boolean contactIssue=false;

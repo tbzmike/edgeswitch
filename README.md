@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.35
+# EdgeSwitch 0.1.36
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## Deeper search
+
+Tap **Refresh** at the top of the EdgeSwitch panel to rebuild the local search index. It includes nested preferences discoverable through supported Android Settings screens, app-published settings and features, and the shortcuts EdgeSwitch can already reach. Compare the result subtitle to see which screen will open. Android and individual apps still control which screens are exposed; an app’s private features cannot be listed or opened without its support.
+
+The deeper index is built on demand, not while the phone is idle. Refresh does not launch apps, change Settings values, or enable any installed services.
 
 ## Notification archive
 

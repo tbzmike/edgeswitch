@@ -40,13 +40,15 @@ jobs:
           bash tests/notification-archive-navigation-host.sh
           bash tests/notification-archive-interaction-host.sh
           bash tests/notification-archive-schedule-host.sh
+          bash tests/deep-search-refresh-host.sh
+          bash tests/app-feature-search/host.sh
           junit="$RUNNER_TEMP/junit.jar"
           curl --fail --silent --show-error --location \
             https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar \
             --output "$junit"
           engine=src/main/java/fr/neamar/kiss/freeform
           javac -cp "$junit" -d "$RUNNER_TEMP/unit-tests" \
-            "$engine"/{FreeformTaskPolicy,WindowFrameLookup}.java tests/window-engine/*Test.java
+            "$engine"/{FreeformTaskPolicy,WindowFrameLookup,MiniatureVisibilityPolicy}.java tests/window-engine/*Test.java
           java -jar "$junit" execute --class-path "$RUNNER_TEMP/unit-tests" --scan-class-path --fail-if-no-tests
       - name: Build and validate release candidate
         run: |

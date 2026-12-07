@@ -135,7 +135,7 @@ public final class TagSettingsActivity extends Activity {
                 refresh.setEnabled(true);
                 refresh.setText("Refresh data");
                 if(result==null) Toast.makeText(this,"Could not refresh. Please try again.",Toast.LENGTH_SHORT).show();
-                else ManualData.commit(this,revision,result);
+                else ManualData.commit(this,revision,result,true);
                 queueFilter();
             });
         });

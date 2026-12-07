@@ -856,13 +856,13 @@ public final class SidebarService extends Service {
                 refreshSignal=null;
                 if(refreshButton!=null) {refreshButton.setText("Refresh");refreshButton.setEnabled(true);}
                 if(result==null) {Toast.makeText(this,"Could not refresh. Tap Refresh to try again.",Toast.LENGTH_SHORT).show();renderList();return;}
-                ManualData.commit(this,revision,result);
+                ManualData.commit(this,revision,result,full);
                 if(full) tagSnapshot=tags.snapshot();
                 adoptSnapshot();
                 updateContactSearch();
                 renderList();
                 if(full) Toast.makeText(this,result.contactIssue?
-                        "Data refreshed, but Android could not load contacts.":"EdgeSwitch data refreshed",Toast.LENGTH_SHORT).show();
+                        "Search index updated, but Android could not load contacts.":"EdgeSwitch search index updated",Toast.LENGTH_SHORT).show();
             });
         });
         renderList();
@@ -878,30 +878,59 @@ public final class SidebarService extends Service {
     static final class Catalog {
         final List<Entry> items;
         final Map<String,String> labels;
-        Catalog(List<Entry> items,Map<String,String> labels){this.items=items;this.labels=labels;}
+        final List<SystemPages.Page> deepSettings;
+        final List<SearchAction> appFeatures;
+        final boolean searchIndexUpdated;
+        Catalog(List<Entry> items,Map<String,String> labels,List<SystemPages.Page> deepSettings,
+                List<SearchAction> appFeatures,boolean searchIndexUpdated){
+            this.items=items;this.labels=labels;this.deepSettings=deepSettings;
+            this.appFeatures=appFeatures;this.searchIndexUpdated=searchIndexUpdated;
+        }
     }
 
     static Catalog buildCatalog(Context context) { return buildCatalog(context,true); }
 
     static Catalog buildCatalog(Context context,boolean includeShortcuts) {
+        return buildCatalog(context,includeShortcuts,false,new CancellationSignal());
+    }
+
+    static Catalog buildCatalog(Context context,boolean full,CancellationSignal cancel) {
+        return buildCatalog(context,full,full,cancel);
+    }
+
+    private static Catalog buildCatalog(Context context,boolean includeShortcuts,boolean full,
+                                        CancellationSignal cancel) {
     List<Entry> apps = new ArrayList<>();
     Map<String,String> labels = new java.util.LinkedHashMap<>();
     Map<ActivityInfo,String> shortcutSources = new java.util.LinkedHashMap<>();
+    List<SystemPages.Page> deepSettings=java.util.Collections.emptyList();
+    List<SearchAction> appFeatures=java.util.Collections.emptyList();
+    boolean updated=false;
     try {
         apps.addAll(installedLauncherEntries(context,shortcutSources,labels));
+        cancel.throwIfCanceled();
         Collator collator = Collator.getInstance();
-        Map<String,Boolean> supportedPages=new HashMap<>();
-        for (SystemPages.Page page : SystemPages.ALL) {
-            if (Thread.currentThread().isInterrupted()) return new Catalog(apps,labels);
+        deepSettings=full?SystemPages.discover(context,cancel):SystemPages.cached(context);
+        cancel.throwIfCanceled();
+        appFeatures=full?AppFeatureSearch.collect(context,cancel):AppFeatureSearch.cached(context);
+        cancel.throwIfCanceled();
+        List<SystemPages.Page> pages=new ArrayList<>(deepSettings);
+        pages.addAll(java.util.Arrays.asList(SystemPages.ALL));
+        Map<String,String> existingSettingsKeys=new HashMap<>();
+        for(SystemPages.Page page:SystemPages.ALL)
+            existingSettingsKeys.putIfAbsent(SettingsEntryKey.sameDestination(page.title,page.parent),page.id);
+        java.util.Set<String> pageIds=new java.util.HashSet<>();
+        java.util.Set<String> pageNames=new java.util.HashSet<>();
+        for (SystemPages.Page page : pages) {
+            cancel.throwIfCanceled();
+            String name=SettingsEntryKey.sameDestination(page.title,page.parent);
+            String stable=existingSettingsKeys.getOrDefault(name,page.id);
             try {
-                if (!SystemPages.available(context,page)) continue;
-                String action=page.actions[0];
-                Boolean usable=supportedPages.get(action);
-                if(usable==null) {
-                    usable=SystemPages.resolve(context,page)!=null;
-                    supportedPages.put(action,usable);
+                if(!pageIds.contains(stable)&&!pageNames.contains(name)&&SystemPages.resolve(context,page)!=null) {
+                    pageIds.add(stable);
+                    pageNames.add(name);
+                    apps.add(new Entry(page,stable));
                 }
-                if(usable) apps.add(new Entry(page));
             } catch (RuntimeException unavailable) {
                 Log.i("EdgeSwitch","Skipping unavailable Settings route "+page.id);
             }
@@ -921,17 +950,26 @@ public final class SidebarService extends Service {
         List<SearchAction> actions=includeShortcuts?ShortcutSearch.collect(context,shortcutSources):
                 SavedShortcuts.actions(context,labels);
         for(SearchAction action:actions) {
+            cancel.throwIfCanceled();
             boolean frozen=action.savedPin&&frozenShortcuts.computeIfAbsent(action.packageName,pkg->SearchAction.frozen(context,pkg));
+            apps.add(new Entry(action,frozen));
+        }
+        for(SearchAction action:appFeatures) {
+            cancel.throwIfCanceled();
+            boolean frozen=frozenShortcuts.computeIfAbsent(action.packageName,pkg->SearchAction.frozen(context,pkg));
             apps.add(new Entry(action,frozen));
         }
         apps.sort((a,b) -> {
             int cmp = collator.compare(a.label,b.label);
             return cmp == 0 ? a.key.compareTo(b.key) : cmp;
         });
-    } catch (RuntimeException ex) {
-        Log.w("EdgeSwitch","Could not list launchable apps",ex);
+        updated=full;
+    } catch (OperationCanceledException canceled) {throw canceled;}
+    catch (RuntimeException ex) {
+        Log.w("EdgeSwitch","Could not complete the search index",ex);
+        if(full)throw ex; // keep the previous snapshot and disk index on failure
     }
-        return new Catalog(apps,labels);
+        return new Catalog(apps,labels,deepSettings,appFeatures,updated);
     }
 
     private static List<Entry> installedLauncherEntries(Context context,
@@ -1345,7 +1383,9 @@ public final class SidebarService extends Service {
                     return;
                 }
                 if (!app.action.open(this)) {
-                    Toast.makeText(this,app.action.savedPin?"Saved shortcut unavailable. Reconnect or recreate it in its original app.":"This shortcut is no longer available.",Toast.LENGTH_LONG).show();
+                    Toast.makeText(this,app.action.appFeature?(SearchAction.frozen(this,app.action.packageName)
+                            ?"Enable the app to open this feature.":"This app no longer offers that feature. Tap Refresh to update search.")
+                            :app.action.savedPin?"Saved shortcut unavailable. Reconnect or recreate it in its original app.":"This shortcut is no longer available.",Toast.LENGTH_LONG).show();
                     if (app.action.contact) { updateContactSearch(); renderList(); }
                     else renderList();
                     return;
@@ -1357,7 +1397,7 @@ public final class SidebarService extends Service {
             if (app.name == null) {
                 Intent shortcut = app.page != null ? SystemPages.resolve(this,app.page) : SystemPages.appSettings(this,app.infoPackage,app.appPage);
                 if (shortcut == null) {
-                    Toast.makeText(this,"This Android screen is not available on this device.",Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this,"This Settings route is no longer available. Tap Refresh to update search.",Toast.LENGTH_SHORT).show();
                     renderList();
                     return;
                 }
@@ -1831,8 +1871,8 @@ public final class SidebarService extends Service {
             searchLabel=SearchRank.key(s);
             searchPackage=SearchRank.key(n.getPackageName());settingsPath="";
         }
-        Entry(SystemPages.Page p) {
-            action=null; name=null;page=p;infoPackage=null;appPage=null;label=p.title;key="settings:"+p.id;disabled=false;
+        Entry(SystemPages.Page p,String stableSettingsId) {
+            action=null; name=null;page=p;infoPackage=null;appPage=null;label=p.title;key="settings:"+stableSettingsId;disabled=false;
             searchLabel=SearchRank.key(label);searchPackage="";
             settingsPath=p.parent==null?"":SearchRank.key(p.parent+" "+label);
             aliases=new String[p.aliases.length];
@@ -1851,7 +1891,8 @@ public final class SidebarService extends Service {
             searchPackage=SearchRank.key(a.owner); settingsPath="";
         }
         int match(String query,String infoQuery) {
-            if(action!=null) return ContactSearchPolicy.shortcutRank(query,searchLabel,searchPackage);
+            if(action!=null) return action.appFeature?action.featureRank(query)
+                    :ContactSearchPolicy.shortcutRank(query,searchLabel,searchPackage);
             if(page!=null) return SettingsSearch.withParent(query,searchLabel,aliases,settingsPath);
             if(infoPackage!=null) return infoQuery.isEmpty()?SearchRank.NO_MATCH:SearchRank.score(infoQuery,searchLabel,searchPackage);
             return SearchRank.score(query,searchLabel,searchPackage);
@@ -1871,8 +1912,9 @@ public final class SidebarService extends Service {
             Row row = recycled instanceof Row ? (Row)recycled : new Row();
             Entry e = getItem(index);
             row.label.setText(e.label);
-            String kind = e.action!=null ? e.action.detail+(e.disabled?" · App frozen":"") : e.disabled ? "Disabled app" : e.page != null && e.page.parent != null
-                    ? "Opens "+e.page.parent : e.page != null || e.infoPackage != null ? "Android Settings" : "";
+            String kind = e.action!=null ? e.action.detail+(e.disabled?" · App frozen":"") : e.disabled ? "Disabled app" : e.page != null
+                    ? SystemPages.detail(e.page) : e.infoPackage != null ? "Android Settings" : "";
+            if(kind==null)kind="Android Settings";
             if(pickingSplit && splitFirst!=null) {
                 String blocked=splitBlock(e);
                 if(blocked!=null) kind=blocked;

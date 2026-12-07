@@ -16,10 +16,16 @@ final class SystemPages {
     static final class Page {
         final String id,title,feature,parent;
         final boolean developer;
+        final String indexRoute, preferenceKey, routeDetail;
         final String[] actions, aliases;
         Page(String id,String title,String feature,String parent,boolean developer,String[] actions,String[] aliases) {
+            this(id,title,feature,parent,developer,actions,aliases,null,null,null);
+        }
+        Page(String id,String title,String feature,String parent,boolean developer,String[] actions,
+             String[] aliases,String route,String key,String detail) {
             this.id=id;this.title=title;this.feature=feature;this.parent=parent;this.developer=developer;
-            this.actions=actions;this.aliases=aliases;
+            this.actions=actions;this.aliases=aliases;this.indexRoute=route;this.preferenceKey=key;
+            this.routeDetail=detail;
         }
     }
 
@@ -136,6 +142,18 @@ final class SystemPages {
         dev("stay-awake","Stay awake","keep screen on while charging")
     };
 
+    static java.util.List<Page> discover(Context context,android.os.CancellationSignal cancel) {
+        return SystemSettingsIndex.discover(context,cancel);
+    }
+
+    static java.util.List<Page> cached(Context context) {return SystemSettingsIndex.cached(context);}
+
+    static void commit(Context context,java.util.List<Page> pages) {SystemSettingsIndex.commit(context,pages);}
+
+    static String detail(Page page) {
+        return page.routeDetail!=null?page.routeDetail:page.parent==null?null:"Opens "+page.parent;
+    }
+
     static boolean available(Context context,Page page) {
         return (!page.developer || DeveloperState.enabled(context))
                 && (page.feature==null || context.getPackageManager().hasSystemFeature(page.feature));
@@ -143,6 +161,7 @@ final class SystemPages {
 
     static Intent resolve(Context context,Page page) {
         if(!available(context,page)) return null;
+        if(page.indexRoute!=null) return SystemSettingsIndex.resolve(context,page);
         for(String action:page.actions) {
             Intent result=systemActivity(context,new Intent(action));
             if(result!=null) return result;

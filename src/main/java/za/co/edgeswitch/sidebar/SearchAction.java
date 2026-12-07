@@ -20,11 +20,13 @@ final class SearchAction {
     private final String exactMime;
     final boolean contact;
     final boolean savedPin;
+    final boolean appFeature;
 
     private SearchAction(String key,String label,String owner,String detail,String packageName,
                          Intent intent,String shortcutId,UserHandle user,String exactMime,boolean contact,boolean savedPin) {
         this.key=key; this.label=label; this.owner=owner; this.detail=detail; this.packageName=packageName;
         this.intent=intent; this.shortcutId=shortcutId; this.user=user; this.exactMime=exactMime; this.contact=contact; this.savedPin=savedPin;
+        this.appFeature=key.startsWith(AppFeaturePolicy.PREFIX);
     }
 
     static SearchAction shortcut(String key,String label,String owner,String pkg,String id,Intent intent) {
@@ -37,6 +39,18 @@ final class SearchAction {
 
     static SearchAction saved(String key,String label,String owner,String pkg,String id,UserHandle user) {
         return new SearchAction(key,label,owner,"Saved shortcut · "+owner,pkg,null,id,user,null,false,true);
+    }
+
+    static SearchAction feature(String key,String label,String owner,String pkg,Intent intent) {
+        return new SearchAction(key,label+" · "+owner,owner,
+                AppFeaturePolicy.title(intent.getAction())+" · "+owner,pkg,intent,null,null,null,false,false);
+    }
+
+    int featureRank(String query) {
+        String suffix=" · "+owner;
+        String feature=label.endsWith(suffix)?label.substring(0,label.length()-suffix.length()):label;
+        return AppFeaturePolicy.rank(query,SearchRank.key(feature),intent.getAction(),
+                SearchRank.key(owner),SearchRank.key(packageName));
     }
 
     static SearchAction contact(String key,String label,String action,String owner,String pkg,Intent intent,String mime) {
@@ -110,6 +124,7 @@ final class SearchAction {
     boolean isHosted() { return intent==null; }
 
     private Intent route(Context c) {
+        if(appFeature)return AppFeatureSearch.revalidate(c,intent);
         return intent!=null?intent:savedPin?
                 ShortcutSearch.staticIntent(c,packageName,shortcutId):null;
     }

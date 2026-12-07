@@ -16,7 +16,7 @@ for mod in aidl api provider shared; do
         cp "$SHIZUKU_AAR_DIR/$mod.aar" "$dest"
     else
         path="dev/rikka/shizuku/$mod/$shizuku_version/$mod-$shizuku_version.aar"
-        curl -fsSL --retry 2 --connect-timeout 10 "https://repo.maven.apache.org/maven2/$path" -o "$dest"
+        curl -fsSL --retry 4 --retry-max-time 90 --connect-timeout 10 --max-time 25 "https://repo.maven.apache.org/maven2/$path" -o "$dest"
     fi
 done
 (cd "$out/shizuku" && sha256sum --strict --check "../../third-party/shizuku/$shizuku_version.sha256")
@@ -64,6 +64,6 @@ PY
 if [[ -n "${SIGNING_KEYSTORE:-}" ]]; then
     : "${SIGNING_PASSWORD_FILE:?Set SIGNING_PASSWORD_FILE to a local secret file}"
     "$BUILD_TOOLS/apksigner" sign --ks "$SIGNING_KEYSTORE" --ks-key-alias "${SIGNING_ALIAS:-edgeswitch}" \
-      --ks-pass "file:$SIGNING_PASSWORD_FILE" --out "$out/EdgeSwitch-0.1.35.apk" "$out/unsigned.apk"
-    "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/EdgeSwitch-0.1.35.apk"
+      --ks-pass "file:$SIGNING_PASSWORD_FILE" --out "$out/EdgeSwitch-0.1.36.apk" "$out/unsigned.apk"
+    "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/EdgeSwitch-0.1.36.apk"
 fi

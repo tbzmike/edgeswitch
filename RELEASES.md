@@ -26,3 +26,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Include the local notification archive in explicit backups and merge it on restore.
 - Route Back from the archive to the EdgeSwitch panel.
 - Keep signed GitHub releases discoverable via the in-app updater.
+
+## 0.1.36
+- Expand the local index with nested installed Settings preferences and app-published features.
+- Rebuild the deeper index on manual Refresh and recheck a route before launching.
+- Keep stable search keys for previously pinned Settings destinations when a more specific route is available.
