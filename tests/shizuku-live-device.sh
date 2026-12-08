@@ -6,7 +6,15 @@ app=za.co.edgeswitch.sidebar
 manager=moe.shizuku.privileged.api
 [[ "$(adb shell id -u | tr -d '\r')" == 2000 ]]
 adb install -r --no-incremental build/shizuku-test.apk
-adb shell 'p=$(pm path moe.shizuku.privileged.api); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/shizuku-start.txt
+if ! adb shell 'p=$(pm path moe.shizuku.privileged.api); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/shizuku-start.txt; then
+  # Older official Shizuku exports start.sh from its home activity.
+  adb shell monkey -p "$manager" -c android.intent.category.LAUNCHER 1 >/dev/null
+  for _ in {1..20}; do
+    adb shell test -r /sdcard/Android/data/moe.shizuku.privileged.api/start.sh && break
+    sleep 1
+  done
+  adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh >> diagnostics/shizuku-start.txt
+fi
 adb shell am force-stop "$app"
 adb shell am start -W -n "$app/.MainActivity"
 snapshot(){
@@ -17,7 +25,7 @@ center(){
   python3 - "$1" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
 for n in ET.parse("diagnostics/shizuku-ui.xml").iter("node"):
-    if re.search(sys.argv[1], n.get("text","")):
+    if re.search(sys.argv[1], n.get("text",""), re.I):
         x,y,r,b=map(int,re.findall(r"\d+",n.attrib["bounds"]))
         print((x+r)//2,(y+b)//2)
         break
