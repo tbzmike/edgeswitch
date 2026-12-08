@@ -74,7 +74,13 @@ send no-grant
 waitxy 'couldn’t read this share' >/dev/null
 tap Close
 send chooser
-tap EdgeSwitch
+for _ in {1..8}; do
+    if xy 'Share with EdgeSwitch' >/dev/null; then break; fi
+    # Android may reorder share targets while the chooser settles. Re-read
+    # the current coordinates after transition rather than assuming one tap landed.
+    if xy 'Sharing 1 file' >/dev/null && pos=$(xy EdgeSwitch); then a shell input tap $pos; fi
+    sleep .65
+done
 waitxy 'Share with EdgeSwitch' >/dev/null
 waitxy 'Fixture Text Reader' >/dev/null
 waitxy 'frozen' >/dev/null
