@@ -39,7 +39,9 @@ final class FreezerSystemTargets {
     }
 
     static boolean protectedPackage(ApplicationInfo app,boolean apex,Set<String> active) {
-        return FreezerSystemPolicy.protectedPackage(app.packageName,app.uid,apex,active);
+        String path=app.sourceDir;
+        boolean platformResource=path!=null&&(path.startsWith("/apex/")||path.contains("/overlay/"));
+        return FreezerSystemPolicy.protectedPackage(app.packageName,app.uid,apex||platformResource,active);
     }
 
     static boolean apex(PackageInfo info) { return Build.VERSION.SDK_INT>=29 && info.isApex; }

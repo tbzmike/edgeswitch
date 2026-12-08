@@ -70,7 +70,9 @@ adb shell input keyevent KEYCODE_ENTER
 for _ in {1..6}; do pos 'Check apps for manual freezing' >/dev/null && break; done
 pos 'Check apps for manual freezing' >/dev/null
 search com.android.systemui
-pos '^Protected: .*' 'class=android.widget.CheckBox' 'enabled=false' >/dev/null
+pos '^Protected: System UI$' 'class=android.widget.CheckBox' 'enabled=false' >/dev/null
+pos '^com\.android\.systemui  ·  Protected$' >/dev/null
+echo 'PASS: exact System UI package was listed first and its checkbox was disabled.'
 candidate=$(adb shell pm list packages -s | tr -d '\r' | grep -Ei '^package:((com.google.android|com.android)\.(gm|calculator2?|deskclock|calendar)|com.google.android.apps.photos)$' | head -1 | cut -d: -f2)
 test -n "$candidate" || { echo "No eligible preinstalled test app found"; exit 1; }
 search "$candidate"

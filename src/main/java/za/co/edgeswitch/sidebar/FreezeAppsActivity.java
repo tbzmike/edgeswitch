@@ -246,6 +246,8 @@ public final class FreezeAppsActivity extends Activity {
         Comparator<RowData> byName=Comparator.comparing((RowData r)->r.label,String.CASE_INSENSITIVE_ORDER);
         Comparator<RowData> ordering=sortMode==1?Comparator.comparing(r->r.app.packageName,String.CASE_INSENSITIVE_ORDER)
                 :sortMode==2?Comparator.comparingLong((RowData r)->r.updated).reversed().thenComparing(byName):byName;
+        if(!q.isEmpty()) ordering=Comparator.<RowData>comparingInt(
+                row->q.equals(SearchRank.key(row.app.packageName))?0:1).thenComparing(ordering);
         visible.sort(ordering.thenComparing(r->r.app.packageName));
         tabUser.setSelected(!system);tabSystem.setSelected(system);
         bulk.setEnabled(!system||mayUseSystem(tabEpoch));
