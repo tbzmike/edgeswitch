@@ -1,0 +1,62 @@
+name: Publish the verified EdgeSwitch 0.1.61 APK
+on:
+  push:
+    branches: [release/publish-0.1.61]
+permissions:
+  contents: write
+concurrency:
+  group: edgeswitch-release-061
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'tbzmike/edgeswitch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SOURCE: 326e18ad2eb29aa2b58b160fffa1063ebfff5662
+      APK_SHA256: 89f3e61a657a2ce94cdddb86cd05547151339ba383970f6edd1cf0b078958945
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: signed-payload
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Verify the locally signed APK and archive exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir dist
+          apk=dist/EdgeSwitch-0.1.61.apk
+          cat signed-payload/release-apk/apk-* > "$apk"
+          printf '%s  %s\n' "$APK_SHA256" "$apk" | sha256sum -c
+          "$tools/apksigner" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 6a3370403e0aae5912726609274da87c6d92150dd373e9d8ee6a2f7a2d7e6ae4'
+          badging=$("$tools/aapt" dump badging "$apk")
+          grep -F "package: name='za.co.edgeswitch.sidebar' versionCode='62' versionName='0.1.61'" <<<"$badging"
+          git -C app archive --format=zip --prefix=EdgeSwitch-0.1.61/ "$SOURCE" > dist/EdgeSwitch-0.1.61-source.zip
+          (cd dist; sha256sum EdgeSwitch-0.1.61.apk EdgeSwitch-0.1.61-source.zip > SHA256SUMS.txt)
+      - name: Publish stable release and verify the updater
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/tbzmike/edgeswitch/branches/main --jq .commit.sha)" = "$SOURCE"
+          test "$(gh api repos/tbzmike/edgeswitch/releases/latest --jq .tag_name)" = v0.1.60
+          gh release create v0.1.61 dist/EdgeSwitch-0.1.61.apk dist/EdgeSwitch-0.1.61-source.zip dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$SOURCE" --latest --title 'EdgeSwitch 0.1.61' \
+            --notes-file app/fastlane/metadata/android/en-US/changelogs/62.txt
+          test "$(gh api repos/tbzmike/edgeswitch/releases/latest --jq .tag_name)" = v0.1.61
