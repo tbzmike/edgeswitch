@@ -7,9 +7,17 @@ mkdir -p diagnostics/live-recents
 javac -d diagnostics/live-recents src/main/java/za/co/edgeswitch/sidebar/RecentTaskState.java tests/RecentTaskStateTest.java
 snapshot(){
   local phase="$1" state="$2"
-  adb shell "set -o pipefail; /system/bin/dumpsys -t 2 activity -a activities | /system/bin/toybox grep -E '(^ACTIVITY MANAGER ACTIVITIES|^[[:space:]]+(packageName=.* processName=|launchedFromUid=.* userId=|app=|state=|mVisibleRequested=))'" \
-      > "diagnostics/$phase.txt"
-  java -cp diagnostics/live-recents za.co.edgeswitch.sidebar.RecentTaskStateTest "diagnostics/$phase.txt" "$state"
+  for _ in {1..15}; do
+    adb shell "set -o pipefail; /system/bin/dumpsys -t 2 activity -a activities | /system/bin/toybox grep -E '(^ACTIVITY MANAGER ACTIVITIES|^[[:space:]]+(packageName=.* processName=|launchedFromUid=.* userId=|app=|state=|mVisibleRequested=))'" \
+        > "diagnostics/$phase.txt"
+    if java -cp diagnostics/live-recents za.co.edgeswitch.sidebar.RecentTaskStateTest "diagnostics/$phase.txt" "$state" > "diagnostics/$phase-result.txt" 2>&1; then
+      cat "diagnostics/$phase-result.txt"
+      return
+    fi
+    sleep 1
+  done
+  cat "diagnostics/$phase-result.txt"
+  return 1
 }
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
