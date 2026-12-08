@@ -1,6 +1,10 @@
-# EdgeSwitch 0.1.57
+# EdgeSwitch 0.1.58
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.58
+
+- The panel snowflake and search results for Freeze all and Defrost all act directly on your selected apps after phone authentication, without a review screen.
 
 ## New in 0.1.57
 

@@ -616,7 +616,7 @@ public final class SidebarService extends Service {
         freeze.setFocusable(true);
         Ui.ripple(freeze,Ui.shape(windowContext,colors.surface,18),colors.text);
         Ui.pressMotion(freeze);
-        freeze.setOnClickListener(v->{if(frame==panel)openFreezerBulk(FreezerBulkAction.FREEZE);});
+        freeze.setOnClickListener(v->{if(frame==panel)runQuickFreezer(FreezerBulkAction.FREEZE);});
         bar.addView(usage,usageSize);
         bar.addView(archive,archiveSize);
         bar.addView(freeze,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -1786,22 +1786,22 @@ public final class SidebarService extends Service {
 
     private EnableRuleRun enableRuleRun;
 
-    private void openFreezerBulk(FreezerBulkAction action){
+    private void runQuickFreezer(FreezerBulkAction action){
         if(panel==null||inSplitPicker()||filesPanel!=null||hasViewer())return;
         cancelEnableRule();
         hideKeyboard();
         try{
-            startActivity(AutoFreezeActivity.bulkIntent(this,action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            startActivity(FreezerQuickActivity.intent(this,action));
             closePanel();
         }catch(RuntimeException denied){
-            Toast.makeText(this,"Could not open the Freezer review.",Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,"Could not open the Freezer unlock prompt.",Toast.LENGTH_SHORT).show();
         }
     }
 
     private void open(Entry app,int mode) {
         if (app == null || panel == null) return;
         FreezerBulkAction bulk=app.action==null?null:app.action.bulkAction();
-        if(bulk!=null){openFreezerBulk(bulk);return;}
+        if(bulk!=null){runQuickFreezer(bulk);return;}
         cancelEnableRule();
         String pkg=app.name!=null?app.name.getPackageName()
                 :app.action!=null&&!app.action.contact?app.action.packageName:null;
