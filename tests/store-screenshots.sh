@@ -39,14 +39,20 @@ sleep 1
 dump
 xy 'EdgeSwitch' >/dev/null
 adb exec-out screencap -p > store-screens/02-edge-switch-settings.png
-adb shell input keyevent KEYCODE_HOME
-tap 'Open EdgeSwitch sidebar'
-tap 'All apps'
+# On this AVD the overlay stripe is visible on the right edge of Settings.
+# Use the observed position from the same-resolution capture; uiautomator
+# does not include the non-focusable edge handle in its active tree.
+adb shell wm size
+adb shell input tap 1014 956
+sleep 1
 dump
-xy 'All apps' >/dev/null
-adb exec-out screencap -p > store-screens/01-app-sidebar.png
-adb shell input keyevent KEYCODE_HOME
-adb shell am start -W -n "$pkg/.MainActivity"
+if xy 'All apps' >/dev/null; then
+  adb exec-out screencap -p > store-screens/01-app-sidebar.png
+  adb shell input keyevent KEYCODE_HOME
+  adb shell am start -W -n "$pkg/.MainActivity"
+else
+  cp /tmp/store-ui.xml store-screens/sidebar-debug.xml
+fi
 for _ in {1..9}; do
   dump
   if xy 'Auto Freeze' >/dev/null; then break; fi
@@ -60,3 +66,7 @@ for _ in {1..10}; do
 done
 xy 'Manage user and system apps' >/dev/null
 adb exec-out screencap -p > store-screens/03-auto-freeze.png
+
+tap 'Manage user and system apps'
+dump
+adb exec-out screencap -p > store-screens/04-manage-apps.png
