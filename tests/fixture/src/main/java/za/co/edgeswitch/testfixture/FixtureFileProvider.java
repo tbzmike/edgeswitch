@@ -18,11 +18,12 @@ public final class FixtureFileProvider extends ContentProvider {
     private String body(Uri uri){
         if(FixtureFileSender.FILE.equals(uri))return BODY;
         if(FixtureShareSender.SECOND.equals(uri))return BODY2;
+        if(FixtureShareSender.VIDEO.equals(uri))return "Synthetic video routing marker.";
         return null;
     }
     @Override public boolean onCreate(){return true;}
     @Override public String getType(Uri uri){
-        return body(uri)!=null?FixtureFileSender.MIME:null;
+        return FixtureShareSender.VIDEO.equals(uri)?"video/mp4":body(uri)!=null?FixtureFileSender.MIME:null;
     }
     @Override public Cursor query(Uri uri,String[] projection,String selection,String[] args,String sort){
         String content=body(uri);

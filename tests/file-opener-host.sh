@@ -8,7 +8,7 @@ java -m jdk.compiler/com.sun.tools.javac.Main -d "$out" "$src"/{FileOpenPolicy,F
 java -cp "$out" za.co.edgeswitch.sidebar.FileOpenPolicyTest
 java -cp "$out" za.co.edgeswitch.sidebar.FilePreviewTest
 if [[ -n ${ANDROID_JAR:-} ]]; then
-    java -m jdk.compiler/com.sun.tools.javac.Main -cp "$ANDROID_JAR:$out" -d "$out" "$src"/{FilesOpener,FileImageLimits,SharedFiles,SharedPath,FileWalk,FilesCatalog}.java
+    java -m jdk.compiler/com.sun.tools.javac.Main -cp "$ANDROID_JAR:$out" -d "$out" "$src"/{FilesOpener,FileImageLimits,SharedFiles,SharedPath,FileWalk,FilesCatalog,PickerCapabilities,PickerMatch}.java
 fi
 python3 - <<'PY'
 from pathlib import Path

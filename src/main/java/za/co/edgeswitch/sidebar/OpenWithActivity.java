@@ -20,7 +20,7 @@ public final class OpenWithActivity extends Activity {
     private Thread loader;
     private Ui.Palette palette;
     private LinearLayout rows;
-    private boolean routing;
+    private boolean routing,showBroad;
     private PickerWindow picker;
 
     @Override protected void onCreate(Bundle state) {
@@ -50,7 +50,7 @@ public final class OpenWithActivity extends Activity {
                 if(remembered!=null && route(file,remembered,true))return;
                 // A plain external VIEW intent cannot prove a chooser gesture. A disabled
                 // viewer requires a direct choice unless the user previously approved it.
-                if(choices.size()==1&&!choices.get(0).disabled&&route(file,choices.get(0),false))return;
+                if(choices.size()==1&&choices.get(0).match>=2&&!choices.get(0).disabled&&route(file,choices.get(0),false))return;
                 showChoices(file,choices);
             });
         },"EdgeSwitch file routing");
@@ -105,11 +105,21 @@ public final class OpenWithActivity extends Activity {
         Ui.place(this,rows,clear,6);
         TextView error=Ui.label(this,"",14,palette.sub);
         Ui.place(this,rows,error,0);
-        for(FilesOpener.Choice choice:choices)Ui.place(this,rows,
-                PickerViews.appRow(this,palette,choice.component,choice.label,choice.disabled,()->{
-                    if(!route(file,choice,remember.isChecked()))
-                        error.setText("This viewer or file is no longer available.");
-                }),8);
+        label("Hold an app for details and optional store lookup.",13,palette.sub);
+        if(choices.stream().anyMatch(choice->choice.match<2))
+            action(showBroad?"Hide unverified matches":"Show unverified matches",
+                    ()->{showBroad=!showBroad;showChoices(file,choices);});
+        int shown=0;
+        for(FilesOpener.Choice choice:choices){
+            if(choice.match<2&&!showBroad)continue;
+            shown++;
+            Ui.place(this,rows,PickerViews.appRow(this,palette,choice.component,choice.label,
+                    choice.explanation(),choice.disabled,()->{
+                        if(!route(file,choice,remember.isChecked()&&choice.match>=2))
+                            error.setText("This viewer or file is no longer available.");
+                    }),8);
+        }
+        if(shown==0)label("No installed app specifically declares support for this file.",15,palette.sub);
         action("Cancel",this::finish);
     }
 

@@ -39,6 +39,23 @@ waitxy(){
     echo "Share routing test did not find: $1" >&2; return 1
 }
 tap(){ local p; p=$(waitxy "$1"); a shell input tap $p; }
+tap_result(){
+    local xypos path
+    for _ in {1..6}; do
+        if xypos=$(xy "$1"); then a shell input tap $xypos; return; fi
+        path=$(dump | python3 -c '
+import re,sys,xml.etree.ElementTree as E
+for n in E.parse(sys.stdin).iter("node"):
+    if n.get("class")=="android.widget.ScrollView" and n.get("scrollable")=="true":
+        x,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+        print((x+r)//2,t+(b-t)*4//5,(x+r)//2,t+(b-t)//4)
+        break
+else: sys.exit(1)
+')
+        a shell input swipe $path 400
+    done
+    echo "No picker result: $1" >&2; return 1
+}
 send(){ a shell am start -W -n "$sender/.FixtureShareSender" --es mode "$1"; }
 received(){
     waitxy "SHARE_OK $1" >/dev/null
@@ -57,7 +74,13 @@ send no-grant
 waitxy 'couldn’t read this share' >/dev/null
 tap Close
 send chooser
-tap EdgeSwitch
+for _ in {1..8}; do
+    if xy 'Share with EdgeSwitch' >/dev/null; then break; fi
+    # Android may reorder share targets while the chooser settles. Re-read
+    # the current coordinates after transition rather than assuming one tap landed.
+    if xy 'Sharing 1 file' >/dev/null && pos=$(xy EdgeSwitch); then a shell input tap $pos; fi
+    sleep .65
+done
 waitxy 'Share with EdgeSwitch' >/dev/null
 waitxy 'Fixture Text Reader' >/dev/null
 waitxy 'frozen' >/dev/null
@@ -67,7 +90,7 @@ waitxy 'Floating window' >/dev/null
 tap 'Floating window'
 waitxy 'Full screen' >/dev/null
 tap 'Remember selected app'
-tap 'Fixture Text Reader'
+tap_result 'Fixture Text Reader'
 tap 'Enable manually in Android Settings'
 waitxy 'App info' >/dev/null
 a shell pm enable --user 0 "$reader"
@@ -81,16 +104,46 @@ waitxy 'Remembered: Fixture Text Reader' >/dev/null
 tap 'Clear default'
 sleep .35
 if xy 'Remembered: Fixture Text Reader' >/dev/null; then exit 1; fi
-tap 'Fixture Text Reader'
+tap_result 'Fixture Text Reader'
 received 1 'EdgeSwitch routed the same file.'
 a shell am force-stop "$reader"
 send multiple
 waitxy '2 attachments' >/dev/null
-tap 'Fixture Text Reader'
+tap_result 'Fixture Text Reader'
 received 2 'Second shared file.'
 a shell am force-stop "$reader"
 send text
 waitxy 'Shared text' >/dev/null
-tap 'Fixture Text Reader'
+tap_result 'Fixture Text Reader'
 received 0 'Original shared text'
 echo 'PASS: Android Share chooser, no-grant rejection, frozen/manual enabling, always-present picker and Clear default, exact read-only attachment(s) and plain text.'
+
+a shell am force-stop "$reader"
+send video-mislabeled
+waitxy 'Receives: MP4 video' >/dev/null
+waitxy 'Fixture Video Receiver' >/dev/null
+if xy 'Fixture Text Reader' || xy 'Fixture Broad Receiver'; then
+    echo 'Wrong format or unverified receiver shown as compatible' >&2; exit 1
+fi
+tap 'Full screen'
+tap 'Show unverified matches'
+found=false
+for _ in {1..5}; do
+    if xy 'Fixture Broad Receiver' >/dev/null && xy 'Broad match only' >/dev/null; then found=true;break;fi
+    a shell input swipe 525 1370 525 620 380
+done
+[[ $found == true ]]
+for _ in {1..5}; do
+    if xy 'Hide unverified matches' >/dev/null; then break;fi
+    a shell input swipe 525 640 525 1430 380
+done
+tap 'Hide unverified matches'
+tap 'Fixture Video Receiver'
+received 1 'Synthetic video routing marker.'
+a shell am force-stop "$reader"
+send link
+waitxy 'Shared link' >/dev/null
+waitxy 'Receives: link as text' >/dev/null
+tap_result 'Fixture Text Reader'
+received 0 'https://example.org/example'
+echo 'PASS: provider MIME beats a misleading PDF type; exact video, broad opt-in, and link labels verified.'

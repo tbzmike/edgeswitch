@@ -31,3 +31,7 @@ assert 'ShareRouting.find(this,chosenShare,target)' in enable
 assert 'ShareRouting.launch(this,chosenShare,target)' in enable
 print("PASS: Share filters, chooser-only target launch, bounded exact read transfer, frozen revalidation and visible defaults.")
 PY
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/PickerMatch.java tests/PickerMatchTest.java
+java -cp "$tmp" za.co.edgeswitch.sidebar.PickerMatchTest

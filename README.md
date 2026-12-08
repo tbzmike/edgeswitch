@@ -1,6 +1,11 @@
-# EdgeSwitch 0.1.58
+# EdgeSwitch 0.1.59
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.59
+
+- Share and Open with choices explain the format each app declares, such as links, photos, videos, or PDFs. Unverified broad matches are separate and cannot become defaults.
+- Hold an app in the system sharing or file picker to see details and optionally look up its public Google Play or F-Droid description. Only that app’s package name is looked up; shared content stays off the network.
 
 ## New in 0.1.58
 

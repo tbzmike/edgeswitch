@@ -29,10 +29,11 @@ final class ShareRouting {
             this.action=action; this.type=type; this.text=text; this.subject=subject; this.streams=streams;
         }
         String description(){
-            if(streams.isEmpty())return "Shared text";
+            if(streams.isEmpty())return isLink()?"Shared link":"Shared text";
             return streams.size()==1?"1 attachment":streams.size()+" attachments";
         }
-        String key(){return action+"|"+type;}
+        boolean isLink(){return streams.isEmpty()&&PickerMatch.link(text);}
+        String key(){return action+"|"+(isLink()?"link|":"")+type;}
         Intent intent(){
             Intent next=new Intent(action).setType(type);
             if(text!=null)next.putExtra(Intent.EXTRA_TEXT,text);
@@ -91,14 +92,19 @@ final class ShareRouting {
             ArrayList<Uri> streams=extras.isEmpty()?clips:extras;
             if(multiple&&streams.isEmpty()||!multiple&&streams.size()>1)return null;
             if(streams.isEmpty()&&(message==null||message.isEmpty()))return null;
-            if(streams.isEmpty()&&type.equals("*/*"))type="text/plain";
+            if(streams.isEmpty())type="text/plain";
             if(!streams.isEmpty()&&((in.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0
                     ||(in.getFlags()&Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)!=0))return null;
             Payload payload=new Payload(action,type,message,subject,streams);
             if(!payload.canRead(c))return null;
-            if(resolveType&&!streams.isEmpty()&&(type.equals("*/*")||type.equals("application/octet-stream"))){
-                String resolved=commonType(c,streams);
-                if(resolved!=null)payload=new Payload(action,resolved,message,subject,streams);
+            if(resolveType&&!streams.isEmpty()){
+                List<String> types=attachmentTypes(c,streams);
+                if(types!=null){
+                    String resolved=commonType(types);
+                    // Prefer concrete provider evidence over the launching app's broad
+                    // or incorrect label. An unknown/mixed batch is never advertised exact.
+                    payload=new Payload(action,resolved,message,subject,streams);
+                }
             }
             return payload;
         } catch(RuntimeException invalid){return null;}
@@ -127,29 +133,31 @@ final class ShareRouting {
         return true;
     }
 
-    private static String commonType(Context c,List<Uri> streams){
-        String result=null;
-        try{
-            for(Uri uri:streams){
-                String type=FileOpenPolicy.cleanMime(c.getContentResolver().getType(uri));
-                if(type==null||!FileOpenPolicy.fileMime(type))return null;
-                if(result==null)result=type;
-                else if(!result.equals(type)){
-                    int sep=result.indexOf('/');
-                    if(!result.substring(0,sep).equals(type.substring(0,type.indexOf('/'))))return null;
-                    result=result.substring(0,sep)+"/*";
-                }
-            }
+    private static List<String> attachmentTypes(Context c,List<Uri> streams){
+        java.util.LinkedHashSet<String> types=new java.util.LinkedHashSet<>();
+        for(Uri uri:streams)try{
+            String type=FileOpenPolicy.cleanMime(c.getContentResolver().getType(uri));
+            if(type==null||!FileOpenPolicy.fileMime(type)||type.equals("application/octet-stream"))return null;
+            types.add(type);
         }catch(RuntimeException unavailable){return null;}
-        return result;
+        return new ArrayList<>(types);
+    }
+
+    private static String commonType(List<String> types) {
+        String first=types.get(0);
+        if(types.size()==1)return first;
+        String family=first.substring(0,first.indexOf('/')+1);
+        for(String type:types)if(!type.startsWith(family))return "*/*";
+        return family+"*";
     }
 
     static final class Choice {
         final ComponentName component;
         final String label;
         final boolean disabled;
-        Choice(ComponentName component,String label,boolean disabled){
-            this.component=component;this.label=label;this.disabled=disabled;
+        final int match;
+        Choice(ComponentName component,String label,boolean disabled,int match){
+            this.component=component;this.label=label;this.disabled=disabled;this.match=match;
         }
     }
 
@@ -158,7 +166,7 @@ final class ShareRouting {
         try{
             PackageManager pm=c.getPackageManager();
             for(ResolveInfo result:pm.queryIntentActivities(new Intent(p.action).setType(p.type),
-                    PackageManager.MATCH_DEFAULT_ONLY|PackageManager.MATCH_DISABLED_COMPONENTS
+                    PackageManager.GET_RESOLVED_FILTER|PackageManager.MATCH_DEFAULT_ONLY|PackageManager.MATCH_DISABLED_COMPONENTS
                             |PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS)){
                 ActivityInfo ai=result.activityInfo;
                 if(ai==null||!ai.exported||ai.name==null||ai.packageName==null||ai.applicationInfo==null
@@ -169,24 +177,25 @@ final class ShareRouting {
                 try{
                     if(!FileOpenPolicy.enabled(ai.enabled,pm.getComponentEnabledSetting(n)))continue;
                     boolean enabled=FileOpenPolicy.enabled(ai.applicationInfo.enabled,pm.getApplicationEnabledSetting(ai.packageName));
-                    CharSequence loaded=ai.applicationInfo.loadLabel(pm);
+                    CharSequence loaded=ai.loadLabel(pm);
                     String label=loaded==null?ai.packageName:loaded.toString();
                     label=label.replaceAll("[\\p{Cntrl}\\u202a-\\u202e\\u2066-\\u2069]"," ").trim();
                     if(label.isEmpty())label=ai.packageName;
                     if(label.length()>120)label=label.substring(0,120);
-                    found.put(n,new Choice(n,label,!enabled));
+                    int match=PickerCapabilities.specificity(result.filter,java.util.Collections.singletonList(p.type));
+                    if(match>0)found.put(n,new Choice(n,label,!enabled,match));
                 }catch(RuntimeException unavailable){/* Skip apps removed during query. */}
             }
         }catch(RuntimeException unavailable){/* Package manager unavailable. */}
         ArrayList<Choice> list=new ArrayList<>(found.values());
-        list.sort(Comparator.comparing((Choice r)->r.label,String.CASE_INSENSITIVE_ORDER)
+        list.sort(Comparator.comparingInt((Choice r)->-r.match).thenComparing(r->r.label,String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(r->r.component.flattenToString()));
         Map<String,Integer> counts=new LinkedHashMap<>();
         for(Choice item:list)counts.merge(item.label,1,Integer::sum);
         for(int i=0;i<list.size();i++){
             Choice item=list.get(i);
             if(counts.get(item.label)>1)
-                list.set(i,new Choice(item.component,item.label+" · "+item.component.getPackageName(),item.disabled));
+                list.set(i,new Choice(item.component,item.label+" · "+item.component.getPackageName(),item.disabled,item.match));
         }
         return list;
     }

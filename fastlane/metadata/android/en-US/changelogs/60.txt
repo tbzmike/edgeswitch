@@ -1,0 +1,1 @@
+Share and Open with explain supported formats. Broad matches are hidden by default. Long-press an app for details and optional Google Play or F-Droid lookup.
