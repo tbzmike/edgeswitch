@@ -1,0 +1,3 @@
+- Recents keeps up to 20 entries and shows a green dot once per opened app that still holds a live Android task. The top shows the total, and the rows distinguish foreground from retained background tasks. Service-only wakes do not count.
+- Settings → Live Recents is on by default. Turn it off to stop task snapshots and hide the dots and count. The normal history and other Auto Freeze rules stay on.
+- When enabled, Live Recents works with root and the Auto Freeze foreground exception keeps the marked apps unfrozen. Status checks run only while Recents is open or once when Auto Freeze needs it.
