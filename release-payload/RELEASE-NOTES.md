@@ -1,0 +1,4 @@
+- Fix the Android parser that prevented Live Recents from showing green dots.
+- Prefer ADB-started Shizuku for Live Recents and Freezer, with root available as an optional fallback.
+- Freezer keeps its selected-app and screen-off safeguards. Ordinary Recents still works without Shizuku or root.
+- Built-in notification history import and native managed floating controls retain their previous root requirements.
