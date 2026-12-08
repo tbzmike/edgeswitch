@@ -111,7 +111,7 @@ final class FilesOpener {
         // Markdown is readable as plain text. Do not expand handler search to arbitrary MIME types.
         if(file.markdown && !"text/plain".equals(file.mime)) find(context,file.uri,"text/plain",true,found);
         List<Choice> results=new ArrayList<>(found.values());
-        results.sort(Comparator.comparing((Choice c)->c.label,String.CASE_INSENSITIVE_ORDER)
+        results.sort(Comparator.comparingInt((Choice c)->-c.match).thenComparing(c->c.label,String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(Choice::id));
         Map<String,Integer> labels=new LinkedHashMap<>();
         for(Choice choice:results) labels.merge(choice.label,1,Integer::sum);
@@ -119,9 +119,9 @@ final class FilesOpener {
             Choice choice=results.get(i);
             if(labels.getOrDefault(choice.label,0)>1)
                 results.set(i,new Choice(choice.component,choice.mime,
-                        choice.label+" · "+choice.component.getPackageName(),choice.disabled));
+                        choice.label+" · "+choice.component.getPackageName(),choice.disabled,choice.match));
         }
-        if(file.preview) results.add(0,new Choice(null,file.mime,"EdgeSwitch read-only preview",false));
+        if(file.preview) results.add(0,new Choice(null,file.mime,"EdgeSwitch read-only preview",false,3));
         return results;
     }
 
@@ -130,13 +130,13 @@ final class FilesOpener {
         SharedPreferences prefs=prefs(context,file.external);
         String saved=prefs.getString(file.key,"");
         if(saved.isEmpty()) return null;
-        for(Choice choice:available) if(saved.equals(choice.id())) return choice;
+        for(Choice choice:available) if(saved.equals(choice.id())&&choice.match>=2) return choice;
         prefs.edit().remove(file.key).apply(); // no longer installed, enabled or compatible
         return null;
     }
 
     static void remember(Context context,File file,Choice choice) {
-        if(file.key!=null && choice!=null) prefs(context,file.external).edit().putString(file.key,choice.id()).apply();
+        if(file.key!=null && choice!=null && choice.match>=2) prefs(context,file.external).edit().putString(file.key,choice.id()).apply();
     }
 
     static void forget(Context context,File file) {
@@ -224,7 +224,7 @@ final class FilesOpener {
                              Map<ComponentName,Choice> found) {
         try {
             PackageManager manager=context.getPackageManager();
-            int flags=PackageManager.MATCH_DEFAULT_ONLY;
+            int flags=PackageManager.MATCH_DEFAULT_ONLY|PackageManager.GET_RESOLVED_FILTER;
             if(includeDisabled) flags|=PackageManager.MATCH_DISABLED_COMPONENTS
                     |PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
             List<ResolveInfo> results=manager.queryIntentActivities(intent(uri,type),flags);
@@ -235,7 +235,9 @@ final class FilesOpener {
                         || info.name==null || info.packageName==null
                         || (info.permission!=null && context.checkSelfPermission(info.permission)!=PackageManager.PERMISSION_GRANTED)) continue;
                 ComponentName name=new ComponentName(info.packageName,info.name);
-                if(found.containsKey(name)) continue;
+                Choice existing=found.get(name);
+                int match=PickerCapabilities.specificity(result.filter,java.util.Collections.singletonList(type));
+                if(match==0||(existing!=null&&existing.match>=match)) continue;
                 try {
                     boolean componentEnabled=FileOpenPolicy.enabled(info.enabled,
                             manager.getComponentEnabledSetting(name));
@@ -245,7 +247,7 @@ final class FilesOpener {
                     // would stay unavailable, so don't offer it or try to enable it.
                     if(!componentEnabled || (!appEnabled&&!includeDisabled)) continue;
                     CharSequence label=info.applicationInfo.loadLabel(manager);
-                    found.put(name,new Choice(name,type,label==null?info.packageName:safeLabel(label.toString()),!appEnabled));
+                    found.put(name,new Choice(name,type,label==null?info.packageName:safeLabel(label.toString()),!appEnabled,match));
                 } catch (RuntimeException unavailable) { /* One candidate disappeared; keep the rest. */ }
             }
         } catch(RuntimeException unavailable) {
@@ -283,9 +285,11 @@ final class FilesOpener {
         final ComponentName component;
         final String mime,label;
         final boolean disabled;
-        private Choice(ComponentName component,String mime,String label,boolean disabled) {
-            this.component=component;this.mime=mime;this.label=label;this.disabled=disabled;
+        final int match;
+        private Choice(ComponentName component,String mime,String label,boolean disabled,int match) {
+            this.component=component;this.mime=mime;this.label=label;this.disabled=disabled;this.match=match;
         }
+        String explanation(){return isPreview()?"Opens on-device without editing":PickerMatch.explanation(false,mime,false,match);}
         boolean isPreview(){return component==null;}
         private String id(){return isPreview()?BUILT_IN:component.flattenToString();}
     }

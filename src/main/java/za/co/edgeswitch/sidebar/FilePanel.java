@@ -604,6 +604,9 @@ final class FilePanel extends LinearLayout {
     }
     private void choices(FilesOpener.File file,List<FilesOpener.Choice> candidates){choices(file,candidates,false);}
     private void choices(FilesOpener.File file,List<FilesOpener.Choice> candidates,boolean remember) {
+        choices(file,candidates,remember,false);
+    }
+    private void choices(FilesOpener.File file,List<FilesOpener.Choice> candidates,boolean remember,boolean showBroad) {
         showDetail(CHOOSER,"Open with · "+file.title);
         openFile=file;
         CheckBox keep=new CheckBox(ctx);
@@ -621,15 +624,22 @@ final class FilePanel extends LinearLayout {
         clear.setEnabled(saved!=null);
         if(!clear.isEnabled())clear.setAlpha(.62f);
         Ui.place(ctx,detailContent,clear,5);
-        for(FilesOpener.Choice choice:candidates) Ui.place(ctx,detailContent,
-                PickerViews.appRow(ctx,colors,choice.component,choice.label,choice.disabled,()->{
-                    if(choice.isPreview()) preview(file,keep.isChecked()?choice:null);
-                    else if(choice.disabled) enableAndOpen(file,choice,keep.isChecked());
-                    else if(FilesOpener.launch(ctx,file,choice)) {
-                        if(keep.isChecked()) FilesOpener.remember(ctx,file,choice);
-                        host.externalOpened();
-                    } else status.setText("That app isn’t available for this file.");
-                }),5);
+        boolean broad=false;
+        for(FilesOpener.Choice choice:candidates) {
+            if(choice.match<2){broad=true;if(!showBroad)continue;}
+            Ui.place(ctx,detailContent,PickerViews.appRow(ctx,colors,choice.component,choice.label,
+                    choice.explanation(),choice.disabled,()->{
+                        boolean save=keep.isChecked()&&choice.match>=2;
+                        if(choice.isPreview()) preview(file,save?choice:null);
+                        else if(choice.disabled) enableAndOpen(file,choice,save);
+                        else if(FilesOpener.launch(ctx,file,choice)) {
+                            if(save) FilesOpener.remember(ctx,file,choice);
+                            host.externalOpened();
+                        } else status.setText("That app isn’t available for this file.");
+                    }),5);
+        }
+        if(broad)option(showBroad?"Hide unverified matches":"Show unverified matches",
+                ()->choices(file,candidates,keep.isChecked(),!showBroad));
         option(backLabel(),this::browse);
     }
     private void enableAndOpen(FilesOpener.File file,FilesOpener.Choice choice,boolean remember) {

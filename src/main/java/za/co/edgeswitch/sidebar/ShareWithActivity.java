@@ -19,7 +19,7 @@ public final class ShareWithActivity extends Activity {
     private Ui.Palette palette;
     private LinearLayout screen,rows;
     private PickerWindow picker;
-    private boolean enabling;
+    private boolean enabling, showBroad;
     private Thread loader;
     private ShareRouting.Payload payload;
     private List<ShareRouting.Choice> options;
@@ -81,6 +81,7 @@ public final class ShareWithActivity extends Activity {
         ShareRouting.Choice preferred=null;
         for(ShareRouting.Choice item:options)if(item.component.equals(remembered)){preferred=item;break;}
         if(remembered!=null&&preferred==null)ShareRouting.clear(this,payload);
+        if(preferred!=null&&preferred.match<2){ShareRouting.clear(this,payload);preferred=null;}
         if(preferred!=null){
             label("Remembered: "+preferred.label,14,palette.sub,screen);
             button("Clear default",()->{ShareRouting.clear(this,payload);render();},screen);
@@ -99,33 +100,40 @@ public final class ShareWithActivity extends Activity {
         rows=new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         screen.addView(rows);
+        label("Hold an app for details and optional store lookup.",13,palette.sub,screen);
         ArrayList<ShareRouting.Choice> sorted=new ArrayList<>(options);
         if(preferred!=null){sorted.remove(preferred);sorted.add(0,preferred);}
+        int shown=0,broad=0;
         for(ShareRouting.Choice choice:sorted){
-            View row=PickerViews.appRow(this,palette,choice.component,choice.label,choice.disabled,
+            if(choice.match<2){broad++;if(!showBroad)continue;}
+            shown++;
+            String support=PickerMatch.explanation(true,payload.type,payload.isLink(),choice.match);
+            View row=PickerViews.appRow(this,palette,choice.component,choice.label,support,choice.disabled,
                     ()->{if(!route(choice,remember.isChecked()))status.setText("That app or share is no longer available.");});
             Ui.place(this,rows,row,6);
         }
-        if(sorted.isEmpty())label("No compatible apps are installed for this share.",15,palette.sub,rows);
+        if(shown==0)label("No installed app specifically declares support for this share.",15,palette.sub,rows);
+        if(broad>0)button(showBroad?"Hide unverified matches":"Show unverified matches",()->{showBroad=!showBroad;render();},screen);
         button("Cancel",this::finish,screen);
     }
 
     private boolean route(ShareRouting.Choice choice,boolean remember){
         if(enabling||isFinishing())return false;
         ShareRouting.Choice live=ShareRouting.find(this,payload,choice.component);
-        if(live==null)return false;
+        if(live==null||live.match<2&&!showBroad)return false;
+        boolean save=remember&&live.match>=2;
         try{
             if(live.disabled){
                 Intent keep=payload.intent().setClass(this,EnableActivity.class)
                         .putExtra(ShareRouting.PRIVATE_REQUEST,true)
                         .putExtra(EnableActivity.TARGET,live.component.flattenToString())
-                        .putExtra("keep_share_app",remember);
+                        .putExtra("keep_share_app",save);
                 startActivityForResult(keep,ENABLE);
                 enabling=true;
                 return true;
             }
             if(!ShareRouting.launch(this,payload,live.component))return false;
-            if(remember)ShareRouting.remember(this,payload,live.component);
+            if(save)ShareRouting.remember(this,payload,live.component);
             finish();
             return true;
         }catch(RuntimeException unavailable){return false;}

@@ -15,6 +15,11 @@ final class PickerViews {
 
     static View appRow(Context c,Ui.Palette colors,ComponentName component,String label,
                        boolean frozen,Runnable select) {
+        return appRow(c,colors,component,label,null,frozen,select);
+    }
+
+    static View appRow(Context c,Ui.Palette colors,ComponentName component,String label,
+                       String support,boolean frozen,Runnable select) {
         LinearLayout row=new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -22,6 +27,12 @@ final class PickerViews {
         row.setMinimumHeight(Ui.dp(c,54));
         row.setFocusable(true);
         row.setContentDescription(frozen?label+", frozen":label);
+        if(component!=null&&support!=null&&c instanceof android.app.Activity){
+            row.setOnLongClickListener(v->{
+                PickerStoreInfo.show((android.app.Activity)c,component,label,support);
+                return true;
+            });
+        }
         Ui.ripple(row,Ui.shape(c,colors.surface,14),colors.accent);
         row.setOnClickListener(v->select.run());
         ImageView icon=new ImageView(c);
@@ -45,7 +56,16 @@ final class PickerViews {
         TextView title=Ui.label(c,label,15,colors.text);
         title.setMaxLines(2);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        row.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout text=new LinearLayout(c);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.addView(title,new LinearLayout.LayoutParams(-1,-2));
+        if(support!=null){
+            TextView reason=Ui.label(c,support,12,colors.sub);
+            reason.setMaxLines(2);
+            reason.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            text.addView(reason,new LinearLayout.LayoutParams(-1,-2));
+        }
+        row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
         if(frozen){
             TextView badge=Ui.label(c,"❄",14,colors.accent);
             badge.setGravity(Gravity.CENTER);

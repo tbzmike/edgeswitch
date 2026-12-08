@@ -94,3 +94,24 @@ waitxy 'Shared text' >/dev/null
 tap 'Fixture Text Reader'
 received 0 'Original shared text'
 echo 'PASS: Android Share chooser, no-grant rejection, frozen/manual enabling, always-present picker and Clear default, exact read-only attachment(s) and plain text.'
+
+a shell am force-stop "$reader"
+send video-mislabeled
+waitxy 'Receives: MP4 video' >/dev/null
+waitxy 'Fixture Video Receiver' >/dev/null
+if xy 'Fixture Text Reader' || xy 'Fixture Broad Receiver'; then
+    echo 'Wrong format or unverified receiver shown as compatible' >&2; exit 1
+fi
+tap 'Show unverified matches'
+waitxy 'Fixture Broad Receiver' >/dev/null
+waitxy 'Broad match only' >/dev/null
+tap 'Hide unverified matches'
+tap 'Fixture Video Receiver'
+received 1 'Synthetic video routing marker.'
+a shell am force-stop "$reader"
+send link
+waitxy 'Shared link' >/dev/null
+waitxy 'Receives: link as text' >/dev/null
+tap 'Fixture Text Reader'
+received 0 'https://example.org/example'
+echo 'PASS: provider MIME beats a misleading PDF type; exact video, broad opt-in, and link labels verified.'
