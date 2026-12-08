@@ -120,6 +120,7 @@ final class SavedShortcuts {
     static Set<String> protectedKeys(Context c) {
         Set<String> keys=new HashSet<>(AppOrder.decode(Ui.prefs(c).getString("pins","")));
         keys.addAll(new Tags(c).snapshot().keySet());
+        keys.addAll(FreezerShortcutActivity.protectedKeys(c));
         return keys;
     }
 

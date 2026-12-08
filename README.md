@@ -3,6 +3,7 @@
 A native, standalone Android sidebar. It does not replace the default launcher.
 
 ## New in 0.1.47
+- The Freezer has searchable **User apps** and **System apps** tabs with names, icons, package IDs, selection checkboxes and frozen-state filters. Long-press for Run, Freeze/Defrost, list controls, App info, supported launcher shortcuts and Android’s uninstall confirmation. Protected system packages are visible but cannot be frozen. Home shortcuts are limited to actions an app exposes and launchers that accept pinning. The full installed package list stays on-device.
 
 - **Settings → Auto Freeze** is off by default. Select the apps you want to freeze and a screen-off delay of 1, 5, 10, 15, 30, 45 or 60 minutes. The optional 30-minute choice is not preset.
 - Auto Freeze runs only while the regular sidebar is enabled. It schedules one Android alarm per screen-off session, cancels on wake or sidebar stop, and uses no periodic polling, notification listener, exact-alarm permission or new resident service. Android may defer the alarm in Doze.

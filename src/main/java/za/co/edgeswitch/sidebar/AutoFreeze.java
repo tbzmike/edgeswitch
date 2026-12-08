@@ -83,11 +83,18 @@ public final class AutoFreeze extends BroadcastReceiver {
         return AutoFreezePolicy.safe(charging,prefs(c).getBoolean(CHARGE,true),
                 a.isMusicActive()||a.getMode()!=AudioManager.MODE_NORMAL,FreeformOverlayService.hasManaged(c));
     }
+    static boolean system(ApplicationInfo info){
+        return (info.flags&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0;
+    }
     static boolean eligible(Context c,ApplicationInfo info) {
-        if(!EnableRules.valid(c,info.packageName)||(info.flags&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0
-                ||(info.flags&ApplicationInfo.FLAG_INSTALLED)==0)return false;
+        return !system(info)&&manageable(c,info);
+    }
+    static boolean manageable(Context c,ApplicationInfo info) {
+        if(!EnableRules.valid(c,info.packageName)||(info.flags&ApplicationInfo.FLAG_PERSISTENT)!=0
+                ||(info.flags&ApplicationInfo.FLAG_INSTALLED)==0||info.uid%100000<10000)return false;
         PackageManager pm=c.getPackageManager();
         String id=info.packageName;
+        if (system(info) && pm.checkSignatures("android",id)==PackageManager.SIGNATURE_MATCH) return false;
         Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(id);
         if(!pm.queryIntentActivities(home,AppLaunch.MATCH_INACTIVE).isEmpty())return false;
         try {
@@ -105,6 +112,29 @@ public final class AutoFreeze extends BroadcastReceiver {
             Intent launch=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(id);
             return !pm.queryIntentActivities(launch,AppLaunch.MATCH_INACTIVE).isEmpty();
         } catch(PackageManager.NameNotFoundException|RuntimeException removed){return false;}
+    }
+    static boolean manual(Context c,String pkg,boolean freeze) {
+        PackageManager pm=c.getPackageManager();
+        try {
+            ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
+            if(!manageable(c,info))return false;
+            if(AppLaunch.isDisabled(pm,info)==freeze)return true;
+            if(freeze&&!safeStateForManual(c))return false;
+            String[] cmd=freeze?EnableCommand.freezePackage(pkg,android.os.Process.myUid())
+                    :EnableCommand.forPackage(pkg,android.os.Process.myUid());
+            root(cmd,false);
+            boolean confirmed=AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE))==freeze;
+            if(confirmed)rememberChanged(pkg);
+            return confirmed;
+        } catch(PackageManager.NameNotFoundException|RuntimeException ex){return false;}
+    }
+    private static boolean safeStateForManual(Context c){
+        AudioManager a=c.getSystemService(AudioManager.class);
+        return a!=null&&!a.isMusicActive()&&a.getMode()==AudioManager.MODE_NORMAL&&!FreeformOverlayService.hasManaged(c);
+    }
+    private static void rememberChanged(String pkg) {
+        if(RECHECK.size()>=64)RECHECK.clear();
+        RECHECK.add(pkg);
     }
     static boolean probeRoot(){
         return root(new String[]{"su","-c","id -u"},true);
@@ -151,8 +181,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                         root(EnableCommand.freezePackage(pkg,android.os.Process.myUid()),false);
                         if(AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE))){
                             count++;
-                            if(RECHECK.size()>=64)RECHECK.clear();
-                            RECHECK.add(pkg);
+                            rememberChanged(pkg);
                         } else failed++;
                     } catch(PackageManager.NameNotFoundException|RuntimeException gone) { /* No package to change. */ }
                 }

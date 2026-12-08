@@ -39,6 +39,9 @@ public final class AutoFreezeActivity extends Activity {
         TextView access=Ui.action(this,AutoFreeze.usageGranted(this)?"Usage Access granted":"Allow Usage Access",false,colors);
         access.setOnClickListener(v->{try{startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));}catch(RuntimeException ignored){toast("Open Usage Access in Android Settings.");}});
         Ui.place(this,body,access,8);
+        TextView manager=Ui.action(this,"Manage user and system apps",false,colors);
+        manager.setOnClickListener(v->startActivity(new Intent(this,FreezeAppsActivity.class)));
+        Ui.place(this,body,manager,8);
         TextView apps=Ui.action(this,"Choose apps to freeze ("+AutoFreeze.selected(this).size()+")",false,colors);
         apps.setOnClickListener(v->chooseApps());
         Ui.place(this,body,apps,8);

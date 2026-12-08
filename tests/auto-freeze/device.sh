@@ -58,3 +58,26 @@ position 'Choose apps to freeze (1)' >/dev/null
 position 'Screen-off delay: Off' >/dev/null
 a shell pm list packages -e | tr -d '\r' | grep -Fx "package:$fixture"
 echo 'PASS: selected app persisted, 30 minutes offered but not preset, declining root confirmation leaves Auto Freeze off and the selected app enabled.'
+tap 'Manage user and system apps'
+tap 'Search app or package'
+a shell input text za.co.edgeswitch.testfixture
+position 'za.co.edgeswitch.testfixture' >/dev/null
+a shell input keyevent 4
+tap 'Edge Test App'
+position 'Run app' >/dev/null
+position 'Add to Launcher' >/dev/null
+position 'Configure in other apps' >/dev/null
+tap 'Freeze'
+position 'Freeze Edge Test App?' >/dev/null
+tap 'Cancel'
+a shell pm list packages -e | tr -d '\r' | grep -Fx "package:$fixture"
+tap 'Clear'
+tap 'System apps'
+tap 'Search app or package'
+a shell input text com.android.settings
+position 'com.android.settings' >/dev/null
+a shell input keyevent 4
+tap 'Settings'
+position 'App info' >/dev/null
+if xy 'Freeze'; then echo 'Protected Settings package was offered freeze' >&2; exit 1; fi
+echo 'PASS: searchable user and system categories, action menu, canceled manual freeze, and protected system package.'
