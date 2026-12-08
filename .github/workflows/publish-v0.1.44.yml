@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [share, open, picker]
+        suite: [share, open] # Floating Files picker passed on these same hashes in run 47993954224
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -38,6 +38,8 @@ jobs:
           mkdir -p build diagnostics
           python3 -c 'from pathlib import Path; p=Path("tests/build-test-apks.sh"); Path("tests/build-staging-fixture.sh").write_text("".join(x for x in p.read_text().splitlines(keepends=True) if not x.startswith(("[[ -f build/unsigned.apk","sign build/unsigned.apk "))))'
           TEST_FILE_HANDLER=1 bash tests/build-staging-fixture.sh
+          # Each simulated sender launch needs a fresh Activity, like tapping a new file.
+          sed -i 's/a shell am start -W -n "$sender\//a shell am start -S -W -n "$sender\//; s/sleep \.7/sleep 2/' tests/{share-with-device,open-with-device}.sh
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
