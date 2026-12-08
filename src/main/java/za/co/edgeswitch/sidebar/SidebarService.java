@@ -348,7 +348,10 @@ public final class SidebarService extends Service {
         WindowManager.LayoutParams lp=(WindowManager.LayoutParams)owner.getLayoutParams();
         if(owner.customSize) {
             Point size=safeSize();
-            SidebarResize.Frame current=panelFrame(lp,size);
+            WindowManager.LayoutParams base=new WindowManager.LayoutParams();
+            base.copyFrom(lp);
+            base.height=owner.normalHeight;
+            SidebarResize.Frame current=panelFrame(base,size);
             setPanelFrame(lp,new SidebarResize.Frame(dockedLeft(dock,size.x-lp.width),current.top,
                     lp.width,lp.height));
             if(save) savePanelFrame(owner,lp,size);
@@ -366,19 +369,27 @@ public final class SidebarService extends Service {
     private WindowManager.LayoutParams params(int width,int height,boolean isPanel) {
         int flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
         if (isPanel) flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
-        else flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        else {
+            // The handle cannot accept typing. Place it below the IME in z-order so
+            // its fitted display frame receives the IME bounds even for another app.
+            flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+        }
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(width,height,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,flags,PixelFormat.TRANSLUCENT);
         int dock=panelPosition();
-        p.gravity = Gravity.CENTER_VERTICAL | (isPanel ? panelGravity(dock) : (left()?Gravity.LEFT:Gravity.RIGHT));
+        p.gravity = isPanel ? Gravity.CENTER_VERTICAL|panelGravity(dock)
+                : Gravity.TOP|(left()?Gravity.LEFT:Gravity.RIGHT);
         p.x = isPanel && dock==SidebarPlacement.CENTER ? 0 : dp(9);
-        if (!isPanel) p.y = HandlePosition.offset(prefs.getInt(HANDLE_Y,0),
-                HandlePosition.travel(safeSize().y,height));
-        if (isPanel) p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        if (!isPanel) p.y = HandlePosition.top(prefs.getInt(HANDLE_Y,0),safeSize().y,height);
+        p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED;
-        if(isPanel && Build.VERSION.SDK_INT>=30) {
-            p.setFitInsetsTypes(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            p.setFitInsetsIgnoringVisibility(true);
+        if(Build.VERSION.SDK_INT>=30) {
+            // Give WindowManager the IME boundary for both windows, even when another
+            // app owns the keyboard. It fits their frames without rewriting saved sizes.
+            p.setFitInsetsTypes(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()
+                    |WindowInsets.Type.ime());
+            p.setFitInsetsIgnoringVisibility(false);
         }
         p.setTitle(isPanel ? "EdgeSwitch panel" : "EdgeSwitch handle");
         return p;
@@ -432,8 +443,8 @@ public final class SidebarService extends Service {
         private final WindowManager.LayoutParams layout;
         private final int slop;
         private float downX,downY;
-        private int width,travel,originalX,originalY,currentX,currentY;
-        private boolean active,armed,originalLeft;
+        private int width,travel,originalX,originalY,startY,currentX,currentY;
+        private boolean active,armed,moved,originalLeft;
         private final Runnable hold = this::beginDrag;
         private void beginDrag() {
             if (!active || !view.isAttachedToWindow()) return;
@@ -460,8 +471,21 @@ public final class SidebarService extends Service {
                     width=size.x;travel=HandlePosition.travel(size.y,layout.height);
                     originalLeft=left();originalY=layout.y;
                     originalX=originalLeft?dp(9):width-layout.width-dp(9);
-                    currentX=originalX;currentY=originalY;
-                    active=true;armed=false;
+                    int[] onScreen=new int[2];
+                    view.getLocationOnScreen(onScreen);
+                    int safeTop=0;
+                    if(Build.VERSION.SDK_INT>=30) {
+                        android.view.WindowMetrics metrics=wm.getCurrentWindowMetrics();
+                        safeTop=metrics.getBounds().top+metrics.getWindowInsets().getInsets(
+                                WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()).top;
+                    } else {
+                        Rect visible=new Rect();
+                        view.getWindowVisibleDisplayFrame(visible);
+                        safeTop=visible.top;
+                    }
+                    startY=HandlePosition.bound(onScreen[1]-safeTop,0,2*travel);
+                    currentX=originalX;currentY=startY;
+                    active=true;armed=moved=false;
                     view.postDelayed(hold,ViewConfiguration.getLongPressTimeout());
                     return true;
                 case MotionEvent.ACTION_MOVE:
@@ -469,21 +493,23 @@ public final class SidebarService extends Service {
                     int dx=Math.round(e.getRawX()-downX),dy=Math.round(e.getRawY()-downY);
                     if (!armed) {
                         if (Math.abs(dx)>slop||Math.abs(dy)>slop) {active=false;view.removeCallbacks(hold);}
-                    } else {
+                    } else if (moved||Math.abs(dx)>slop||Math.abs(dy)>slop) {
+                        moved=true;
                         currentX=HandlePosition.bound(originalX+dx,0,Math.max(0,width-layout.width));
-                        currentY=HandlePosition.bound(originalY+dy,-travel,travel);
+                        currentY=HandlePosition.bound(startY+dy,0,2*travel);
                         move(Gravity.LEFT,currentX,currentY);
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
                     view.removeCallbacks(hold);
-                    if (armed) {
+                    if (armed&&moved) {
                         boolean dockLeft=HandlePosition.docksLeft(currentX,width,layout.width);
+                        if(Math.abs(e.getRawY()-downY)<=slop) currentY=originalY;
                         move(dockLeft?Gravity.LEFT:Gravity.RIGHT,dp(9),currentY);
                         savingHandlePosition=true;
-                        try {prefs.edit().putBoolean("left",dockLeft).putInt(HANDLE_Y,HandlePosition.save(currentY,travel)).apply();}
+                        try {prefs.edit().putBoolean("left",dockLeft).putInt(HANDLE_Y,HandlePosition.save(currentY-travel,travel)).apply();}
                         finally {savingHandlePosition=false;}
-                    } else if (active) view.performClick();
+                    } else if (active&&!armed) view.performClick();
                     active=armed=false;
                     return true;
                 case MotionEvent.ACTION_POINTER_DOWN:
@@ -497,7 +523,7 @@ public final class SidebarService extends Service {
         }
         private void move(int side,int x,int y) {
             if (!view.isAttachedToWindow()) return;
-            layout.gravity=side|Gravity.CENTER_VERTICAL;
+            layout.gravity=side|Gravity.TOP;
             layout.x=x;layout.y=y;
             try {wm.updateViewLayout(view,layout);}
             catch (IllegalArgumentException removed) {active=armed=false;}
@@ -2128,6 +2154,7 @@ public final class SidebarService extends Service {
         int h=frame.customSize ? SidebarResize.bound(dp(savedH),Math.min(size.y,dp(300)),size.y)
                 : SidebarGeometry.height(size.y,dp(wide?16:28),dp(610));
         frame.reflow(wide&&w>=dp(352),w);
+        frame.normalHeight=h;
         WindowManager.LayoutParams lp=params(w,h,true);
         if(hasViewer())lp.flags|=WindowManager.LayoutParams.FLAG_SECURE;
         if(frame.customSize) {
@@ -2168,7 +2195,10 @@ public final class SidebarService extends Service {
 
     private void savePanelFrame(Panel owner,WindowManager.LayoutParams lp,Point size) {
         owner.customSize=true;
-        SidebarResize.Frame r=panelFrame(lp,size);
+        WindowManager.LayoutParams base=new WindowManager.LayoutParams();
+        base.copyFrom(lp);
+        base.height=owner.normalHeight;
+        SidebarResize.Frame r=panelFrame(base,size);
         float density=windowContext.getResources().getDisplayMetrics().density;
         String prefix=resizePrefs(size);
         prefs.edit().putInt(prefix+"width",Math.round(r.width/density))
@@ -2199,6 +2229,7 @@ public final class SidebarService extends Service {
                 panel.cancelResize(false);
                 panel.finishEntrance(true);
                 wm.updateViewLayout(panel,panelParams(panel));
+                if(Build.VERSION.SDK_INT>=30)panel.fitAfterInsets();
                 if(inSplitPicker()) renderSplit();
             }
             catch(IllegalArgumentException ignored) { /* Overlay removed while rotation was applied. */ }
@@ -2313,6 +2344,30 @@ public final class SidebarService extends Service {
         private boolean entryTop, entryPrepared;
         private EditText pendingEditor;
         private TextView keyboardButton,dismissButton,archiveTimestamp,clearSearch;
+        private int normalHeight;
+        private final Runnable fitKeyboard = () -> {
+            if(panel!=this || !isAttachedToWindow() || normalHeight<=0 || Build.VERSION.SDK_INT<30) return;
+            android.view.WindowMetrics metrics=wm.getCurrentWindowMetrics();
+            WindowInsets current=metrics.getWindowInsets();
+            int target=normalHeight;
+            if(current.isVisible(WindowInsets.Type.ime())) {
+                cancelResize(true);
+                android.graphics.Insets reserved=current.getInsets(WindowInsets.Type.systemBars()
+                        |WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+                target=Math.min(normalHeight,Math.max(1,
+                        metrics.getBounds().height()-reserved.top-reserved.bottom));
+            }
+            WindowManager.LayoutParams lp=(WindowManager.LayoutParams)getLayoutParams();
+            if(lp.height==target)return;
+            // Insets fitting clips the surface; changing the requested height also
+            // tells the root layout to measure its footer/results inside that frame.
+            lp.height=target;
+            try {wm.updateViewLayout(this,lp);} catch(IllegalArgumentException ignored) {}
+        };
+        private void fitAfterInsets() {
+            removeCallbacks(fitKeyboard);
+            post(fitKeyboard);
+        }
         private final ViewTreeObserver.OnGlobalLayoutListener legacyLayout=() -> {
             if(isAttachedToWindow()) refreshKeyboardButton(keyboardVisible());
         };
@@ -2513,13 +2568,27 @@ public final class SidebarService extends Service {
         }
 
         @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
-            if(Build.VERSION.SDK_INT>=30) refreshKeyboardButton(insets.isVisible(WindowInsets.Type.ime()));
+            if(Build.VERSION.SDK_INT>=30) {
+                refreshKeyboardButton(insets.isVisible(WindowInsets.Type.ime()));
+                fitAfterInsets();
+            }
             return super.onApplyWindowInsets(insets);
         }
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             if(Build.VERSION.SDK_INT<30) getViewTreeObserver().addOnGlobalLayoutListener(legacyLayout);
+            else {
+                setWindowInsetsAnimationCallback(new android.view.WindowInsetsAnimation.Callback(
+                        android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                    @Override public WindowInsets onProgress(WindowInsets insets,
+                            List<android.view.WindowInsetsAnimation> animations) {return insets;}
+                    @Override public void onEnd(android.view.WindowInsetsAnimation animation) {
+                        if((animation.getTypeMask()&WindowInsets.Type.ime())!=0)fitAfterInsets();
+                    }
+                });
+                requestApplyInsets();
+            }
         }
 
         @Override public void onWindowFocusChanged(boolean focused) {
@@ -2534,6 +2603,7 @@ public final class SidebarService extends Service {
             removeCallbacks(showLaunchKeyboard);
             if(Build.VERSION.SDK_INT<30 && getViewTreeObserver().isAlive())
                 getViewTreeObserver().removeOnGlobalLayoutListener(legacyLayout);
+            removeCallbacks(fitKeyboard);
             super.onDetachedFromWindow();
         }
 
@@ -2563,7 +2633,7 @@ public final class SidebarService extends Service {
 
         @Override public boolean onInterceptTouchEvent(MotionEvent e) {
             // Reserve only the padded rim; never take an ongoing list scroll, tab, or text gesture.
-            if(e.getActionMasked()==MotionEvent.ACTION_DOWN && panel==this) {
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN && panel==this && !keyboardVisible()) {
                 resizeEdges=SidebarResize.hit(e.getX(),e.getY(),getWidth(),getHeight(),dp(11),dp(32));
                 if(resizeEdges!=0) {
                     finishEntrance(true);
@@ -2590,6 +2660,7 @@ public final class SidebarService extends Service {
             WindowManager.LayoutParams lp=(WindowManager.LayoutParams)getLayoutParams();
             lp.gravity=originalGravity;
             lp.x=originalX; lp.y=originalY; lp.width=originalW; lp.height=originalH;
+            normalHeight=originalH;
             reflow(SidebarGeometry.widePanel(resizeScreen.x,resizeScreen.y,dp(510))&&lp.width>=dp(352),lp.width);
             try { wm.updateViewLayout(this,lp); } catch(IllegalArgumentException ignored) {}
         }
@@ -2618,6 +2689,7 @@ public final class SidebarService extends Service {
                     if(next.left!=current.left||next.top!=current.top
                             ||next.width!=current.width||next.height!=current.height) {
                         setPanelFrame(lp,next);
+                        normalHeight=next.height;
                         reflow(SidebarGeometry.widePanel(size.x,size.y,dp(510))&&lp.width>=dp(352),lp.width);
                         try {wm.updateViewLayout(this,lp);}
                         catch(IllegalArgumentException ignored) {cancelResize(false);return true;}

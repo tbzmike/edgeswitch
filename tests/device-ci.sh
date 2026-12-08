@@ -19,4 +19,5 @@ if ! bash tests/window-engine/device.sh 2>&1 | tee diagnostics/live-windows.txt;
 fi
 bash tests/device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk || status=1
 bash tests/input-device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk || status=1
+bash tests/keyboard-layout-device.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/keyboard-layout.txt || status=1
 exit "$status"

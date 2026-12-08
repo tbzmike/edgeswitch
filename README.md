@@ -1,6 +1,10 @@
-# EdgeSwitch 0.1.56
+# EdgeSwitch 0.1.57
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.57
+
+- The floating panel and its handle fit above the on-screen keyboard. The handle returns to its saved height after the keyboard closes.
 
 ## New in 0.1.56
 
