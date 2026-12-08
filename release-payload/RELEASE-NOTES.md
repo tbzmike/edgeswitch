@@ -1,0 +1,3 @@
+- Recents now keeps 20 entries. With authorized root, live user-opened apps show a green dot and a count at the top, counted once per app. Apps with a foreground window or a retained background screen are distinguished by their status.
+- Auto Freeze's foreground exception keeps live apps in Recents unfrozen. A dead task or service-only process does not get a green dot.
+- Status updates happen only while Recents is visible, with a fresh check when Auto Freeze needs it. No continuous background monitoring.

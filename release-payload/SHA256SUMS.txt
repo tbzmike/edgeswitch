@@ -1,0 +1,2 @@
+8daac509e301bbcca483d0b20df019c8acd390cdb9aaf18e7e88c320bda83db8  EdgeSwitch-0.1.52.apk
+92e1e1c93be78bea228a7745ab08fbe3e62d692c4db76b1adc97871be59e8d65  EdgeSwitch-0.1.52-source.zip
