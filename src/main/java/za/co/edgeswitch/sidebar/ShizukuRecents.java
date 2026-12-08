@@ -60,9 +60,18 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
     boolean connected(long ms) throws InterruptedException {return await(ms)!=null;}
     boolean setFrozen(String pkg,boolean freeze,long ms) throws InterruptedException {
         IBinder service=await(ms);
-        if(service==null||Thread.currentThread().isInterrupted())return false;
-        try{return ShizukuRecentsService.setFrozen(service,pkg,freeze);}
-        catch(android.os.RemoteException|RuntimeException failure){return false;}
+        if(service==null||Thread.currentThread().isInterrupted()){
+            android.util.Log.w("EdgeRecents","Freezer Shizuku connection missing");
+            return false;
+        }
+        try{
+            boolean ok=ShizukuRecentsService.setFrozen(service,pkg,freeze);
+            android.util.Log.i("EdgeRecents","Freezer Shizuku operation accepted="+ok);
+            return ok;
+        }catch(android.os.RemoteException|RuntimeException failure){
+            android.util.Log.w("EdgeRecents","Freezer Shizuku error: "+failure.getClass().getSimpleName());
+            return false;
+        }
     }
     java.util.Set<String> notificationPackages(long ms) throws InterruptedException {
         IBinder service=await(ms);

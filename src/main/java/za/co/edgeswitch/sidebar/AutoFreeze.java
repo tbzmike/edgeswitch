@@ -138,7 +138,7 @@ public final class AutoFreeze extends BroadcastReceiver {
     }
     private static boolean change(Context c,ShizukuRecents session,String pkg,boolean freeze,
                                   java.util.function.BooleanSupplier stillAllowed) throws InterruptedException {
-        if(!stillAllowed.getAsBoolean())return false;
+        if(!stillAllowed.getAsBoolean()){android.util.Log.w("EdgeRecents","Freezer operation canceled before access check");return false;}
         if(session!=null&&session.setFrozen(pkg,freeze,0))return true;
         if(!rootFallback(c)||Thread.currentThread().isInterrupted()||!stillAllowed.getAsBoolean())return false;
         int uid=android.os.Process.myUid();
@@ -168,11 +168,24 @@ public final class AutoFreeze extends BroadcastReceiver {
         java.lang.Process p=null;
         try {
             p=new ProcessBuilder(command).redirectErrorStream(true).start();
-            if(!p.waitFor(checkUid?25:2,TimeUnit.SECONDS)||p.exitValue()!=0)return false;
+            if(!p.waitFor(checkUid?25:2,TimeUnit.SECONDS)){
+                if(!checkUid)android.util.Log.w("EdgeRecents","Freezer command timed out");
+                return false;
+            }
+            int exit=p.exitValue();
+            if(!checkUid&&exit!=0){
+                byte[] bytes=new byte[512];
+                int length=p.getInputStream().read(bytes);
+                String error=length>0?new String(bytes,0,length,java.nio.charset.StandardCharsets.UTF_8):"";
+                String category=error.contains("SecurityException")?"security":error.contains("Permission")?"permission"
+                        :error.contains("Unknown")?"unknown-command":"other";
+                android.util.Log.w("EdgeRecents","Freezer command rejected: "+exit+" "+category);
+            }
+            if(exit!=0)return false;
             if(!checkUid)return true;
             return "0".equals(new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream())).readLine());
         }catch(InterruptedException ex){Thread.currentThread().interrupt();return false;}
-        catch(java.io.IOException|RuntimeException failure){return false;}
+        catch(java.io.IOException|RuntimeException failure){if(!checkUid)android.util.Log.w("EdgeRecents","Freezer command error: "+failure.getClass().getSimpleName());return false;}
         finally{if(p!=null)p.destroyForcibly();}
     }
     private static boolean stillDue(Context c,long token,int delay){
