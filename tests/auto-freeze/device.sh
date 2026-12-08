@@ -14,7 +14,7 @@ xy(){
 import re,sys,xml.etree.ElementTree as ET
 for n in ET.parse(sys.stdin).iter("node"):
     txt=n.get("text","")
-    if txt==sys.argv[1] or txt.startswith(sys.argv[1]+"\n"):
+    if txt.casefold()==sys.argv[1].casefold() or txt.casefold().startswith(sys.argv[1].casefold()+"\n"):
         x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
         if r>x and b>y:
             print((x+r)//2,(y+b)//2)
