@@ -1,0 +1,3 @@
+- Auto Freeze now has independent Charging, Apps with notifications, and Apps on foreground exceptions.
+- The notification option checks active notifications once at freeze time using existing root access, with no listener, notification text capture, or polling. Foreground protection uses Android Usage Access. Auto Freeze skips the run if enabled exception data cannot be verified.
+- Charging and foreground remain on by default; notification exceptions are opt-in.
