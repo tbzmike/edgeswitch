@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.51
+# EdgeSwitch 0.1.52
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.52
+
+- Recents holds up to 20 entries. With authorized root, it shows a green dot and a unique running-app count for user-opened recent apps with a live Android activity, including those kept in memory after minimizing. A killed app or a service-only background wake has no dot.
+- Running checks refresh only while Recents is visible, and run once when needed for the Auto Freeze foreground exception. With that exception on, live apps in Recents stay enabled. No new background monitor.
+- A cached task may not be actively using the CPU. Exact task visibility depends on the Android build.
 
 ## New in 0.1.51
 

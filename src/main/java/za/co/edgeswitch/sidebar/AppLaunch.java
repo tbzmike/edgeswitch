@@ -9,6 +9,8 @@ import android.content.pm.PackageManager;
 
 final class AppLaunch {
     static final String ROOT_OPT_IN = "root_app_enable";
+    static final int RECENT_LIMIT=20;
+    private static final String RECENT_TARGET="recent_target:";
     static final int MATCH_INACTIVE = PackageManager.MATCH_DISABLED_COMPONENTS
             | PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
     private AppLaunch() {}
@@ -50,17 +52,46 @@ final class AppLaunch {
         remember(context,component.flattenToString());
     }
 
-    static synchronized void remember(Context context,String key) {
+    static void remember(Context context,String key) { remember(context,key,null); }
+
+    static synchronized void remember(Context context,String key,String target) {
         if (AppOrder.isContact(key) && !ContactSearch.allowed(context)) return;
-        android.content.SharedPreferences p = Ui.prefs(context);
-        p.edit().putString("recent",AppOrder.encode(AppOrder.remember(
-                AppOrder.decode(p.getString("recent","")),key,16))).apply();
+        android.content.SharedPreferences p=Ui.prefs(context);
+        java.util.List<String> old=AppOrder.decode(p.getString("recent",""));
+        java.util.List<String> next=AppOrder.remember(old,key,RECENT_LIMIT);
+        android.content.SharedPreferences.Editor editor=p.edit().putString("recent",AppOrder.encode(next));
+        for(String removed:old)if(!next.contains(removed))editor.remove(RECENT_TARGET+removed);
+        if(target!=null&&target.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*"))
+            editor.putString(RECENT_TARGET+key,target);
+        editor.apply();
+    }
+
+    static String recentTarget(android.content.SharedPreferences prefs,String key) {
+        String remembered=prefs.getString(RECENT_TARGET+key,null);
+        if(remembered!=null)return remembered;
+        ComponentName component=ComponentName.unflattenFromString(key);
+        return component==null?null:component.getPackageName();
+    }
+
+    static java.util.Set<String> recentPackages(Context context) {
+        android.content.SharedPreferences prefs=Ui.prefs(context);
+        java.util.Set<String> result=new java.util.HashSet<>();
+        for(String key:AppOrder.decode(prefs.getString("recent",""))){
+            if(AppOrder.isContact(key)&&!ContactSearch.allowed(context))continue;
+            String target=recentTarget(prefs,key);
+            if(target!=null)result.add(target);
+        }
+        return result;
     }
 
     static synchronized void forgetContactHistory(Context context) {
         android.content.SharedPreferences prefs=Ui.prefs(context);
         String old=prefs.getString("recent","");
         String sanitized=AppOrder.encode(AppOrder.withoutContactActions(AppOrder.decode(old)));
-        if(!old.equals(sanitized)) prefs.edit().putString("recent",sanitized).apply();
+        if(!old.equals(sanitized)){
+            android.content.SharedPreferences.Editor edit=prefs.edit().putString("recent",sanitized);
+            for(String key:AppOrder.decode(old))if(AppOrder.isContact(key))edit.remove(RECENT_TARGET+key);
+            edit.apply();
+        }
     }
 }

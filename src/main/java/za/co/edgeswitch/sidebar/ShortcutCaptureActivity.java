@@ -252,7 +252,7 @@ public final class ShortcutCaptureActivity extends Activity {
                 startActivity(EnableActivity.forShortcut(this,item.key,FloatActivity.NORMAL));
                 return;
             }
-            if(a.open(this)) {AppLaunch.remember(this,a.key);return;}
+            if(a.open(this)) {AppLaunch.remember(this,a.key,a.packageName);return;}
         }catch(RuntimeException ignored){}
         if(repairTarget()==null) startActivity(repairIntent(this,item.key));
         else {

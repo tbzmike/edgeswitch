@@ -178,7 +178,7 @@ public final class EnableActivity extends Activity {
                         finish();
                         return true;
                     }
-                    AppLaunch.remember(this,shortcut.key);
+                    AppLaunch.remember(this,shortcut.key,shortcut.packageName);
                 } else {
                     Intent handoff=FloatActivity.actionIntent(this,shortcut,null,shortcut.key,mode);
                     if(handoff==null||!FloatActivity.supported(this)) {

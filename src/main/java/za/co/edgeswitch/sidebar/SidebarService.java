@@ -97,7 +97,13 @@ public final class SidebarService extends Service {
     private int menuGeneration;
     private Future<?> menuLoad;
     private boolean menuLaunching;
+    private java.util.Map<String,Integer> recentTasks=java.util.Collections.emptyMap();
+    private Future<?> recentTaskWork;
+    private int recentTaskEpoch;
+    private boolean watchingRecentTasks,recentSnapshotKnown;
+    private final Runnable recentTaskRefresh=this::refreshRecentTasks;
     private final Map<String,SearchAction> publisherRecents=new java.util.LinkedHashMap<>();
+    private TextView recentSummary;
     private TextView empty, allTab, recentTab, pinnedTab, disabledTab, settingsTab;
     private List<Entry> catalog;
     private int selected, generation;
@@ -699,6 +705,10 @@ public final class SidebarService extends Service {
         pairsTab = tab(tabs,"Pairs",6);
         frame.tabs=tabs;
         Ui.place(windowContext,frame,tabs,7);
+        recentSummary=Ui.label(windowContext,"",13,colors.sub);
+        recentSummary.setPadding(dp(10),dp(5),dp(10),dp(6));
+        recentSummary.setVisibility(View.GONE);
+        Ui.place(windowContext,frame,recentSummary,0);
         empty = Ui.label(windowContext,"Loading apps…",14,colors.sub);
         empty.setPadding(dp(8),dp(14),dp(8),dp(8));
         Ui.place(windowContext,frame,empty,0);
@@ -1090,10 +1100,67 @@ public final class SidebarService extends Service {
         return apps;
     }
 
+    private boolean recentTaskListVisible(){
+        return panel!=null&&list!=null&&list.getVisibility()==View.VISIBLE
+                &&selected==1&&searchKey.isEmpty()&&!inSplitPicker()&&filesPanel==null&&!hasViewer()
+                &&ManualData.interactive(this);
+    }
+    private void updateRecentSummary(){
+        if(recentSummary==null)return;
+        boolean show=recentTaskListVisible();
+        recentSummary.setVisibility(show?View.VISIBLE:View.GONE);
+        if(!show)return;
+        if(!RecentTaskSnapshot.allowed(this)){
+            recentSummary.setText("Running count needs root access");
+        }else if(!recentSnapshotKnown){
+            recentSummary.setText(watchingRecentTasks?"Checking running apps…":"Running count unavailable");
+        }else if(list.getAdapter() instanceof Rows){
+            int count=((Rows)list.getAdapter()).runningCount();
+            recentSummary.setText(count==1?"1 app running":count+" apps running");
+        }
+    }
+    private void syncRecentTasks(){
+        if(!recentTaskListVisible()||!RecentTaskSnapshot.allowed(this)){stopRecentTasks();updateRecentSummary();return;}
+        if(!watchingRecentTasks){watchingRecentTasks=true;main.post(recentTaskRefresh);}
+        updateRecentSummary();
+    }
+    private void refreshRecentTasks(){
+        if(!recentTaskListVisible()||!RecentTaskSnapshot.allowed(this)){stopRecentTasks();return;}
+        final int epoch=recentTaskEpoch;
+        recentTaskWork=foregroundWorker().submit(()->{
+            java.util.Map<String,Integer> observed=RecentTaskSnapshot.read();
+            main.post(()->{
+                if(epoch!=recentTaskEpoch)return;
+                recentTaskWork=null;
+                if(!recentTaskListVisible()){stopRecentTasks();return;}
+                recentSnapshotKnown=observed!=null;
+                java.util.Map<String,Integer> confirmed=observed==null?java.util.Collections.emptyMap():observed;
+                if(!recentTasks.equals(confirmed)){
+                    recentTasks=confirmed;
+                    if(list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).notifyDataSetChanged();
+                }
+                // Do not repeatedly ask root if permission was denied or the ROM exposes no snapshot.
+                if(observed!=null)main.postDelayed(recentTaskRefresh,3500);
+                else watchingRecentTasks=false;
+                updateRecentSummary();
+            });
+        });
+    }
+    private void stopRecentTasks(){
+        if(recentSummary!=null)recentSummary.setVisibility(View.GONE);
+        recentSnapshotKnown=false;
+        if(!watchingRecentTasks&&recentTaskWork==null&&recentTasks.isEmpty())return;
+        watchingRecentTasks=false;
+        ++recentTaskEpoch;
+        main.removeCallbacks(recentTaskRefresh);
+        if(recentTaskWork!=null){recentTaskWork.cancel(true);recentTaskWork=null;}
+        recentTasks=java.util.Collections.emptyMap();
+    }
+
     private void renderList() {
         if (panel == null) return;
         panel.pinUndo.setAvailable(!inSplitPicker()&&filesPanel==null&&!hasViewer());
-        if (inSplitPicker()) { renderSplit(); return; }
+        if (inSplitPicker()) { stopRecentTasks();renderSplit(); return; }
         TextView[] tabs = {pinnedTab,recentTab,allTab,disabledTab,settingsTab,filesTab,pairsTab};
         for (int i = 0; i < tabs.length; i++) {
             boolean active = filesPanel!=null ? i==5 : searchKey.isEmpty() && i == selected;
@@ -1107,7 +1174,7 @@ public final class SidebarService extends Service {
                     active ? colors.onAccent : colors.text);
             tab.setPadding(dp(12),dp(5),dp(12),dp(5));
         }
-        if(filesPanel!=null||hasViewer())return;
+        if(filesPanel!=null||hasViewer()){stopRecentTasks();return;}
         List<String> pins = AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible = new ArrayList<>();
         if (catalog != null || (!searchKey.isEmpty()&&!contactMatches.isEmpty())) {
@@ -1144,6 +1211,7 @@ public final class SidebarService extends Service {
                     Entry app = byKey.get(key);
                     if(selected==1 && publisherRecents.containsKey(key)) app=new Entry(publisherRecents.get(key));
                     if (app != null) visible.add(app);
+                    if(selected==1&&visible.size()>=AppLaunch.RECENT_LIMIT)break;
                 }
             }
         }
@@ -1151,6 +1219,7 @@ public final class SidebarService extends Service {
         empty.setText(catalog==null ? (query!=null?"Loading apps…":"Tap Refresh to load data.") : !searchKey.isEmpty() ? "No matches. Tap Refresh if data has changed." : selected == 0 ? "Open All apps and hold an app to pin it."
                 : selected == 1 ? "Apps, settings, shortcuts and contacts you open here appear in Recent." : selected == 3 ? "No disabled apps with a launcher screen." : selected == 4 ? "No supported Android Settings shortcuts found." : "No launchable apps found.");
         list.setAdapter(new Rows(visible,pins));
+        syncRecentTasks();
     }
 
     private void dismissItemMenu(){
@@ -1356,8 +1425,8 @@ public final class SidebarService extends Service {
                 SearchAction action=SearchAction.hosted(key,label,appLabel,pkg,id,android.os.Process.myUserHandle());
                 SavedShortcuts.remember(this,java.util.Collections.singletonMap(key,action));
                 publisherRecents.put(key,action);
-                if(publisherRecents.size()>16) publisherRecents.remove(publisherRecents.keySet().iterator().next());
-                AppLaunch.remember(this,key);
+                if(publisherRecents.size()>AppLaunch.RECENT_LIMIT) publisherRecents.remove(publisherRecents.keySet().iterator().next());
+                AppLaunch.remember(this,key,pkg);
                 if(sameMenu) closePanel();
             } else if(sameMenu) {
                 menuLaunching=false;
@@ -1723,7 +1792,7 @@ public final class SidebarService extends Service {
                     else renderList();
                     return;
                 }
-                AppLaunch.remember(this,app.key);
+                AppLaunch.remember(this,app.key,app.action.packageName);
                 closePanel();
                 return;
             }
@@ -1738,8 +1807,9 @@ public final class SidebarService extends Service {
                     startActionWindow(app,shortcut,mode);
                     return;
                 }
+                ComponentName destination=shortcut.resolveActivity(getPackageManager());
                 startActivity(shortcut);
-                AppLaunch.remember(this,app.key);
+                AppLaunch.remember(this,app.key,destination==null?null:destination.getPackageName());
                 closePanel();
                 return;
             }
@@ -1965,6 +2035,7 @@ public final class SidebarService extends Service {
     }
 
     private void closePanelWithoutStopping() {
+        stopRecentTasks();
         cancelEnableRule();
         if (homeRegistered) {
             unregisterReceiver(homeReceiver);
@@ -1985,6 +2056,7 @@ public final class SidebarService extends Service {
         detach(old);
         if (list != null) list.setAdapter(null);
         list = null;
+        recentSummary=null;
         search = null;
         searchKey = "";
         itemMenu = null;
@@ -2590,6 +2662,23 @@ public final class SidebarService extends Service {
         Rows(List<Entry> e,List<String> p) { this(e,p,false); }
         Rows(List<Entry> e,List<String> p,boolean split) { entries=e; pins=p; pickingSplit=split; }
         void updatePins(List<String> p) { pins=p; notifyDataSetChanged(); }
+        int runningCount(){
+            java.util.Set<String> targets=new java.util.HashSet<>();
+            for(Entry entry:entries){
+                String target=AppLaunch.recentTarget(prefs,entry.key);
+                if(target!=null&&recentTasks.containsKey(target))targets.add(target);
+            }
+            return targets.size();
+        }
+        int runningAt(int index){
+            if(pickingSplit||selected!=1||!searchKey.isEmpty())return RecentTaskState.NOT_RUNNING;
+            String target=AppLaunch.recentTarget(prefs,entries.get(index).key);
+            if(target==null||!recentTasks.containsKey(target))return RecentTaskState.NOT_RUNNING;
+            for(int i=0;i<index;i++){
+                if(target.equals(AppLaunch.recentTarget(prefs,entries.get(i).key)))return RecentTaskState.NOT_RUNNING;
+            }
+            return recentTasks.get(target);
+        }
         @Override public int getCount() { return entries.size(); }
         @Override public Entry getItem(int index) { return entries.get(index); }
         @Override public long getItemId(int index) { return index; }
@@ -2600,6 +2689,10 @@ public final class SidebarService extends Service {
             String kind = e.action!=null ? e.action.detail+(e.disabled?" · App frozen":"") : e.disabled ? "Disabled app" : e.page != null
                     ? SystemPages.detail(e.page) : e.infoPackage != null ? "Android Settings" : "";
             if(kind==null)kind="Android Settings";
+            int live=runningAt(index);
+            String runningText=live==RecentTaskState.FOREGROUND?"In foreground":live==RecentTaskState.IN_MEMORY?"Running in background":"";
+            row.running.setVisibility(runningText.isEmpty()?View.GONE:View.VISIBLE);
+            if(!runningText.isEmpty())kind=runningText;
             if(pickingSplit && inSplitPicker()) {
                 String blocked=splitBlock(e);
                 if(blocked!=null) kind=blocked;
@@ -2650,7 +2743,7 @@ public final class SidebarService extends Service {
         }
     }
     private final class Row extends LinearLayout {
-        final TextView label,detail,mark,tagButton;
+        final TextView label,detail,mark,tagButton,running;
         final ImageView icon;
         Row() {
             super(windowContext);
@@ -2671,6 +2764,10 @@ public final class SidebarService extends Service {
             detail = Ui.label(windowContext,"",12,colors.sub);
             copy.addView(detail);
             addView(copy,text);
+            running=Ui.label(windowContext,"●",16,Ui.dark(windowContext)?0xff55ef91:0xff138341);
+            running.setGravity(Gravity.CENTER);
+            running.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(running,new LayoutParams(dp(24),ViewGroup.LayoutParams.WRAP_CONTENT));
             mark = Ui.label(windowContext,"",11,colors.accent);
             addView(mark,new LayoutParams(dp(14),ViewGroup.LayoutParams.WRAP_CONTENT));
             tagButton=Ui.action(windowContext,"Tags",false,colors);

@@ -155,7 +155,7 @@ public final class FloatActivity extends Activity {
                 status=FreeformOverlayService.openManagedAction(app,request.pkg,request.mode==MINIATURE,()->{
                     FutureTask<Boolean> open=new FutureTask<>(()->{
                         if(isFinishing()||isDestroyed()||!request.launch(this))return false;
-                        AppLaunch.remember(app,request.key);
+                        AppLaunch.remember(app,request.key,request.pkg);
                         return true;
                     });
                     runOnUiThread(open);

@@ -17,6 +17,8 @@ compile "$src"/{FreezerViewPolicy,PanelTones}.java tests/auto-freeze/ViewPolicyT
 java -cp "$out" za.co.edgeswitch.sidebar.ViewPolicyTest
 compile "$src/FreezeNotificationKeys.java" tests/auto-freeze/NotificationKeysTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.NotificationKeysTest
+compile "$src/RecentTaskState.java" tests/RecentTaskStateTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.RecentTaskStateTest
 compile "$src"/{RemovalUndo,AppOrder,EnableCommand,SearchRank,SettingsSearch,ExpressiveMotion,HandlePosition,SearchSubmit,ContactSearchPolicy,TagRules,SidebarImePolicy,ReleasePolicy,SidebarGeometry}.java tests/{RemovalUndoTest,AppOrderTest,EnableCommandTest,SearchRankTest,SettingsSearchTest,ExpressiveMotionTest,HandlePositionTest,SearchSubmitTest,ExtendedSearchTest,SidebarImeTest,ReleasePolicyTest}.java tests/landscape/SidebarGeometryTest.java
 for t in RemovalUndo AppOrder EnableCommand SearchRank SettingsSearch ExpressiveMotion HandlePosition SearchSubmit ExtendedSearch SidebarIme ReleasePolicy SidebarGeometry; do java -cp "$out" "za.co.edgeswitch.sidebar.${t}Test"; done
 compile $(find tests/router-host -name '*.java') "$src/SearchRank.java" "$src/SettingsSearch.java" "$src/SystemPages.java" tests/SettingsResolverTest.java tests/CatalogActions.java

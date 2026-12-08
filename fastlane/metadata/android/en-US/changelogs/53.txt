@@ -1,0 +1,1 @@
+Keep 20 Recents and show a green dot plus unique app count for live user-opened tasks. Live recents are kept by the Auto Freeze foreground exception. Requires root for live status.

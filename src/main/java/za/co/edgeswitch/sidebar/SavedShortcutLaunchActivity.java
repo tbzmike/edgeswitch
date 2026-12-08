@@ -30,7 +30,7 @@ public final class SavedShortcutLaunchActivity extends Activity {
             if(SearchAction.frozen(this,shortcut.packageName)) {
                 startActivity(EnableActivity.forShortcut(this,key,FloatActivity.NORMAL));
             } else if(shortcut.open(this)) {
-                AppLaunch.remember(this,key);
+                AppLaunch.remember(this,key,shortcut.packageName);
             } else {
                 startActivity(ShortcutCaptureActivity.repairIntent(this,key));
             }
