@@ -1,4 +1,4 @@
-name: Publish signed EdgeSwitch 0.1.57
+name: Publish the verified EdgeSwitch 0.1.57 APK
 on:
   push:
     branches: [release/publish-0.1.57]
@@ -11,13 +11,19 @@ jobs:
   publish:
     if: github.repository == 'tbzmike/edgeswitch'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     env:
       SOURCE: 82e769be57a8177ec7d471ebe6681767567247a0
+      APK_SHA256: d72541303bf794c39e7f574778ec7fafc6605ca4fafc76f34d3c2ae73daa7a83
     steps:
       - uses: actions/checkout@v4
         with:
+          path: signed-payload
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
           ref: ${{ env.SOURCE }}
+          path: app
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -27,43 +33,30 @@ jobs:
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - name: Build, sign and verify the release
-        env:
-          RELEASE_KEY_B64: ${{ secrets.EDGESWITCH_KEYSTORE_BASE64 }}
-          RELEASE_PASSWORD: ${{ secrets.EDGESWITCH_KEYSTORE_PASSWORD }}
-          SIGNING_ALIAS: ${{ vars.EDGESWITCH_KEY_ALIAS || 'edgeswitch' }}
+      - name: Verify the locally signed APK and archive exact source
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SOURCE"
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
-          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
-          : "${RELEASE_KEY_B64:?Missing normal EdgeSwitch release key}"
-          : "${RELEASE_PASSWORD:?Missing EdgeSwitch signing password}"
-          umask 077
-          keydir=$(mktemp -d)
-          trap 'rm -rf "$keydir"' EXIT
-          printf '%s' "$RELEASE_KEY_B64" | base64 -d > "$keydir/release.keystore"
-          printf '%s\n' "$RELEASE_PASSWORD" > "$keydir/password"
-          SIGNING_KEYSTORE="$keydir/release.keystore" SIGNING_PASSWORD_FILE="$keydir/password" bash build.sh
-          apk=build/EdgeSwitch-0.1.57.apk
-          "$BUILD_TOOLS/apksigner" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 6a3370403e0aae5912726609274da87c6d92150dd373e9d8ee6a2f7a2d7e6ae4'
-          badging=$("$BUILD_TOOLS/aapt" dump badging "$apk")
+          sdkmanager 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir dist
+          apk=dist/EdgeSwitch-0.1.57.apk
+          cat signed-payload/release-apk/apk-* > "$apk"
+          printf '%s  %s\n' "$APK_SHA256" "$apk" | sha256sum -c
+          "$tools/apksigner" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 6a3370403e0aae5912726609274da87c6d92150dd373e9d8ee6a2f7a2d7e6ae4'
+          badging=$("$tools/aapt" dump badging "$apk")
           grep -F "package: name='za.co.edgeswitch.sidebar' versionCode='58' versionName='0.1.57'" <<<"$badging"
-          mkdir -p dist
-          cp "$apk" dist/
-          git archive --format=zip --prefix=EdgeSwitch-0.1.57/ --output=dist/EdgeSwitch-0.1.57-source.zip "$SOURCE"
+          git -C app archive --format=zip --prefix=EdgeSwitch-0.1.57/ "$SOURCE" > dist/EdgeSwitch-0.1.57-source.zip
           (cd dist; sha256sum EdgeSwitch-0.1.57.apk EdgeSwitch-0.1.57-source.zip > SHA256SUMS.txt)
-      - name: Publish and verify the updater release
+      - name: Publish stable release and verify the updater
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$(gh api repos/tbzmike/edgeswitch/branches/main --jq .commit.sha)" = "$SOURCE"
-          test "$(gh api repos/tbzmike/edgeswitch/releases/latest --jq .tag_name)" = 'v0.1.56'
+          test "$(gh api repos/tbzmike/edgeswitch/releases/latest --jq .tag_name)" = v0.1.56
           gh release create v0.1.57 dist/EdgeSwitch-0.1.57.apk dist/EdgeSwitch-0.1.57-source.zip dist/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$SOURCE" --latest --title 'EdgeSwitch 0.1.57' \
-            --notes-file fastlane/metadata/android/en-US/changelogs/58.txt
-          test "$(gh api repos/tbzmike/edgeswitch/releases/latest --jq .tag_name)" = 'v0.1.57'
+            --notes-file app/fastlane/metadata/android/en-US/changelogs/58.txt
+          test "$(gh api repos/tbzmike/edgeswitch/releases/latest --jq .tag_name)" = v0.1.57
