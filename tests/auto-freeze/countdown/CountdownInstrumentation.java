@@ -36,7 +36,8 @@ public final class CountdownInstrumentation extends Instrumentation {
             shell("input keyevent KEYCODE_SLEEP");
             waitFor("first screen off armed",()->!ManualData.interactive(app)&&start.get()>=beforeFirst);
             long first=start.get();
-            shell("input keyevent KEYCODE_WAKEUP");
+            wake(app);
+            require(ManualData.interactive(app),"Wake input did not make the device interactive: "+power());
             waitFor("screen on canceled",()->ManualData.interactive(app)&&start.get()==-1);
             SystemClock.sleep(2200);
             require(start.get()==-1,"Countdown continued while screen was on");
@@ -47,7 +48,8 @@ public final class CountdownInstrumentation extends Instrumentation {
             require(second>first,"Original off-time was reused");
             require(!AutoFreezePolicy.due(1,second,second+59999,false)
                 &&AutoFreezePolicy.due(1,second,second+60000,false),"Second countdown must use the full delay");
-            shell("input keyevent KEYCODE_WAKEUP");
+            wake(app);
+            require(ManualData.interactive(app),"Second wake input did not make the device interactive: "+power());
             waitFor("second wake canceled",()->ManualData.interactive(app)&&start.get()==-1);
             result.putString("stream","\nPASS: real screen off arms; wake cancels; next screen off restarts the entire delay.\n");
             finish(Activity.RESULT_OK,result);
@@ -59,14 +61,29 @@ public final class CountdownInstrumentation extends Instrumentation {
             app.stopService(new Intent(app,SidebarService.class));
         }
     }
-    private void shell(String cmd)throws Exception {
+    private void wake(Context app)throws Exception {
+        // isInteractive becomes false before the display finishes turning off.
+        SystemClock.sleep(1600);
+        shell("input keyevent KEYCODE_WAKEUP");
+        SystemClock.sleep(1500);
+        if(!ManualData.interactive(app))shell("input keyevent KEYCODE_POWER");
+        long end=SystemClock.elapsedRealtime()+6000;
+        while(!ManualData.interactive(app)&&SystemClock.elapsedRealtime()<end)SystemClock.sleep(150);
+        shell("wm dismiss-keyguard");
+    }
+    private String power()throws Exception{
+        return shell("dumpsys power | grep -E 'mWakefulness|Display Power'");
+    }
+    private String shell(String cmd)throws Exception {
         try(ParcelFileDescriptor.AutoCloseInputStream in=new ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(cmd))){
-            byte[] b=new byte[1024];while(in.read(b)!=-1){}
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+            byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1)out.write(b,0,n);
+            return out.toString("UTF-8");
         }
     }
     private static void require(boolean ok,String reason){if(!ok)throw new AssertionError(reason);}
     private static void waitFor(String description,BooleanSupplier condition){
-        long end=SystemClock.elapsedRealtime()+7000;
+        long end=SystemClock.elapsedRealtime()+12000;
         do{if(condition.getAsBoolean())return;SystemClock.sleep(150);}while(SystemClock.elapsedRealtime()<end);
         throw new AssertionError(description);
     }
