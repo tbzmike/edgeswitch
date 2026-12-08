@@ -97,15 +97,18 @@ public final class ShareWithActivity extends Activity {
         Ui.place(this,screen,remember,6);
         TextView status=Ui.label(this,"",14,palette.sub);
         Ui.place(this,screen,status,0);
+        label("Hold an app for details and optional store lookup.",13,palette.sub,screen);
+        if(options.stream().anyMatch(choice->choice.match<2))
+            button(showBroad?"Hide unverified matches":"Show unverified matches",
+                    ()->{showBroad=!showBroad;render();},screen);
         rows=new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         screen.addView(rows);
-        label("Hold an app for details and optional store lookup.",13,palette.sub,screen);
         ArrayList<ShareRouting.Choice> sorted=new ArrayList<>(options);
         if(preferred!=null){sorted.remove(preferred);sorted.add(0,preferred);}
-        int shown=0,broad=0;
+        int shown=0;
         for(ShareRouting.Choice choice:sorted){
-            if(choice.match<2){broad++;if(!showBroad)continue;}
+            if(choice.match<2&&!showBroad)continue;
             shown++;
             String support=PickerMatch.explanation(true,payload.type,payload.isLink(),choice.match);
             View row=PickerViews.appRow(this,palette,choice.component,choice.label,support,choice.disabled,
@@ -113,7 +116,6 @@ public final class ShareWithActivity extends Activity {
             Ui.place(this,rows,row,6);
         }
         if(shown==0)label("No installed app specifically declares support for this share.",15,palette.sub,rows);
-        if(broad>0)button(showBroad?"Hide unverified matches":"Show unverified matches",()->{showBroad=!showBroad;render();},screen);
         button("Cancel",this::finish,screen);
     }
 

@@ -106,9 +106,12 @@ public final class OpenWithActivity extends Activity {
         TextView error=Ui.label(this,"",14,palette.sub);
         Ui.place(this,rows,error,0);
         label("Hold an app for details and optional store lookup.",13,palette.sub);
-        int shown=0,broad=0;
+        if(choices.stream().anyMatch(choice->choice.match<2))
+            action(showBroad?"Hide unverified matches":"Show unverified matches",
+                    ()->{showBroad=!showBroad;showChoices(file,choices);});
+        int shown=0;
         for(FilesOpener.Choice choice:choices){
-            if(choice.match<2){broad++;if(!showBroad)continue;}
+            if(choice.match<2&&!showBroad)continue;
             shown++;
             Ui.place(this,rows,PickerViews.appRow(this,palette,choice.component,choice.label,
                     choice.explanation(),choice.disabled,()->{
@@ -117,7 +120,6 @@ public final class OpenWithActivity extends Activity {
                     }),8);
         }
         if(shown==0)label("No installed app specifically declares support for this file.",15,palette.sub);
-        if(broad>0)action(showBroad?"Hide unverified matches":"Show unverified matches",()->{showBroad=!showBroad;showChoices(file,choices);});
         action("Cancel",this::finish);
     }
 

@@ -102,9 +102,18 @@ waitxy 'Fixture Video Receiver' >/dev/null
 if xy 'Fixture Text Reader' || xy 'Fixture Broad Receiver'; then
     echo 'Wrong format or unverified receiver shown as compatible' >&2; exit 1
 fi
+tap 'Full screen'
 tap 'Show unverified matches'
-waitxy 'Fixture Broad Receiver' >/dev/null
-waitxy 'Broad match only' >/dev/null
+found=false
+for _ in {1..5}; do
+    if xy 'Fixture Broad Receiver' >/dev/null && xy 'Broad match only' >/dev/null; then found=true;break;fi
+    a shell input swipe 525 1370 525 620 380
+done
+[[ $found == true ]]
+for _ in {1..5}; do
+    if xy 'Hide unverified matches' >/dev/null; then break;fi
+    a shell input swipe 525 640 525 1430 380
+done
 tap 'Hide unverified matches'
 tap 'Fixture Video Receiver'
 received 1 'Synthetic video routing marker.'
