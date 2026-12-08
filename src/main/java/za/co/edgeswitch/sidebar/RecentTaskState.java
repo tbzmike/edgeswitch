@@ -10,7 +10,7 @@ final class RecentTaskState {
     static final int FOREGROUND=2, IN_MEMORY=1, NOT_RUNNING=0;
     private static final Pattern RECORD=Pattern.compile("packageName=([A-Za-z0-9_.]+) processName=.*");
     private static final Pattern USER=Pattern.compile("launchedFromUid=.* userId=(\\d+)");
-    private static final Pattern PROCESS=Pattern.compile("app=(?:ProcessRecord|WindowProcessController)\\{[^}]*? [1-9][0-9]*:[^}]+}.*");
+    private static final Pattern PROCESS=Pattern.compile("app=(?:ProcessRecord|WindowProcessController)\\x7B[^\\x7D]*? [1-9][0-9]*:[^\\x7D]+\\x7D.*");
     static Map<String,Integer> parse(Reader input,int user)throws IOException {
         BufferedReader lines=new BufferedReader(input);
         Map<String,Integer> states=new HashMap<>();

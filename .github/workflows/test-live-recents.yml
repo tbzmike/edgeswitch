@@ -1,7 +1,7 @@
 name: EdgeSwitch live Recents candidate
 on:
   push:
-    branches: [stage/live-recents-052, stage/live-recents-toggle-053, stage/live-recents-root-054, stage/shizuku-first-055, stage/shizuku-features-055, stage/shizuku-diag-055, stage/shizuku-compare-055]
+    branches: [stage/live-recents-052, stage/live-recents-toggle-053, stage/live-recents-root-054, stage/shizuku-first-055, stage/shizuku-features-055, stage/shizuku-diag-055, stage/shizuku-android-regex-055]
 permissions:
   contents: read
 jobs:

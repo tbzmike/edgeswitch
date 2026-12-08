@@ -72,6 +72,7 @@ final class RecentTaskSnapshot {
         }catch(InterruptedException canceled){Thread.currentThread().interrupt();return null;}
         catch(ExecutionException unavailable){
             Throwable reason=unavailable.getCause();
+            if(reason instanceof ExceptionInInitializerError&&reason.getCause()!=null)reason=reason.getCause();
             android.util.Log.w("EdgeRecents", "Snapshot rejected: "+(reason instanceof java.io.IOException
                     ?reason.getMessage():reason==null?"unknown":reason.getClass().getSimpleName()));
             return null;

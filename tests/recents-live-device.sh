@@ -32,6 +32,10 @@ sleep 1
 snapshot killed 0
 adb shell am start-foreground-service -n "$package/.FixtureBackgroundService"
 sleep 1
+for _ in {1..12}; do
+  adb shell pidof "$package" && break
+  sleep 1
+done
 adb shell pidof "$package"
 snapshot service-only 0
 echo 'PASS: real Android 16 user activity remains marked after Home; killing it drops the mark, and a service-only wake does not restore it.'
