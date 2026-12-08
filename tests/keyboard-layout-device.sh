@@ -60,8 +60,27 @@ above() {
   local item=$1; local left top right bottom il it ir ib
   read -r left top right bottom <<<"$(frame "$item")"
   read -r il it ir ib <<<"$(frame InputMethod)"
-  echo "$item: $left $top $right $bottom; keyboard: $il $it $ir $ib"
-  [[ $bottom -le $it && $bottom -gt $top && $ib -gt $it ]]
+  for _ in {1..10}; do
+    if [[ $bottom -le $it && $bottom -gt $top && $ib -gt $it ]]; then
+      echo "$item: $left $top $right $bottom; keyboard: $il $it $ir $ib"
+      return 0
+    fi
+    sleep .4; windows
+    read -r left top right bottom <<<"$(frame "$item")"
+    read -r il it ir ib <<<"$(frame InputMethod)"
+  done
+  echo "$item overlaps keyboard: $left $top $right $bottom; keyboard: $il $it $ir $ib" >&2
+  return 1
+}
+restored() {
+  local target=$1 expected=$2
+  for _ in {1..10}; do
+    windows
+    [[ $(frame "$target") != "$expected" ]] || return 0
+    sleep .4
+  done
+  echo "$target did not return to $expected" >&2
+  return 1
 }
 tap 'Start sidebar'
 sleep 1; windows
@@ -78,17 +97,20 @@ tap 'Window keyboard test'
 ime true; windows
 above 'EdgeSwitch handle'
 a shell input keyevent KEYCODE_BACK
-ime false; windows
-[[ $(frame 'EdgeSwitch handle') = "$low" ]]
+ime false
+restored 'EdgeSwitch handle' "$low"
 a shell input tap "$(((l+r)/2))" "$(((t+b)/2))"
+sleep 1; windows
+original_panel=$(frame 'EdgeSwitch panel')
 tap 'Show keyboard'
 ime true; windows
 above 'EdgeSwitch handle'
 above 'EdgeSwitch panel'
 a shell input text 'keyboard'
 tap 'Hide keyboard'
-ime false; windows
-[[ $(frame 'EdgeSwitch handle') = "$low" ]]
+ime false
+restored 'EdgeSwitch handle' "$low"
+restored 'EdgeSwitch panel' "$original_panel"
 echo 'PASS: external IME, sidebar IME, typing, visible footer and handle-restoration.'
 a shell input keyevent KEYCODE_HOME
 a shell cmd window user-rotation lock 1
