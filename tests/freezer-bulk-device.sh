@@ -83,8 +83,8 @@ no_review() {
 }
 credential() {
   for _ in {1..14}; do
-    adb shell dumpsys window windows > diagnostics/freezer-auth.txt
-    if grep -Ei 'mCurrentFocus.*(ConfirmLock|Biometric)' diagnostics/freezer-auth.txt >/dev/null; then
+    adb shell dumpsys activity activities > diagnostics/freezer-auth.txt
+    if grep -Ei '(topResumedActivity|mCurrentFocus).*(ConfirmDeviceCredential|ConfirmLock|Biometric)' diagnostics/freezer-auth.txt >/dev/null; then
       no_review; return
     fi
     sleep .35
