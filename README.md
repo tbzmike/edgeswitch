@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.47
+# EdgeSwitch 0.1.48
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.48
+
+- Tapping a Freezer checkbox changes only that app. Drag-select starts after an intentional vertical move, so normal finger movement during a tap no longer starts a batch. Taps and batch changes give system haptic feedback when enabled.
+
+- In the Freezer, **Bulk actions** lets you freeze or unfreeze all checked apps in one run. Untick individual apps in the confirmation list to skip them without changing their Auto Freeze selection.
 
 ## New in 0.1.47
 - The Freezer has searchable **User apps** and **System apps** tabs with names, icons, package IDs, selection checkboxes and frozen-state filters. Long-press for Run, Freeze/Defrost, list controls, App info, supported launcher shortcuts and Android’s uninstall confirmation. Protected system packages are visible but cannot be frozen. Home shortcuts are limited to actions an app exposes and launchers that accept pinning. The full installed package list stays on-device.

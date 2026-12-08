@@ -1,7 +1,7 @@
 name: EdgeSwitch Auto Freeze candidate
 on:
   push:
-    branches: [stage/auto-freeze-047]
+    branches: [stage/auto-freeze-047, stage/freezer-taps-048]
 permissions:
   contents: read
 jobs:

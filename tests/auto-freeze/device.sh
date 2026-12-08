@@ -83,12 +83,38 @@ checked(){
     dump | python3 -c '
 import sys,xml.etree.ElementTree as ET
 state={n.get("content-desc"):n.get("checked") for n in ET.parse(sys.stdin).iter("node")}
-assert state.get("Auto Freeze Edge Test App")==sys.argv[1] and state.get("Auto Freeze Edge Test Companion")==sys.argv[1], state
-' "$1"
+assert state.get("Auto Freeze Edge Test App")==sys.argv[1] and state.get("Auto Freeze Edge Test Companion")==sys.argv[2], state
+' "$1" "${2:-$1}"
 }
 checked false
 a shell input swipe $coords_a $coords_b 650
 checked true
+tap 'Auto Freeze Edge Test App'
+checked false true
+tap 'Auto Freeze Edge Test App'
+checked true true
+read -r bx by <<< "$coords_b"
+a shell input swipe "$bx" "$by" "$((bx+3))" "$((by+5))" 100
+checked true false
+tap 'Auto Freeze Edge Test Companion'
+checked true true
+echo 'PASS: individual checks and small tap movement do not select neighboring apps.'
+tap 'Bulk actions'
+tap 'Freeze all checked apps'
+position 'Freeze 2' >/dev/null
+tap 'Edge Test Companion'
+position 'Freeze 1' >/dev/null
+tap 'Cancel'
+checked true true
+tap 'Bulk actions'
+tap 'Unfreeze all checked apps'
+position 'Unfreeze 2' >/dev/null
+tap 'Edge Test App'
+position 'Unfreeze 1' >/dev/null
+tap 'Cancel'
+checked true true
+a shell pm list packages -e | tr -d '\r' | grep -Fx "package:$fixture"
+echo 'PASS: freeze and unfreeze bulk pickers can exclude apps without changing Auto Freeze selection or app state.'
 tap 'Clear'
 tap 'System apps'
 tap 'Search app or package'

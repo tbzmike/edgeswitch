@@ -26,7 +26,7 @@ public final class FreezeAppsActivity extends Activity {
     private final List<RowData> apps=new ArrayList<>();
     private final List<RowData> visible=new ArrayList<>();
     private Set<String> selected=Collections.emptySet();
-    private Thread scan;
+    private Thread scan,bulkThread;
     private static final class RowData {
         final ApplicationInfo app;
         final String label;
@@ -50,8 +50,9 @@ public final class FreezeAppsActivity extends Activity {
             try{cell.icon.setImageDrawable(row.app.loadIcon(getPackageManager()));}
             catch(RuntimeException ex){cell.icon.setImageDrawable(getPackageManager().getDefaultActivityIcon());}
             cell.bindCheck(row,selected.contains(row.app.packageName));
-            cell.check.setEnabled(!AutoFreeze.system(row.app)&&row.component!=null);
-            cell.check.setContentDescription("Auto Freeze "+row.label);
+            cell.check.setEnabled(!AutoFreeze.system(row.app)&&row.component!=null
+                    && !getPackageName().equals(row.app.packageName));
+            cell.check.setContentDescription((cell.check.isEnabled()?"Auto Freeze ":"Auto Freeze unavailable for ")+row.label);
             return cell;
         }
     };
@@ -62,7 +63,7 @@ public final class FreezeAppsActivity extends Activity {
         void bindCheck(RowData row,boolean checked){
             check.setOnCheckedChangeListener(null);
             check.setChecked(checked);
-            check.setOnCheckedChangeListener((b,on)->FreezeAppsActivity.this.setSelected(row,on));
+            check.setOnCheckedChangeListener((b,on)->FreezeAppsActivity.this.setSelected(row,on,check));
         }
         Cell(){
             super(FreezeAppsActivity.this);
@@ -81,7 +82,7 @@ public final class FreezeAppsActivity extends Activity {
             check=new CheckBox(FreezeAppsActivity.this);
             check.setFocusable(false);
             check.setFocusableInTouchMode(false);
-            addView(check,new LayoutParams(dp(44),dp(44)));
+            addView(check,new LayoutParams(dp(48),dp(48)));
         }
     }
     @Override protected void onCreate(Bundle b){
@@ -95,7 +96,13 @@ public final class FreezeAppsActivity extends Activity {
             android.graphics.Insets in=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             page.setPadding(dp(12)+in.left,dp(12)+in.top,dp(12)+in.right,dp(12)+in.bottom);return i;
         });
-        Ui.place(this,page,Ui.label(this,"Freezer",25,colors.text),0);
+        LinearLayout title=new LinearLayout(this);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.addView(Ui.label(this,"Freezer",25,colors.text),new LinearLayout.LayoutParams(0,dp(48),1f));
+        TextView bulk=Ui.action(this,"Bulk actions",false,colors);
+        bulk.setOnClickListener(v->bulkMenu());
+        title.addView(bulk,new LinearLayout.LayoutParams(dp(124),dp(48)));
+        Ui.place(this,page,title,0);
         LinearLayout searchLine=new LinearLayout(this);
         search=new EditText(this);
         search.setSingleLine(true);search.setTextColor(colors.text);search.setHintTextColor(colors.sub);
@@ -175,9 +182,13 @@ public final class FreezeAppsActivity extends Activity {
         rows.notifyDataSetChanged();
     }
     private final class FreezeList extends ListView {
-        private boolean painting, add, reachedLimit;
-        private int pointer=-1, previous=-1;
-        private float positionY;
+        private boolean tracking, painting, add, reachedLimit, protectedSkipped;
+        private final int slop=ViewConfiguration.get(FreezeAppsActivity.this).getScaledTouchSlop();
+        private int pointer=-1, previous=-1, anchor=-1;
+        private long lastHaptic;
+        private float downX, downY, positionY;
+        private Cell pressed;
+        private String anchorPackage;
         private Set<String> batch;
         private final Set<String> visited=new HashSet<>();
         private final Runnable edge=new Runnable(){
@@ -194,49 +205,80 @@ public final class FreezeAppsActivity extends Activity {
         FreezeList(){super(FreezeAppsActivity.this);}
         @Override public boolean dispatchTouchEvent(MotionEvent e){
             switch(e.getActionMasked()){
-                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_DOWN: {
+                    if(tracking)finishPaint(false);
                     int index=pointToPosition((int)e.getX(),(int)e.getY());
-                    View raw=getChildAt(index-getFirstVisiblePosition());
-                    if(index==INVALID_POSITION||index>=visible.size()||!(raw instanceof Cell))break;
-                    Cell cell=(Cell)raw;
-                    if(!cell.check.isEnabled()||e.getX()<cell.getLeft()+cell.check.getLeft()
-                            ||e.getX()>cell.getLeft()+cell.check.getRight())break;
-                    painting=true;
+                    Cell cell=cellAt(index);
+                    if(cell==null||!cell.check.isEnabled()||!inColumn(cell,e.getX()))break;
+                    tracking=true;
                     pointer=e.getPointerId(0);
-                    previous=index;
-                    positionY=e.getY();
-                    batch=AutoFreeze.selected(FreezeAppsActivity.this);
-                    add=!batch.contains(visible.get(index).app.packageName);
-                    reachedLimit=false;
-                    visited.clear();
-                    mark(index);
-                    repaintChecks();
+                    anchor=previous=index;
+                    anchorPackage=visible.get(index).app.packageName;
+                    downX=e.getX();downY=positionY=e.getY();
+                    pressed=cell;
+                    pressed.check.setPressed(true);
                     return true;
-                case MotionEvent.ACTION_MOVE:
-                    if(!painting)break;
+                }
+                case MotionEvent.ACTION_MOVE: {
+                    if(!tracking)break;
                     int n=e.findPointerIndex(pointer);
                     if(n<0){finishPaint(false);return true;}
                     positionY=e.getY(n);
-                    visitAt(positionY);
-                    removeCallbacks(edge);
-                    if(positionY<dp(46)||positionY>getHeight()-dp(46))postOnAnimation(edge);
+                    if(!painting && FreezeSelectionGesture.isDrag(e.getX(n)-downX,positionY-downY,slop)){
+                        painting=true;
+                        clearPressed();
+                        batch=AutoFreeze.selected(FreezeAppsActivity.this);
+                        add=!batch.contains(anchorPackage);
+                        reachedLimit=protectedSkipped=false;
+                        lastHaptic=0;
+                        visited.clear();
+                        mark(anchor);
+                    }
+                    if(painting){
+                        visitAt(positionY);
+                        removeCallbacks(edge);
+                        if(positionY<dp(46)||positionY>getHeight()-dp(46))postOnAnimation(edge);
+                    }
                     return true;
+                }
                 case MotionEvent.ACTION_POINTER_UP:
-                    if(!painting)break;
-                    if(e.getPointerId(e.getActionIndex())==pointer)finishPaint(true);
+                    if(!tracking)break;
+                    if(e.getPointerId(e.getActionIndex())==pointer)finishPaint(false);
                     return true;
-                case MotionEvent.ACTION_UP:
-                    if(!painting)break;
-                    finishPaint(true);
+                case MotionEvent.ACTION_UP: {
+                    if(!tracking)break;
+                    if(painting){
+                        finishPaint(true);
+                    } else {
+                        int index=pointToPosition((int)e.getX(),(int)e.getY());
+                        Cell cell=cellAt(index);
+                        boolean tap=cell!=null&&cell.check.isEnabled()&&inColumn(cell,e.getX())
+                                &&anchorPackage.equals(visible.get(index).app.packageName)
+                                &&FreezeSelectionGesture.isTap(e.getX()-downX,e.getY()-downY,slop);
+                        finishPaint(false);
+                        if(tap)cell.check.performClick();
+                    }
                     return true;
+                }
                 case MotionEvent.ACTION_CANCEL:
-                    if(!painting)break;
+                    if(!tracking)break;
                     finishPaint(false);
                     return true;
                 default:
-                    if(painting)return true;
+                    if(tracking)return true;
             }
             return super.dispatchTouchEvent(e);
+        }
+        private Cell cellAt(int index){
+            if(index<0||index>=visible.size())return null;
+            View raw=getChildAt(index-getFirstVisiblePosition());
+            return raw instanceof Cell?(Cell)raw:null;
+        }
+        private boolean inColumn(Cell cell,float x){
+            return x>=cell.getLeft()+cell.check.getLeft()-dp(6)&&x<=cell.getRight();
+        }
+        private void clearPressed(){
+            if(pressed!=null){pressed.check.setPressed(false);pressed=null;}
         }
         private void visitAt(float y){
             if(visible.isEmpty()||getChildCount()==0)return;
@@ -253,10 +295,17 @@ public final class FreezeAppsActivity extends Activity {
             RowData row=visible.get(i);
             String pkg=row.app.packageName;
             if(!visited.add(pkg)||AutoFreeze.system(row.app)||row.component==null)return;
-            if(!add)batch.remove(pkg);
-            else if(AutoFreeze.eligible(FreezeAppsActivity.this,row.app)){
-                if(!batch.contains(pkg)&&batch.size()>=AutoFreeze.LIMIT)reachedLimit=true;
-                else batch.add(pkg);
+            boolean changed=false;
+            if(!add)changed=batch.remove(pkg);
+            else if(!batch.contains(pkg)){
+                if(!AutoFreeze.eligible(FreezeAppsActivity.this,row.app))protectedSkipped=true;
+                else if(batch.size()>=AutoFreeze.LIMIT)reachedLimit=true;
+                else changed=batch.add(pkg);
+            }
+            long now=android.os.SystemClock.uptimeMillis();
+            if(changed && (lastHaptic==0||now-lastHaptic>=45)){
+                selectionHaptic(this,add);
+                lastHaptic=now;
             }
         }
         private void repaintChecks(){
@@ -271,16 +320,20 @@ public final class FreezeAppsActivity extends Activity {
             }
         }
         void finishPaint(boolean commit){
-            if(!painting)return;
-            painting=false;
+            if(!tracking)return;
+            boolean didPaint=painting;
+            tracking=painting=false;
+            clearPressed();
             removeCallbacks(edge);
-            if(commit){
+            if(didPaint&&commit){
                 AutoFreeze.save(FreezeAppsActivity.this,batch);
                 if(reachedLimit)toast("You reached the "+AutoFreeze.LIMIT+"-app selection limit.");
+                else if(protectedSkipped)toast("Protected apps were skipped.");
             }
             batch=null;
+            anchorPackage=null;
             visited.clear();
-            render();
+            if(didPaint)render();
         }
         @Override protected void onDetachedFromWindow(){finishPaint(false);super.onDetachedFromWindow();}
     }
@@ -292,12 +345,102 @@ public final class FreezeAppsActivity extends Activity {
                     if(i==0)sortPackage=v;else if(i==1)showOnlyFrozen=v;else showOnlySelected=v;render();
                 }).setPositiveButton("Done",null).show();
     }
-    private void setSelected(RowData row,boolean add){
+    private static void selectionHaptic(View view,boolean checked){
+        view.performHapticFeedback(android.os.Build.VERSION.SDK_INT>=34
+                ?(checked?HapticFeedbackConstants.TOGGLE_ON:HapticFeedbackConstants.TOGGLE_OFF)
+                :HapticFeedbackConstants.CLOCK_TICK);
+    }
+    private void setSelected(RowData row,boolean add){setSelected(row,add,list);}
+    private void setSelected(RowData row,boolean add,View feedback){
         if(add&&!AutoFreeze.eligible(this,row.app)){toast("This app is protected from automatic freezing.");render();return;}
         Set<String> next=AutoFreeze.selected(this);
-        if(add)next.add(row.app.packageName);else next.remove(row.app.packageName);
-        if(!AutoFreeze.save(this,next))toast("Choose up to "+AutoFreeze.LIMIT+" Auto Freeze apps.");
+        boolean changed=add?next.add(row.app.packageName):next.remove(row.app.packageName);
+        if(changed){
+            if(AutoFreeze.save(this,next))selectionHaptic(feedback,add);
+            else toast("Choose up to "+AutoFreeze.LIMIT+" Auto Freeze apps.");
+        }
         render();
+    }
+    private void bulkMenu(){
+        if(busy)return;
+        new AlertDialog.Builder(this).setTitle("Bulk actions")
+                .setItems(new String[]{"Freeze all checked apps","Unfreeze all checked apps"},
+                        (d,i)->bulkPicker(i==0))
+                .setNegativeButton("Cancel",null).show();
+    }
+    private void bulkPicker(boolean freeze){
+        Set<String> checked=AutoFreeze.selected(this);
+        List<RowData> candidates=new ArrayList<>();
+        for(RowData row:apps)if(checked.contains(row.app.packageName)&&!AutoFreeze.system(row.app)&&row.component!=null)
+            candidates.add(row);
+        candidates.sort(Comparator.comparing((RowData row)->row.label,String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(row->row.app.packageName));
+        if(candidates.isEmpty()){
+            toast("Tick the apps you want to include first.");
+            return;
+        }
+        boolean[] included=new boolean[candidates.size()];
+        Arrays.fill(included,true);
+        final String verb=freeze?"Freeze":"Unfreeze";
+        String[] labels=new String[candidates.size()];
+        for(int i=0;i<candidates.size();i++)labels[i]=candidates.get(i).label+"\n"+candidates.get(i).app.packageName;
+        AlertDialog picker=new AlertDialog.Builder(this).setTitle(verb+" all checked apps\nUntick any apps to skip")
+                .setMultiChoiceItems(labels,included.clone(),(dialog,i,on)->{
+                    AlertDialog alert=(AlertDialog)dialog;
+                    included[i]=on;
+                    int count=0;
+                    for(boolean selected:included)if(selected)count++;
+                    alert.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(count>0);
+                    alert.getButton(AlertDialog.BUTTON_POSITIVE).setText(verb+" "+count);
+                }).setNegativeButton("Cancel",null)
+                .setPositiveButton(verb+" "+candidates.size(),(dialog,id)->{
+                    List<String> targets=new ArrayList<>();
+                    for(int i=0;i<included.length;i++)if(included[i])targets.add(candidates.get(i).app.packageName);
+                    if(!targets.isEmpty())runBulk(targets,freeze);
+                }).create();
+        picker.show();
+    }
+    private void runBulk(List<String> targets,boolean freeze){
+        if(busy)return;
+        busy=true;
+        String verb=freeze?"Freeze":"Unfreeze";
+        AlertDialog progress=new AlertDialog.Builder(this).setTitle(verb+" checked apps")
+                .setMessage("Checking root access. Only the apps you kept checked will be changed.")
+                .setCancelable(false).setNegativeButton("Stop after current app",null).create();
+        progress.show();
+        progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->{
+            Thread task=bulkThread;
+            if(task!=null)task.interrupt();
+            progress.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+            progress.setMessage("Stopping…");
+        });
+        android.content.Context app=getApplicationContext();
+        bulkThread=new Thread(()->{
+            boolean allowed=AutoFreeze.probeRoot();
+            int done=0,failed=0;
+            long end=android.os.SystemClock.elapsedRealtime()+45000L;
+            if(allowed)for(String pkg:targets){
+                if(Thread.currentThread().isInterrupted()||!ManualData.interactive(app)
+                        ||android.os.SystemClock.elapsedRealtime()>=end)break;
+                if(AutoFreeze.manual(app,pkg,freeze))done++;else failed++;
+                final int checked=done+failed;
+                runOnUiThread(()->{if(alive()&&progress.isShowing()
+                        &&progress.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled())
+                    progress.setMessage(checked+" of "+targets.size()+" checked");});
+            }
+            final int ok=done, errors=failed;
+            runOnUiThread(()->{
+                busy=false;bulkThread=null;
+                if(!alive())return;
+                progress.dismiss();load();
+                if(!allowed){toast("Root not confirmed. No apps changed.");return;}
+                new AlertDialog.Builder(this).setTitle(verb+" complete")
+                        .setMessage((freeze?"Frozen: ":"Unfrozen: ")+ok+"\nCould not confirm: "+errors
+                                +"\nNot attempted: "+(targets.size()-ok-errors)+"\nYour Auto Freeze list is unchanged.")
+                        .setPositiveButton("Done",null).show();
+            });
+        },"EdgeSwitch bulk freeze action");
+        bulkThread.start();
     }
     private void menu(RowData row){
         if(busy)return;
@@ -385,5 +528,9 @@ public final class FreezeAppsActivity extends Activity {
     private int dp(int v){return Ui.dp(this,v);}
     private boolean alive(){return !isFinishing()&&!isDestroyed();}
     private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
-    @Override protected void onDestroy(){if(scan!=null)scan.interrupt();super.onDestroy();}
+    @Override protected void onDestroy(){
+        if(scan!=null)scan.interrupt();
+        if(bulkThread!=null)bulkThread.interrupt();
+        super.onDestroy();
+    }
 }
