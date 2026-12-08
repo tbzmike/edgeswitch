@@ -50,7 +50,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: if [ "${GITHUB_REF_NAME}" = "stage/direct-freezer-058" ]; then mkdir -p diagnostics && adb install -r --no-incremental build/emulator-app.apk && adb install -r --no-incremental build/emulator-fixture.apk && bash tests/shizuku-live-device.sh && bash tests/freezer-bulk-device.sh; else bash tests/recents-live-device.sh && bash tests/shizuku-live-device.sh; fi
+          script: bash tests/recents-live-device.sh && bash tests/shizuku-live-device.sh && if [ "${GITHUB_REF_NAME}" = "stage/direct-freezer-058" ]; then bash tests/freezer-bulk-device.sh; fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
