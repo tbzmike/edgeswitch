@@ -1,0 +1,83 @@
+name: Test and publish EdgeSwitch 0.1.42
+on:
+  push:
+    branches: [release-staging/v0.1.42]
+permissions:
+  contents: read
+jobs:
+  android-interactions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [memory, shared, folder]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Enable emulator KVM access
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Check signed release and build synthetic test fixture
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          (cd release-payload; sha256sum --check SHA256SUMS)
+          "$BUILD_TOOLS/apksigner" verify --print-certs release-payload/EdgeSwitch-0.1.42.apk \
+            | grep -Fx 'Signer #1 certificate SHA-256 digest: 6a3370403e0aae5912726609274da87c6d92150dd373e9d8ee6a2f7a2d7e6ae4'
+          mkdir -p build diagnostics
+          python3 -c 'from pathlib import Path; p=Path("tests/build-test-apks.sh"); Path("tests/build-staging-fixture.sh").write_text("".join(x for x in p.read_text().splitlines(keepends=True) if not x.startswith(("[[ -f build/unsigned.apk","sign build/unsigned.apk "))))'
+          TEST_FILE_HANDLER=1 bash tests/build-staging-fixture.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash -e -o pipefail -c 'apk=release-payload/EdgeSwitch-0.1.42.apk; case "${{ matrix.suite }}" in memory) bash tests/files-memory-device.sh "$apk" ;; shared) bash -x tests/shared-files-device.sh "$apk" build/emulator-file-handler.apk ;; folder) bash -x tests/files-device.sh "$apk" build/emulator-fixture.apk build/emulator-file-handler.apk && bash -x tests/file-favorites-device.sh "$apk" build/emulator-fixture.apk ;; tabs) bash tests/sidebar-tabs-device.sh "$apk" ;; esac'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: EdgeSwitch-0.1.42-signed-Android-16-${{ matrix.suite }}
+          path: diagnostics/
+  publish:
+    needs: [android-interactions]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify signed release inputs and source identity
+        working-directory: release-payload
+        run: |
+          sha256sum --check SHA256SUMS
+          test "$(unzip -z EdgeSwitch-0.1.42-source.zip | tail -1)" = 'ef1574cf8146c06926be476ee26ff74d00c51ad2'
+      - name: Publish the signed build from its matching source
+        working-directory: release-payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.42 EdgeSwitch-0.1.42.apk EdgeSwitch-0.1.42-source.zip \
+            --target ef1574cf8146c06926be476ee26ff74d00c51ad2 --latest --title 'EdgeSwitch 0.1.42' --notes-file RELEASE-NOTES.md
+      - name: Verify the in-app updater endpoint and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/tbzmike/edgeswitch/releases/latest > "$RUNNER_TEMP/latest.json"
+          jq -e '
+            .tag_name == "v0.1.42" and .draft == false and .prerelease == false and
+            any(.assets[]; .name == "EdgeSwitch-0.1.42.apk" and .digest == "sha256:382075a196e13fb9df03060f4800686fc5f878b0f78a075694e793e3d0ae3b66") and
+            any(.assets[]; .name == "EdgeSwitch-0.1.42-source.zip" and .digest == "sha256:9938e1fd79dbd8246d1c19aab8332752e89d7723efa2008a64991283d9c69a0e")
+          ' "$RUNNER_TEMP/latest.json"
+          jq '{tag_name, html_url, assets:[.assets[]|{name, digest, browser_download_url}]}' "$RUNNER_TEMP/latest.json"

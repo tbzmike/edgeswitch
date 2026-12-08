@@ -1,0 +1,3 @@
+- Files reopens the last accessible folder and remembers your filter, sort order, and direction. Search terms and previews are not retained between visits.
+- Tap the house icon (**Storage home**) to jump to the root of the current volume or granted folder. It keeps your filter and sort settings.
+- No added permissions, idle work, or launcher/bridge changes.
