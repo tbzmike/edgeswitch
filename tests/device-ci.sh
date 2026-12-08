@@ -21,4 +21,5 @@ bash tests/device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk || 
 bash tests/input-device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk || status=1
 bash tests/keyboard-layout-device.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/keyboard-layout.txt || status=1
 bash tests/share-with-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk 2>&1 | tee diagnostics/share-with.txt || status=1
+bash tests/app-inventory-device.sh 2>&1 | tee diagnostics/app-inventory.txt || status=1
 exit "$status"

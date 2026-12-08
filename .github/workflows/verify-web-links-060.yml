@@ -38,7 +38,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: LINK_TEST_ONLY=1 bash tests/share-with-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk
+          script: LINK_TEST_ONLY=1 bash tests/share-with-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk && bash tests/app-inventory-device.sh
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -22,6 +22,7 @@ import android.widget.Toast;
 import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
+    private static final int EXPORT_APP_LIST=6159;
     private TextView summary, enable, edge, notifications, rootOff, shizukuOff, windows;
     private TextView motion, iconPacks, panelDock, panelOpening, recentRoot, recentShizuku;
     private static final int REQUEST_RECENTS_SHIZUKU=671;
@@ -246,6 +247,11 @@ public final class MainActivity extends Activity {
         backups.setOnClickListener(v->startActivity(new Intent(this,BackupActivity.class)));
         Ui.pressMotion(backups);
         Ui.place(this,controls,backups,8);
+        TextView exportApps=Ui.action(this,"Export app list",false,colors);
+        exportApps.setOnClickListener(v->exportAppList());
+        Ui.place(this,controls,exportApps,8);
+        Ui.place(this,controls,Ui.label(this,"Save app names, package IDs, versions and enabled or frozen status. Nothing is uploaded automatically.",13,colors.sub),2);
+
         TextView updates=Ui.action(this,"Check for updates",false,colors);
         updates.setOnClickListener(v->ReleaseUpdater.check(this));
         Ui.pressMotion(updates);
@@ -379,6 +385,30 @@ public final class MainActivity extends Activity {
             });
         },"Live Recents root check");
         recentAccessWork.start();
+    }
+
+    private void exportAppList(){
+        Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+                .putExtra(Intent.EXTRA_TITLE,"EdgeSwitch-app-list.txt");
+        try{startActivityForResult(create,EXPORT_APP_LIST);}
+        catch(RuntimeException unavailable){Toast.makeText(this,"No file picker is available.",Toast.LENGTH_SHORT).show();}
+    }
+
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=EXPORT_APP_LIST||result!=RESULT_OK||data==null||data.getData()==null)return;
+        final Context app=getApplicationContext();
+        final Uri file=data.getData();
+        new Thread(()->{
+            String message;
+            try{
+                int count=AppInventoryExport.save(app,file);
+                message="Saved "+count+" apps. Attach EdgeSwitch-app-list.txt to your chat if you want to share it.";
+            }catch(java.io.IOException|RuntimeException failed){message="Could not save the app list.";}
+            final String resultText=message;
+            runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,resultText,Toast.LENGTH_LONG).show();});
+        },"EdgeSwitch app inventory export").start();
     }
 
     @Override public void onResume() { super.onResume(); FloatActivity.resumeWindows(this); refreshMotion(); refresh(); }
