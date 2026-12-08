@@ -1,0 +1,3 @@
+- Search for Freeze all and Defrost all in EdgeSwitch, or find both shortcuts by long-pressing the EdgeSwitch launcher icon.
+- The panel snowflake opens Freeze all for your selected apps.
+- Review the selected apps and untick any to skip before confirming. Existing Shizuku-first and optional Freezer lock are unchanged.
