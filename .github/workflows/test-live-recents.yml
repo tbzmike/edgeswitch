@@ -1,13 +1,21 @@
 name: EdgeSwitch live Recents candidate
 on:
   push:
-    branches: [stage/live-recents-052, stage/live-recents-toggle-053, stage/live-recents-root-054, stage/shizuku-first-055, stage/shizuku-features-055, stage/shizuku-diag-055]
+    branches: [stage/live-recents-052, stage/live-recents-toggle-053, stage/live-recents-root-054, stage/shizuku-first-055, stage/shizuku-features-055, stage/shizuku-diag-055, stage/shizuku-compare-055]
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '13.6.0'
+            asset: 'shizuku-v13.6.0.r1086.2650830c-release.apk'
+          - version: '13.5.4'
+            asset: 'shizuku-v13.5.4.r1049.0e53409-release.apk'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -33,7 +41,7 @@ jobs:
           bash tests/build-test-apks.sh
       - name: Fetch official Shizuku test package
         run: |
-          curl -fL --retry 3 https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/shizuku-v13.6.0.r1086.2650830c-release.apk -o build/shizuku-test.apk
+          curl -fL --retry 3 https://github.com/RikkaApps/Shizuku/releases/download/v${{ matrix.version }}/${{ matrix.asset }} -o build/shizuku-test.apk
       - name: Verify live tasks on Android 16
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -46,5 +54,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: live-recents-diagnostics
+          name: live-recents-diagnostics-${{ matrix.version }}
           path: diagnostics/
