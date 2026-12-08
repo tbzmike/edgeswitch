@@ -116,23 +116,88 @@ checked true true
 a shell pm list packages -e | tr -d '\r' | grep -Fx "package:$fixture"
 echo 'PASS: freeze and unfreeze bulk pickers can exclude apps without changing Auto Freeze selection or app state.'
 tap 'Clear'
+a shell pm disable-user --user 0 "$fixture"
+a shell am force-stop "$pkg"
+settings
+tap 'Manage user and system apps'
+tap 'Search app or package'
+a shell input text za.co.edgeswitch
+a shell input keyevent 4
+tap 'Filter'
+tap 'Only not frozen apps'
+tap 'Done'
+position 'Edge Test Companion' >/dev/null
+if xy 'Edge Test App'; then echo 'Not frozen filter included the disabled app' >&2; exit 1; fi
+tap 'Filter'
+tap 'Only frozen apps'
+tap 'Done'
+position 'Edge Test App' >/dev/null
+if xy 'Edge Test Companion'; then echo 'Frozen filter included an enabled app' >&2; exit 1; fi
+tap 'Filter'
+tap 'Reset'
+a shell pm enable --user 0 "$fixture"
+echo 'PASS: frozen and not-frozen are exclusive and match package state rather than checkboxes.'
+tap 'Clear'
 tap 'System apps'
+position 'Set up a screen lock' >/dev/null
+tap 'Cancel'
+a shell locksettings set-pin 4826
+try_unlock(){
+    tap 'System apps'
+    sleep 3
+    # AOSP may enter the credential screen directly or offer "Use PIN".
+    if xy 'Use PIN' >/dev/null; then tap 'Use PIN'; fi
+}
+try_unlock
+a shell input keyevent KEYCODE_BACK
+sleep 1
+position 'User apps' >/dev/null
+if xy 'Bulk selection unavailable for Settings'; then echo 'Canceled auth showed system controls' >&2; exit 1; fi
+try_unlock
+a shell input text 4826
+a shell input keyevent KEYCODE_ENTER
+sleep 2
 tap 'Search app or package'
 a shell input text com.android.settings
 position 'com.android.settings' >/dev/null
-a shell input keyevent 4
+a shell input keyevent KEYCODE_BACK
+dump | python3 -c '
+import sys,xml.etree.ElementTree as ET
+nodes=list(ET.parse(sys.stdin).iter("node"))
+assert any(n.get("content-desc")=="Bulk selection unavailable for Settings" and n.get("enabled")=="false" and n.get("checked")=="false" for n in nodes)
+assert any(n.get("text")=="Bulk actions" and n.get("enabled")=="false" for n in nodes)
+'
 tap 'Settings'
-position 'App info' >/dev/null
 tap 'Freeze'
 position 'Freeze Settings?' >/dev/null
 dump | grep -F 'Freezing system apps can break'
 tap 'Cancel'
-tap 'Bulk selection Settings'
-tap 'Bulk actions'
-tap 'Freeze all checked apps'
-position 'Freeze 3' >/dev/null
-tap 'Freeze 3'
-position 'Freeze checked system apps?' >/dev/null
-tap 'Cancel'
+tap 'User apps'
+try_unlock
+a shell input keyevent KEYCODE_BACK
+position 'User apps' >/dev/null
+if xy 'Bulk selection unavailable for Settings'; then echo 'Switching tabs should have relocked System apps' >&2; exit 1; fi
+a shell input keyevent KEYCODE_BACK
+tap 'Lock Freezer on entry: Off'
+sleep 2
+a shell input text 4826
+a shell input keyevent KEYCODE_ENTER
+position 'Lock Freezer on entry: On' >/dev/null
+a shell am force-stop "$pkg"
+settings
+position 'Freezer locked' >/dev/null
+if xy 'Manage user and system apps'; then echo 'Entry lock leaked the freezer manager link' >&2; exit 1; fi
+tap 'Unlock Freezer'
+sleep 2
+a shell input keyevent KEYCODE_BACK
+position 'Freezer locked' >/dev/null
+tap 'Unlock Freezer'
+sleep 2
+a shell input text 4826
+a shell input keyevent KEYCODE_ENTER
+tap 'Manage user and system apps'
+position 'User apps' >/dev/null
+echo 'PASS: optional entry lock survives restart; cancel stays locked and the enrolled PIN unlocks the Freezer.'
+a shell locksettings clear --old 4826
 a shell pm list packages -e | tr -d '\r' | grep -Fx 'package:com.android.settings'
-echo 'PASS: a user app declaring VPN is selectable; manual and selected-only bulk system freeze show a warning and can be canceled.'
+echo 'PASS: System apps needs device authentication, system bulk checkboxes are disabled, and manually freezing one still requires a warning.'

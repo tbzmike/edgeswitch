@@ -3,6 +3,7 @@ package za.co.edgeswitch.sidebar;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
@@ -11,7 +12,35 @@ import android.widget.*;
 import java.util.*;
 
 public final class AutoFreezeActivity extends Activity {
-    private boolean busy;
+    private static final String LOCK="lock_freezer_entry", GRANT="freezer_entry_grant";
+    private static String temporaryEntry;
+    private boolean busy,unlocked;
+    private final FreezerDeviceAuth auth=new FreezerDeviceAuth(this);
+    static boolean entryLocked(Context c){return AutoFreeze.prefs(c).getBoolean(LOCK,false);}
+    static boolean consumeEntry(Context c,Intent intent){
+        if(!entryLocked(c))return true;
+        String offered=intent==null?null:intent.getStringExtra(GRANT);
+        if(offered==null||!offered.equals(temporaryEntry))return false;
+        temporaryEntry=null;
+        return true;
+    }
+    private void openApps(){
+        Intent intent=new Intent(this,FreezeAppsActivity.class);
+        if(entryLocked(this)){
+            if(!unlocked)return;
+            temporaryEntry=UUID.randomUUID().toString();
+            intent.putExtra(GRANT,temporaryEntry);
+        }
+        startActivity(intent);
+    }
+    private void unlock(){
+        auth.start("Unlock Freezer",ok->{if(ok){unlocked=true;draw();}});
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        auth.result(request,result);
+    }
+    @Override protected void onDestroy(){auth.destroy();super.onDestroy();}
     private TextView delayText;
     @Override protected void onCreate(Bundle state){super.onCreate(state);draw();}
     @Override protected void onResume(){super.onResume();if(!busy)draw();}
@@ -31,6 +60,13 @@ public final class AutoFreezeActivity extends Activity {
         });
         scrolling.addView(body);
         setContentView(scrolling);
+        if(entryLocked(this)&&!unlocked){
+            Ui.place(this,body,Ui.label(this,"Freezer locked",26,colors.text),4);
+            Ui.place(this,body,Ui.label(this,"Use your phone’s screen lock to open Freezer.",14,colors.sub),8);
+            TextView unlock=Ui.action(this,"Unlock Freezer",true,colors);
+            unlock.setOnClickListener(v->unlock());Ui.place(this,body,unlock,8);
+            return;
+        }
         Ui.place(this,body,Ui.label(this,"Auto Freeze",26,colors.text),4);
         Ui.place(this,body,Ui.label(this,
                 "Freeze only the apps you choose, after the screen has been off for the selected delay. Requires root, Usage Access and the EdgeSwitch sidebar. It stops when the screen wakes. Android may delay the run to save battery.",14,colors.sub),8);
@@ -40,8 +76,17 @@ public final class AutoFreezeActivity extends Activity {
         access.setOnClickListener(v->{try{startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));}catch(RuntimeException ignored){toast("Open Usage Access in Android Settings.");}});
         Ui.place(this,body,access,8);
         TextView manager=Ui.action(this,"Manage user and system apps",false,colors);
-        manager.setOnClickListener(v->startActivity(new Intent(this,FreezeAppsActivity.class)));
+        manager.setOnClickListener(v->openApps());
         Ui.place(this,body,manager,8);
+        final boolean locked=entryLocked(this);
+        TextView protect=Ui.action(this,locked?"Lock Freezer on entry: On":"Lock Freezer on entry: Off",false,colors);
+        protect.setOnClickListener(v->auth.start(locked?"Turn off Freezer lock":"Turn on Freezer lock",ok->{
+            if(ok){
+                AutoFreeze.prefs(this).edit().putBoolean(LOCK,!locked).apply();
+                unlocked=true;draw();
+            }
+        }));
+        Ui.place(this,body,protect,8);
         TextView apps=Ui.action(this,"Choose apps to freeze ("+AutoFreeze.selected(this).size()+")",false,colors);
         apps.setOnClickListener(v->chooseApps());
         Ui.place(this,body,apps,8);

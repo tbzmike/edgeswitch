@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.49
+# EdgeSwitch 0.1.50
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.50
+
+- Frozen rows stay blue whether checked or unchecked. Filter by frozen status and selection independently, include or hide packages without a launcher icon, and sort by name, package name or newest update.
+- Optionally turn on **Lock Freezer on entry** under **Settings → Auto Freeze** (off by default). The System apps tab independently uses your existing Android screen lock. On Android 11 and later the system can also offer enrolled, app-supported biometrics. EdgeSwitch does not see or store your credentials.
+- System apps cannot be checked or changed in bulk. An individual Freeze still shows a system-app warning. Leaving the System apps tab or backgrounding the screen locks it again.
 
 ## New in 0.1.49
 

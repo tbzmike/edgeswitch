@@ -93,11 +93,11 @@ public final class AutoFreeze extends BroadcastReceiver {
         return AutoFreezePolicy.manualTarget(info.packageName,c.getPackageName(),
                 (info.flags&ApplicationInfo.FLAG_INSTALLED)!=0);
     }
-    static boolean manual(Context c,String pkg,boolean freeze) {
+    static boolean manual(Context c,String pkg,boolean freeze,boolean allowSystem) {
         PackageManager pm=c.getPackageManager();
         try {
             ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
-            if(!manageable(c,info))return false;
+            if(!manageable(c,info)||(system(info)&&!allowSystem))return false;
             if(AppLaunch.isDisabled(pm,info)==freeze)return true;
             String[] cmd=freeze?EnableCommand.freezePackage(pkg,android.os.Process.myUid())
                     :EnableCommand.forPackage(pkg,android.os.Process.myUid());
