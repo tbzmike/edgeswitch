@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.50
+# EdgeSwitch 0.1.51
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.51
+
+- Auto Freeze has three independent exceptions: **Charging**, **Apps with notifications**, and **Apps on foreground**. Charging and foreground retain their previous defaults; the notification exception is opt-in.
+- When enabled, the notification exception uses one root snapshot of Android’s active notification keys for the current Android user. It does not get notification titles or text, save notification data, register a listener, or add polling. If required exception data is unavailable, Auto Freeze skips the run rather than freezing an app it cannot check.
+- The foreground exception protects resumed apps and the last app Android reported in the foreground before the screen went off. Usage Access is only needed for that exception. The existing media, calls and floating-window safeguards remain.
 
 ## New in 0.1.50
 

@@ -11,11 +11,13 @@ import android.media.AudioManager;
 import android.os.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.FutureTask;
 import fr.neamar.kiss.freeform.FreeformOverlayService;
 
 /** One alarm per screen-off session, only while the user-enabled sidebar is running. */
 public final class AutoFreeze extends BroadcastReceiver {
     static final String DELAY="delay", APPS="apps", CHARGE="skip_charging", LAST="last";
+    static final String KEEP_NOTIFICATIONS="skip_active_notifications", KEEP_FOREGROUND="skip_foreground_apps";
     private static final String ACTION="za.co.edgeswitch.sidebar.AUTO_FREEZE";
     static final int LIMIT=128;
     private static final java.util.concurrent.atomic.AtomicLong ARMED=new java.util.concurrent.atomic.AtomicLong(-1);
@@ -57,23 +59,59 @@ public final class AutoFreeze extends BroadcastReceiver {
         return ops!=null&&ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,
                 android.os.Process.myUid(),c.getPackageName())==AppOpsManager.MODE_ALLOWED;
     }
-    private static String recentForeground(Context c,long end){
+    private static Set<String> recentForeground(Context c,long end){
         if(!usageGranted(c))return null;
         UsageStatsManager stats=c.getSystemService(UsageStatsManager.class);
         if(stats==null)return null;
         UsageEvents events=Build.VERSION.SDK_INT>=35
                 ? stats.queryEvents(new android.app.usage.UsageEventsQuery.Builder(end-86_400_000L,end)
-                    .setEventTypes(UsageEvents.Event.ACTIVITY_RESUMED).build())
+                    .setEventTypes(UsageEvents.Event.ACTIVITY_RESUMED,UsageEvents.Event.ACTIVITY_PAUSED,
+                            UsageEvents.Event.ACTIVITY_STOPPED).build())
                 : stats.queryEvents(end-86_400_000L,end);
         if(events==null)return null;
         String last=null;
+        Map<String,String> resumed=new HashMap<>();
         UsageEvents.Event event=new UsageEvents.Event();
         while(events.hasNextEvent()){
             if(!events.getNextEvent(event))break;
-            if(event.getEventType()==UsageEvents.Event.ACTIVITY_RESUMED
-                    && !"com.android.systemui".equals(event.getPackageName()))last=event.getPackageName();
+            String pkg=event.getPackageName();
+            if(pkg==null||"com.android.systemui".equals(pkg))continue;
+            String key=pkg+"/"+event.getClassName();
+            int type=event.getEventType();
+            if(type==UsageEvents.Event.ACTIVITY_RESUMED){resumed.put(key,pkg);last=pkg;}
+            else if(type==UsageEvents.Event.ACTIVITY_PAUSED||type==UsageEvents.Event.ACTIVITY_STOPPED)resumed.remove(key);
         }
-        return last;
+        if(last==null)return null;
+        Set<String> foreground=new HashSet<>(resumed.values());
+        foreground.add(last);
+        return foreground;
+    }
+    private static Set<String> activeNotifications() {
+        java.lang.Process process=null;
+        FutureTask<Set<String>> read=null;
+        try {
+            process=new ProcessBuilder("su","-c","exec /system/bin/cmd notification list")
+                    .redirectErrorStream(true).start();
+            final java.lang.Process command=process;
+            read=new FutureTask<>(()->{
+                try(java.io.Reader out=new java.io.InputStreamReader(command.getInputStream(),java.nio.charset.StandardCharsets.UTF_8)){
+                    return FreezeNotificationKeys.packages(out,android.os.Process.myUid()/100000);
+                }
+            });
+            Thread reader=new Thread(read,"Freezer notification keys");
+            reader.setDaemon(true);
+            reader.start();
+            long until=SystemClock.elapsedRealtime()+1800;
+            Set<String> packages=read.get(1800,TimeUnit.MILLISECONDS);
+            return process.waitFor(Math.max(0,until-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS)
+                    &&process.exitValue()==0?packages:null;
+        }catch(InterruptedException e){Thread.currentThread().interrupt();return null;}
+        catch(java.io.IOException|java.util.concurrent.ExecutionException
+                |java.util.concurrent.TimeoutException|RuntimeException failure){return null;}
+        finally{
+            if(read!=null)read.cancel(true);
+            if(process!=null)process.destroyForcibly();
+        }
     }
     private static boolean safeState(Context c){
         AudioManager a=c.getSystemService(AudioManager.class);
@@ -141,18 +179,25 @@ public final class AutoFreeze extends BroadcastReceiver {
             long deadline=SystemClock.elapsedRealtime()+6_000L;
             try {
                 if(!safeState(app)){status(app,"Skipped: charging, media, a call, or floating windows.");return;}
-                String last=recentForeground(app,offTime);
-                if(last==null){status(app,"Skipped: couldn’t verify the last foreground app.");return;}
-                int count=0, failed=0;
+                Set<String> foreground=prefs(app).getBoolean(KEEP_FOREGROUND,true)
+                        ?recentForeground(app,offTime):Collections.emptySet();
+                if(foreground==null){status(app,"Skipped: couldn’t verify foreground apps. Check Usage Access.");return;}
+                if(!stillDue(app,token,delay))return;
+                Set<String> notifications=prefs(app).getBoolean(KEEP_NOTIFICATIONS,false)
+                        ?activeNotifications():Collections.emptySet();
+                if(notifications==null){status(app,"Skipped: couldn’t check active notifications. Check root access.");return;}
+                int count=0, failed=0, keptForeground=0, keptNotifications=0;
                 boolean expired=false;
                 PackageManager pm=app.getPackageManager();
                 for(String pkg:selected(app)) {
                     if(SystemClock.elapsedRealtime()>=deadline){expired=true;break;}
                     if(!stillDue(app,token,delay)||!safeState(app))break;
-                    if(pkg.equals(last)||!prefs(app).getStringSet(APPS,Collections.emptySet()).contains(pkg))continue;
+                    if(!prefs(app).getStringSet(APPS,Collections.emptySet()).contains(pkg))continue;
                     try {
                         ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
                         if(AppLaunch.isDisabled(pm,info)||!eligible(app,info)||!stillDue(app,token,delay))continue;
+                        if(foreground.contains(pkg)) {keptForeground++;continue;}
+                        if(notifications.contains(pkg)) {keptNotifications++;continue;}
                         root(EnableCommand.freezePackage(pkg,android.os.Process.myUid()),false);
                         if(AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE))){
                             count++;
@@ -161,6 +206,8 @@ public final class AutoFreeze extends BroadcastReceiver {
                     } catch(PackageManager.NameNotFoundException|RuntimeException gone) { /* No package to change. */ }
                 }
                 if(stillDue(app,token,delay))status(app,"Last run: "+count+" frozen."+ (failed>0?" "+failed+" could not be frozen. Check root access.":"")
+                        +(keptForeground>0?" Foreground kept: "+keptForeground+".":"")
+                        +(keptNotifications>0?" With notifications kept: "+keptNotifications+".":"")
                         +(expired?" Stopped at the time limit.":""));
             } catch(RuntimeException ex){status(app,"Auto Freeze could not finish.");}
             finally{ARMED.compareAndSet(token,-1);busy=false;pending.finish();}

@@ -198,6 +198,45 @@ a shell input keyevent KEYCODE_ENTER
 tap 'Manage user and system apps'
 position 'User apps' >/dev/null
 echo 'PASS: optional entry lock survives restart; cancel stays locked and the enrolled PIN unlocks the Freezer.'
-a shell locksettings clear --old 4826
 a shell pm list packages -e | tr -d '\r' | grep -Fx 'package:com.android.settings'
 echo 'PASS: System apps needs device authentication, system bulk checkboxes are disabled, and manually freezing one still requires a warning.'
+a shell am force-stop "$pkg"
+settings
+tap 'Unlock Freezer'
+sleep 2
+a shell input text 4826
+a shell input keyevent KEYCODE_ENTER
+position 'Lock Freezer on entry: On' >/dev/null
+a shell input swipe 480 1430 480 400 400
+position 'Apps with notifications' >/dev/null
+position 'Apps on foreground' >/dev/null
+exception_states(){
+    dump | python3 -c '
+import sys,xml.etree.ElementTree as ET
+nodes=list(ET.parse(sys.stdin).iter("node"))
+v={n.get("text"): n.get("checked") for n in nodes if n.get("class")=="android.widget.Switch"}
+assert [v.get(k) for k in ("Charging","Apps with notifications","Apps on foreground")]==sys.argv[1:], v
+' "$@"
+}
+exception_states true false true
+tap 'Charging'
+tap 'Apps with notifications'
+tap 'Apps on foreground'
+exception_states false true false
+a shell am force-stop "$pkg"
+settings
+tap 'Unlock Freezer'
+sleep 2
+a shell input text 4826
+a shell input keyevent KEYCODE_ENTER
+position 'Lock Freezer on entry: On' >/dev/null
+a shell input swipe 480 1430 480 400 400
+exception_states false true false
+a shell locksettings clear --old 4826
+mkdir -p diagnostics/key-test
+a shell cmd notification post EdgeSwitchTest "Synthetic fixture notification"
+a shell cmd notification list | tr -d '\r' > diagnostics/notification-keys.txt
+javac -d diagnostics/key-test src/main/java/za/co/edgeswitch/sidebar/FreezeNotificationKeys.java tests/auto-freeze/NotificationKeysTest.java
+java -cp diagnostics/key-test za.co.edgeswitch.sidebar.NotificationKeysTest diagnostics/notification-keys.txt
+rm -f diagnostics/notification-keys.txt
+echo 'PASS: the three Auto Freeze exceptions are independently configurable and persist across restart.'

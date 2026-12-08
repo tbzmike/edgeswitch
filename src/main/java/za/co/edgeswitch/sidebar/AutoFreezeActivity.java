@@ -69,7 +69,7 @@ public final class AutoFreezeActivity extends Activity {
         }
         Ui.place(this,body,Ui.label(this,"Auto Freeze",26,colors.text),4);
         Ui.place(this,body,Ui.label(this,
-                "Freeze only the apps you choose, after the screen has been off for the selected delay. Requires root, Usage Access and the EdgeSwitch sidebar. It stops when the screen wakes. Android may delay the run to save battery.",14,colors.sub),8);
+                "Freeze only the apps you choose, after the screen has been off for the selected delay. Requires root and the EdgeSwitch sidebar. It stops when the screen wakes. Android may delay the run to save battery.",14,colors.sub),8);
         Ui.place(this,body,Ui.label(this,
                 "Frozen apps won’t receive notifications or run background work until enabled. Keep messaging, banking and sign-in apps out of this list if you rely on them.",14,colors.sub),8);
         TextView access=Ui.action(this,AutoFreeze.usageGranted(this)?"Usage Access granted":"Allow Usage Access",false,colors);
@@ -94,15 +94,30 @@ public final class AutoFreezeActivity extends Activity {
         delayText=Ui.action(this,"Screen-off delay: "+label(selected),true,colors);
         delayText.setOnClickListener(v->delay());
         Ui.place(this,body,delayText,8);
-        Switch charging=new Switch(this);
-        charging.setText("Skip while charging");
-        charging.setTextColor(colors.text);
-        charging.setChecked(AutoFreeze.prefs(this).getBoolean(AutoFreeze.CHARGE,true));
-        charging.setOnCheckedChangeListener((v,on)->AutoFreeze.prefs(this).edit().putBoolean(AutoFreeze.CHARGE,on).apply());
-        Ui.place(this,body,charging,8);
+        TextView exceptions=Ui.label(this,"Except for",16,colors.text);
+        Ui.emphasize(exceptions);Ui.place(this,body,exceptions,12);
+        exception(body,colors,"Charging",AutoFreeze.CHARGE,true);
+        exception(body,colors,"Apps with notifications",AutoFreeze.KEEP_NOTIFICATIONS,false);
+        exception(body,colors,"Apps on foreground",AutoFreeze.KEEP_FOREGROUND,true);
+        Ui.place(this,body,Ui.label(this,
+                "Notification exceptions use one active-notification check at freeze time. Foreground exceptions need Usage Access.",
+                13,colors.sub),4);
         Ui.place(this,body,Ui.label(this,AutoFreeze.prefs(this).getString(AutoFreeze.LAST,"No Auto Freeze run yet."),14,colors.sub),8);
         Ui.place(this,body,Ui.label(this,"To thaw a frozen app, tap it in EdgeSwitch’s Disabled tab. Turning Auto Freeze off cancels future runs but does not thaw apps already frozen.",14,colors.sub),10);
         TextView back=Ui.action(this,"Back",false,colors);back.setOnClickListener(v->finish());Ui.place(this,body,back,8);
+    }
+    private void exception(LinearLayout body,Ui.Palette colors,String title,String key,boolean fallback){
+        Switch option=new Switch(this);
+        option.setText(title);
+        option.setTextColor(colors.text);
+        option.setMinHeight(Ui.dp(this,48));
+        option.setChecked(AutoFreeze.prefs(this).getBoolean(key,fallback));
+        option.setOnCheckedChangeListener((v,on)->{
+            AutoFreeze.prefs(this).edit().putBoolean(key,on).apply();
+            if(on&&AutoFreeze.KEEP_FOREGROUND.equals(key)&&!AutoFreeze.usageGranted(this))
+                toast("Allow Usage Access to keep foreground apps unfrozen.");
+        });
+        Ui.place(this,body,option,4);
     }
     private static String label(int delay){
         for(int i=0;i<AutoFreezePolicy.MINUTES.length;i++)if(AutoFreezePolicy.MINUTES[i]==delay)return AutoFreezePolicy.LABELS[i];
@@ -151,7 +166,7 @@ public final class AutoFreezeActivity extends Activity {
             d.dismiss();
             if(which==0){commitDelay(0);return;}
             if(AutoFreeze.selected(this).isEmpty()){toast("Choose apps before enabling Auto Freeze.");return;}
-            if(!AutoFreeze.usageGranted(this)){toast("Allow Usage Access to protect the last foreground app.");return;}
+            if(AutoFreeze.prefs(this).getBoolean(AutoFreeze.KEEP_FOREGROUND,true)&&!AutoFreeze.usageGranted(this)){toast("Allow Usage Access to protect foreground apps.");return;}
             int minutes=AutoFreezePolicy.MINUTES[which-1];
             new AlertDialog.Builder(this).setTitle("Enable Auto Freeze?")
                     .setMessage("Allow EdgeSwitch to use root to disable only your chosen apps after "+label(minutes)+" with the screen off.")
