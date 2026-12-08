@@ -62,6 +62,15 @@ adb shell input tap "$x" "$y"
 read -r x y on <<< "$(locate)"
 [[ "$on" == "true" ]]
 echo 'PASS: Live Recents defaults on, can be disabled, persists across restart, and can be re-enabled.'
-adb shell uiautomator dump /sdcard/es-toggle.xml >/dev/null
-adb exec-out cat /sdcard/es-toggle.xml | grep -F 'Check Live Recents root access' >/dev/null
+visible=false
+for _ in {1..6}; do
+    adb shell uiautomator dump /sdcard/es-toggle.xml >/dev/null
+    adb exec-out cat /sdcard/es-toggle.xml > diagnostics/root-check-ui.xml
+    if grep -F 'Check Live Recents root access' diagnostics/root-check-ui.xml >/dev/null; then
+        visible=true
+        break
+    fi
+    adb shell input swipe 460 1540 460 1110 350
+done
+[[ "$visible" == true ]]
 echo 'PASS: the dedicated Live Recents root check is discoverable in Settings.'
