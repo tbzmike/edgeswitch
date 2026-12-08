@@ -1,0 +1,5 @@
+- Choose **EdgeSwitch** in Android’s file chooser to open the exact file in a compatible viewer. Remember a viewer to allow automatic routing; an approved disabled viewer can be re-enabled through existing permissions.
+- Preview local images and read Markdown with headings, lists and code styled inside the floating Files tab. Open with and fullscreen are still available.
+- Undo removing a pin or a Files favorite, without losing its previous position.
+- Enable Compact panel in EdgeSwitch settings for more room. Hold a toolbar icon to see its label. Off by default.
+- Pixel Swipe Bridge is unchanged.
