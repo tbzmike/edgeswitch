@@ -1,0 +1,87 @@
+package za.co.edgeswitch.sidebar;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+/** Runs only in response to the user's launch; callers own cancellation with their visible UI. */
+final class EnableRuleRun {
+    interface Result { void finished(int failures); }
+    private final Context context;
+    private final List<String> pending;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final Result done;
+    private final Runnable timeout=this::expire;
+    private boolean closed;
+    private int index,failures;
+    private ShizukuEnable shizuku;
+    private Thread root;
+    private volatile Process command;
+
+    static List<String> needed(Context context,String pkg){
+        List<String> found=new ArrayList<>();
+        for(String helper:EnableRules.helpers(context,pkg))
+            if(!EnableRules.enabled(context,helper))found.add(helper);
+        return found;
+    }
+
+    EnableRuleRun(Context c,List<String> pending,Result done){
+        context=c.getApplicationContext();this.pending=new ArrayList<>(pending);this.done=done;
+    }
+    void start(){main.postDelayed(timeout,30000);main.post(this::next);}
+    private void next(){
+        if(closed)return;
+        if(index>=pending.size()){finish();return;}
+        String pkg=pending.get(index);
+        if(EnableRules.enabled(context,pkg)){index++;next();return;}
+        if(!EnableRules.installed(context,pkg)){resume(false);return;}
+        if(Ui.prefs(context).getBoolean(ShizukuEnable.OPT_IN,false)&&ShizukuEnable.allowed()){
+            shizuku=new ShizukuEnable(context,pkg,ignored->{
+                shizuku=null;
+                if(closed)return;
+                if(EnableRules.enabled(context,pkg))resume(true);
+                else tryRoot(pkg);
+            });
+            shizuku.start();
+        } else tryRoot(pkg);
+    }
+    private void tryRoot(String pkg){
+        if(!Ui.prefs(context).getBoolean(AppLaunch.ROOT_OPT_IN,false)){
+            resume(false); return;
+        }
+        root=new Thread(()->{
+            Process p=null;
+            try{
+                p=new ProcessBuilder(EnableCommand.forPackage(pkg,android.os.Process.myUid()))
+                        .redirectErrorStream(true).start();
+                command=p;
+                p.waitFor(12,TimeUnit.SECONDS);
+            } catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
+            catch(java.io.IOException|RuntimeException ignored){}
+            finally {
+                if(p!=null) p.destroyForcibly();
+                command=null;
+            }
+            main.post(()->{
+                root=null;
+                if(!closed)resume(EnableRules.enabled(context,pkg));
+            });
+        },"EdgeSwitch selected launch rule");
+        root.start();
+    }
+    private void resume(boolean enabled){if(!enabled)failures++;index++;next();}
+    private void expire(){if(!closed){failures+=pending.size()-index;finish();}}
+    private void finish(){int result=failures;close();done.finished(result);}
+    void close(){
+        if(closed)return;
+        closed=true;
+        main.removeCallbacks(timeout);
+        if(shizuku!=null){shizuku.close();shizuku=null;}
+        if(root!=null){root.interrupt();root=null;}
+        Process p=command;
+        if(p!=null)p.destroyForcibly();
+    }
+}

@@ -1642,8 +1642,31 @@ public final class SidebarService extends Service {
         });
     }
 
+    private EnableRuleRun enableRuleRun;
+
     private void open(Entry app,int mode) {
         if (app == null || panel == null) return;
+        cancelEnableRule();
+        String pkg=app.name!=null?app.name.getPackageName()
+                :app.action!=null&&!app.action.contact?app.action.packageName:null;
+        List<String> helpers=EnableRuleRun.needed(this,pkg);
+        if(helpers.isEmpty()){openAfterEnableRule(app,mode);return;}
+        Panel owner=panel;
+        Toast.makeText(this,"Checking helper apps for "+app.label,Toast.LENGTH_SHORT).show();
+        enableRuleRun=new EnableRuleRun(this,helpers,failures->{
+            enableRuleRun=null;
+            if(panel!=owner||destroyed)return;
+            if(failures>0)Toast.makeText(this,"Some helper apps couldn’t be enabled. Check Enable rules or root/Shizuku access.",Toast.LENGTH_LONG).show();
+            openAfterEnableRule(app,mode);
+        });
+        enableRuleRun.start();
+    }
+    private void cancelEnableRule(){
+        if(enableRuleRun!=null){enableRuleRun.close();enableRuleRun=null;}
+    }
+
+    private void openAfterEnableRule(Entry app,int mode) {
+        if(app==null||panel==null)return;
         try {
             if (app.action != null) {
                 if (app.action.contact && !ContactSearch.allowed(this)) {
@@ -1924,6 +1947,7 @@ public final class SidebarService extends Service {
     }
 
     private void closePanelWithoutStopping() {
+        cancelEnableRule();
         if (homeRegistered) {
             unregisterReceiver(homeReceiver);
             homeRegistered = false;

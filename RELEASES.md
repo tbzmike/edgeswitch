@@ -71,3 +71,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 - Route Android Share to compatible installed apps, including approved disabled apps, using only the selected read-only grants.
 - Show an icon-based floating Open and Share picker, with optional fullscreen and clear defaults.
+
+## 0.1.45
+
+- Add configurable one-way helper app enable rules for sidebar launches.

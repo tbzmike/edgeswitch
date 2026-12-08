@@ -1,6 +1,10 @@
-# EdgeSwitch 0.1.44
+# EdgeSwitch 0.1.45
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.45
+
+- **Settings → Enable rules** lets you choose helper apps that EdgeSwitch re-enables before opening a specific app or app shortcut from the panel. It uses existing root or Shizuku permission. Rules do not apply to starts from other launchers, do not intercept signals, and do not re-freeze helper apps.
 
 ## New in 0.1.44
 

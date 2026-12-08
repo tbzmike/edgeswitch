@@ -1,0 +1,1 @@
+Enable rules: choose helper apps to re-enable before launching an app from EdgeSwitch.

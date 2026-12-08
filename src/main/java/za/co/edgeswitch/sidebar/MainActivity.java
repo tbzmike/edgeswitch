@@ -132,6 +132,10 @@ public final class MainActivity extends Activity {
                             Toast.LENGTH_SHORT).show();
                 }).show());
         Ui.place(this,controls,clearFileChoices,8);
+        TextView enableRules=Ui.action(this,"Enable rules",false,colors);
+        enableRules.setOnClickListener(v->startActivity(new Intent(this,EnableRulesActivity.class)));
+        Ui.place(this,controls,enableRules,8);
+
         keyboardOnLaunch = new Switch(this);
         keyboardOnLaunch.setText("Open keyboard on launch");
         keyboardOnLaunch.setTextColor(colors.text);
