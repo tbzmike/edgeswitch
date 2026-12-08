@@ -1,0 +1,3 @@
+- Pick EdgeSwitch from Android’s Share menu, then choose a compatible app for text or one or several files. EdgeSwitch hands off the selection; you still control any sending inside that app.
+- Open and Share pickers start floating and can expand to fullscreen. App rows show the app icon, name, and a small snowflake if the app needs re-enabling.
+- Clear a remembered choice for this type in the picker, or clear all remembered Open and Share choices from EdgeSwitch settings.
