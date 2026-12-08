@@ -1,7 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.testfixture" android:versionCode="1" android:versionName="1">
 <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
 <application android:label="Edge Test App">
-<service android:name=".FixtureBackgroundService" android:exported="true" />
+<service android:name=".FixtureBackgroundService" android:exported="true" android:foregroundServiceType="shortService" />
 <provider android:name=".FixtureDocuments" android:authorities="za.co.edgeswitch.testfixture.documents"
     android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
     <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER"/></intent-filter>

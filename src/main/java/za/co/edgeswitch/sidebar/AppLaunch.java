@@ -69,8 +69,10 @@ final class AppLaunch {
     static String recentTarget(android.content.SharedPreferences prefs,String key) {
         String remembered=prefs.getString(RECENT_TARGET+key,null);
         if(remembered!=null)return remembered;
-        ComponentName component=ComponentName.unflattenFromString(key);
-        return component==null?null:component.getPackageName();
+        int slash=key.indexOf('/');
+        if(slash<1||slash==key.length()-1||key.indexOf('/',slash+1)>=0)return null;
+        String pkg=key.substring(0,slash);
+        return pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*")?pkg:null;
     }
 
     static java.util.Set<String> recentPackages(Context context) {

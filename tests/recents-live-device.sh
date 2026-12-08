@@ -22,7 +22,7 @@ snapshot minimized 1
 adb shell am force-stop "$package"
 sleep 1
 snapshot killed 0
-adb shell am startservice -n "$package/.FixtureBackgroundService"
+adb shell am start-foreground-service -n "$package/.FixtureBackgroundService"
 sleep 1
 adb shell pidof "$package"
 snapshot service-only 0
