@@ -234,8 +234,13 @@ a shell input swipe 480 1430 480 400 400
 exception_states false true false
 a shell locksettings clear --old 4826
 mkdir -p diagnostics/key-test
-a shell cmd notification post EdgeSwitchTest "Synthetic fixture notification"
-a shell cmd notification list | tr -d '\r' > diagnostics/notification-keys.txt
+a shell pm grant za.co.edgeswitch.dragfixture android.permission.POST_NOTIFICATIONS
+a shell am start -W -n za.co.edgeswitch.dragfixture/.StubActivity --ez test_notification true
+for _ in {1..10}; do
+    a shell cmd notification list | tr -d '\r' > diagnostics/notification-keys.txt
+    if grep -Fq '|za.co.edgeswitch.dragfixture|801|' diagnostics/notification-keys.txt; then break; fi
+    sleep 1
+done
 javac -d diagnostics/key-test src/main/java/za/co/edgeswitch/sidebar/FreezeNotificationKeys.java tests/auto-freeze/NotificationKeysTest.java
 java -cp diagnostics/key-test za.co.edgeswitch.sidebar.NotificationKeysTest diagnostics/notification-keys.txt
 rm -f diagnostics/notification-keys.txt

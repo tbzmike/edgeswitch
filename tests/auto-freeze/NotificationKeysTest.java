@@ -12,7 +12,7 @@ public final class NotificationKeysTest {
     public static void main(String[] args) throws Exception {
         if(args.length==1){
             try(java.io.Reader input=Files.newBufferedReader(Paths.get(args[0]))){
-                if(!FreezeNotificationKeys.packages(input,0).contains("com.android.shell"))
+                if(!FreezeNotificationKeys.packages(input,0).contains("za.co.edgeswitch.dragfixture"))
                     throw new AssertionError("Real Android notification key not found");
             }
             System.out.println("PASS: Android 16 active notification command and package-level parsing.");
