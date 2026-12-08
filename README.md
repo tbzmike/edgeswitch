@@ -1,4 +1,8 @@
-# EdgeSwitch 0.1.60
+# EdgeSwitch 0.1.61
+
+## New in 0.1.61
+
+- Opening the search keyboard refreshes local search data once per panel opening. Typing remains available, and other apps’ keyboards do not trigger a refresh.
 
 A native, standalone Android sidebar. It does not replace the default launcher.
 

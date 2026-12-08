@@ -967,6 +967,10 @@ public final class SidebarService extends Service {
     }
 
     private void refreshData(boolean full) {
+        refreshData(full,false);
+    }
+
+    private void refreshData(boolean full, boolean fromKeyboard) {
         final Panel owner=panel;
         if(owner==null||!ManualData.interactive(this)) return;
         if(query!=null) {
@@ -990,13 +994,18 @@ public final class SidebarService extends Service {
                 query=null;
                 refreshSignal=null;
                 if(refreshButton!=null) {refreshButton.setText(panel==null ? "Refresh" : panel.refreshLabel(true));refreshButton.setEnabled(true);}
-                if(result==null) {Toast.makeText(this,"Could not refresh. Tap Refresh to try again.",Toast.LENGTH_SHORT).show();renderList();return;}
+                if(result==null) {
+                    if(!fromKeyboard) Toast.makeText(this,"Could not refresh. Tap Refresh to try again.",Toast.LENGTH_SHORT).show();
+                    renderList();
+                    return;
+                }
                 ManualData.commit(this,revision,result,full);
                 if(full) tagSnapshot=tags.snapshot();
                 adoptSnapshot();
                 updateContactSearch();
                 renderList();
-                if(full) Toast.makeText(this,result.contactIssue?
+                if(fromKeyboard) Log.d("EdgeSwitch","Search data refreshed for keyboard");
+                if(full&&!fromKeyboard) Toast.makeText(this,result.contactIssue?
                         "Search index updated, but Android could not load contacts.":"EdgeSwitch search index updated",Toast.LENGTH_SHORT).show();
             });
         });
@@ -2345,6 +2354,16 @@ public final class SidebarService extends Service {
         private EditText pendingEditor;
         private TextView keyboardButton,dismissButton,archiveTimestamp,clearSearch;
         private int normalHeight;
+        private boolean refreshedForKeyboard;
+        private final Runnable refreshForKeyboard = () -> {
+            if(refreshedForKeyboard || panel!=this || !isAttachedToWindow() || !hasWindowFocus()
+                    || search==null || !search.isFocused() || tagEditor!=null
+                    || filesPanel!=null || hasViewer() || inSplitPicker()
+                    || !ManualData.interactive(SidebarService.this)) return;
+            refreshedForKeyboard=true;
+            // An explicit full refresh already underway satisfies this opening too.
+            refreshData(true,true);
+        };
         private final Runnable fitKeyboard = () -> {
             if(panel!=this || !isAttachedToWindow() || normalHeight<=0 || Build.VERSION.SDK_INT<30) return;
             android.view.WindowMetrics metrics=wm.getCurrentWindowMetrics();
@@ -2369,7 +2388,7 @@ public final class SidebarService extends Service {
             post(fitKeyboard);
         }
         private final ViewTreeObserver.OnGlobalLayoutListener legacyLayout=() -> {
-            if(isAttachedToWindow()) refreshKeyboardButton(keyboardVisible());
+            if(isAttachedToWindow()) onKeyboardVisibility(keyboardVisible());
         };
         private final Runnable showLaunchKeyboard = () -> {
             EditText editor = pendingEditor;
@@ -2567,9 +2586,19 @@ public final class SidebarService extends Service {
             if(!TextUtils.equals(keyboardButton.getText(),label)) keyboardButton.setText(label);
         }
 
+        private void onKeyboardVisibility(boolean showing) {
+            refreshKeyboardButton(showing);
+            if(showing && !refreshedForKeyboard) {
+                removeCallbacks(refreshForKeyboard);
+                post(refreshForKeyboard);
+            } else if(!showing) {
+                removeCallbacks(refreshForKeyboard);
+            }
+        }
+
         @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
             if(Build.VERSION.SDK_INT>=30) {
-                refreshKeyboardButton(insets.isVisible(WindowInsets.Type.ime()));
+                onKeyboardVisibility(insets.isVisible(WindowInsets.Type.ime()));
                 fitAfterInsets();
             }
             return super.onApplyWindowInsets(insets);
@@ -2594,6 +2623,7 @@ public final class SidebarService extends Service {
         @Override public void onWindowFocusChanged(boolean focused) {
             super.onWindowFocusChanged(focused);
             if (focused && pendingEditor != null) post(showLaunchKeyboard);
+            if(focused && !refreshedForKeyboard && keyboardVisible()) onKeyboardVisibility(true);
         }
 
         @Override protected void onDetachedFromWindow() {
@@ -2604,6 +2634,7 @@ public final class SidebarService extends Service {
             if(Build.VERSION.SDK_INT<30 && getViewTreeObserver().isAlive())
                 getViewTreeObserver().removeOnGlobalLayoutListener(legacyLayout);
             removeCallbacks(fitKeyboard);
+            removeCallbacks(refreshForKeyboard);
             super.onDetachedFromWindow();
         }
 

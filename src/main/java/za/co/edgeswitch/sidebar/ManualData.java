@@ -3,7 +3,7 @@ package za.co.edgeswitch.sidebar;
 import android.content.Context;
 import android.os.CancellationSignal;
 
-/** Process-local snapshot. Only explicit refresh (or minimal first open) can query Android. */
+/** Process-local snapshot. Refreshed only from an open panel or an explicit settings action. */
 final class ManualData {
     private ManualData() {}
     static final class Snapshot {

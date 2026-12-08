@@ -11,6 +11,7 @@ trap 'a shell dumpsys input_method > diagnostics/keyboard-ime.txt; a shell dumps
 a install -r --no-incremental "$1"
 a install -r --no-incremental "$2"
 a shell pm clear "$pkg"
+a logcat -c
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell settings put secure show_ime_with_hard_keyboard 1
 a shell am start -W -n "$pkg/.MainActivity"
@@ -56,6 +57,18 @@ ime() {
   done
   echo "Keyboard visibility never became $expected" >&2; return 1
 }
+refresh_count() {
+  a logcat -d -s EdgeSwitch:D | awk '/Search data refreshed for keyboard/{n++} END {print n+0}'
+}
+refreshed() {
+  local expected=$1
+  for _ in {1..25}; do
+    [[ $(refresh_count) == "$expected" ]] && return 0
+    sleep .4
+  done
+  echo "Expected $expected keyboard refreshes, got $(refresh_count)" >&2
+  return 1
+}
 above() {
   local item=$1; local left top right bottom il it ir ib
   read -r left top right bottom <<<"$(frame "$item")"
@@ -96,21 +109,31 @@ a shell am start -W -n "$fixture/.FixtureActivity" --ez keyboard_fixture true
 tap 'Window keyboard test'
 ime true; windows
 above 'EdgeSwitch handle'
+[[ $(refresh_count) == 0 ]]
 a shell input keyevent KEYCODE_BACK
 ime false
 restored 'EdgeSwitch handle' "$low"
 a shell input tap "$(((l+r)/2))" "$(((t+b)/2))"
 sleep 1; windows
 original_panel=$(frame 'EdgeSwitch panel')
+[[ $(refresh_count) == 0 ]]
 tap 'Show keyboard'
 ime true; windows
 above 'EdgeSwitch handle'
 above 'EdgeSwitch panel'
 a shell input text 'keyboard'
+refreshed 1
+center 'keyboard' >/dev/null
 tap 'Hide keyboard'
 ime false
 restored 'EdgeSwitch handle' "$low"
 restored 'EdgeSwitch panel' "$original_panel"
+tap 'Show keyboard'
+ime true
+sleep 1
+[[ $(refresh_count) == 1 ]]
+tap 'Hide keyboard'
+ime false
 echo 'PASS: external IME, sidebar IME, typing, visible footer and handle-restoration.'
 a shell input keyevent KEYCODE_HOME
 a shell cmd window user-rotation lock 1
@@ -119,6 +142,7 @@ a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
 ime true; windows
 above 'EdgeSwitch panel'
 above 'EdgeSwitch handle'
+refreshed 2
 a shell input keyevent KEYCODE_HOME
 a shell cmd window user-rotation free
 echo 'PASS: EdgeSwitch search and handle geometry after landscape rotation.'
