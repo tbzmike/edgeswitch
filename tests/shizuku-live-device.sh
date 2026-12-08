@@ -82,16 +82,23 @@ tap_text '^Edge Test App$'
 tap_text '^Freeze$'
 tap_text '^Freeze$'
 wait_package_state(){
-  for _ in {1..28}; do
-    if adb shell pm list packages "$1" | tr -d '
-' | grep -Fx "package:$fixture"; then return; fi
+  local flag="$1" expected="$2" state
+  for _ in {1..24}; do
+    adb shell dumpsys package "$fixture" | tr -d '\r' > "diagnostics/fixture-state-$expected.txt"
+    state=$(sed -nE 's/^[[:space:]]*User 0:.*[[:space:]]enabled=([0-4])([[:space:]].*|$)/\1/p' "diagnostics/fixture-state-$expected.txt" | head -1)
+    if [[ "$state" == "$expected" ]] && adb shell pm list packages "$flag" --user 0 "$fixture" | tr -d '\r' | grep -Fx "package:$fixture"; then
+      echo "Verified per-user Package Manager enabled setting: $state"
+      return
+    fi
     sleep 1
   done
+  snapshot
+  echo "Wanted explicit per-user enabled setting $expected; observed $state" >&2
   return 1
 }
-wait_package_state -d
+wait_package_state -d 3
 tap_text '^Edge Test App$'
 tap_text '^Defrost$'
 tap_text '^Defrost$'
-wait_package_state -e
+wait_package_state -e 1
 echo 'PASS: Freezer froze and defrosted the fixture app on the installed EdgeSwitch UI via ADB-started Shizuku.'
