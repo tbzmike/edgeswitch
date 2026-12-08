@@ -70,14 +70,14 @@ tap 'Search files and folders'
 a shell input text 'Subnote'
 a shell input keyevent KEYCODE_ENTER
 tap 'Subnote.md'
-waitxy '# Nested QA note*' >/dev/null
+waitxy 'Nested QA note*' >/dev/null
 panel
 echo 'PASS: read-only tree selection, media-type filtering, descending size sort, recursive search and in-panel Markdown preview.'
 tap 'Full screen'
 waitxy 'Back to floating Files' >/dev/null
-waitxy '# Nested QA note*' >/dev/null
+waitxy 'Nested QA note*' >/dev/null
 tap 'Back to floating Files'
-waitxy '# Nested QA note*' >/dev/null
+waitxy 'Nested QA note*' >/dev/null
 panel
 tap 'Open with'
 tap 'Remember for this type'
@@ -97,6 +97,6 @@ open_panel
 tap Defaults
 tap 'Clear all defaults'
 tap 'Alpha.md'
-waitxy '# Alpha QA note*' >/dev/null
+waitxy 'Alpha QA note*' >/dev/null
 panel
 echo 'PASS: full-screen round-trip preserves preview; compatible default remembered and cleared.'

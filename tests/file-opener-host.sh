@@ -4,10 +4,11 @@ cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 src=src/main/java/za/co/edgeswitch/sidebar
-java -m jdk.compiler/com.sun.tools.javac.Main -d "$out" "$src"/FileOpenPolicy.java tests/FileOpenPolicyTest.java
+java -m jdk.compiler/com.sun.tools.javac.Main -d "$out" "$src"/{FileOpenPolicy,FileImageLimits,MarkdownPreview}.java tests/{FileOpenPolicyTest,FilePreviewTest}.java
 java -cp "$out" za.co.edgeswitch.sidebar.FileOpenPolicyTest
+java -cp "$out" za.co.edgeswitch.sidebar.FilePreviewTest
 if [[ -n ${ANDROID_JAR:-} ]]; then
-    java -m jdk.compiler/com.sun.tools.javac.Main -cp "$ANDROID_JAR:$out" -d "$out" "$src"/{FilesOpener,SharedFiles,SharedPath,FileWalk,FilesCatalog}.java
+    java -m jdk.compiler/com.sun.tools.javac.Main -cp "$ANDROID_JAR:$out" -d "$out" "$src"/{FilesOpener,FileImageLimits,SharedFiles,SharedPath,FileWalk,FilesCatalog}.java
 fi
 python3 - <<'PY'
 from pathlib import Path

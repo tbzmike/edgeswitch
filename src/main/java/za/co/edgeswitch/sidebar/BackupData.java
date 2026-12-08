@@ -55,7 +55,7 @@ final class BackupData {
             case SIDEBAR:
                 switch (key) {
                     case "left": case Ui.REDUCE_MOTION: case Ui.KEYBOARD_ON_LAUNCH: case ContactSearch.OPT_IN:
-                    case SidebarStartupReceiver.OPT_IN: case PixelSwipePolicy.PREF: case PanelEntrance.FROM_TOP:
+                    case SidebarStartupReceiver.OPT_IN: case PixelSwipePolicy.PREF: case PanelEntrance.FROM_TOP: case Ui.COMPACT_PANEL:
                         return Kind.BOOLEAN;
                     case "handle_y": case SidebarPlacement.PREF: case "tab":
                     case "panel_portrait_width": case "panel_portrait_height": case "panel_portrait_dock":

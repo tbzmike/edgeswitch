@@ -1,6 +1,14 @@
 package za.co.edgeswitch.sidebar;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Typeface;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.LeadingMarginSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
+import android.text.style.TypefaceSpan;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
@@ -13,6 +21,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
@@ -55,6 +64,7 @@ final class FilePanel extends LinearLayout {
     private boolean ascending=true,favorites,checkingSavedFolder;
     private final LinearLayout controls;
     private final ListView list;
+    private final UndoBanner favoriteUndo;
     private final ScrollView detail;
     private final LinearLayout detailContent;
     private final EditText field;
@@ -137,6 +147,8 @@ final class FilePanel extends LinearLayout {
         status=Ui.label(c,"",12,colors.sub);
         status.setPadding(dp(4),dp(2),dp(4),dp(3));
         addView(status,new LayoutParams(-1,-2));
+        favoriteUndo=new UndoBanner(c,colors);
+        addView(favoriteUndo,new LayoutParams(-1,-2));
         list=new ListView(c);
         list.setDivider(null);
         list.setVerticalScrollBarEnabled(true);
@@ -310,6 +322,7 @@ final class FilePanel extends LinearLayout {
         if(closed)return;
         cancel();
         view=BROWSER;openFile=null;
+        favoriteUndo.setAvailable(true);
         controls.setVisibility(VISIBLE);
         detail.setVisibility(GONE);
         detailContent.removeAllViews();
@@ -392,6 +405,7 @@ final class FilePanel extends LinearLayout {
     private void showDetail(int next,String caption) {
         cancel();hideIme();
         view=next;
+        favoriteUndo.setAvailable(false);
         controls.setVisibility(GONE);
         list.setVisibility(GONE);
         detailContent.removeAllViews();
@@ -462,10 +476,7 @@ final class FilePanel extends LinearLayout {
     }
     private void favoriteActions(FileFavorites.Favorite favorite,FilesCatalog.Entry entry) {
         showDetail(MENU,favorite.name);
-        if(FileFavorites.contains(ctx,favorite))option("Remove favorite",()->{
-            FileFavorites.remove(ctx,favorite);
-            browse();
-        });
+        if(FileFavorites.contains(ctx,favorite))option("Remove favorite",()->removeFavorite(favorite));
         else if(entry!=null)option("Add to favorites",()->addFavorite(favorite));
         if(favorite.directory)option("Open folder",()->{
             if(entry!=null)openEntry(entry,false); else openFavorite(favorite,false);
@@ -474,6 +485,15 @@ final class FilePanel extends LinearLayout {
             if(entry!=null)openEntry(entry,true); else openFavorite(favorite,true);
         });
         option(favorites?"Back to favorites":"Back to files",this::browse);
+    }
+
+    private void removeFavorite(FileFavorites.Favorite favorite) {
+        RemovalUndo<FileFavorites.Favorite> removed=FileFavorites.remove(ctx,favorite);
+        browse();
+        if(removed!=null)favoriteUndo.offer("Removed favorite",()->{
+            if(FileFavorites.restore(ctx,removed))browse();
+            else Toast.makeText(ctx,"Favorites is full (100 items)",Toast.LENGTH_SHORT).show();
+        });
     }
 
     private void addFavorite(FileFavorites.Favorite favorite) {
@@ -517,7 +537,7 @@ final class FilePanel extends LinearLayout {
                     if(closed||token!=revision)return;
                     if(entry==null) {
                         status.setText("This favorite is no longer available.");
-                        option("Remove favorite",()->{FileFavorites.remove(ctx,favorite);browse();});
+                        option("Remove favorite",()->removeFavorite(favorite));
                         option("Back to favorites",this::browse);
                         return;
                     }
@@ -657,7 +677,7 @@ final class FilePanel extends LinearLayout {
         detailContent.addView(buttons);
         TextView text=Ui.label(ctx,"Opening preview…",14,colors.text);
         text.setTextIsSelectable(true);
-        text.setTypeface(android.graphics.Typeface.MONOSPACE);
+        if(!file.markdown)text.setTypeface(Typeface.MONOSPACE);
         text.setPadding(dp(6),dp(8),dp(6),dp(12));
         detailContent.addView(text,new LayoutParams(-1,-2));
         final long token=revision;
@@ -665,17 +685,52 @@ final class FilePanel extends LinearLayout {
         cancellation=signal;
         work=worker.submit(()->{
             try {
-                FileOpenPolicy.Preview result=FilesOpener.read(ctx,file,signal);
-                post(()->{
-                    if(closed||token!=revision||openFile!=file)return;
-                    text.setText(result.text);
-                    if(remember!=null)FilesOpener.remember(ctx,file,remember);
-                    if(result.truncated)status.append(" · Preview shortened");
-                });
+                if(FileOpenPolicy.image(file.mime)) {
+                    Bitmap bitmap=FilesOpener.readImage(ctx,file,signal);
+                    post(()->{
+                        if(closed||token!=revision||openFile!=file){bitmap.recycle();return;}
+                        detailContent.removeView(text);
+                        ImageView image=new ImageView(ctx);
+                        image.setAdjustViewBounds(true);
+                        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                        image.setMaxHeight(dp(640));
+                        image.setContentDescription("Image preview");
+                        image.setImageBitmap(bitmap);
+                        detailContent.addView(image,new LayoutParams(-1,-2));
+                        if(remember!=null)FilesOpener.remember(ctx,file,remember);
+                    });
+                } else {
+                    FileOpenPolicy.Preview result=FilesOpener.read(ctx,file,signal);
+                    CharSequence value=file.markdown?styledMarkdown(result.text):result.text;
+                    post(()->{
+                        if(closed||token!=revision||openFile!=file)return;
+                        text.setText(value);
+                        if(remember!=null)FilesOpener.remember(ctx,file,remember);
+                        if(result.truncated)status.append(" · Preview shortened");
+                    });
+                }
             } catch(Exception unavailable) {
                 post(()->{if(!closed&&token==revision)text.setText("Couldn’t preview this file. Try Open with.");});
             }
         });
+    }
+
+    private CharSequence styledMarkdown(String source) {
+        MarkdownPreview.Document document=MarkdownPreview.render(source);
+        SpannableString display=new SpannableString(document.text);
+        for(MarkdownPreview.Range range:document.ranges) {
+            if(range.style==MarkdownPreview.CODE)
+                display.setSpan(new TypefaceSpan("monospace"),range.start,range.end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            else if(range.style==MarkdownPreview.LIST)
+                display.setSpan(new LeadingMarginSpan.Standard(dp(6),dp(20)),range.start,range.end,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            else {
+                float scale=Math.max(1.08f,1.85f-0.16f*(range.style-1));
+                display.setSpan(new StyleSpan(Typeface.BOLD),range.start,range.end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                display.setSpan(new RelativeSizeSpan(scale),range.start,range.end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        return display;
     }
     private static String kindLabel(FilesCatalog.Kind k) {
         switch(k){

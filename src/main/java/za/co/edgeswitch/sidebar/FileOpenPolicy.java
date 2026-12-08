@@ -60,7 +60,17 @@ final class FileOpenPolicy {
     }
 
     static boolean canPreview(String mime,String filename) {
-        return "text/plain".equals(mime)||markdown(mime,filename);
+        return "text/plain".equals(mime)||markdown(mime,filename)||image(mime);
+    }
+
+    static boolean image(String mime) {
+        if(mime==null)return false;
+        switch(mime) {
+            case "image/jpeg": case "image/png": case "image/webp": case "image/gif":
+            case "image/bmp": case "image/x-ms-bmp": case "image/heic": case "image/heif": case "image/avif":
+                return true;
+            default:return false;
+        }
     }
 
     static String defaultKey(String type,String filename) {

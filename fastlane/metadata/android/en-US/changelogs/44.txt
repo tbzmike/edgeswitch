@@ -1,0 +1,3 @@
+Preview Markdown and local images inside the floating Files tab.
+Undo when you unpin an item or remove a file or folder favorite.
+Optional Compact panel saves space. Hold a toolbar icon to see its label.

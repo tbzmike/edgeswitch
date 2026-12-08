@@ -67,7 +67,7 @@ open_panel
 tap Favorites
 waitxy '2 favorites' >/dev/null
 tap 'Alpha.md'
-waitxy '# Alpha QA note*' >/dev/null
+waitxy 'Alpha QA note*' >/dev/null
 tap 'Back to favorites'
 tap '▸  Clips'
 waitxy 'Subnote.md' >/dev/null
@@ -77,6 +77,18 @@ hold 'Alpha.md'
 tap 'Remove favorite'
 waitxy '1 favorite' >/dev/null
 if xy 'Alpha.md' >/dev/null; then echo 'Removed favorite remains visible' >&2; exit 1; fi
+tap Undo
+waitxy '2 favorites' >/dev/null
+dump | python3 -c '
+import sys, xml.etree.ElementTree as ET
+t=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
+assert t.index("▸  Clips") < t.index("Alpha.md"), t
+'
+hold 'Alpha.md'
+tap 'Remove favorite'
+waitxy '1 favorite' >/dev/null
+tap 'Dismiss undo'
+echo 'PASS: Undo returned the same file favorite to its original position.'
 tap Defaults
 tap 'Forget chosen folder'
 waitxy 'Choose original folder|Folder · *' >/dev/null

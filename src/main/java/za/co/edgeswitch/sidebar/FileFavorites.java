@@ -79,9 +79,19 @@ final class FileFavorites {
         }
     }
 
-    static synchronized void remove(Context context,Favorite favorite) {
+    static synchronized RemovalUndo<Favorite> remove(Context context,Favorite favorite) {
         List<Favorite> rows=list(context);
-        if(rows.removeIf(row->row.same(favorite)))store(context,rows);
+        RemovalUndo<Favorite> removed=RemovalUndo.remove(rows,favorite,Favorite::same);
+        if(removed!=null)store(context,rows);
+        return removed;
+    }
+
+    static synchronized boolean restore(Context context,RemovalUndo<Favorite> removed) {
+        List<Favorite> rows=list(context);
+        int count=rows.size();
+        if(!removed.restore(rows,LIMIT,Favorite::same))return false;
+        if(rows.size()!=count)store(context,rows);
+        return true;
     }
 
     static FilesCatalog.Entry resolve(Context context,Uri selected,Favorite favorite,CancellationSignal signal) {

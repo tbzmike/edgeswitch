@@ -21,6 +21,7 @@ import android.widget.TextView;
 /** Native Views using Material color roles. No UI runtime dependency. */
 final class Ui {
     static final String REDUCE_MOTION = "reduce_motion";
+    static final String COMPACT_PANEL = "compact_panel";
     static final String KEYBOARD_ON_LAUNCH = "keyboard_on_launch";
     private Ui() {}
 

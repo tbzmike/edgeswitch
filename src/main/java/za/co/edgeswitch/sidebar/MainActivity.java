@@ -23,7 +23,7 @@ import android.widget.Toast;
 public final class MainActivity extends Activity {
     private TextView summary, enable, edge, notifications, rootOff, shizukuOff, windows;
     private TextView motion, iconPacks, panelDock, panelOpening;
-    private Switch keyboardOnLaunch, contactSearch, pixelSwipe;
+    private Switch keyboardOnLaunch, contactSearch, pixelSwipe, compactPanel;
     private boolean updatingContactSwitch;
     private final BroadcastReceiver state = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { refresh(); }
@@ -110,6 +110,16 @@ public final class MainActivity extends Activity {
                             refreshPanelSettings();
                         }).setNegativeButton("Cancel",null).show());
         Ui.place(this,controls,panelOpening,8);
+        compactPanel = new Switch(this);
+        compactPanel.setText("Compact panel");
+        compactPanel.setTextColor(colors.text);
+        compactPanel.setMinHeight(Ui.dp(this,48));
+        compactPanel.setChecked(Ui.prefs(this).getBoolean(Ui.COMPACT_PANEL,false));
+        compactPanel.setOnCheckedChangeListener((button,checked) ->
+                Ui.prefs(this).edit().putBoolean(Ui.COMPACT_PANEL,checked).apply());
+        Ui.place(this,controls,compactPanel,8);
+        Ui.place(this,controls,Ui.label(this,
+                "Make more room for results. Hold a header icon to see its label.",13,colors.sub),0);
         keyboardOnLaunch = new Switch(this);
         keyboardOnLaunch.setText("Open keyboard on launch");
         keyboardOnLaunch.setTextColor(colors.text);
@@ -260,6 +270,7 @@ public final class MainActivity extends Activity {
     private void refresh() {
         boolean allowed = Settings.canDrawOverlays(this);
         refreshPanelSettings();
+        compactPanel.setChecked(Ui.prefs(this).getBoolean(Ui.COMPACT_PANEL,false));
         // A denied or revoked Android permission is independent of the in-app switch.
         keyboardOnLaunch.setChecked(Ui.prefs(this).getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
         pixelSwipe.setChecked(Ui.prefs(this).getBoolean(PixelSwipePolicy.PREF,true));

@@ -68,11 +68,11 @@ tap 'Search files and folders'
 a shell input text SharedNote
 a shell input keyevent KEYCODE_ENTER
 tap 'SharedNote.md'
-waitxy '# Shared storage read-only QA*' >/dev/null
+waitxy 'Shared storage read-only QA*' >/dev/null
 tap 'Full screen'
-waitxy '# Shared storage read-only QA*' >/dev/null
+waitxy 'Shared storage read-only QA*' >/dev/null
 tap 'Back to floating Files'
-waitxy '# Shared storage read-only QA*' >/dev/null
+waitxy 'Shared storage read-only QA*' >/dev/null
 panel
 tap 'Open with'
 tap 'Fixture Text Reader · Disabled'

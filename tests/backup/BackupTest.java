@@ -126,7 +126,7 @@ public final class BackupTest extends Instrumentation {
             require(PIN.equals(sidebar.getString("recent","")),"Recents missing");
             require("folder".equals(tags.getString(PIN,""))&&!tags.contains("added-after-export"),"Tags were not replaced");
             require("test.iconpack".equals(sidebar.getString("icon_pack","")),"Icon pack missing");
-            require(sidebar.getBoolean(Ui.KEYBOARD_ON_LAUNCH,false)&&sidebar.getInt("handle_y",0)==444,"Sidebar settings missing");
+            require(sidebar.getBoolean(Ui.COMPACT_PANEL,false)&&sidebar.getBoolean(Ui.KEYBOARD_ON_LAUNCH,false)&&sidebar.getInt("handle_y",0)==444,"Sidebar settings missing");
             require(sidebar.getInt("panel_portrait_width",0)==332&&sidebar.getInt("panel_portrait_height",0)==508
                     &&sidebar.getInt("panel_landscape_x",0)==450,"Resized sidebar geometry missing");
             require("12 23 345 567".equals(windows.getString(COMPONENT,"")),"Window layout missing");
@@ -173,7 +173,7 @@ public final class BackupTest extends Instrumentation {
         require(sidebar.edit().putBoolean("left",true).putInt("handle_y",444).putInt("tab",4)
                 .putInt("panel_portrait_width",332).putInt("panel_portrait_height",508)
                 .putInt("panel_landscape_x",450)
-                .putBoolean(Ui.KEYBOARD_ON_LAUNCH,true).putString("pins",PIN).putString("recent",PIN)
+                .putBoolean(Ui.KEYBOARD_ON_LAUNCH,true).putBoolean(Ui.COMPACT_PANEL,true).putString("pins",PIN).putString("recent",PIN)
                 .putString(SavedShortcuts.PREF,PIN_DATA).putString("icon_pack","test.iconpack")
                 .putBoolean(ROOT_PARENT_SETTING,true).putBoolean("shortcut_capture_active",true).commit(),"Unable to seed sidebar");
         require(tags.edit().putString(PIN,"folder").commit(),"Unable to seed tags");
@@ -185,7 +185,7 @@ public final class BackupTest extends Instrumentation {
     private void clearExample() {
         sidebar.edit().remove("pins").remove("recent").remove(SavedShortcuts.PREF).remove("icon_pack")
                 .remove("panel_portrait_width").remove("panel_portrait_height").remove("panel_landscape_x")
-                .remove("left").remove("handle_y").remove(Ui.KEYBOARD_ON_LAUNCH)
+                .remove("left").remove("handle_y").remove(Ui.KEYBOARD_ON_LAUNCH).remove(Ui.COMPACT_PANEL)
                 .putBoolean(ROOT_PARENT_SETTING,false).putBoolean("shortcut_capture_active",false).commit();
         tags.edit().remove(PIN).putString("added-after-export","temporary").commit();
         windows.edit().remove(COMPONENT).commit();

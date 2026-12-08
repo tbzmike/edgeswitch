@@ -9,6 +9,8 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.AssetFileDescriptor;
+import android.graphics.Bitmap;
+import android.graphics.ImageDecoder;
 import android.net.Uri;
 import android.os.CancellationSignal;
 import android.provider.DocumentsContract;
@@ -106,11 +108,37 @@ final class FilesOpener {
     }
 
     static FileOpenPolicy.Preview read(Context context,File file,CancellationSignal signal) throws IOException {
-        if(!file.preview) throw new IOException("Not a supported text file");
+        if(!file.preview||FileOpenPolicy.image(file.mime)) throw new IOException("Not a supported text file");
         try(AssetFileDescriptor asset=context.getContentResolver().openAssetFileDescriptor(file.uri,"r",signal)) {
             if(asset==null) throw new IOException("No preview stream");
             try(InputStream stream=asset.createInputStream()) {
                 return FileOpenPolicy.readPreview(stream);
+            }
+        }
+    }
+
+    static Bitmap readImage(Context context,File file,CancellationSignal signal) throws IOException {
+        if(!FileOpenPolicy.image(file.mime)||!hasReadGrant(context,file.uri))
+            throw new IOException("Not a readable image");
+        try(AssetFileDescriptor asset=context.getContentResolver().openAssetFileDescriptor(file.uri,"r",signal)) {
+            if(asset==null)throw new IOException("No preview stream");
+            try(InputStream stream=asset.createInputStream()) {
+                java.nio.ByteBuffer source=FileImageLimits.read(stream,asset.getLength(),signal::throwIfCanceled);
+                signal.throwIfCanceled();
+                Bitmap image=ImageDecoder.decodeBitmap(ImageDecoder.createSource(source),(decoder,info,ignored)->{
+                    signal.throwIfCanceled();
+                    if(!FileOpenPolicy.image(info.getMimeType()))
+                        throw new IllegalArgumentException("Not a supported raster image");
+                    int[] bounds=FileImageLimits.fit(info.getSize().getWidth(),info.getSize().getHeight());
+                    decoder.setTargetSize(bounds[0],bounds[1]);
+                    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                    decoder.setTargetColorSpace(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB));
+                });
+                if(signal.isCanceled()||Thread.currentThread().isInterrupted()){
+                    image.recycle();
+                    throw new java.io.InterruptedIOException("Preview closed");
+                }
+                return image;
             }
         }
     }

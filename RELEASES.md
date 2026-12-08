@@ -59,3 +59,9 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 0.1.42
 
 - Remember Files navigation and display preferences. Add Storage home for the current volume.
+
+## 0.1.43
+
+- Add bounded image and readable Markdown previews to floating Files.
+- Undo removing pins and file favorites.
+- Optional compact panel with long-press icon labels.

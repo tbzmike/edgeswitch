@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.42
+# EdgeSwitch 0.1.43
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.43
+
+- Files previews Markdown headings and lists, and supported local images, in the floating panel. **Open with** and optional fullscreen remain available.
+- Unpinning an app or shortcut, or removing a file or folder favorite, now offers **Undo** in the panel.
+- Turn on **Compact panel** in EdgeSwitch settings for more room. Hold an icon to see its label. Off by default.
 
 ## New in 0.1.42
 
