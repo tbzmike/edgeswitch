@@ -1,0 +1,2 @@
+- Check Live Recents root access directly from Settings, without enabling Auto Freeze or automatic thaw. The check distinguishes missing Magisk authorization and unavailable Android task information.
+- Recents directs you to Settings when live status is unavailable. A slower Android task query has extra time, without increasing the refresh frequency.

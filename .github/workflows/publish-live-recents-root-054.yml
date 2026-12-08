@@ -1,0 +1,55 @@
+name: Publish EdgeSwitch 0.1.54
+on:
+  push:
+    branches: [release-assets/live-recents-root-054]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SRC: ae459558345d7caa0cc52586b294501ececce7fd
+      SIGNER: 6a3370403e0aae5912726609274da87c6d92150dd373e9d8ee6a2f7a2d7e6ae4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify candidate test result and current source
+        run: |
+          set -Eeuo pipefail
+          repo="$GITHUB_REPOSITORY"
+          for i in $(seq 1 72); do
+            run=$(gh api "repos/$repo/actions/runs/48041926928")
+            jq -e --arg src "$SRC" '.head_sha==$src and .event=="push" and .name=="EdgeSwitch live Recents candidate"' <<< "$run"
+            if [[ $(jq -r .status <<< "$run") == completed ]]; then
+              jq -e '.conclusion=="success"' <<< "$run"
+              break
+            fi
+            sleep 10
+          done
+          jq -e '.conclusion=="success"' <<< "$run"
+          MAIN_BASE=2cb2dfa911be103b0ab9c771c92d93413278ebf7
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" = "$MAIN_BASE"
+      - name: Set up Android tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;36.0.0
+          log-accepted-android-sdk-licenses: false
+      - name: Verify and publish signed release and source
+        run: |
+          set -Eeuo pipefail
+          cd release-payload
+          sha256sum -c SHA256SUMS.txt
+          test "$(unzip -z EdgeSwitch-0.1.54-source.zip | tail -1)" = "$SRC"
+          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --print-certs EdgeSwitch-0.1.54.apk | grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$SRC" -F force=false --jq .object.sha | grep -Fx "$SRC"
+          gh release create v0.1.54 EdgeSwitch-0.1.54.apk EdgeSwitch-0.1.54-source.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$SRC" --title "EdgeSwitch 0.1.54" --notes-file RELEASE-NOTES.md --latest
+          apk=$(sha256sum EdgeSwitch-0.1.54.apk | cut -d' ' -f1)
+          zip=$(sha256sum EdgeSwitch-0.1.54-source.zip | cut -d' ' -f1)
+          for i in 1 2 3 4 5; do
+            if gh api "repos/$GITHUB_REPOSITORY/releases/latest" |
+               jq -e --arg apk "sha256:$apk" --arg zip "sha256:$zip" '.tag_name=="v0.1.54" and (.draft|not) and (.prerelease|not) and any(.assets[];.name=="EdgeSwitch-0.1.54.apk" and .digest==$apk) and any(.assets[];.name=="EdgeSwitch-0.1.54-source.zip" and .digest==$zip)'; then exit 0; fi
+            sleep 5
+          done
+          exit 1
