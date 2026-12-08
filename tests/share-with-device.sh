@@ -39,6 +39,23 @@ waitxy(){
     echo "Share routing test did not find: $1" >&2; return 1
 }
 tap(){ local p; p=$(waitxy "$1"); a shell input tap $p; }
+tap_result(){
+    local xypos path
+    for _ in {1..6}; do
+        if xypos=$(xy "$1"); then a shell input tap $xypos; return; fi
+        path=$(dump | python3 -c '
+import re,sys,xml.etree.ElementTree as E
+for n in E.parse(sys.stdin).iter("node"):
+    if n.get("class")=="android.widget.ScrollView" and n.get("scrollable")=="true":
+        x,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+        print((x+r)//2,t+(b-t)*4//5,(x+r)//2,t+(b-t)//4)
+        break
+else: sys.exit(1)
+')
+        a shell input swipe $path 400
+    done
+    echo "No picker result: $1" >&2; return 1
+}
 send(){ a shell am start -W -n "$sender/.FixtureShareSender" --es mode "$1"; }
 received(){
     waitxy "SHARE_OK $1" >/dev/null
@@ -67,7 +84,7 @@ waitxy 'Floating window' >/dev/null
 tap 'Floating window'
 waitxy 'Full screen' >/dev/null
 tap 'Remember selected app'
-tap 'Fixture Text Reader'
+tap_result 'Fixture Text Reader'
 tap 'Enable manually in Android Settings'
 waitxy 'App info' >/dev/null
 a shell pm enable --user 0 "$reader"
@@ -81,17 +98,17 @@ waitxy 'Remembered: Fixture Text Reader' >/dev/null
 tap 'Clear default'
 sleep .35
 if xy 'Remembered: Fixture Text Reader' >/dev/null; then exit 1; fi
-tap 'Fixture Text Reader'
+tap_result 'Fixture Text Reader'
 received 1 'EdgeSwitch routed the same file.'
 a shell am force-stop "$reader"
 send multiple
 waitxy '2 attachments' >/dev/null
-tap 'Fixture Text Reader'
+tap_result 'Fixture Text Reader'
 received 2 'Second shared file.'
 a shell am force-stop "$reader"
 send text
 waitxy 'Shared text' >/dev/null
-tap 'Fixture Text Reader'
+tap_result 'Fixture Text Reader'
 received 0 'Original shared text'
 echo 'PASS: Android Share chooser, no-grant rejection, frozen/manual enabling, always-present picker and Clear default, exact read-only attachment(s) and plain text.'
 
@@ -121,6 +138,6 @@ a shell am force-stop "$reader"
 send link
 waitxy 'Shared link' >/dev/null
 waitxy 'Receives: link as text' >/dev/null
-tap 'Fixture Text Reader'
+tap_result 'Fixture Text Reader'
 received 0 'https://example.org/example'
 echo 'PASS: provider MIME beats a misleading PDF type; exact video, broad opt-in, and link labels verified.'

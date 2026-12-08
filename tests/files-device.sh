@@ -33,6 +33,23 @@ waitxy(){
   echo "Files test did not find: $1" >&2; return 1
 }
 tap(){ local p; p=$(waitxy "$1"); a shell input tap $p; }
+tap_result(){
+    local xypos path
+    for _ in {1..6}; do
+        if xypos=$(xy "$1"); then a shell input tap $xypos; return; fi
+        path=$(dump | python3 -c '
+import re,sys,xml.etree.ElementTree as E
+for n in E.parse(sys.stdin).iter("node"):
+    if n.get("class")=="android.widget.ScrollView" and n.get("scrollable")=="true":
+        x,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+        print((x+r)//2,t+(b-t)*4//5,(x+r)//2,t+(b-t)//4)
+        break
+else: sys.exit(1)
+')
+        a shell input swipe $path 400
+    done
+    echo "No picker result: $1" >&2; return 1
+}
 panel(){ a shell dumpsys window windows | grep -F 'EdgeSwitch panel}' >/dev/null; }
 open_panel(){ a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"; waitxy "Pinned|All apps|Files" >/dev/null; for _ in {1..4}; do if xy Files >/dev/null; then tap Files; panel; return; fi; scroll_sidebar_tabs forward; done; return 1; }
 a install -r --no-incremental "$1"
@@ -81,7 +98,7 @@ waitxy 'Nested QA note*' >/dev/null
 panel
 tap 'Open with'
 tap 'Remember for this type'
-tap 'Fixture Text Reader, frozen'
+tap_result 'Fixture Text Reader, frozen'
 tap 'Enable and open file'
 tap 'Enable manually in Android Settings'
 a shell pm enable --user 0 "$handler"
