@@ -18,7 +18,8 @@ public final class AutoFreeze extends BroadcastReceiver {
     static final String DELAY="delay", APPS="apps", CHARGE="skip_charging", LAST="last";
     private static final String ACTION="za.co.edgeswitch.sidebar.AUTO_FREEZE";
     private static final int LIMIT=32;
-    private static volatile long armed=-1, screenOffWall;
+    private static final java.util.concurrent.atomic.AtomicLong ARMED=new java.util.concurrent.atomic.AtomicLong(-1);
+    private static volatile long screenOffWall;
     private static volatile boolean busy;
     private static final Set<String> RECHECK = java.util.concurrent.ConcurrentHashMap.newKeySet();
     static Set<String> recheck(){return new HashSet<>(RECHECK);}
@@ -38,12 +39,12 @@ public final class AutoFreeze extends BroadcastReceiver {
         if(alarms==null)return;
         long now=SystemClock.elapsedRealtime();
         screenOffWall=System.currentTimeMillis();
-        armed=now;
+        ARMED.set(now);
         try { alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,now+delay*60_000L,alarm(c)); }
-        catch(RuntimeException unavailable){armed=-1;}
+        catch(RuntimeException unavailable){ARMED.compareAndSet(now,-1);}
     }
     static void cancel(Context c) {
-        armed=-1;
+        if(ARMED.getAndSet(-1)<0)return;
         AlarmManager alarms=c.getSystemService(AlarmManager.class);
         if(alarms!=null)alarms.cancel(alarm(c));
     }
@@ -120,13 +121,13 @@ public final class AutoFreeze extends BroadcastReceiver {
         finally{if(p!=null)p.destroyForcibly();}
     }
     private static boolean stillDue(Context c,long token,int delay){
-        return armed==token && SidebarService.running && prefs(c).getInt(DELAY,0)==delay
+        return ARMED.get()==token && SidebarService.running && prefs(c).getInt(DELAY,0)==delay
                 && AutoFreezePolicy.due(delay,token,SystemClock.elapsedRealtime(),ManualData.interactive(c));
     }
     @Override public void onReceive(Context c,Intent i) {
         if(i==null||!ACTION.equals(i.getAction())||busy)return;
         final Context app=c.getApplicationContext();
-        final long token=armed, offTime=screenOffWall;
+        final long token=ARMED.get(), offTime=screenOffWall;
         final int delay=prefs(app).getInt(DELAY,0);
         if(!stillDue(app,token,delay))return;
         final PendingResult pending=goAsync();
@@ -143,7 +144,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                 for(String pkg:selected(app)) {
                     if(SystemClock.elapsedRealtime()>=deadline){expired=true;break;}
                     if(!stillDue(app,token,delay)||!safeState(app))break;
-                    if(pkg.equals(last)||!selected(app).contains(pkg))continue;
+                    if(pkg.equals(last)||!prefs(app).getStringSet(APPS,Collections.emptySet()).contains(pkg))continue;
                     try {
                         ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
                         if(AppLaunch.isDisabled(pm,info)||!eligible(app,info)||!stillDue(app,token,delay))continue;
@@ -158,7 +159,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                 if(stillDue(app,token,delay))status(app,"Last run: "+count+" frozen."+ (failed>0?" "+failed+" could not be frozen. Check root access.":"")
                         +(expired?" Stopped at the time limit.":""));
             } catch(RuntimeException ex){status(app,"Auto Freeze could not finish.");}
-            finally{if(armed==token)armed=-1;busy=false;pending.finish();}
+            finally{ARMED.compareAndSet(token,-1);busy=false;pending.finish();}
         },"EdgeSwitch auto freeze").start();
     }
     private static void status(Context c,String message){prefs(c).edit().putString(LAST,message).apply();}
