@@ -3,6 +3,18 @@ set -Eeuo pipefail
 pkg=za.co.edgeswitch.sidebar
 [[ $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(adb shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 mkdir -p diagnostics
+diagnose() {
+  echo "Freezer test failed at line $1"
+  adb shell uiautomator dump /sdcard/freezer-system-failure.xml >/dev/null || return 0
+  adb exec-out cat /sdcard/freezer-system-failure.xml > diagnostics/freezer-system-failure.xml
+  python3 - <<'PY2'
+import xml.etree.ElementTree as E
+for n in E.parse("diagnostics/freezer-system-failure.xml").iter("node"):
+    if n.get("text") or n.get("content-desc"):
+        print(n.get("text"),n.get("content-desc"),n.get("enabled"))
+PY2
+}
+trap 'diagnose "$LINENO"' ERR
 trap 'adb logcat -d -s AndroidRuntime:E > diagnostics/freezer-system.log; adb shell locksettings clear --old 4826 >/dev/null 2>&1 || true' EXIT
 adb install -r --no-incremental "$1"
 adb shell pm clear "$pkg"
@@ -49,14 +61,18 @@ for _ in {1..12}; do
   sleep .5
 done
 grep -Ei 'topResumedActivity.*(ConfirmDeviceCredential|ConfirmLock|Biometric)' diagnostics/freezer-system-activities.txt >/dev/null
+sleep 3
+if pos '^Use PIN$' >/dev/null; then tap '^Use PIN$'; fi
+tap '^PIN area$' 'class=android.widget.EditText'
 adb shell input text 4826
+sleep .5
 adb shell input keyevent KEYCODE_ENTER
 for _ in {1..6}; do pos 'Check apps for manual freezing' >/dev/null && break; done
 pos 'Check apps for manual freezing' >/dev/null
 search com.android.systemui
 pos '^Protected: .*' 'class=android.widget.CheckBox' 'enabled=false' >/dev/null
 candidate=$(adb shell pm list packages -s | tr -d '\r' | grep -Ei '^package:((com.google.android|com.android)\.(gm|calculator2?|deskclock|calendar)|com.google.android.apps.photos)$' | head -1 | cut -d: -f2)
-test -n "$candidate"
+test -n "$candidate" || { echo "No eligible preinstalled test app found"; exit 1; }
 search "$candidate"
 tap '^Select for manual freezing:' 'class=android.widget.CheckBox' 'enabled=true' 'checked=false'
 pos '^Select for manual freezing:' 'class=android.widget.CheckBox' 'enabled=true' 'checked=true' >/dev/null

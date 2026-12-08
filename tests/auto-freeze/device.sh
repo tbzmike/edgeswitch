@@ -152,7 +152,7 @@ try_unlock
 a shell input keyevent KEYCODE_BACK
 sleep 1
 position 'User apps' >/dev/null
-if xy 'Bulk selection unavailable for Settings'; then echo 'Canceled auth showed system controls' >&2; exit 1; fi
+if xy 'Protected: Settings'; then echo 'Canceled auth showed system controls' >&2; exit 1; fi
 try_unlock
 a shell input text 4826
 a shell input keyevent KEYCODE_ENTER
@@ -164,19 +164,17 @@ a shell input keyevent KEYCODE_BACK
 dump | python3 -c '
 import sys,xml.etree.ElementTree as ET
 nodes=list(ET.parse(sys.stdin).iter("node"))
-assert any(n.get("content-desc")=="Bulk selection unavailable for Settings" and n.get("enabled")=="false" and n.get("checked")=="false" for n in nodes)
-assert any(n.get("text")=="Bulk actions" and n.get("enabled")=="false" for n in nodes)
+assert any(n.get("content-desc")=="Protected: Settings" and n.get("enabled")=="false" and n.get("checked")=="false" for n in nodes)
+assert any(n.get("text")=="Bulk actions" and n.get("enabled")=="true" for n in nodes)
 '
 tap 'Settings'
-tap 'Freeze'
-position 'Freeze Settings?' >/dev/null
-dump | grep -F 'Freezing system apps can break'
+if xy 'Freeze' >/dev/null; then echo 'Protected Settings offered Freeze' >&2; exit 1; fi
 tap 'Cancel'
 tap 'User apps'
 try_unlock
 a shell input keyevent KEYCODE_BACK
 position 'User apps' >/dev/null
-if xy 'Bulk selection unavailable for Settings'; then echo 'Switching tabs should have relocked System apps' >&2; exit 1; fi
+if xy 'Protected: Settings'; then echo 'Switching tabs should have relocked System apps' >&2; exit 1; fi
 a shell input keyevent KEYCODE_BACK
 tap 'Lock Freezer on entry: Off'
 sleep 2
@@ -199,7 +197,7 @@ tap 'Manage user and system apps'
 position 'User apps' >/dev/null
 echo 'PASS: optional entry lock survives restart; cancel stays locked and the enrolled PIN unlocks the Freezer.'
 a shell pm list packages -e | tr -d '\r' | grep -Fx 'package:com.android.settings'
-echo 'PASS: System apps needs device authentication, system bulk checkboxes are disabled, and manually freezing one still requires a warning.'
+echo 'PASS: System apps needs device authentication, and protected Android Settings cannot be selected or frozen.'
 a shell am force-stop "$pkg"
 settings
 tap 'Unlock Freezer'
