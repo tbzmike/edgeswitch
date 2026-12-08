@@ -35,3 +35,5 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/PickerMatch.java tests/PickerMatchTest.java
 java -cp "$tmp" za.co.edgeswitch.sidebar.PickerMatchTest
+java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/SharedWebLinks.java tests/SharedWebLinksTest.java
+java -cp "$tmp" za.co.edgeswitch.sidebar.SharedWebLinksTest

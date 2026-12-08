@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.59
+# EdgeSwitch 0.1.60
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.60
+
+- The Share picker finds web links inside messages, offers installed apps for the website first and general browsers next, and keeps forwarding the original text as a separate choice. For messages with several links, choose which URL to open. Link detection never loads or follows a URL.
+
+- Settings → Export app list saves a local text report of installed apps, their package IDs, versions and enabled or disabled state. It does not contain contacts, notifications, usage or shared content.
 
 ## New in 0.1.59
 

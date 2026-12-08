@@ -16,11 +16,15 @@ public final class FixtureShareSender extends Activity {
         super.onCreate(b);
         if(b!=null)return;
         String mode=getIntent().getStringExtra("mode");
-        boolean link="link".equals(mode),plain="text".equals(mode)||link,multiple="multiple".equals(mode);
+        String example="jw-link".equals(mode)?"See this: (https://www.jw.org/finder?wtlocale=E&docid=123)."
+                :"web-link".equals(mode)?"Try www.example.org/story."
+                :"multi-link".equals(mode)?"https://www.jw.org/finder?srcid=demo and https://www.facebook.com/watch/?v=123"
+                :"link".equals(mode)?"https://example.org/example":null;
+        boolean plain="text".equals(mode)||example!=null,multiple="multiple".equals(mode);
         Uri attachment="video-mislabeled".equals(mode)?VIDEO:FixtureFileSender.FILE;
         Intent share=new Intent(multiple?Intent.ACTION_SEND_MULTIPLE:Intent.ACTION_SEND)
                 .setType(plain?"text/plain":FixtureFileSender.MIME)
-                .putExtra(Intent.EXTRA_TEXT,link?"https://example.org/example":plain?"Original shared text":"Synthetic attachment note");
+                .putExtra(Intent.EXTRA_TEXT,example!=null?example:plain?"Original shared text":"Synthetic attachment note");
         if(!plain){
             ClipData clip=ClipData.newRawUri("Test attachment",attachment);
             if(multiple){

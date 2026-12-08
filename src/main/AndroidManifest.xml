@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="60" android:versionName="0.1.59">
+    package="za.co.edgeswitch.sidebar" android:versionCode="61" android:versionName="0.1.60">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -25,6 +25,10 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="content" android:mimeType="*/*" />
         </intent>
+        <intent><action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" /><data android:scheme="http" /></intent>
         <package android:name="moe.shizuku.privileged.api" />
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
         <provider android:authorities="com.android.contacts" />
