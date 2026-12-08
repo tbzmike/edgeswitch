@@ -80,6 +80,12 @@ waitxy 'Image preview' >/dev/null
 panel
 tap 'Open with'
 waitxy 'Open with · Valid.png' >/dev/null
+waitxy 'Clear default for this type' >/dev/null
+tap 'Full screen'
+waitxy 'Open with · Valid.png' >/dev/null
+tap 'Back to floating Files'
+waitxy 'Open with · Valid.png' >/dev/null
+panel
 tap 'Back to files'
 tap Broken.png
 waitxy 'Couldn’t preview this file. Try Open with.' >/dev/null

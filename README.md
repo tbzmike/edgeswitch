@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.43
+# EdgeSwitch 0.1.44
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.44
+
+- Choose EdgeSwitch in Android’s Share menu, then select a compatible app. The picker is floating by default, and can expand to fullscreen.
+- Open and Share choices show app icons and names. A small snowflake marks apps that need re-enabling.
+- Clear a remembered choice in the picker, or clear all EdgeSwitch Open and Share choices in Settings. Android’s defaults are unchanged.
 
 ## New in 0.1.43
 

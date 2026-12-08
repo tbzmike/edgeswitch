@@ -71,6 +71,7 @@ final class FilePanel extends LinearLayout {
     private final TextView location,status,type,sort,direction,favoritesButton;
     private int view=BROWSER;
     private FilesOpener.File openFile;
+    private CheckBox chooserRemember;
     private Uri cacheDir;
     private String cacheTerm;
     private FilesCatalog.Result cached;
@@ -177,18 +178,20 @@ final class FilePanel extends LinearLayout {
         addView(detail,new LayoutParams(-1,0,1));
         browse();
         if(state!=null && tree!=null && tree.toString().equals(state.getString("tree"))) {
+            boolean chooser=state.getBoolean("chooser");
             String uri=state.getString("preview");
             if(uri!=null) {
                 Uri document=Uri.parse(uri);
                 if(sameTree(document)) {
-                    showDetail(PREVIEW,"Restoring preview…");
+                    showDetail(chooser?CHOOSER:PREVIEW,chooser?"Finding apps…":"Restoring preview…");
                     final long token=revision;
                     work=worker.submit(()->{
                         FilesOpener.File file=FilesOpener.inspect(ctx,document,state.getString("preview_name"),
                                 state.getString("preview_mime"));
                         post(()->{
                             if(closed||token!=revision)return;
-                            if(file!=null&&file.preview)preview(file);
+                            if(file!=null&&chooser)choose(file,state.getBoolean("remember_type"));
+                            else if(file!=null&&file.preview)preview(file);
                             else browse();
                         });
                     });
@@ -222,10 +225,12 @@ final class FilePanel extends LinearLayout {
             b.putStringArrayList("paths",paths);
             b.putStringArrayList("names",new ArrayList<>(names));
             b.putString("q",term);
-            if(view==PREVIEW&&openFile!=null) {
+            if(openFile!=null&&(view==PREVIEW||view==CHOOSER&&chooserRemember!=null)) {
                 b.putString("preview",openFile.uri.toString());
                 b.putString("preview_name",openFile.title);
                 b.putString("preview_mime",openFile.mime);
+                b.putBoolean("chooser",view==CHOOSER);
+                b.putBoolean("remember_type",view==CHOOSER&&chooserRemember.isChecked());
             }
             b.putString("type",kind.name()); b.putString("sort",order.name()); b.putBoolean("asc",ascending);
         }
@@ -321,7 +326,7 @@ final class FilePanel extends LinearLayout {
     private void browse() {
         if(closed)return;
         cancel();
-        view=BROWSER;openFile=null;
+        view=BROWSER;openFile=null;chooserRemember=null;
         favoriteUndo.setAvailable(true);
         controls.setVisibility(VISIBLE);
         detail.setVisibility(GONE);
@@ -405,6 +410,7 @@ final class FilePanel extends LinearLayout {
     private void showDetail(int next,String caption) {
         cancel();hideIme();
         view=next;
+        chooserRemember=null;
         favoriteUndo.setAvailable(false);
         controls.setVisibility(GONE);
         list.setVisibility(GONE);
@@ -587,32 +593,43 @@ final class FilePanel extends LinearLayout {
             });
         });
     }
-    private void choose(FilesOpener.File file){
+    private void choose(FilesOpener.File file){choose(file,false);}
+    private void choose(FilesOpener.File file,boolean remember){
         showDetail(CHOOSER,"Finding apps for "+file.title);
         final long token=revision;
         work=worker.submit(()->{
             List<FilesOpener.Choice> candidates=FilesOpener.choices(ctx,file);
-            post(()->{if(!closed&&token==revision)choices(file,candidates);});
+            post(()->{if(!closed&&token==revision)choices(file,candidates,remember);});
         });
     }
-    private void choices(FilesOpener.File file,List<FilesOpener.Choice> candidates) {
+    private void choices(FilesOpener.File file,List<FilesOpener.Choice> candidates){choices(file,candidates,false);}
+    private void choices(FilesOpener.File file,List<FilesOpener.Choice> candidates,boolean remember) {
         showDetail(CHOOSER,"Open with · "+file.title);
+        openFile=file;
         CheckBox keep=new CheckBox(ctx);
+        chooserRemember=keep;
+        keep.setChecked(remember);
         keep.setTextColor(colors.text);
         keep.setText("Remember for this type");
-        if(!candidates.isEmpty()) detailContent.addView(keep,new LayoutParams(-1,-2));
-        else detailContent.addView(Ui.label(ctx,"No installed app can read this type.",14,colors.sub));
-        for(FilesOpener.Choice choice:candidates) option(choice.label+(choice.disabled?" · Disabled":""),()->{
-            if(choice.isPreview()) preview(file,keep.isChecked()?choice:null);
-            else if(choice.disabled) enableAndOpen(file,choice,keep.isChecked());
-            else if(FilesOpener.launch(ctx,file,choice)) {
-                if(keep.isChecked()) FilesOpener.remember(ctx,file,choice);
-                host.externalOpened();
-            } else status.setText("That app isn’t available for this file.");
+        if(!candidates.isEmpty()&&file.key!=null) detailContent.addView(keep,new LayoutParams(-1,-2));
+        else if(candidates.isEmpty()) detailContent.addView(Ui.label(ctx,"No installed app can read this type.",14,colors.sub));
+        FilesOpener.Choice saved=FilesOpener.remembered(ctx,file,candidates);
+        if(saved!=null)Ui.place(ctx,detailContent,Ui.label(ctx,"Default: "+saved.label,13,colors.sub),5);
+        TextView clear=action("Clear default for this type",()->{
+            FilesOpener.forget(ctx,file); choices(file,candidates,keep.isChecked());
         });
-        if(FilesOpener.remembered(ctx,file,candidates)!=null) option("Clear default for this type",()->{
-            FilesOpener.forget(ctx,file); choices(file,candidates);
-        });
+        clear.setEnabled(saved!=null);
+        if(!clear.isEnabled())clear.setAlpha(.62f);
+        Ui.place(ctx,detailContent,clear,5);
+        for(FilesOpener.Choice choice:candidates) Ui.place(ctx,detailContent,
+                PickerViews.appRow(ctx,colors,choice.component,choice.label,choice.disabled,()->{
+                    if(choice.isPreview()) preview(file,keep.isChecked()?choice:null);
+                    else if(choice.disabled) enableAndOpen(file,choice,keep.isChecked());
+                    else if(FilesOpener.launch(ctx,file,choice)) {
+                        if(keep.isChecked()) FilesOpener.remember(ctx,file,choice);
+                        host.externalOpened();
+                    } else status.setText("That app isn’t available for this file.");
+                }),5);
         option(backLabel(),this::browse);
     }
     private void enableAndOpen(FilesOpener.File file,FilesOpener.Choice choice,boolean remember) {

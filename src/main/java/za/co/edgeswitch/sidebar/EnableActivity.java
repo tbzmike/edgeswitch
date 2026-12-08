@@ -23,6 +23,7 @@ public final class EnableActivity extends Activity {
     private SearchAction shortcut;
     private FilesOpener.File chosenFile;
     private FilesOpener.Choice chosenOpener;
+    private ShareRouting.Payload chosenShare;
 
     static Intent forFile(android.content.Context context,FilesOpener.File file,
                           FilesOpener.Choice opener,boolean remember) {
@@ -67,7 +68,11 @@ public final class EnableActivity extends Activity {
         String saved=getIntent().getStringExtra("saved_shortcut");
         if(saved!=null) shortcut=SavedShortcuts.find(this,saved);
         if ((target==null&&shortcut==null)||getPackageName().equals(targetPackage())) { finish(); return; }
-        if(getIntent().getData()!=null) {
+        if(getIntent().getBooleanExtra(ShareRouting.PRIVATE_REQUEST,false)) {
+            if(target==null||saved!=null) {finish();return;}
+            chosenShare=ShareRouting.inspect(this,getIntent(),false);
+            if(chosenShare==null||ShareRouting.find(this,chosenShare,target)==null) {finish();return;}
+        } else if(getIntent().getData()!=null) {
             if(target==null||saved!=null) {finish();return;}
             chosenFile=FilesOpener.inspectEnable(this,getIntent());
             if(chosenFile!=null)for(FilesOpener.Choice choice:FilesOpener.choices(this,chosenFile))
@@ -141,6 +146,18 @@ public final class EnableActivity extends Activity {
         try {
             ApplicationInfo app = pm.getApplicationInfo(targetPackage(),AppLaunch.MATCH_INACTIVE);
             if (AppLaunch.isDisabled(pm,app)) return false;
+            if(chosenShare!=null) {
+                if(!ShareRouting.launch(this,chosenShare,target)){
+                    note.setText("Enabled, but this app can no longer receive the share.");
+                    return true;
+                }
+                if(getIntent().getBooleanExtra("keep_share_app",false))
+                    ShareRouting.remember(this,chosenShare,target);
+                finished=true;
+                setResult(RESULT_OK);
+                finish();
+                return true;
+            }
             if(chosenFile!=null) {
                 if(!FilesOpener.launch(this,chosenFile,chosenOpener)) {
                     note.setText("Enabled, but this app can no longer open the selected file.");
@@ -253,6 +270,11 @@ public final class EnableActivity extends Activity {
     }
 
     private boolean fileStillAvailable() {
+        if(chosenShare!=null) {
+            if(ShareRouting.find(this,chosenShare,target)!=null)return true;
+            note.setText("The original share or compatible app is no longer available.");
+            return false;
+        }
         if(chosenFile==null||FilesOpener.canEnableReceived(this,chosenFile,chosenOpener))return true;
         note.setText("The original file or compatible viewer is no longer available.");
         return false;

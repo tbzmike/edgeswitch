@@ -120,6 +120,18 @@ public final class MainActivity extends Activity {
         Ui.place(this,controls,compactPanel,8);
         Ui.place(this,controls,Ui.label(this,
                 "Make more room for results. Hold a header icon to see its label.",13,colors.sub),0);
+        TextView clearFileChoices=Ui.action(this,"Clear Open and Share defaults",false,colors);
+        clearFileChoices.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                .setTitle("Clear remembered apps?")
+                .setMessage("EdgeSwitch will forget its saved Open and Share app choices. Your files and Android’s own defaults are unchanged.")
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Clear", (dialog,which)->{
+                    boolean changed=FilesOpener.clearDefaults(this);
+                    changed=ShareRouting.clearDefaults(this)||changed;
+                    Toast.makeText(this,changed?"Remembered apps cleared":"No remembered apps",
+                            Toast.LENGTH_SHORT).show();
+                }).show());
+        Ui.place(this,controls,clearFileChoices,8);
         keyboardOnLaunch = new Switch(this);
         keyboardOnLaunch.setText("Open keyboard on launch");
         keyboardOnLaunch.setTextColor(colors.text);

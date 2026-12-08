@@ -68,8 +68,28 @@ tap Close
 send chooser
 tap EdgeSwitch
 waitxy 'report.pdf' >/dev/null
+waitxy 'Clear default for this type' >/dev/null
+picker_width(){
+    dump | python3 -c '
+import re,sys,xml.etree.ElementTree as E
+for n in E.parse(sys.stdin).iter("node"):
+    if n.get("package")!="za.co.edgeswitch.sidebar":continue
+    if n.get("text") or n.get("content-desc"):continue
+    l,t,r,b=map(int,re.findall(r"\d+", n.get("bounds")))
+    print(r-l)
+    sys.exit(0)
+sys.exit(1)'
+}
+floating=$(picker_width)
+tap 'Full screen'
+waitxy 'Floating window' >/dev/null
+expanded=$(picker_width)
+if (( expanded <= floating )); then echo "Picker did not expand: $floating → $expanded"; exit 1; fi
+tap 'Floating window'
+waitxy 'Full screen' >/dev/null
+[[ $(picker_width) == "$floating" ]]
 tap 'Remember this viewer for this file type'
-tap 'Fixture Text Reader · Enable and open'
+tap 'Fixture Text Reader, frozen'
 manual
 a shell am force-stop "$reader"
 a shell pm disable-user --user 0 "$reader"

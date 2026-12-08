@@ -21,12 +21,13 @@ public final class OpenWithActivity extends Activity {
     private Ui.Palette palette;
     private LinearLayout rows;
     private boolean routing;
+    private PickerWindow picker;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         palette=new Ui.Palette(this);
-        setScreen();
+        setScreen(state!=null&&state.getBoolean("fullscreen"));
         if(state!=null&&state.getBoolean("enabling")) {
             routing=true;
             label("Opening the file…",15,palette.sub);
@@ -56,22 +57,23 @@ public final class OpenWithActivity extends Activity {
         loader.start();
     }
 
-    private void setScreen() {
+    private void setScreen(boolean fullscreen) {
         int pad=Ui.dp(this,20);
         ScrollView scroll=new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(palette.bg);
         rows=new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.setPadding(pad,pad,pad,pad);
         scroll.addView(rows,new ScrollView.LayoutParams(-1,-2));
         if(Build.VERSION.SDK_INT>=30)scroll.setOnApplyWindowInsetsListener((v,insets)->{
-            Insets safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            Insets safe=picker!=null&&picker.fullscreen()?
+                    insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()):Insets.NONE;
             rows.setPadding(pad+safe.left,pad+safe.top,pad+safe.right,pad+safe.bottom);
             return insets;
         });
         else scroll.setFitsSystemWindows(true);
-        setContentView(scroll);
+        picker=PickerWindow.attach(this,scroll);
+        picker.setFullscreen(fullscreen);
     }
 
     private void showChoices(FilesOpener.File file,List<FilesOpener.Choice> choices) {
@@ -80,7 +82,7 @@ public final class OpenWithActivity extends Activity {
             return;
         }
         rows.removeAllViews();
-        label("Open with EdgeSwitch",24,palette.text);
+        header();
         label(file.title+" · "+file.mime,15,palette.sub);
         CheckBox remember=new CheckBox(this);
         if(file.key!=null){
@@ -88,12 +90,26 @@ public final class OpenWithActivity extends Activity {
             remember.setText("Remember this viewer for this file type, even if it needs re-enabling");
             Ui.place(this,rows,remember,10);
         }
+        FilesOpener.Choice saved=FilesOpener.remembered(this,file,choices);
+        TextView current=saved==null?null:Ui.label(this,"Default: "+saved.label,13,palette.sub);
+        if(current!=null)Ui.place(this,rows,current,4);
+        TextView clear=Ui.action(this,"Clear default for this type",false,palette);
+        clear.setEnabled(saved!=null);
+        if(saved==null)clear.setAlpha(.62f);
+        clear.setOnClickListener(v->{
+            FilesOpener.forget(this,file);
+            if(current!=null)current.setVisibility(android.view.View.GONE);
+            clear.setEnabled(false);
+            clear.setAlpha(.62f);
+        });
+        Ui.place(this,rows,clear,6);
         TextView error=Ui.label(this,"",14,palette.sub);
         Ui.place(this,rows,error,0);
-        for(FilesOpener.Choice choice:choices)action(choice.label+(choice.disabled?" · Enable and open":""),()->{
-            if(!route(file,choice,remember.isChecked()))
-                error.setText("This viewer or file is no longer available.");
-        });
+        for(FilesOpener.Choice choice:choices)Ui.place(this,rows,
+                PickerViews.appRow(this,palette,choice.component,choice.label,choice.disabled,()->{
+                    if(!route(file,choice,remember.isChecked()))
+                        error.setText("This viewer or file is no longer available.");
+                }),8);
         action("Cancel",this::finish);
     }
 
@@ -120,9 +136,19 @@ public final class OpenWithActivity extends Activity {
 
     private void message(String reason) {
         rows.removeAllViews();
-        label("Open with EdgeSwitch",24,palette.text);
+        header();
         label(reason,15,palette.sub);
         action("Close",this::finish);
+    }
+
+    private void header() {
+        label("Open with EdgeSwitch",24,palette.text);
+        TextView size=Ui.action(this,picker.fullscreen()?"Floating window":"Full screen",false,palette);
+        size.setOnClickListener(v->{
+            picker.toggle();
+            size.setText(picker.fullscreen()?"Floating window":"Full screen");
+        });
+        Ui.place(this,rows,size,4);
     }
 
     private void label(String text,int size,int color) {
@@ -141,6 +167,7 @@ public final class OpenWithActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean("enabling",routing);
+        state.putBoolean("fullscreen",picker.fullscreen());
     }
     @Override protected void onDestroy() {
         signal.cancel();

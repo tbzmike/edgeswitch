@@ -1,0 +1,57 @@
+package za.co.edgeswitch.sidebar;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.graphics.drawable.Drawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+final class PickerViews {
+    private PickerViews(){}
+
+    static View appRow(Context c,Ui.Palette colors,ComponentName component,String label,
+                       boolean frozen,Runnable select) {
+        LinearLayout row=new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(c,12),Ui.dp(c,7),Ui.dp(c,12),Ui.dp(c,7));
+        row.setMinimumHeight(Ui.dp(c,54));
+        row.setFocusable(true);
+        row.setContentDescription(frozen?label+", frozen":label);
+        Ui.ripple(row,Ui.shape(c,colors.surface,14),colors.accent);
+        row.setOnClickListener(v->select.run());
+        ImageView icon=new ImageView(c);
+        icon.setId(R.id.picker_app_icon);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Drawable origin=null;
+        if(component!=null) {
+            PackageManager pm=c.getPackageManager();
+            try { origin=pm.getActivityIcon(component); }
+            catch(PackageManager.NameNotFoundException|RuntimeException ignored){
+                try { origin=pm.getApplicationIcon(component.getPackageName()); }
+                catch(PackageManager.NameNotFoundException|RuntimeException missing){origin=pm.getDefaultActivityIcon();}
+            }
+        }
+        if(origin!=null)icon.setImageDrawable(origin);
+        else icon.setImageResource(android.R.drawable.ic_menu_view);
+        LinearLayout.LayoutParams image=new LinearLayout.LayoutParams(Ui.dp(c,30),Ui.dp(c,30));
+        image.setMarginEnd(Ui.dp(c,11));
+        row.addView(icon,image);
+        TextView title=Ui.label(c,label,15,colors.text);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        if(frozen){
+            TextView badge=Ui.label(c,"❄",14,colors.accent);
+            badge.setGravity(Gravity.CENTER);
+            badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(badge,new LinearLayout.LayoutParams(Ui.dp(c,21),-2));
+        }
+        return row;
+    }
+}

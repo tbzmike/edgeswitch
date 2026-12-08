@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Disposable Android emulator; synthetic non-SAF attachment and viewer only.
+set -Eeuo pipefail
+cd "$(dirname "$0")/.."
+adb=${ADB:-adb}; ev=${EV:-emulator-5554}
+a(){ timeout 28 "$adb" -s "$ev" "$@"; }
+pkg=za.co.edgeswitch.sidebar
+sender=za.co.edgeswitch.testfixture
+reader=za.co.edgeswitch.filehandler
+[[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
+mkdir -p diagnostics
+dump(){
+    a shell rm -f /sdcard/edgeswitch-share-test.xml
+    a shell uiautomator dump /sdcard/edgeswitch-share-test.xml >/dev/null 2>&1 || return 1
+    a exec-out cat /sdcard/edgeswitch-share-test.xml
+}
+diag(){
+    dump > diagnostics/share-with-ui.xml || true
+    a shell dumpsys window windows > diagnostics/share-with-windows.txt || true
+    a shell dumpsys activity top > diagnostics/share-with-top.txt || true
+    a shell dumpsys activity permissions > diagnostics/share-with-grants.txt || true
+    a shell logcat -d -s AndroidRuntime:E ActivityTaskManager:W UriGrantsManagerService:W > diagnostics/share-with-log.txt || true
+}
+trap diag ERR
+xy(){
+    dump | python3 -c '
+import re,sys,xml.etree.ElementTree as ET
+needle=sys.argv[1].casefold()
+for n in ET.parse(sys.stdin).iter("node"):
+    if any(needle in n.get(field,"").casefold() for field in ("text","content-desc")):
+        x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+        if r>x and b>y:
+            print((x+r)//2,(y+b)//2)
+            sys.exit(0)
+sys.exit(1)' "$1" 2>/dev/null
+}
+waitxy(){
+    for _ in {1..12}; do if xy "$1"; then return; fi; sleep .5; done
+    echo "Share routing test did not find: $1" >&2; return 1
+}
+tap(){ local p; p=$(waitxy "$1"); a shell input tap $p; }
+send(){ a shell am start -W -n "$sender/.FixtureShareSender" --es mode "$1"; }
+received(){
+    waitxy "SHARE_OK $1" >/dev/null
+    waitxy "$2" >/dev/null
+}
+a install -r --no-incremental "$1"
+a install -r --no-incremental "$2"
+a install -r --no-incremental "$3"
+a shell pm clear "$pkg"
+a shell pm clear "$sender"
+a shell pm clear "$reader"
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+a shell pm disable-user --user 0 "$reader"
+send no-grant
+waitxy 'couldn’t read this share' >/dev/null
+tap Close
+send chooser
+tap EdgeSwitch
+waitxy 'Share with EdgeSwitch' >/dev/null
+waitxy 'Fixture Text Reader' >/dev/null
+waitxy 'frozen' >/dev/null
+waitxy 'Clear default' >/dev/null
+tap 'Full screen'
+waitxy 'Floating window' >/dev/null
+tap 'Floating window'
+waitxy 'Full screen' >/dev/null
+tap 'Remember selected app'
+tap 'Fixture Text Reader'
+tap 'Enable manually in Android Settings'
+waitxy 'App info' >/dev/null
+a shell pm enable --user 0 "$reader"
+sleep 2
+a shell input keyevent KEYCODE_BACK
+received 1 'EdgeSwitch routed the same file.'
+a shell am force-stop "$reader"
+send resolved
+waitxy 'Remembered: Fixture Text Reader' >/dev/null
+# A saved choice must not skip the picker or send by itself.
+tap 'Clear default'
+sleep .35
+if xy 'Remembered: Fixture Text Reader' >/dev/null; then exit 1; fi
+tap 'Fixture Text Reader'
+received 1 'EdgeSwitch routed the same file.'
+a shell am force-stop "$reader"
+send multiple
+waitxy '2 attachments' >/dev/null
+tap 'Fixture Text Reader'
+received 2 'Second shared file.'
+a shell am force-stop "$reader"
+send text
+waitxy 'Shared text' >/dev/null
+tap 'Fixture Text Reader'
+received 0 'Original shared text'
+echo 'PASS: Android Share chooser, no-grant rejection, frozen/manual enabling, always-present picker and Clear default, exact read-only attachment(s) and plain text.'

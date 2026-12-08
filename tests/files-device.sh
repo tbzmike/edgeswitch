@@ -81,7 +81,7 @@ waitxy 'Nested QA note*' >/dev/null
 panel
 tap 'Open with'
 tap 'Remember for this type'
-tap 'Fixture Text Reader · Disabled'
+tap 'Fixture Text Reader, frozen'
 tap 'Enable and open file'
 tap 'Enable manually in Android Settings'
 a shell pm enable --user 0 "$handler"

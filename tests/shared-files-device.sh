@@ -75,7 +75,7 @@ tap 'Back to floating Files'
 waitxy 'Shared storage read-only QA*' >/dev/null
 panel
 tap 'Open with'
-tap 'Fixture Text Reader · Disabled'
+tap 'Fixture Text Reader, frozen'
 tap 'Enable and open file'
 tap 'Enable manually in Android Settings'
 a shell pm enable --user 0 "$handler"

@@ -66,3 +66,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Undo removing pins and file favorites.
 - Optional compact panel with long-press icon labels.
 - Route external files from Android’s chooser to preferred compatible viewers.
+
+## 0.1.44
+
+- Route Android Share to compatible installed apps, including approved disabled apps, using only the selected read-only grants.
+- Show an icon-based floating Open and Share picker, with optional fullscreen and clear defaults.

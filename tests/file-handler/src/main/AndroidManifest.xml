@@ -2,6 +2,15 @@
   package="za.co.edgeswitch.filehandler" android:versionCode="1" android:versionName="1">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
   <application android:label="Fixture Text Reader">
+    <activity android:name=".ShareReceiverActivity" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.SEND"/>
+        <action android:name="android.intent.action.SEND_MULTIPLE"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:mimeType="text/plain"/>
+        <data android:mimeType="application/vnd.edgeswitch.fixture.pdf"/>
+      </intent-filter>
+    </activity>
     <activity android:name=".ReadActivity" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.VIEW"/>

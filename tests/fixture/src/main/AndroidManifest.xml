@@ -10,7 +10,8 @@
 </activity>
 <provider android:name=".FixtureFileProvider" android:authorities="za.co.edgeswitch.testfixture.sendfile"
     android:exported="false" android:grantUriPermissions="true"/>
-<activity android:name=".FixtureFileSender" android:exported="true"/>
+<activity android:name=".FixtureShareSender" android:exported="true" />
+    <activity android:name=".FixtureFileSender" android:exported="true"/>
 <activity android:name=".SecondActivity" android:exported="true" android:taskAffinity="za.co.edgeswitch.testfixture.second" />
 </application>
 </manifest>
