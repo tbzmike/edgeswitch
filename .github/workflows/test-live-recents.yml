@@ -1,7 +1,7 @@
 name: EdgeSwitch live Recents candidate
 on:
   push:
-    branches: [stage/live-recents-052, stage/live-recents-toggle-053, stage/live-recents-root-054, stage/shizuku-first-055, stage/shizuku-features-055, stage/shizuku-diag-055, stage/shizuku-android-regex-055, stage/shizuku-state-055, stage/freezer-shortcuts-056]
+    branches: [stage/live-recents-052, stage/live-recents-toggle-053, stage/live-recents-root-054, stage/shizuku-first-055, stage/shizuku-features-055, stage/shizuku-diag-055, stage/shizuku-android-regex-055, stage/shizuku-state-055, stage/freezer-shortcuts-056, stage/freezer-shortcuts-ui-056]
 permissions:
   contents: read
 jobs:
@@ -50,7 +50,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/recents-live-device.sh && bash tests/shizuku-live-device.sh && if [ "${GITHUB_REF_NAME}" = "stage/freezer-shortcuts-056" ]; then bash tests/freezer-bulk-device.sh; fi
+          script: bash tests/recents-live-device.sh && bash tests/shizuku-live-device.sh && if [ "${GITHUB_REF_NAME}" = "stage/freezer-shortcuts-ui-056" ]; then bash tests/freezer-bulk-device.sh; fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

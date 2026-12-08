@@ -15,7 +15,9 @@ import re,sys,xml.etree.ElementTree as E
 for n in E.parse("diagnostics/freezer-shortcuts-ui.xml").iter("node"):
     match=sys.argv[1]
     attributes=("text",) if match.startswith("text:") else ("text","content-desc")
-    if match.startswith("text:"): match=match[5:]
+    if match.startswith("text:"):
+        if n.get("class")=="android.widget.EditText": continue
+        match=match[5:]
     if any(re.search(match,n.get(a,""),re.I) for a in attributes):
         x,y,r,b=map(int,re.findall(r"\d+",n.attrib["bounds"]))
         if r>x and b>y:
