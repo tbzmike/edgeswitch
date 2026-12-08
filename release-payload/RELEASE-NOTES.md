@@ -1,0 +1,3 @@
+- Tap a single Freezer checkbox to select or deselect just that app. Drag down the checkbox column to select a range, with haptic feedback for actual selection changes when Android touch feedback is enabled.
+- **Freezer → Bulk actions** lets you freeze or unfreeze all checked apps. Untick apps in the confirmation list to skip them for that run without changing your Auto Freeze list.
+- Auto Freeze and its selectable screen-off delay are unchanged. No new idle polling or always-running service.
