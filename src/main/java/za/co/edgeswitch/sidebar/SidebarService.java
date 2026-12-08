@@ -370,15 +370,18 @@ public final class SidebarService extends Service {
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(width,height,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,flags,PixelFormat.TRANSLUCENT);
         int dock=panelPosition();
-        p.gravity = Gravity.CENTER_VERTICAL | (isPanel ? panelGravity(dock) : (left()?Gravity.LEFT:Gravity.RIGHT));
+        p.gravity = isPanel ? Gravity.CENTER_VERTICAL|panelGravity(dock)
+                : Gravity.TOP|(left()?Gravity.LEFT:Gravity.RIGHT);
         p.x = isPanel && dock==SidebarPlacement.CENTER ? 0 : dp(9);
-        if (!isPanel) p.y = HandlePosition.offset(prefs.getInt(HANDLE_Y,0),
-                HandlePosition.travel(safeSize().y,height));
-        if (isPanel) p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        if (!isPanel) p.y = HandlePosition.top(prefs.getInt(HANDLE_Y,0),safeSize().y,height);
+        p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED;
-        if(isPanel && Build.VERSION.SDK_INT>=30) {
-            p.setFitInsetsTypes(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            p.setFitInsetsIgnoringVisibility(true);
+        if(Build.VERSION.SDK_INT>=30) {
+            // Give WindowManager the IME boundary for both windows, even when another
+            // app owns the keyboard. It fits their frames without rewriting saved sizes.
+            p.setFitInsetsTypes(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()
+                    |WindowInsets.Type.ime());
+            p.setFitInsetsIgnoringVisibility(false);
         }
         p.setTitle(isPanel ? "EdgeSwitch panel" : "EdgeSwitch handle");
         return p;
@@ -432,8 +435,8 @@ public final class SidebarService extends Service {
         private final WindowManager.LayoutParams layout;
         private final int slop;
         private float downX,downY;
-        private int width,travel,originalX,originalY,currentX,currentY;
-        private boolean active,armed,originalLeft;
+        private int width,travel,originalX,originalY,startY,currentX,currentY;
+        private boolean active,armed,moved,originalLeft;
         private final Runnable hold = this::beginDrag;
         private void beginDrag() {
             if (!active || !view.isAttachedToWindow()) return;
@@ -460,8 +463,21 @@ public final class SidebarService extends Service {
                     width=size.x;travel=HandlePosition.travel(size.y,layout.height);
                     originalLeft=left();originalY=layout.y;
                     originalX=originalLeft?dp(9):width-layout.width-dp(9);
-                    currentX=originalX;currentY=originalY;
-                    active=true;armed=false;
+                    int[] onScreen=new int[2];
+                    view.getLocationOnScreen(onScreen);
+                    int safeTop=0;
+                    if(Build.VERSION.SDK_INT>=30) {
+                        android.view.WindowMetrics metrics=wm.getCurrentWindowMetrics();
+                        safeTop=metrics.getBounds().top+metrics.getWindowInsets().getInsets(
+                                WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()).top;
+                    } else {
+                        Rect visible=new Rect();
+                        view.getWindowVisibleDisplayFrame(visible);
+                        safeTop=visible.top;
+                    }
+                    startY=HandlePosition.bound(onScreen[1]-safeTop,0,2*travel);
+                    currentX=originalX;currentY=startY;
+                    active=true;armed=moved=false;
                     view.postDelayed(hold,ViewConfiguration.getLongPressTimeout());
                     return true;
                 case MotionEvent.ACTION_MOVE:
@@ -469,21 +485,23 @@ public final class SidebarService extends Service {
                     int dx=Math.round(e.getRawX()-downX),dy=Math.round(e.getRawY()-downY);
                     if (!armed) {
                         if (Math.abs(dx)>slop||Math.abs(dy)>slop) {active=false;view.removeCallbacks(hold);}
-                    } else {
+                    } else if (moved||Math.abs(dx)>slop||Math.abs(dy)>slop) {
+                        moved=true;
                         currentX=HandlePosition.bound(originalX+dx,0,Math.max(0,width-layout.width));
-                        currentY=HandlePosition.bound(originalY+dy,-travel,travel);
+                        currentY=HandlePosition.bound(startY+dy,0,2*travel);
                         move(Gravity.LEFT,currentX,currentY);
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
                     view.removeCallbacks(hold);
-                    if (armed) {
+                    if (armed&&moved) {
                         boolean dockLeft=HandlePosition.docksLeft(currentX,width,layout.width);
+                        if(Math.abs(e.getRawY()-downY)<=slop) currentY=originalY;
                         move(dockLeft?Gravity.LEFT:Gravity.RIGHT,dp(9),currentY);
                         savingHandlePosition=true;
-                        try {prefs.edit().putBoolean("left",dockLeft).putInt(HANDLE_Y,HandlePosition.save(currentY,travel)).apply();}
+                        try {prefs.edit().putBoolean("left",dockLeft).putInt(HANDLE_Y,HandlePosition.save(currentY-travel,travel)).apply();}
                         finally {savingHandlePosition=false;}
-                    } else if (active) view.performClick();
+                    } else if (active&&!armed) view.performClick();
                     active=armed=false;
                     return true;
                 case MotionEvent.ACTION_POINTER_DOWN:
@@ -497,7 +515,7 @@ public final class SidebarService extends Service {
         }
         private void move(int side,int x,int y) {
             if (!view.isAttachedToWindow()) return;
-            layout.gravity=side|Gravity.CENTER_VERTICAL;
+            layout.gravity=side|Gravity.TOP;
             layout.x=x;layout.y=y;
             try {wm.updateViewLayout(view,layout);}
             catch (IllegalArgumentException removed) {active=armed=false;}
