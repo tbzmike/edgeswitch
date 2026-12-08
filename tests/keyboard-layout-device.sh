@@ -37,7 +37,13 @@ for s in re.split(r"\n\s*Window #\d+",open(sys.argv[1]).read()):
     if sys.argv[2]+'}' not in s.splitlines()[0]: continue
     m=re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",s)
     if m:
-        print(*m.groups()); break
+        l,t,r,b=map(int,m.groups())
+        if sys.argv[2]=='InputMethod':
+            # Gboard's window may fill the display with a transparent upper area;
+            # the content inset, not that transparent edge, marks the keyboard top.
+            content=re.search(r"mGivenContentInsets=\[-?\d+,(-?\d+)\]",s)
+            if content: t+=int(content.group(1))
+        print(l,t,r,b); break
 else: sys.exit('Window frame unavailable: '+sys.argv[2])
 PY
 }
@@ -84,3 +90,13 @@ tap 'Hide keyboard'
 ime false; windows
 [[ $(frame 'EdgeSwitch handle') = "$low" ]]
 echo 'PASS: external IME, sidebar IME, typing, visible footer and handle-restoration.'
+a shell input keyevent KEYCODE_HOME
+a shell cmd window user-rotation lock 1
+sleep 2
+a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
+ime true; windows
+above 'EdgeSwitch panel'
+above 'EdgeSwitch handle'
+a shell input keyevent KEYCODE_HOME
+a shell cmd window user-rotation free
+echo 'PASS: EdgeSwitch search and handle geometry after landscape rotation.'
