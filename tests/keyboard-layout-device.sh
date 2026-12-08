@@ -7,7 +7,7 @@ fixture=za.co.edgeswitch.testfixture
 [[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 mkdir -p diagnostics
 log=diagnostics/keyboard-windows.txt
-trap 'a shell dumpsys window windows > diagnostics/keyboard-failure.txt; a exec-out screencap -p > diagnostics/keyboard-failure.png' ERR
+trap 'a shell dumpsys input_method > diagnostics/keyboard-ime.txt; a shell dumpsys window windows > diagnostics/keyboard-failure.txt; a exec-out screencap -p > diagnostics/keyboard-failure.png' ERR
 a install -r --no-incremental "$1"
 a install -r --no-incremental "$2"
 a shell pm clear "$pkg"
@@ -67,7 +67,7 @@ sleep 1; windows
 low=$(frame 'EdgeSwitch handle')
 read -r l t r b <<<"$low"
 [[ $t -gt $((height*3/4)) ]]
-a shell am start -W -n "$fixture/.FixtureActivity"
+a shell am start -W -n "$fixture/.FixtureActivity" --ez keyboard_fixture true
 tap 'Window keyboard test'
 ime true; windows
 above 'EdgeSwitch handle'

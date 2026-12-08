@@ -366,7 +366,12 @@ public final class SidebarService extends Service {
     private WindowManager.LayoutParams params(int width,int height,boolean isPanel) {
         int flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
         if (isPanel) flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
-        else flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        else {
+            // The handle cannot accept typing. Place it below the IME in z-order so
+            // its fitted display frame receives the IME bounds even for another app.
+            flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+        }
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(width,height,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,flags,PixelFormat.TRANSLUCENT);
         int dock=panelPosition();

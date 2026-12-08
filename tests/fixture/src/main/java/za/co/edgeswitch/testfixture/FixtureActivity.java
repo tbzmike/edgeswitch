@@ -36,6 +36,10 @@ public class FixtureActivity extends Activity {
             android.util.Log.i("EdgeSwitchFixture","exact-action:"+getIntent().getDataString()+":"+getIntent().getStringExtra("marker"));
         pane = new LinearLayout(this);
         pane.setOrientation(LinearLayout.VERTICAL);
+        if (getIntent().getBooleanExtra("keyboard_fixture",false)) {
+            if(getActionBar()!=null)getActionBar().hide();
+            pane.setPadding(0,Math.round(56*getResources().getDisplayMetrics().density),0,0);
+        }
         pane.setBackgroundColor(background());
         pane.setFocusableInTouchMode(true);
         EditText input = new EditText(this);
