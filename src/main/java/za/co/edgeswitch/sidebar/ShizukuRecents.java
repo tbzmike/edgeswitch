@@ -1,0 +1,79 @@
+package za.co.edgeswitch.sidebar;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.ServiceConnection;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import rikka.shizuku.Shizuku;
+
+/** A tab-scoped binding, or a one-shot binding for the settings and freeze checks. */
+final class ShizukuRecents implements ServiceConnection, AutoCloseable {
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final CountDownLatch ready=new CountDownLatch(1);
+    private final Shizuku.UserServiceArgs args;
+    private volatile IBinder remote;
+    private volatile boolean closed;
+    private boolean bound;
+
+    ShizukuRecents(Context c,String scope){
+        args=new Shizuku.UserServiceArgs(new ComponentName(c,ShizukuRecentsService.class))
+                .tag("edgeswitch_recents_"+scope).processNameSuffix("shizuku_recents_"+scope)
+                .version(2).daemon(false);
+        main.post(()->{
+            if(closed){ready.countDown();return;}
+            try{
+                bound=true;
+                Shizuku.bindUserService(args,this);
+            }catch(RuntimeException failed){ready.countDown();}
+        });
+    }
+    @Override public void onServiceConnected(ComponentName name,IBinder service){
+        if(!closed)remote=service;
+        ready.countDown();
+    }
+    @Override public void onServiceDisconnected(ComponentName name){remote=null;ready.countDown();}
+
+    Map<String,Integer> read(long bindMs) throws InterruptedException {
+        IBinder service=await(bindMs);
+        if(service==null)return null;
+        try{return ShizukuRecentsService.read(service);}
+        catch(android.os.RemoteException|RuntimeException failure){return null;}
+    }
+
+    private IBinder await(long bindMs) throws InterruptedException {
+        return ready.await(bindMs,TimeUnit.MILLISECONDS)&&!closed&&ShizukuEnable.allowed()?remote:null;
+    }
+    boolean connected(long ms) throws InterruptedException {return await(ms)!=null;}
+    boolean setFrozen(String pkg,boolean freeze,long ms) throws InterruptedException {
+        IBinder service=await(ms);
+        if(service==null||Thread.currentThread().isInterrupted())return false;
+        try{return ShizukuRecentsService.setFrozen(service,pkg,freeze);}
+        catch(android.os.RemoteException|RuntimeException failure){return false;}
+    }
+    java.util.Set<String> notificationPackages(long ms) throws InterruptedException {
+        IBinder service=await(ms);
+        if(service==null)return null;
+        try{return ShizukuRecentsService.notificationPackages(service);}
+        catch(android.os.RemoteException|RuntimeException failure){return null;}
+    }
+
+    @Override public void close(){
+        closed=true;
+        remote=null;
+        ready.countDown();
+        Runnable unbind=()->{
+            if(bound){
+                bound=false;
+                try{Shizuku.unbindUserService(args,this,true);}
+                catch(RuntimeException unavailable){}
+            }
+        };
+        if(Looper.myLooper()==main.getLooper())unbind.run();
+        else main.post(unbind);
+    }
+}

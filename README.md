@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.54
+# EdgeSwitch 0.1.55
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.55
+
+- Live Recents checks ADB-started Shizuku first; root is an optional, separately authorized fallback. No notification or accessibility access is needed.
+- Freezer prefers Shizuku for manual and scheduled operations. Root is an optional fallback; notification exceptions still fail closed if they cannot be checked.
+- Android’s built-in historical notification archive and managed floating-window controls retain their previous root requirements until a compatible non-root route is verified.
 
 ## New in 0.1.54
 

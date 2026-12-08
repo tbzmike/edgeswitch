@@ -10,6 +10,7 @@ import java.util.concurrent.*;
 /** Bounded, read-only snapshot. Only activity identity/lifecycle lines leave the root shell. */
 final class RecentTaskSnapshot {
     static final String ENABLED="live_recents_enabled";
+    static final String SHIZUKU_ALLOWED="live_recents_shizuku";
     static final String ROOT_ALLOWED="live_recents_root";
     private static final long SNAPSHOT_MS=2700;
     private static final String COMMAND="set -o pipefail; /system/bin/dumpsys -t 2 activity -a activities"
@@ -17,11 +18,31 @@ final class RecentTaskSnapshot {
     private RecentTaskSnapshot(){}
     static boolean enabled(Context c){return Ui.prefs(c).getBoolean(ENABLED,true);}
     static boolean allowed(Context c){
-        return Ui.prefs(c).getBoolean(ROOT_ALLOWED,false)
-                ||Ui.prefs(c).getBoolean(AppLaunch.ROOT_OPT_IN,false)
-                ||AutoFreeze.prefs(c).getInt(AutoFreeze.DELAY,0)>0;
+        return shizukuAllowed(c)||rootAllowed(c);
     }
-    static Map<String,Integer> read(){
+    static boolean shizukuAllowed(Context c){
+        return Ui.prefs(c).getBoolean(SHIZUKU_ALLOWED,false)&&ShizukuEnable.allowed();
+    }
+    static boolean rootAllowed(Context c){
+        return Ui.prefs(c).getBoolean(ROOT_ALLOWED,false);
+    }
+    static Map<String,Integer> read(Context c, ShizukuRecents session) {
+        try{
+            if(shizukuAllowed(c)){
+                Map<String,Integer> snapshot;
+                if(session!=null) snapshot=session.read(35000);
+                else try(ShizukuRecents oneShot=new ShizukuRecents(c,"freeze")){
+                    snapshot=oneShot.read(3000);
+                }
+                if(snapshot!=null)return snapshot;
+            }
+            return !Thread.currentThread().isInterrupted()&&rootAllowed(c)?readRoot():null;
+        }catch(InterruptedException cancelled){Thread.currentThread().interrupt();return null;}
+    }
+    static Map<String,Integer> readLocalShell(int user){
+        return readCommand(new String[]{"/system/bin/sh","-c",COMMAND},user);
+    }
+    static Map<String,Integer> readRoot(){
         return readCommand(new String[]{"su","-c",COMMAND},android.os.Process.myUid()/100000);
     }
     static Map<String,Integer> readCommand(String[] args,int user){

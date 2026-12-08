@@ -99,6 +99,7 @@ public final class SidebarService extends Service {
     private boolean menuLaunching;
     private java.util.Map<String,Integer> recentTasks=java.util.Collections.emptyMap();
     private Future<?> recentTaskWork;
+    private ShizukuRecents recentShizuku;
     private int recentTaskEpoch;
     private boolean watchingRecentTasks,recentSnapshotKnown;
     private final Runnable recentTaskRefresh=this::refreshRecentTasks;
@@ -167,7 +168,7 @@ public final class SidebarService extends Service {
         } else if (ContactSearch.OPT_IN.equals(key)&&!ContactSearch.allowed(this)) {
             ManualData.clearContacts();
             if(panel!=null) {updateContactSearch();renderList();}
-        } else if(RecentTaskSnapshot.ENABLED.equals(key)||RecentTaskSnapshot.ROOT_ALLOWED.equals(key)){
+        } else if(RecentTaskSnapshot.ENABLED.equals(key)||RecentTaskSnapshot.ROOT_ALLOWED.equals(key)||RecentTaskSnapshot.SHIZUKU_ALLOWED.equals(key)){
             if(panel!=null)renderList();
         } else if (panel!=null&&("pins".equals(key)||("recent".equals(key)&&selected==1&&searchKey.isEmpty()))) {
             updateContactSearch();
@@ -1119,7 +1120,7 @@ public final class SidebarService extends Service {
             closePanel();
         }:null);
         if(!RecentTaskSnapshot.allowed(this)){
-            recentSummary.setText("Running count needs root access · Open settings");
+            recentSummary.setText("Set up Live Recents with Shizuku · Open settings");
         }else if(!recentSnapshotKnown){
             recentSummary.setText(watchingRecentTasks?"Checking running apps…":"Running count unavailable · Open settings");
         }else if(list.getAdapter() instanceof Rows){
@@ -1135,8 +1136,11 @@ public final class SidebarService extends Service {
     private void refreshRecentTasks(){
         if(!recentTaskListVisible()||!RecentTaskSnapshot.allowed(this)){stopRecentTasks();return;}
         final int epoch=recentTaskEpoch;
+        if(recentShizuku==null&&RecentTaskSnapshot.shizukuAllowed(this))
+            recentShizuku=new ShizukuRecents(this,"panel");
+        final ShizukuRecents session=recentShizuku;
         recentTaskWork=foregroundWorker().submit(()->{
-            java.util.Map<String,Integer> observed=RecentTaskSnapshot.read();
+            java.util.Map<String,Integer> observed=RecentTaskSnapshot.read(this,session);
             main.post(()->{
                 if(epoch!=recentTaskEpoch)return;
                 recentTaskWork=null;
@@ -1149,12 +1153,16 @@ public final class SidebarService extends Service {
                 }
                 // Do not repeatedly ask root if permission was denied or the ROM exposes no snapshot.
                 if(observed!=null)main.postDelayed(recentTaskRefresh,3500);
-                else watchingRecentTasks=false;
+                else {watchingRecentTasks=false;closeRecentShizuku();}
                 updateRecentSummary();
             });
         });
     }
+    private void closeRecentShizuku(){
+        if(recentShizuku!=null){recentShizuku.close();recentShizuku=null;}
+    }
     private void stopRecentTasks(){
+        closeRecentShizuku();
         if(recentSummary!=null)recentSummary.setVisibility(View.GONE);
         recentSnapshotKnown=false;
         if(!watchingRecentTasks&&recentTaskWork==null&&recentTasks.isEmpty())return;

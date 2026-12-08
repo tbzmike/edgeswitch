@@ -10,11 +10,22 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.widget.*;
 import java.util.*;
+import rikka.shizuku.Shizuku;
 
 public final class AutoFreezeActivity extends Activity {
     private static final String LOCK="lock_freezer_entry", GRANT="freezer_entry_grant";
     private static String temporaryEntry;
-    private boolean busy,unlocked;
+    private static final int REQUEST_SHIZUKU=684;
+    private boolean busy,unlocked,requestingShizuku;
+    private final Shizuku.OnRequestPermissionResultListener permission=(request,result)->{
+        if(request!=REQUEST_SHIZUKU)return;
+        runOnUiThread(()->{
+            if(!requestingShizuku||isFinishing()||isDestroyed())return;
+            requestingShizuku=false;
+            if(result==PackageManager.PERMISSION_GRANTED)draw();
+            else toast("Shizuku access wasn’t granted.");
+        });
+    };
     private final FreezerDeviceAuth auth=new FreezerDeviceAuth(this);
     static boolean entryLocked(Context c){return AutoFreeze.prefs(c).getBoolean(LOCK,false);}
     static boolean consumeEntry(Context c,Intent intent){
@@ -40,9 +51,9 @@ public final class AutoFreezeActivity extends Activity {
         super.onActivityResult(request,result,data);
         auth.result(request,result);
     }
-    @Override protected void onDestroy(){auth.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){Shizuku.removeRequestPermissionResultListener(permission);auth.destroy();super.onDestroy();}
     private TextView delayText;
-    @Override protected void onCreate(Bundle state){super.onCreate(state);draw();}
+    @Override protected void onCreate(Bundle state){super.onCreate(state);Shizuku.addRequestPermissionResultListener(permission);draw();}
     @Override protected void onResume(){super.onResume();if(!busy)draw();}
     private void draw(){
         Ui.Palette colors=new Ui.Palette(this);
@@ -69,12 +80,27 @@ public final class AutoFreezeActivity extends Activity {
         }
         Ui.place(this,body,Ui.label(this,"Auto Freeze",26,colors.text),4);
         Ui.place(this,body,Ui.label(this,
-                "Freeze only the apps you choose, after the screen has been off for the selected delay. Requires root and the EdgeSwitch sidebar. It stops when the screen wakes. Android may delay the run to save battery.",14,colors.sub),8);
+                "Freeze only the apps you choose, after the screen has been off for the selected delay. Uses Shizuku first and requires the EdgeSwitch sidebar. It stops when the screen wakes. Android may delay the run to save battery.",14,colors.sub),8);
         Ui.place(this,body,Ui.label(this,
                 "Frozen apps won’t receive notifications or run background work until enabled. Keep messaging, banking and sign-in apps out of this list if you rely on them.",14,colors.sub),8);
         TextView access=Ui.action(this,AutoFreeze.usageGranted(this)?"Usage Access granted":"Allow Usage Access",false,colors);
         access.setOnClickListener(v->{try{startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));}catch(RuntimeException ignored){toast("Open Usage Access in Android Settings.");}});
         Ui.place(this,body,access,8);
+        TextView shizuku=Ui.action(this,ShizukuEnable.allowed()?"Shizuku access granted":"Set up Shizuku for Freezer",false,colors);
+        shizuku.setOnClickListener(v->requestShizuku());
+        Ui.place(this,body,shizuku,8);
+        boolean rootAllowed=AutoFreeze.rootFallback(this);
+        TextView root=Ui.action(this,rootAllowed?"Optional root fallback: On":"Optional root fallback: Off",false,colors);
+        root.setOnClickListener(v->{
+            if(busy)return;
+            if(rootAllowed){
+                AutoFreeze.prefs(this).edit().putBoolean(AutoFreeze.ROOT_FALLBACK,false).apply();
+                draw();
+            }else new AlertDialog.Builder(this).setTitle("Allow optional root fallback?")
+                    .setMessage("Freezer tries Shizuku first. Use root only if Shizuku can’t complete the operation.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Allow root",(d,w)->verifyRoot()).show();
+        });
+        Ui.place(this,body,root,8);
         TextView manager=Ui.action(this,"Manage user and system apps",false,colors);
         manager.setOnClickListener(v->openApps());
         Ui.place(this,body,manager,8);
@@ -169,11 +195,32 @@ public final class AutoFreezeActivity extends Activity {
             if(AutoFreeze.prefs(this).getBoolean(AutoFreeze.KEEP_FOREGROUND,true)&&!AutoFreeze.usageGranted(this)){toast("Allow Usage Access to protect foreground apps.");return;}
             int minutes=AutoFreezePolicy.MINUTES[which-1];
             new AlertDialog.Builder(this).setTitle("Enable Auto Freeze?")
-                    .setMessage("Allow EdgeSwitch to use root to disable only your chosen apps after "+label(minutes)+" with the screen off.")
-                    .setNegativeButton("Cancel",null).setPositiveButton("Allow",(confirm,w)->verifyRoot(minutes)).show();
+                    .setMessage("Disable only your chosen apps after "+label(minutes)+" with the screen off. Shizuku comes first; root is only used if you allow it separately.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Allow",(confirm,w)->{
+                        if(ShizukuEnable.allowed()||AutoFreeze.rootFallback(this))commitDelay(minutes);
+                        else requestShizuku();
+                    }).show();
         }).setNegativeButton("Cancel",null).show();
     }
-    private void verifyRoot(int minutes){
+    private void requestShizuku(){
+        if(requestingShizuku)return;
+        try{
+            if(!ShizukuEnable.available()){
+                toast("Start Shizuku with Wireless debugging, then try again.");
+            }else if(ShizukuEnable.allowed()){
+                toast("Shizuku access is already granted.");
+            }else if(Shizuku.shouldShowRequestPermissionRationale()){
+                toast("Allow EdgeSwitch in Shizuku’s authorized apps, then try again.");
+            }else{
+                requestingShizuku=true;
+                Shizuku.requestPermission(REQUEST_SHIZUKU);
+                getWindow().getDecorView().postDelayed(()->{
+                    if(requestingShizuku&&!isFinishing()&&!isDestroyed())requestingShizuku=false;
+                },30000);
+            }
+        }catch(RuntimeException disconnected){requestingShizuku=false;toast("Shizuku disconnected.");}
+    }
+    private void verifyRoot(){
         busy=true;
         delayText.setEnabled(false);
         new Thread(()->{
@@ -181,14 +228,16 @@ public final class AutoFreezeActivity extends Activity {
             runOnUiThread(()->{
                 busy=false;
                 if(isFinishing()||isDestroyed())return;
-                if(ok)commitDelay(minutes);
-                else {draw();toast("Root not granted. Check your root manager and try again.");}
+                if(ok)AutoFreeze.prefs(this).edit().putBoolean(AutoFreeze.ROOT_FALLBACK,true).apply();
+                else toast("Root not granted. You can still use Shizuku.");
+                draw();
             });
         },"EdgeSwitch freeze root check").start();
     }
     private void commitDelay(int value){
         AutoFreeze.cancel(this);
-        AutoFreeze.prefs(this).edit().putInt(AutoFreeze.DELAY,value).apply();
+        AutoFreeze.prefs(this).edit().putBoolean(AutoFreeze.ROOT_FALLBACK,AutoFreeze.rootFallback(this))
+                .putInt(AutoFreeze.DELAY,value).apply();
         draw();
     }
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_LONG).show();}

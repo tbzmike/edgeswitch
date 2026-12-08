@@ -9,10 +9,14 @@ final class EnableCommand {
     }
 
     static String[] freezePackage(String pkg,int uid) {
+        return new String[]{"su","-c",String.join(" ",freezeForShell(pkg,uid))};
+    }
+
+    static String[] freezeForShell(String pkg,int uid) {
         String[] args=forShell(pkg,uid);
         if ("za.co.edgeswitch.sidebar".equals(pkg)) throw new IllegalArgumentException("Cannot freeze EdgeSwitch");
         args[2]="disable-user";
-        return new String[]{"su","-c",String.join(" ",args)};
+        return args;
     }
 
     static String[] forShell(String pkg,int uid) {

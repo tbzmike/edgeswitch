@@ -485,7 +485,7 @@ public final class FreezeAppsActivity extends Activity {
         busy=true;
         String verb=freeze?"Freeze":"Unfreeze";
         AlertDialog progress=new AlertDialog.Builder(this).setTitle(verb+" checked apps")
-                .setMessage("Checking root access. Only the apps you kept checked will be changed.")
+                .setMessage("Checking Shizuku first. Only the apps you kept checked will be changed.")
                 .setCancelable(false).setNegativeButton("Stop after current app",null).create();
         progress.show();
         progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->{
@@ -496,24 +496,28 @@ public final class FreezeAppsActivity extends Activity {
         });
         android.content.Context app=getApplicationContext();
         bulkThread=new Thread(()->{
-            boolean allowed=AutoFreeze.probeRoot();
+            boolean allowed=false;
             int done=0,failed=0;
             long end=android.os.SystemClock.elapsedRealtime()+45000L;
+            try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"bulk"):null){
+            allowed=(access!=null&&access.connected(35000))||AutoFreeze.rootFallback(app);
             if(allowed)for(String pkg:targets){
                 if(Thread.currentThread().isInterrupted()||!ManualData.interactive(app)
                         ||android.os.SystemClock.elapsedRealtime()>=end)break;
-                if(AutoFreeze.manual(app,pkg,freeze,false))done++;else failed++;
+                if(AutoFreeze.manual(app,pkg,freeze,false,access))done++;else failed++;
                 final int checked=done+failed;
                 runOnUiThread(()->{if(alive()&&progress.isShowing()
                         &&progress.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled())
                     progress.setMessage(checked+" of "+targets.size()+" checked");});
             }
+            }catch(InterruptedException canceled){Thread.currentThread().interrupt();}
             final int ok=done, errors=failed;
+            final boolean accessAvailable=allowed;
             runOnUiThread(()->{
                 busy=false;bulkThread=null;
                 if(!alive())return;
                 progress.dismiss();load();
-                if(!allowed){toast("Root not confirmed. No apps changed.");return;}
+                if(!accessAvailable){toast("No apps changed. Set up Shizuku in Auto Freeze settings.");return;}
                 new AlertDialog.Builder(this).setTitle(verb+" complete")
                         .setMessage((freeze?"Frozen: ":"Unfrozen: ")+ok+"\nCould not confirm: "+errors
                                 +"\nNot attempted: "+(targets.size()-ok-errors)+"\nYour Auto Freeze list is unchanged.")
@@ -556,9 +560,15 @@ public final class FreezeAppsActivity extends Activity {
                     final boolean allowSystem=system;
                     busy=true;
                     new Thread(()->{
-                        boolean success=AutoFreeze.probeRoot()&&AutoFreeze.manual(getApplicationContext(),row.app.packageName,freeze,allowSystem);
+                        android.content.Context app=getApplicationContext();
+                        boolean changed=false;
+                        try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"manual"):null){
+                            if(access!=null)access.connected(35000);
+                            changed=AutoFreeze.manual(app,row.app.packageName,freeze,allowSystem,access);
+                        }catch(InterruptedException canceled){Thread.currentThread().interrupt();}
+                        final boolean success=changed;
                         runOnUiThread(()->{busy=false;if(!alive())return;
-                            toast(success?(freeze?"App frozen.":"App defrosted."):"No change confirmed. Check root access; Android may deny the operation.");
+                            toast(success?(freeze?"App frozen.":"App defrosted."):"No change confirmed. Check Shizuku in Auto Freeze settings.");
                             load();
                         });
                     },"EdgeSwitch freeze action").start();

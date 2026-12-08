@@ -41,6 +41,11 @@ final class ShizukuEnable implements ServiceConnection {
         catch (RuntimeException e) { return false; }
     }
 
+    static boolean shellMode() {
+        try { return available() && Shizuku.getUid()==2000; }
+        catch (RuntimeException e) { return false; }
+    }
+
     void start() {
         try {
             bound = true;

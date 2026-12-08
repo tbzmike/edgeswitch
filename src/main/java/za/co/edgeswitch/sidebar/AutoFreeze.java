@@ -17,6 +17,7 @@ import fr.neamar.kiss.freeform.FreeformOverlayService;
 /** One alarm per screen-off session, only while the user-enabled sidebar is running. */
 public final class AutoFreeze extends BroadcastReceiver {
     static final String DELAY="delay", APPS="apps", CHARGE="skip_charging", LAST="last";
+    static final String ROOT_FALLBACK="freezer_root_fallback";
     static final String KEEP_NOTIFICATIONS="skip_active_notifications", KEEP_FOREGROUND="skip_foreground_apps";
     private static final String ACTION="za.co.edgeswitch.sidebar.AUTO_FREEZE";
     static final int LIMIT=128;
@@ -86,16 +87,16 @@ public final class AutoFreeze extends BroadcastReceiver {
         foreground.add(last);
         return foreground;
     }
-    private static Set<String> activeNotifications() {
+    static Set<String> activeNotifications(String[] args,int user) {
         java.lang.Process process=null;
         FutureTask<Set<String>> read=null;
         try {
-            process=new ProcessBuilder("su","-c","exec /system/bin/cmd notification list")
+            process=new ProcessBuilder(args)
                     .redirectErrorStream(true).start();
             final java.lang.Process command=process;
             read=new FutureTask<>(()->{
                 try(java.io.Reader out=new java.io.InputStreamReader(command.getInputStream(),java.nio.charset.StandardCharsets.UTF_8)){
-                    return FreezeNotificationKeys.packages(out,android.os.Process.myUid()/100000);
+                    return FreezeNotificationKeys.packages(out,user);
                 }
             });
             Thread reader=new Thread(read,"Freezer notification keys");
@@ -131,28 +132,39 @@ public final class AutoFreeze extends BroadcastReceiver {
         return AutoFreezePolicy.manualTarget(info.packageName,c.getPackageName(),
                 (info.flags&ApplicationInfo.FLAG_INSTALLED)!=0);
     }
-    static boolean manual(Context c,String pkg,boolean freeze,boolean allowSystem) {
+    static boolean rootFallback(Context c){
+        // A nonzero delay in older versions was only saved after explicit root authorization.
+        return prefs(c).getBoolean(ROOT_FALLBACK,prefs(c).getInt(DELAY,0)>0);
+    }
+    private static boolean change(Context c,ShizukuRecents session,String pkg,boolean freeze,
+                                  java.util.function.BooleanSupplier stillAllowed) throws InterruptedException {
+        if(!stillAllowed.getAsBoolean())return false;
+        if(session!=null&&session.setFrozen(pkg,freeze,0))return true;
+        if(!rootFallback(c)||Thread.currentThread().isInterrupted()||!stillAllowed.getAsBoolean())return false;
+        int uid=android.os.Process.myUid();
+        return runCommand(freeze?EnableCommand.freezePackage(pkg,uid):EnableCommand.forPackage(pkg,uid),false);
+    }
+    static boolean manual(Context c,String pkg,boolean freeze,boolean allowSystem,ShizukuRecents session) {
         PackageManager pm=c.getPackageManager();
         try {
             ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
             if(!manageable(c,info)||(system(info)&&!allowSystem))return false;
             if(AppLaunch.isDisabled(pm,info)==freeze)return true;
-            String[] cmd=freeze?EnableCommand.freezePackage(pkg,android.os.Process.myUid())
-                    :EnableCommand.forPackage(pkg,android.os.Process.myUid());
-            root(cmd,false);
+            change(c,session,pkg,freeze,()->ManualData.interactive(c)&&!Thread.currentThread().isInterrupted());
             boolean confirmed=AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE))==freeze;
             if(confirmed)rememberChanged(pkg);
             return confirmed;
-        } catch(PackageManager.NameNotFoundException|RuntimeException ex){return false;}
+        }catch(InterruptedException stopped){Thread.currentThread().interrupt();return false;}
+        catch(PackageManager.NameNotFoundException|RuntimeException ex){return false;}
     }
     private static void rememberChanged(String pkg) {
         if(RECHECK.size()>=64)RECHECK.clear();
         RECHECK.add(pkg);
     }
     static boolean probeRoot(){
-        return root(new String[]{"su","-c","id -u"},true);
+        return runCommand(new String[]{"su","-c","id -u"},true);
     }
-    private static boolean root(String[] command,boolean checkUid){
+    static boolean runCommand(String[] command,boolean checkUid){
         java.lang.Process p=null;
         try {
             p=new ProcessBuilder(command).redirectErrorStream(true).start();
@@ -177,7 +189,7 @@ public final class AutoFreeze extends BroadcastReceiver {
         busy=true;
         new Thread(()->{
             long deadline=SystemClock.elapsedRealtime()+6_000L;
-            try {
+            try (ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"auto"):null) {
                 if(!safeState(app)){status(app,"Skipped: charging, media, a call, or floating windows.");return;}
                 Set<String> foreground=prefs(app).getBoolean(KEEP_FOREGROUND,true)
                         ?recentForeground(app,offTime):Collections.emptySet();
@@ -186,16 +198,25 @@ public final class AutoFreeze extends BroadcastReceiver {
                 if(RecentTaskSnapshot.enabled(app)&&prefs(app).getBoolean(KEEP_FOREGROUND,true)){
                     Set<String> recent=AppLaunch.recentPackages(app);
                     if(!Collections.disjoint(recent,selected(app))){
-                        Map<String,Integer> live=RecentTaskSnapshot.read();
-                        if(live==null){status(app,"Skipped: couldn’t verify live recent apps with root.");return;}
+                        Map<String,Integer> live=access==null?null:access.read(2000);
+                        if(live==null&&RecentTaskSnapshot.rootAllowed(app))live=RecentTaskSnapshot.readRoot();
+                        if(live==null){status(app,"Skipped: couldn’t verify live recent apps. Check Live Recents access.");return;}
                         recent.retainAll(live.keySet());
                         foreground.addAll(recent);
                     }
                 }
                 if(!stillDue(app,token,delay))return;
-                Set<String> notifications=prefs(app).getBoolean(KEEP_NOTIFICATIONS,false)
-                        ?activeNotifications():Collections.emptySet();
-                if(notifications==null){status(app,"Skipped: couldn’t check active notifications. Check root access.");return;}
+                if(access!=null&&SystemClock.elapsedRealtime()<deadline)
+                    access.connected(Math.max(0,Math.min(2500,deadline-SystemClock.elapsedRealtime())));
+                if(!stillDue(app,token,delay))return;
+                Set<String> notifications=Collections.emptySet();
+                if(prefs(app).getBoolean(KEEP_NOTIFICATIONS,false)){
+                    notifications=access==null?null:access.notificationPackages(0);
+                    if(notifications==null&&rootFallback(app))notifications=activeNotifications(
+                            new String[]{"su","-c","exec /system/bin/cmd notification list"},
+                            android.os.Process.myUid()/100000);
+                    if(notifications==null){status(app,"Skipped: couldn’t check active notifications. Check Freezer access.");return;}
+                }
                 int count=0, failed=0, keptForeground=0, keptNotifications=0;
                 boolean expired=false;
                 PackageManager pm=app.getPackageManager();
@@ -208,18 +229,20 @@ public final class AutoFreeze extends BroadcastReceiver {
                         if(AppLaunch.isDisabled(pm,info)||!eligible(app,info)||!stillDue(app,token,delay))continue;
                         if(foreground.contains(pkg)) {keptForeground++;continue;}
                         if(notifications.contains(pkg)) {keptNotifications++;continue;}
-                        root(EnableCommand.freezePackage(pkg,android.os.Process.myUid()),false);
+                        change(app,access,pkg,true,()->SystemClock.elapsedRealtime()<deadline
+                                && stillDue(app,token,delay)&&safeState(app));
                         if(AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE))){
                             count++;
                             rememberChanged(pkg);
                         } else failed++;
                     } catch(PackageManager.NameNotFoundException|RuntimeException gone) { /* No package to change. */ }
                 }
-                if(stillDue(app,token,delay))status(app,"Last run: "+count+" frozen."+ (failed>0?" "+failed+" could not be frozen. Check root access.":"")
+                if(stillDue(app,token,delay))status(app,"Last run: "+count+" frozen."+ (failed>0?" "+failed+" could not be frozen. Check Freezer access.":"")
                         +(keptForeground>0?" Foreground kept: "+keptForeground+".":"")
                         +(keptNotifications>0?" With notifications kept: "+keptNotifications+".":"")
                         +(expired?" Stopped at the time limit.":""));
-            } catch(RuntimeException ex){status(app,"Auto Freeze could not finish.");}
+            } catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+            catch(RuntimeException ex){status(app,"Auto Freeze could not finish.");}
             finally{ARMED.compareAndSet(token,-1);busy=false;pending.finish();}
         },"EdgeSwitch auto freeze").start();
     }
