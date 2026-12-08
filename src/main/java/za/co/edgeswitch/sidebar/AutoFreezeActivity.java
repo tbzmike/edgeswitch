@@ -84,12 +84,12 @@ public final class AutoFreezeActivity extends Activity {
                 if(ids.isEmpty()){toast("No eligible apps found.");return;}
                 boolean[] checked=new boolean[ids.size()];
                 for(int i=0;i<checked.length;i++)checked[i]=checkedIds.contains(ids.get(i));
-                new AlertDialog.Builder(this).setTitle("Apps to freeze (up to 32)")
+                new AlertDialog.Builder(this).setTitle("Apps to freeze (up to "+AutoFreeze.LIMIT+")")
                         .setMultiChoiceItems(labels.toArray(new String[0]),checked,(d,i,on)->checked[i]=on)
                         .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{
                             Set<String> chosen=new HashSet<>();
                             for(int i=0;i<checked.length;i++)if(checked[i])chosen.add(ids.get(i));
-                            if(!AutoFreeze.save(this,chosen)){toast("Choose up to 32 apps.");return;}
+                            if(!AutoFreeze.save(this,chosen)){toast("Choose up to "+AutoFreeze.LIMIT+" apps.");return;}
                             draw();
                         }).show();
             });

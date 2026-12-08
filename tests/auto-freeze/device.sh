@@ -13,7 +13,7 @@ xy(){
   dump | python3 -c '
 import re,sys,xml.etree.ElementTree as ET
 for n in ET.parse(sys.stdin).iter("node"):
-    txt=n.get("text","")
+    txt=n.get("text","") or n.get("content-desc","")
     if txt.casefold()==sys.argv[1].casefold() or txt.casefold().startswith(sys.argv[1].casefold()+"\n"):
         x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
         if r>x and b>y:
@@ -26,6 +26,7 @@ position(){ for _ in {1..8}; do if xy "$1"; then return; fi; sleep .5; done; ech
 tap(){ local pos; pos=$(position "$1"); a shell input tap $pos; }
 a install -r --no-incremental "$1"
 a install -r --no-incremental "$2"
+a install -r --no-incremental "$3"
 a shell pm clear "$pkg"
 a shell pm enable --user 0 "$fixture"
 a shell appops set "$pkg" GET_USAGE_STATS allow
@@ -71,6 +72,23 @@ tap 'Freeze'
 position 'Freeze Edge Test App?' >/dev/null
 tap 'Cancel'
 a shell pm list packages -e | tr -d '\r' | grep -Fx "package:$fixture"
+tap 'Clear'
+tap 'Search app or package'
+a shell input text za.co.edgeswitch
+a shell input keyevent 4
+coords_a=$(position 'Auto Freeze Edge Test App')
+coords_b=$(position 'Auto Freeze Edge Test Companion')
+a shell input swipe $coords_a $coords_b 650
+checked(){
+    dump | python3 -c '
+import sys,xml.etree.ElementTree as ET
+state={n.get("content-desc"):n.get("checked") for n in ET.parse(sys.stdin).iter("node")}
+assert state.get("Auto Freeze Edge Test App")==sys.argv[1] and state.get("Auto Freeze Edge Test Companion")==sys.argv[1], state
+' "$1"
+}
+checked false
+a shell input swipe $coords_a $coords_b 650
+checked true
 tap 'Clear'
 tap 'System apps'
 tap 'Search app or package'

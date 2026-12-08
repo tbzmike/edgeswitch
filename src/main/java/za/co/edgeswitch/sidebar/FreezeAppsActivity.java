@@ -49,11 +49,9 @@ public final class FreezeAppsActivity extends Activity {
             cell.subtitle.setText(row.app.packageName+(row.frozen?"  ·  Frozen":""));
             try{cell.icon.setImageDrawable(row.app.loadIcon(getPackageManager()));}
             catch(RuntimeException ex){cell.icon.setImageDrawable(getPackageManager().getDefaultActivityIcon());}
-            cell.check.setOnCheckedChangeListener(null);
-            cell.check.setChecked(selected.contains(row.app.packageName));
+            cell.bindCheck(row,selected.contains(row.app.packageName));
             cell.check.setEnabled(!AutoFreeze.system(row.app)&&row.component!=null);
             cell.check.setContentDescription("Auto Freeze "+row.label);
-            cell.check.setOnCheckedChangeListener((b,checked)->setSelected(row,checked));
             return cell;
         }
     };
@@ -61,6 +59,11 @@ public final class FreezeAppsActivity extends Activity {
         final TextView name,subtitle;
         final ImageView icon;
         final CheckBox check;
+        void bindCheck(RowData row,boolean checked){
+            check.setOnCheckedChangeListener(null);
+            check.setChecked(checked);
+            check.setOnCheckedChangeListener((b,on)->FreezeAppsActivity.this.setSelected(row,on));
+        }
         Cell(){
             super(FreezeAppsActivity.this);
             setGravity(Gravity.CENTER_VERTICAL);
@@ -114,7 +117,7 @@ public final class FreezeAppsActivity extends Activity {
         Ui.place(this,page,tabs,5);
         empty=Ui.label(this,"Loading installed apps…",13,colors.sub);
         Ui.place(this,page,empty,4);
-        list=new ListView(this);list.setAdapter(rows);
+        list=new FreezeList();list.setAdapter(rows);
         list.setOnItemClickListener((p,v,i,id)->menu(visible.get(i)));
         list.setOnItemLongClickListener((p,v,i,id)->{menu(visible.get(i));return true;});
         page.addView(list,new LinearLayout.LayoutParams(-1,0,1f));
@@ -150,7 +153,7 @@ public final class FreezeAppsActivity extends Activity {
                     }catch(RuntimeException gone){}
                 }
             } catch(RuntimeException unavailable){}
-            runOnUiThread(()->{if(!alive())return;apps.clear();apps.addAll(loaded);render();});
+            runOnUiThread(()->{if(!alive())return;((FreezeList)list).finishPaint(false);apps.clear();apps.addAll(loaded);render();});
         },"EdgeSwitch freezer app list");scan.start();
     }
     private void render(){
@@ -171,6 +174,117 @@ public final class FreezeAppsActivity extends Activity {
                 :"Check an app to include it in Auto Freeze.");
         rows.notifyDataSetChanged();
     }
+    private final class FreezeList extends ListView {
+        private boolean painting, add, reachedLimit;
+        private int pointer=-1, previous=-1;
+        private float positionY;
+        private Set<String> batch;
+        private final Set<String> visited=new HashSet<>();
+        private final Runnable edge=new Runnable(){
+            public void run(){
+                if(!painting)return;
+                int edge=dp(46);
+                int amount=positionY<edge?-dp(13):positionY>getHeight()-edge?dp(13):0;
+                if(amount==0||!canScrollVertically(Integer.signum(amount)))return;
+                scrollListBy(amount);
+                visitAt(positionY);
+                postOnAnimation(this);
+            }
+        };
+        FreezeList(){super(FreezeAppsActivity.this);}
+        @Override public boolean dispatchTouchEvent(MotionEvent e){
+            switch(e.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:
+                    int index=pointToPosition((int)e.getX(),(int)e.getY());
+                    View raw=getChildAt(index-getFirstVisiblePosition());
+                    if(index==INVALID_POSITION||index>=visible.size()||!(raw instanceof Cell))break;
+                    Cell cell=(Cell)raw;
+                    if(!cell.check.isEnabled()||e.getX()<cell.getLeft()+cell.check.getLeft()
+                            ||e.getX()>cell.getLeft()+cell.check.getRight())break;
+                    painting=true;
+                    pointer=e.getPointerId(0);
+                    previous=index;
+                    positionY=e.getY();
+                    batch=AutoFreeze.selected(FreezeAppsActivity.this);
+                    add=!batch.contains(visible.get(index).app.packageName);
+                    reachedLimit=false;
+                    visited.clear();
+                    mark(index);
+                    repaintChecks();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if(!painting)break;
+                    int n=e.findPointerIndex(pointer);
+                    if(n<0){finishPaint(false);return true;}
+                    positionY=e.getY(n);
+                    visitAt(positionY);
+                    removeCallbacks(edge);
+                    if(positionY<dp(46)||positionY>getHeight()-dp(46))postOnAnimation(edge);
+                    return true;
+                case MotionEvent.ACTION_POINTER_UP:
+                    if(!painting)break;
+                    if(e.getPointerId(e.getActionIndex())==pointer)finishPaint(true);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if(!painting)break;
+                    finishPaint(true);
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    if(!painting)break;
+                    finishPaint(false);
+                    return true;
+                default:
+                    if(painting)return true;
+            }
+            return super.dispatchTouchEvent(e);
+        }
+        private void visitAt(float y){
+            if(visible.isEmpty()||getChildCount()==0)return;
+            int bounded=Math.max(0,Math.min(getHeight()-1,(int)y));
+            int row=pointToPosition(getWidth()/2,bounded);
+            if(row==INVALID_POSITION)row=y<getHeight()/2f?getFirstVisiblePosition():getLastVisiblePosition();
+            if(row<0||row>=visible.size())return;
+            for(int i=Math.min(previous,row);i<=Math.max(previous,row);i++)mark(i);
+            previous=row;
+            repaintChecks();
+        }
+        private void mark(int i){
+            if(i<0||i>=visible.size())return;
+            RowData row=visible.get(i);
+            String pkg=row.app.packageName;
+            if(!visited.add(pkg)||AutoFreeze.system(row.app)||row.component==null)return;
+            if(!add)batch.remove(pkg);
+            else if(AutoFreeze.eligible(FreezeAppsActivity.this,row.app)){
+                if(!batch.contains(pkg)&&batch.size()>=AutoFreeze.LIMIT)reachedLimit=true;
+                else batch.add(pkg);
+            }
+        }
+        private void repaintChecks(){
+            for(int j=0;j<getChildCount();j++){
+                int i=getFirstVisiblePosition()+j;
+                View item=getChildAt(j);
+                if(i<0||i>=visible.size()||!(item instanceof Cell))continue;
+                RowData row=visible.get(i);
+                Cell cell=(Cell)item;
+                boolean next=batch.contains(row.app.packageName);
+                if(cell.check.isChecked()!=next)cell.bindCheck(row,next);
+            }
+        }
+        void finishPaint(boolean commit){
+            if(!painting)return;
+            painting=false;
+            removeCallbacks(edge);
+            if(commit){
+                AutoFreeze.save(FreezeAppsActivity.this,batch);
+                if(reachedLimit)toast("You reached the "+AutoFreeze.LIMIT+"-app selection limit.");
+            }
+            batch=null;
+            visited.clear();
+            render();
+        }
+        @Override protected void onDetachedFromWindow(){finishPaint(false);super.onDetachedFromWindow();}
+    }
+    @Override protected void onPause(){if(list instanceof FreezeList)((FreezeList)list).finishPaint(false);super.onPause();}
     private void filterMenu(){
         new AlertDialog.Builder(this).setTitle("Sort and filter")
                 .setMultiChoiceItems(new String[]{"Sort by package name","Only frozen apps","Only Auto Freeze selections"},
@@ -182,7 +296,7 @@ public final class FreezeAppsActivity extends Activity {
         if(add&&!AutoFreeze.eligible(this,row.app)){toast("This app is protected from automatic freezing.");render();return;}
         Set<String> next=AutoFreeze.selected(this);
         if(add)next.add(row.app.packageName);else next.remove(row.app.packageName);
-        if(!AutoFreeze.save(this,next))toast("Choose up to 32 Auto Freeze apps.");
+        if(!AutoFreeze.save(this,next))toast("Choose up to "+AutoFreeze.LIMIT+" Auto Freeze apps.");
         render();
     }
     private void menu(RowData row){

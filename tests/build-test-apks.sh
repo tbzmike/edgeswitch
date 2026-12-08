@@ -50,3 +50,8 @@ if [[ "${TEST_FILE_HANDLER:-0}" == 1 ]]; then
     build_test tests/file-handler/src/main/AndroidManifest.xml "$ANDROID_JAR" build/emulator-file-handler.apk \
         tests/file-handler/src/main/java/za/co/edgeswitch/filehandler/*.java
 fi
+
+if [[ "${TEST_DRAG_FREEZE:-0}" == 1 ]]; then
+    build_test tests/auto-freeze/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-drag-fixture.apk \
+        tests/auto-freeze/fixture/StubActivity.java
+fi

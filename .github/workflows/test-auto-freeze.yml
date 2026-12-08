@@ -30,7 +30,7 @@ jobs:
           export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
           bash tests/host-checks.sh
           bash build.sh
-          bash tests/build-test-apks.sh
+          TEST_DRAG_FREEZE=1 bash tests/build-test-apks.sh
       - name: Verify Auto Freeze settings on Android 16
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -39,7 +39,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/auto-freeze/device.sh build/emulator-app.apk build/emulator-fixture.apk
+          script: bash tests/auto-freeze/device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-drag-fixture.apk
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

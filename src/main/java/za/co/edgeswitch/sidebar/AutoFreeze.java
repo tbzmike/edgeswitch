@@ -17,7 +17,7 @@ import fr.neamar.kiss.freeform.FreeformOverlayService;
 public final class AutoFreeze extends BroadcastReceiver {
     static final String DELAY="delay", APPS="apps", CHARGE="skip_charging", LAST="last";
     private static final String ACTION="za.co.edgeswitch.sidebar.AUTO_FREEZE";
-    private static final int LIMIT=32;
+    static final int LIMIT=128;
     private static final java.util.concurrent.atomic.AtomicLong ARMED=new java.util.concurrent.atomic.AtomicLong(-1);
     private static volatile long screenOffWall;
     private static volatile boolean busy;
