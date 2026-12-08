@@ -1,0 +1,2 @@
+2fef48c8c25be12a88a100911eebab80a20949c69b792a0a42450e4b95b2a71f  EdgeSwitch-0.1.49.apk
+6f58a2eaad34b61770b7462f0dda0503f1ea0e7bd992feca64cd6d158d5b3498  EdgeSwitch-0.1.49-source.zip

@@ -1,0 +1,3 @@
+- User apps no longer blocked just because they provide VPN, launcher, keyboard, accessibility or similar services. EdgeSwitch excludes itself so it stays available for recovery.
+- System apps show a warning before a manual or bulk freeze; Android may still reject a package change. They are not part of scheduled Auto Freeze.
+- Bulk actions still affect only checked apps. No new background jobs.
