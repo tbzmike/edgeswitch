@@ -1,0 +1,1 @@
+Share detects links in text, lists installed apps that support the website and web browsers separately, and lets you choose a URL when a message contains several links.

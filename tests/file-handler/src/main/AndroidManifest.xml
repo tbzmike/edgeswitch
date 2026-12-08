@@ -27,6 +27,34 @@
         <data android:mimeType="*/*"/>
       </intent-filter>
     </activity-alias>
+    <activity android:name=".FixtureOpenWeb" android:exported="false" />
+    <activity-alias android:name=".WebBrowser" android:targetActivity=".FixtureOpenWeb"
+        android:exported="true" android:label="Fixture Browser">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https"/><data android:scheme="http"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".JwLinks" android:targetActivity=".FixtureOpenWeb"
+        android:exported="true" android:label="Fixture JW Library">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="www.jw.org" android:pathPrefix="/finder"/>
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".FacebookLinks" android:targetActivity=".FixtureOpenWeb"
+        android:exported="true" android:label="Fixture Facebook">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="www.facebook.com"/>
+      </intent-filter>
+    </activity-alias>
     <activity android:name=".ReadActivity" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.VIEW"/>

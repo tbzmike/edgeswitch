@@ -19,7 +19,10 @@ public final class ShareWithActivity extends Activity {
     private Ui.Palette palette;
     private LinearLayout screen,rows;
     private PickerWindow picker;
-    private boolean enabling, showBroad;
+    private boolean enabling, showBroad,shareText;
+    private int linkIndex;
+    private List<WebLinkRouting.Choice> linkOptions=java.util.Collections.emptyList();
+    private ScrollView body;
     private Thread loader;
     private ShareRouting.Payload payload;
     private List<ShareRouting.Choice> options;
@@ -28,7 +31,7 @@ public final class ShareWithActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         palette=new Ui.Palette(this);
-        ScrollView body=new ScrollView(this);
+        body=new ScrollView(this);
         screen=new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
         screen.setBackgroundColor(palette.bg);
@@ -38,6 +41,8 @@ public final class ShareWithActivity extends Activity {
         picker=PickerWindow.attach(this,body);
         if(state!=null&&state.getBoolean("fullscreen")&&!picker.fullscreen())picker.toggle();
         enabling=state!=null&&state.getBoolean("enabling");
+        shareText=state!=null&&state.getBoolean("shareText");
+        linkIndex=state==null?0:Math.max(0,state.getInt("linkIndex"));
         header();
         label(enabling?"Waiting for the selected app…":"Finding compatible apps…",15,palette.sub,screen);
         button("Cancel",this::finish,screen);
@@ -48,10 +53,15 @@ public final class ShareWithActivity extends Activity {
         loader=new Thread(()->{
             ShareRouting.Payload p=ShareRouting.inspect(this,getIntent());
             List<ShareRouting.Choice> matches=p==null?null:ShareRouting.choices(this,p);
+            int index=p==null||p.links.isEmpty()?0:Math.min(linkIndex,p.links.size()-1);
+            List<WebLinkRouting.Choice> web=p==null||p.links.isEmpty()?java.util.Collections.emptyList()
+                    :WebLinkRouting.choices(this,p.links.get(index));
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||enabling)return;
                 payload=p;
                 options=matches;
+                linkIndex=index;
+                linkOptions=web;
                 render();
             });
         },"EdgeSwitch share picker");
@@ -77,6 +87,10 @@ public final class ShareWithActivity extends Activity {
             return;
         }
         label(payload.description()+" · "+payload.type,14,palette.sub,screen);
+        if(payload.isLink()){
+            if(!shareText){renderLinks();return;}
+            button("Open a website instead",()->{shareText=false;body.scrollTo(0,0);render();},screen);
+        }
         ComponentName remembered=ShareRouting.remembered(this,payload);
         ShareRouting.Choice preferred=null;
         for(ShareRouting.Choice item:options)if(item.component.equals(remembered)){preferred=item;break;}
@@ -117,6 +131,60 @@ public final class ShareWithActivity extends Activity {
         }
         if(shown==0)label("No installed app specifically declares support for this share.",15,palette.sub,rows);
         button("Cancel",this::finish,screen);
+    }
+
+    private void renderLinks(){
+        java.net.URI active=payload.links.get(linkIndex);
+        String host=active.getHost();
+        label("Open link · "+host,17,palette.text,screen);
+        if(payload.links.size()>1){
+            button("Choose link ("+(linkIndex+1)+" of "+payload.links.size()+")",()->{
+                String[] display=new String[payload.links.size()];
+                for(int i=0;i<display.length;i++){
+                    String full=payload.links.get(i).toASCIIString();
+                    display[i]=(i+1)+". "+(full.length()<=150?full:full.substring(0,149)+"…");
+                }
+                new android.app.AlertDialog.Builder(this).setTitle("Choose a link")
+                        .setSingleChoiceItems(display,linkIndex,(dialog,which)->{
+                            dialog.dismiss();
+                            if(which==linkIndex)return;
+                            linkIndex=which;linkOptions=java.util.Collections.emptyList();
+                            header();label("Finding apps for this link…",14,palette.sub,screen);
+                            load();
+                        }).setNegativeButton("Cancel",null).show();
+            },screen);
+        }
+        button("Share original text",()->{shareText=true;body.scrollTo(0,0);render();},screen);
+        TextView status=Ui.label(this,"",14,palette.sub);
+        Ui.place(this,screen,status,1);
+        boolean site=false,browser=false;
+        for(WebLinkRouting.Choice choice:linkOptions){
+            if(choice.website&&!site){label("Apps for this website",15,palette.text,screen);site=true;}
+            if(!choice.website&&!browser){label("Web browsers",15,palette.text,screen);browser=true;}
+            String support=choice.website?"Declared support for "+host:"Open this link in a browser";
+            Ui.place(this,screen,PickerViews.appRow(this,palette,choice.component,choice.label,support,
+                    choice.frozen,()->{if(!openLink(active,choice))status.setText("That app no longer handles this link.");}),6);
+        }
+        if(linkOptions.isEmpty())label("No installed app or browser can open this link.",15,palette.sub,screen);
+        button("Cancel",this::finish,screen);
+    }
+
+    private boolean openLink(java.net.URI url,WebLinkRouting.Choice choice) {
+        if(enabling||isFinishing()||isDestroyed())return false;
+        WebLinkRouting.Choice live=WebLinkRouting.find(this,url,choice.component);
+        if(live==null)return false;
+        try{
+            if(live.frozen){
+                Intent request=WebLinkRouting.view(url).setClass(this,EnableActivity.class)
+                        .putExtra(WebLinkRouting.PRIVATE_REQUEST,true)
+                        .putExtra(EnableActivity.TARGET,live.component.flattenToString());
+                startActivityForResult(request,ENABLE);
+                enabling=true;
+                return true;
+            }
+            if(!WebLinkRouting.open(this,url,live.component))return false;
+            finish();return true;
+        }catch(RuntimeException unavailable){return false;}
     }
 
     private boolean route(ShareRouting.Choice choice,boolean remember){
@@ -160,6 +228,8 @@ public final class ShareWithActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
         state.putBoolean("enabling",enabling);
+        state.putBoolean("shareText",shareText);
+        state.putInt("linkIndex",linkIndex);
         state.putBoolean("fullscreen",picker.fullscreen());
     }
     @Override protected void onDestroy(){

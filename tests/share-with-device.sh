@@ -69,6 +69,7 @@ a shell pm clear "$sender"
 a shell pm clear "$reader"
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
+if [[ ${LINK_TEST_ONLY:-0} != 1 ]]; then
 a shell pm disable-user --user 0 "$reader"
 send no-grant
 waitxy 'couldn’t read this share' >/dev/null
@@ -140,10 +141,53 @@ done
 tap 'Hide unverified matches'
 tap 'Fixture Video Receiver'
 received 1 'Synthetic video routing marker.'
+fi
+a shell pm enable --user 0 "$reader"
 a shell am force-stop "$reader"
 send link
 waitxy 'Shared link' >/dev/null
+tap 'Share original text'
 waitxy 'Receives: link as text' >/dev/null
 tap_result 'Fixture Text Reader'
 received 0 'https://example.org/example'
 echo 'PASS: provider MIME beats a misleading PDF type; exact video, broad opt-in, and link labels verified.'
+
+a shell am force-stop "$reader"
+send jw-link
+waitxy 'Open link · www.jw.org' >/dev/null
+waitxy 'Apps for this website' >/dev/null
+waitxy 'Fixture JW Library' >/dev/null
+if xy 'Fixture Facebook' >/dev/null; then echo 'Wrong-site app offered' >&2; exit 1; fi
+tap_result 'Fixture JW Library'
+waitxy 'WEB_OPEN_OK https://www.jw.org/finder?wtlocale=E&docid=123' >/dev/null
+echo 'PASS: JW.ORG Finder link in a sentence routes to its declared app with the exact query untouched.'
+a shell am force-stop "$reader"
+send web-link
+waitxy 'Open link · www.example.org' >/dev/null
+waitxy 'Web browsers' >/dev/null
+if xy 'Fixture JW Library' >/dev/null || xy 'Fixture Facebook' >/dev/null; then
+    echo 'Unrelated site app offered for a generic link' >&2; exit 1
+fi
+tap_result 'Fixture Browser'
+waitxy 'WEB_OPEN_OK https://www.example.org/story' >/dev/null
+echo 'PASS: an unrelated web link opens in a general browser.'
+a shell am force-stop "$reader"
+send multi-link
+tap 'Choose link (1 of 2)'
+tap 'www.facebook.com/watch'
+waitxy 'Open link · www.facebook.com' >/dev/null
+tap_result 'Fixture Facebook'
+waitxy 'WEB_OPEN_OK https://www.facebook.com/watch/?v=123' >/dev/null
+echo 'PASS: choosing the Facebook URL from a multi-link share switches the dedicated app choices.'
+
+a shell am force-stop "$reader"
+a shell pm disable-user --user 0 "$reader"
+send jw-link
+waitxy 'Fixture JW Library, frozen' >/dev/null
+tap_result 'Fixture JW Library, frozen'
+tap 'Enable manually in Android Settings'
+waitxy 'App info' >/dev/null
+a shell pm enable --user 0 "$reader"
+a shell input keyevent KEYCODE_BACK
+waitxy 'WEB_OPEN_OK https://www.jw.org/finder?wtlocale=E&docid=123' >/dev/null
+echo 'PASS: a frozen domain app can be re-enabled and receives the original link, not a generic app launch.'

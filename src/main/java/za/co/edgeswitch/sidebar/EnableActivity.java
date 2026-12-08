@@ -24,6 +24,7 @@ public final class EnableActivity extends Activity {
     private FilesOpener.File chosenFile;
     private FilesOpener.Choice chosenOpener;
     private ShareRouting.Payload chosenShare;
+    private java.net.URI chosenLink;
 
     static Intent forFile(android.content.Context context,FilesOpener.File file,
                           FilesOpener.Choice opener,boolean remember) {
@@ -68,7 +69,12 @@ public final class EnableActivity extends Activity {
         String saved=getIntent().getStringExtra("saved_shortcut");
         if(saved!=null) shortcut=SavedShortcuts.find(this,saved);
         if ((target==null&&shortcut==null)||getPackageName().equals(targetPackage())) { finish(); return; }
-        if(getIntent().getBooleanExtra(ShareRouting.PRIVATE_REQUEST,false)) {
+        if(getIntent().getBooleanExtra(WebLinkRouting.PRIVATE_REQUEST,false)){
+            if(target==null||saved!=null||!Intent.ACTION_VIEW.equals(getIntent().getAction())
+                    ||getIntent().getData()==null){finish();return;}
+            chosenLink=SharedWebLinks.parse(getIntent().getData().toString(),false);
+            if(chosenLink==null||WebLinkRouting.find(this,chosenLink,target)==null){finish();return;}
+        } else if(getIntent().getBooleanExtra(ShareRouting.PRIVATE_REQUEST,false)) {
             if(target==null||saved!=null) {finish();return;}
             chosenShare=ShareRouting.inspect(this,getIntent(),false);
             if(chosenShare==null||ShareRouting.find(this,chosenShare,target)==null) {finish();return;}
@@ -146,6 +152,13 @@ public final class EnableActivity extends Activity {
         try {
             ApplicationInfo app = pm.getApplicationInfo(targetPackage(),AppLaunch.MATCH_INACTIVE);
             if (AppLaunch.isDisabled(pm,app)) return false;
+            if(chosenLink!=null){
+                if(!WebLinkRouting.open(this,chosenLink,target)){
+                    note.setText("Enabled, but this app can no longer open the selected link.");
+                    return true;
+                }
+                finished=true;setResult(RESULT_OK);finish();return true;
+            }
             if(chosenShare!=null) {
                 if(!ShareRouting.launch(this,chosenShare,target)){
                     note.setText("Enabled, but this app can no longer receive the share.");
@@ -270,6 +283,11 @@ public final class EnableActivity extends Activity {
     }
 
     private boolean fileStillAvailable() {
+        if(chosenLink!=null){
+            if(WebLinkRouting.find(this,chosenLink,target)!=null)return true;
+            note.setText("This app no longer handles the selected link.");
+            return false;
+        }
         if(chosenShare!=null) {
             if(ShareRouting.find(this,chosenShare,target)!=null)return true;
             note.setText("The original share or compatible app is no longer available.");

@@ -24,15 +24,17 @@ final class ShareRouting {
 
     static final class Payload {
         final String action,type,text,subject;
+        final List<java.net.URI> links;
         private final ArrayList<Uri> streams;
         Payload(String action,String type,String text,String subject,ArrayList<Uri> streams){
             this.action=action; this.type=type; this.text=text; this.subject=subject; this.streams=streams;
+            links=streams.isEmpty()?SharedWebLinks.extract(text):java.util.Collections.emptyList();
         }
         String description(){
-            if(streams.isEmpty())return isLink()?"Shared link":"Shared text";
+            if(streams.isEmpty())return isLink()?(links.size()==1?"Shared link":links.size()+" shared links"):"Shared text";
             return streams.size()==1?"1 attachment":streams.size()+" attachments";
         }
-        boolean isLink(){return streams.isEmpty()&&PickerMatch.link(text);}
+        boolean isLink(){return !links.isEmpty();}
         String key(){return action+"|"+(isLink()?"link|":"")+type;}
         Intent intent(){
             Intent next=new Intent(action).setType(type);
