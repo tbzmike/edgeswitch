@@ -60,10 +60,26 @@ final class RecentTaskSnapshot {
             reader.setDaemon(true);reader.start();
             long end=SystemClock.elapsedRealtime()+SNAPSHOT_MS;
             Map<String,Integer> map=result.get(SNAPSHOT_MS,TimeUnit.MILLISECONDS);
-            return process.waitFor(Math.max(0,end-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS)
-                    &&process.exitValue()==0?map:null;
+            if(!process.waitFor(Math.max(0,end-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS)){
+                android.util.Log.w("EdgeRecents","Snapshot process timed out");
+                return null;
+            }
+            if(process.exitValue()!=0){
+                android.util.Log.w("EdgeRecents","Snapshot process exit "+process.exitValue());
+                return null;
+            }
+            return map;
         }catch(InterruptedException canceled){Thread.currentThread().interrupt();return null;}
-        catch(Exception unavailable){return null;}
+        catch(ExecutionException unavailable){
+            Throwable reason=unavailable.getCause();
+            android.util.Log.w("EdgeRecents", "Snapshot rejected: "+(reason instanceof java.io.IOException
+                    ?reason.getMessage():reason==null?"unknown":reason.getClass().getSimpleName()));
+            return null;
+        }
+        catch(Exception unavailable){
+            android.util.Log.w("EdgeRecents","Snapshot error: "+unavailable.getClass().getSimpleName());
+            return null;
+        }
         finally{if(result!=null)result.cancel(true);if(process!=null)process.destroyForcibly();}
     }
 }

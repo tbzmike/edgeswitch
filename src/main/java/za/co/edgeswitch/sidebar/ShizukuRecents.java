@@ -29,7 +29,10 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
             try{
                 bound=true;
                 Shizuku.bindUserService(args,this);
-            }catch(RuntimeException failed){ready.countDown();}
+            }catch(RuntimeException failed){
+                android.util.Log.w("EdgeRecents","Shizuku bind error: "+failed.getClass().getSimpleName());
+                ready.countDown();
+            }
         });
     }
     @Override public void onServiceConnected(ComponentName name,IBinder service){
@@ -40,9 +43,15 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
 
     Map<String,Integer> read(long bindMs) throws InterruptedException {
         IBinder service=await(bindMs);
-        if(service==null)return null;
+        if(service==null){
+            android.util.Log.w("EdgeRecents","No Shizuku service connection");
+            return null;
+        }
         try{return ShizukuRecentsService.read(service);}
-        catch(android.os.RemoteException|RuntimeException failure){return null;}
+        catch(android.os.RemoteException|RuntimeException failure){
+            android.util.Log.w("EdgeRecents","Shizuku snapshot error: "+failure.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private IBinder await(long bindMs) throws InterruptedException {

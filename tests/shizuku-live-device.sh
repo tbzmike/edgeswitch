@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
+trap 'adb logcat -d -s EdgeRecents ShizukuServer ShizukuUserService ShizukuApplication Shizuku AndroidRuntime > diagnostics/shizuku-log.txt || true' EXIT
 app=za.co.edgeswitch.sidebar
 manager=moe.shizuku.privileged.api
 [[ "$(adb shell id -u | tr -d '\r')" == 2000 ]]
@@ -74,7 +75,8 @@ tap_text '^Freeze$'
 tap_text '^Freeze$'
 wait_package_state(){
   for _ in {1..28}; do
-    if adb shell pm list packages "$1" | tr -d '' | grep -Fx "package:$fixture"; then return; fi
+    if adb shell pm list packages "$1" | tr -d '
+' | grep -Fx "package:$fixture"; then return; fi
     sleep 1
   done
   return 1
