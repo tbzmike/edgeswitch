@@ -36,8 +36,16 @@ tap(){
 adb shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
 tap 'All apps'
 dump
-if pt=$(xy 'Hide keyboard'); then adb shell input tap $pt; fi
+# Back goes to the shown Android keyboard, not to an obscured overlay control.
+if adb shell dumpsys input_method | grep -F 'mInputShown=true' > /dev/null; then
+  adb shell input keyevent KEYCODE_BACK
+fi
 dump
+xy 'All apps' >/dev/null
+if grep -Eq 'Emoji|SMILEYS' /tmp/store-ui.xml; then
+  echo 'Keyboard still visible over the sidebar' >&2
+  exit 1
+fi
 xy 'All apps' >/dev/null
 adb exec-out screencap -p > store-screens/01-app-sidebar.png
 tap 'Search apps & settings'
@@ -48,8 +56,16 @@ for _ in {1..10}; do
   sleep .5
 done
 grep -Fq 'Selected apps only · EdgeSwitch Freezer' /tmp/store-ui.xml
-if pt=$(xy 'Hide keyboard'); then adb shell input tap $pt; fi
+# Back goes to the shown Android keyboard, not to an obscured overlay control.
+if adb shell dumpsys input_method | grep -F 'mInputShown=true' > /dev/null; then
+  adb shell input keyevent KEYCODE_BACK
+fi
 dump
+xy 'All apps' >/dev/null
+if grep -Eq 'Emoji|SMILEYS' /tmp/store-ui.xml; then
+  echo 'Keyboard still visible over the sidebar' >&2
+  exit 1
+fi
 grep -Fq 'Selected apps only · EdgeSwitch Freezer' /tmp/store-ui.xml
 adb exec-out screencap -p > store-screens/02-search-shortcuts.png
 adb shell input keyevent KEYCODE_HOME
