@@ -38,6 +38,25 @@ jobs:
           mkdir -p build diagnostics
           python3 -c 'from pathlib import Path; p=Path("tests/build-test-apks.sh"); Path("tests/build-staging-fixture.sh").write_text("".join(x for x in p.read_text().splitlines(keepends=True) if not x.startswith(("[[ -f build/unsigned.apk","sign build/unsigned.apk "))))'
           TEST_FILE_HANDLER=1 bash tests/build-staging-fixture.sh
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          for name in ['files-device.sh','file-favorites-device.sh','shared-files-device.sh']:
+              p=Path('tests')/name
+              s=p.read_text()
+              # Wait for the picker to actually enter the synthetic root. Drawer labels can appear during its animation.
+              s=s.replace("tap 'EdgeSwitch QA files'\ntap 'Use this folder'", """for _ in {1..4}; do
+            if xy 'Clips' >/dev/null; then break; fi
+            if ! xy 'EdgeSwitch QA files' >/dev/null; then
+              tap 'Show roots|Open navigation drawer|Show navigation drawer'
+            fi
+            tap 'EdgeSwitch QA files'
+            sleep .5
+          done
+          waitxy 'Clips' >/dev/null
+          tap 'Use this folder'""")
+              s=s.replace('a shell pm enable --user 0 "$handler"\na shell input keyevent KEYCODE_BACK','a shell pm enable --user 0 "$handler"\nsleep 2\na shell input keyevent KEYCODE_BACK')
+              p.write_text(s)
+          PYTEST
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
