@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.freezertest">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36"/>
+    <application android:label="EdgeSwitch countdown test"/>
+    <instrumentation android:name="za.co.edgeswitch.sidebar.CountdownInstrumentation" android:targetPackage="za.co.edgeswitch.sidebar"/>
+</manifest>

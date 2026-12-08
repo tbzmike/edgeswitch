@@ -55,3 +55,8 @@ if [[ "${TEST_DRAG_FREEZE:-0}" == 1 ]]; then
     build_test tests/auto-freeze/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-drag-fixture.apk \
         tests/auto-freeze/fixture/StubActivity.java
 fi
+
+if [[ "${TEST_FREEZE_COUNTDOWN:-0}" == 1 ]]; then
+    build_test tests/auto-freeze/countdown/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-countdown.apk \
+        tests/auto-freeze/countdown/CountdownInstrumentation.java
+fi
