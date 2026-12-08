@@ -55,3 +55,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 - Single-line, horizontally scrollable floating panel tabs.
 - On-demand, read-only shared storage browsing from the Files tab, with a narrower folder-picker fallback.
+
+## 0.1.42
+
+- Remember Files navigation and display preferences. Add Storage home for the current volume.

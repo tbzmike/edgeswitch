@@ -1,6 +1,10 @@
-# EdgeSwitch 0.1.41
+# EdgeSwitch 0.1.42
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.42
+
+- Files remembers the last accessible folder, sort, direction, and filter. Tap **Storage home** (house icon) to go straight to the root of your current storage. Search terms and file contents are not saved.
 
 ## New in 0.1.41
 

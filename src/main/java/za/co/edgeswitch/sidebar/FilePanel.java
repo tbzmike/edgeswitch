@@ -52,7 +52,7 @@ final class FilePanel extends LinearLayout {
     private String term="";
     private FilesCatalog.Kind kind=FilesCatalog.Kind.ALL;
     private FilesCatalog.Order order=FilesCatalog.Order.NAME;
-    private boolean ascending=true,favorites;
+    private boolean ascending=true,favorites,checkingSavedFolder;
     private final LinearLayout controls;
     private final ListView list;
     private final ScrollView detail;
@@ -68,7 +68,8 @@ final class FilePanel extends LinearLayout {
     FilePanel(Context c,Ui.Palette colors,Host host,boolean full,Bundle state) {
         super(c);ctx=c;this.colors=colors;this.host=host;
         setOrientation(VERTICAL);
-        Uri wanted=state==null?null:Uri.parse(state.getString("tree",""));
+        Bundle saved=FilesViewMemory.load(c);
+        Uri wanted=Uri.parse((state==null?saved:state).getString("tree",""));
         Uri selected=FilesFolders.current(c);
         tree=wanted!=null&&(wanted.equals(selected)||SharedFiles.own(wanted))&&FilesFolders.allowed(c,wanted)
                 ?wanted:SharedFiles.main(c);
@@ -76,7 +77,9 @@ final class FilePanel extends LinearLayout {
         if(tree!=null) {
             folders.add(rootOf(tree)); names.add(FilesFolders.title(tree));
         }
-        restore(state);
+        restoreOptions(saved);
+        restore(state==null?saved:state);
+        checkingSavedFolder=state==null&&folders.size()>1;
         LinearLayout top=row();
         TextView folder=action("Storage",this::storage);
         top.addView(folder,new LayoutParams(0,dp(38),1));
@@ -115,6 +118,11 @@ final class FilePanel extends LinearLayout {
         filtering.addView(direction,new LayoutParams(dp(49),dp(38)));
         controls.addView(filtering);
         LinearLayout path=row();
+        TextView home=action("⌂",this::storageHome);
+        home.setTextSize(20);
+        home.setContentDescription("Storage home");
+        home.setTooltipText("Storage home");
+        path.addView(home,new LayoutParams(dp(38),dp(38)));
         add(path,"Up",this::navigateUp);
         favoritesButton=action("Favorites",()->{
             hideIme(); favorites=!favorites;browse();
@@ -224,9 +232,14 @@ final class FilePanel extends LinearLayout {
             }
         }
         term=b.getString("q","");
-        try {kind=FilesCatalog.Kind.valueOf(b.getString("type","ALL"));
-            order=FilesCatalog.Order.valueOf(b.getString("sort","NAME"));} catch (IllegalArgumentException ignored) {}
-        ascending=b.getBoolean("asc",true);
+        restoreOptions(b);
+    }
+    private void restoreOptions(Bundle b) {
+        try {if(b.containsKey("type"))kind=FilesCatalog.Kind.valueOf(b.getString("type"));}
+        catch (IllegalArgumentException ignored) { }
+        try {if(b.containsKey("sort"))order=FilesCatalog.Order.valueOf(b.getString("sort"));}
+        catch (IllegalArgumentException ignored) { }
+        if(b.containsKey("asc"))ascending=b.getBoolean("asc",true);
     }
     EditText editor(){ return view==BROWSER&&!favorites?field:null; }
     void refresh(){cached=null;browse();}
@@ -274,8 +287,14 @@ final class FilePanel extends LinearLayout {
         term=field.getText().toString().trim();
         hideIme(); browse();
     }
+    private void storageHome(){
+        hideIme();
+        switchStorage(tree,FilesFolders.title(tree));
+        browse();
+    }
     private void navigateUp(){
         hideIme();
+        checkingSavedFolder=false;
         if(favorites) favorites=false;
         else if(!term.isEmpty()){term="";field.setText("");}
         else if(folders.size()>1){folders.remove(folders.size()-1);names.remove(names.size()-1);}
@@ -327,9 +346,12 @@ final class FilePanel extends LinearLayout {
         final FilesCatalog.Order sorting=order;
         final boolean asc=ascending;
         final FilesCatalog.Result reuse=dir.equals(cacheDir)&&q.equals(cacheTerm)?cached:null;
+        final boolean validateSavedFolder=checkingSavedFolder;
         status.setText(q.isEmpty()?"Opening folder…":"Searching this folder and subfolders…");
         work=worker.submit(()->{
             try {
+                if(validateSavedFolder && !SharedFiles.own(myTree) && !isDocumentFolder(dir,signal))
+                    throw new IllegalStateException("Saved folder no longer available");
                 FilesCatalog.Result value=reuse!=null?reuse:SharedFiles.own(myTree)
                         ?SharedFiles.query(ctx,myTree,dir,q,signal)
                         :FilesCatalog.query(ctx,myTree,dir,q,FilesCatalog.Kind.ALL,FilesCatalog.Order.NAME,true,signal);
@@ -341,16 +363,30 @@ final class FilePanel extends LinearLayout {
                 shown.sort(FilesCatalog.comparator(sorting,asc));
                 post(()->{
                     if(closed||token!=revision)return;
+                    checkingSavedFolder=false;
                     cached=value;cacheDir=dir;cacheTerm=q;
+                    FilesViewMemory.save(ctx,tree,folders,names,kind,order,ascending);
                     list.setAdapter(new FileRows(shown));
                     status.setText(shown.isEmpty()?"No matching files or folders"
                             :shown.size()+" "+(shown.size()==1?"item":"items"));
                     if(value.limited) status.append(" · Partial results");
                 });
             } catch (Exception unavailable) {
-                post(()->{if(!closed&&token==revision)status.setText("Couldn’t read this folder. Check Storage or tap Refresh.");});
+                post(()->{
+                    if(closed||token!=revision)return;
+                    if(validateSavedFolder){storageHome();return;}
+                    status.setText("Couldn’t read this folder. Check Storage or tap Refresh.");
+                });
             }
         });
+    }
+
+    private boolean isDocumentFolder(Uri uri,CancellationSignal signal) {
+        String col=android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE;
+        try(android.database.Cursor c=ctx.getContentResolver().query(uri,new String[]{col},null,signal)) {
+            return c!=null&&c.moveToFirst()
+                    && android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(0));
+        }
     }
 
     private void showDetail(int next,String caption) {
@@ -379,6 +415,7 @@ final class FilePanel extends LinearLayout {
     }
 
     private void storageOptions() {
+        if(tree!=null)option("Storage home",this::storageHome);
         for(SharedFiles.Volume volume:SharedFiles.volumes(ctx).values())
             option(volume.title,()->{switchStorage(volume.tree(),volume.title);browse();});
         if(android.os.Build.VERSION.SDK_INT>=30&&!SharedFiles.permitted()) {
@@ -398,7 +435,7 @@ final class FilePanel extends LinearLayout {
     private void switchStorage(Uri newTree,String title) {
         tree=newTree;folders.clear();names.clear();cached=null;favorites=false;
         if(newTree!=null){folders.add(rootOf(newTree));names.add(title);}
-        kind=FilesCatalog.Kind.ALL;
+        checkingSavedFolder=false;
         term="";field.setText("");
     }
 

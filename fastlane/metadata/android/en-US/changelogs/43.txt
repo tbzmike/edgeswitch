@@ -1,0 +1,1 @@
+Files remembers your last folder, sort direction and filter. Tap the house icon to jump back to the root of your current storage.
