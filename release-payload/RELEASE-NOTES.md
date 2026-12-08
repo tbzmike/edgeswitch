@@ -1,0 +1,3 @@
+- **Settings → Enable rules**: pick the app you open and the helper apps you want available first.
+- Applies to app and app shortcut launches from the EdgeSwitch panel. Uses only your existing root or Shizuku enable permission. Already-enabled helpers are skipped, and re-enabled helpers stay enabled.
+- No background checks, sign-in request interception, or handling of codes. Opening the same app from another launcher does not run the rule.
