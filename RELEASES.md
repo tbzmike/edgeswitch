@@ -65,3 +65,4 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Add bounded image and readable Markdown previews to floating Files.
 - Undo removing pins and file favorites.
 - Optional compact panel with long-press icon labels.
+- Route external files from Android’s chooser to preferred compatible viewers.

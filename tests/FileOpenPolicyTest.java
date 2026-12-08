@@ -26,6 +26,16 @@ public final class FileOpenPolicyTest {
         eq(FileOpenPolicy.cleanMime("text/plain; charset=utf-8"),"text/plain");
         eq(FileOpenPolicy.cleanMime("*/*"),null);
         eq(FileOpenPolicy.cleanMime("text/plain\nunsafe"),null);
+        eq(FileOpenPolicy.fileMime("application/pdf"),true);
+        eq(FileOpenPolicy.fileMime("application/vnd.example.reader"),true);
+        eq(FileOpenPolicy.fileMime("application/vnd.android.document/directory"),false);
+        eq(FileOpenPolicy.fileMime("vnd.android.cursor.item/contact"),false);
+        eq(FileOpenPolicy.fileMime("inode/directory"),false);
+        eq(FileOpenPolicy.receivedMime("application/octet-stream","application/pdf",null,"file.bin"),"application/pdf");
+        eq(FileOpenPolicy.receivedMime("application/pdf","application/octet-stream",null,"file.pdf"),"application/pdf");
+        eq(FileOpenPolicy.receivedMime("application/octet-stream",null,"image/png","file.png"),"image/png");
+        eq(FileOpenPolicy.receivedMime("application/pdf","vnd.android.cursor.item/contact",null,"file.pdf"),null);
+        eq(FileOpenPolicy.receivedMime("*/*","application/pdf",null,"file.pdf"),null);
         eq(FileOpenPolicy.markdown("text/plain","notes.markdown"),true);
         eq(FileOpenPolicy.canPreview("text/html","page.html"),false);
         eq(FileOpenPolicy.canPreview("application/pdf","report.txt"),false);

@@ -4,6 +4,8 @@ A native, standalone Android sidebar. It does not replace the default launcher.
 
 ## New in 0.1.43
 
+- In Android’s chooser, select **EdgeSwitch** to pass a file to a compatible installed viewer. An enabled single match opens immediately; if there are multiple matches or a disabled viewer needs approval, choose once and optionally remember it. A remembered viewer can re-enable through existing authorization. Only a temporary read grant for the selected file is forwarded.
+
 - Files previews Markdown headings and lists, and supported local images, in the floating panel. **Open with** and optional fullscreen remain available.
 - Unpinning an app or shortcut, or removing a file or folder favorite, now offers **Undo** in the panel.
 - Turn on **Compact panel** in EdgeSwitch settings for more room. Hold an icon to see its label. Off by default.

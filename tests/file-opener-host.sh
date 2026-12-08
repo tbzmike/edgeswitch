@@ -15,7 +15,7 @@ from pathlib import Path
 s=Path("src/main/java/za/co/edgeswitch/sidebar/FilesOpener.java").read_text()
 assert "FLAG_GRANT_READ_URI_PERMISSION" in s
 assert "FLAG_GRANT_WRITE_URI_PERMISSION" not in s
-assert "FLAG_GRANT_PREFIX_URI_PERMISSION" not in s
+assert "(request.getFlags()&Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)!=0" in s
 assert "FLAG_GRANT_PERSISTABLE_URI_PERMISSION" not in s
 assert 'openAssetFileDescriptor(file.uri,"r",signal)' in s
 assert ".setComponent(choice.component)" in s and "MATCH_DEFAULT_ONLY" in s
@@ -23,5 +23,18 @@ assert "checkUriPermission(uri" in s and "DocumentsContract.isDocumentUri" in s
 assert "MATCH_DISABLED_COMPONENTS" in s and "MATCH_DISABLED_UNTIL_USED_COMPONENTS" in s
 assert "find(context,file.uri,choice.mime,false,current)" in s and "!hasReadGrant(context,file.uri)" in s
 assert "!componentEnabled || (!appEnabled&&!includeDisabled)" in s
-print("File opener access: one selected document, read-only stream and explicit compatible app.")
+assert 'request.getExtras()' not in s and 'clip.getItemCount()!=1' in s
+assert 'RECEIVED_PREFS="received_file_openers"' in s
+import xml.etree.ElementTree as ET
+a='{http://schemas.android.com/apk/res/android}'
+m=ET.parse("src/main/AndroidManifest.xml")
+for n in m.findall("./application/activity"):
+    if n.attrib.get(a+"name")==".OpenWithActivity":
+        assert n.attrib[a+"exported"]=="true"
+        i=n.find("intent-filter")
+        assert i.find("action").attrib[a+"name"]=="android.intent.action.VIEW"
+        assert i.find("data").attrib=={a+"scheme":"content",a+"mimeType":"*/*"}
+    if n.attrib.get(a+"name")==".EnableActivity":
+        assert n.attrib[a+"exported"]=="false"
+print("File opener access: one selected document, exact read-only grants, and explicit compatible app.")
 PY

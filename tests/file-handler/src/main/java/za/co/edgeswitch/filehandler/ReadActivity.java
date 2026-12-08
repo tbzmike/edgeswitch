@@ -17,7 +17,9 @@ public final class ReadActivity extends Activity {
         text.setTextSize(18);
         String result="READ_FAILED: missing URI or unexpected write grant";
         Uri uri=getIntent().getData();
-        if(uri!=null && (getIntent().getFlags()&Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==0
+        int unsafeGrants=Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                |Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
+        if(uri!=null && (getIntent().getFlags()&unsafeGrants)==0
                 && checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),
                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION)!=PackageManager.PERMISSION_GRANTED) {
             try(InputStream in=getContentResolver().openInputStream(uri)) {

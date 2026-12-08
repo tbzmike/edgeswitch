@@ -455,7 +455,7 @@ final class FilePanel extends LinearLayout {
 
     private void defaults() {
         showDetail(MENU,"Saved openers");
-        TextView info=Ui.label(ctx,"Remembered choices apply only inside EdgeSwitch.",14,colors.sub);
+        TextView info=Ui.label(ctx,"Clear remembered viewers for both Files and Android’s Open with EdgeSwitch.",14,colors.sub);
         detailContent.addView(info,new LayoutParams(-1,-2));
         option("Clear all defaults",()->{
             boolean changed=FilesOpener.clearDefaults(ctx);

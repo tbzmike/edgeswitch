@@ -53,6 +53,18 @@ final class FileOpenPolicy {
         return type.matches("[a-z0-9][a-z0-9.+_-]*/[a-z0-9][a-z0-9.+_-]*")?type:null;
     }
 
+    static boolean fileMime(String type) {
+        return type!=null && type.equals(cleanMime(type)) && !type.startsWith("vnd.android.cursor.")
+                && !type.startsWith("inode/") && !"application/vnd.android.document/directory".equals(type);
+    }
+
+    static String receivedMime(String requested,String actual,String byExtension,String name) {
+        if(!fileMime(requested)||(actual!=null&&!fileMime(actual)))return null;
+        if(actual!=null&&!BINARY.equals(actual)&&!"application/x-empty".equals(actual))
+            return mime(actual,byExtension,name);
+        return mime(requested,byExtension,name);
+    }
+
     static boolean markdown(String mime,String filename) {
         if("text/markdown".equals(mime)||"text/x-markdown".equals(mime)) return true;
         String ext=extension(filename);

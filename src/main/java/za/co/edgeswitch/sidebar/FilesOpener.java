@@ -9,6 +9,8 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.AssetFileDescriptor;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
 import android.net.Uri;
@@ -26,7 +28,8 @@ import java.util.Map;
 
 /** Read-only SAF file opening. UI, background execution and cancellation are owned by the panel. */
 final class FilesOpener {
-    private static final String PREFS="files_openers", BUILT_IN="preview";
+    private static final String PREFS="files_openers", RECEIVED_PREFS="received_file_openers", BUILT_IN="preview";
+    static final String RECEIVED_FILE="received_file";
     private FilesOpener() {}
 
     static File inspect(Context context,Uri uri,String name,String supplied) {
@@ -42,7 +45,64 @@ final class FilesOpener {
         String guessed=ext.isEmpty()?null:MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
         String type=FileOpenPolicy.mime(supplied,guessed,name);
         return new File(uri,safeLabel(name),type,FileOpenPolicy.defaultKey(type,name),
-                FileOpenPolicy.canPreview(type,name),FileOpenPolicy.markdown(type,name));
+                FileOpenPolicy.canPreview(type,name),FileOpenPolicy.markdown(type,name),false);
+    }
+
+    static File inspectReceived(Context c,Intent request,CancellationSignal signal) {
+        try {
+            Uri uri=request.getData();
+            if(!Intent.ACTION_VIEW.equals(request.getAction()) || !isReceivedUri(uri)
+                    || (request.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0
+                    || (request.getFlags()&Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)!=0
+                    || !hasTemporaryRead(c,uri)) return null;
+            String requested=FileOpenPolicy.cleanMime(request.getType());
+            if(!FileOpenPolicy.fileMime(requested))return null;
+            // Accept only a single item. Never interpret an embedded Intent or any sender extras.
+            ClipData clip=request.getClipData();
+            if(clip!=null&&(clip.getItemCount()!=1||!uri.equals(clip.getItemAt(0).getUri())
+                    ||clip.getItemAt(0).getIntent()!=null))return null;
+            signal.throwIfCanceled();
+            String actual=FileOpenPolicy.cleanMime(c.getContentResolver().getType(uri));
+            if(actual!=null&&!FileOpenPolicy.fileMime(actual))return null;
+            String name=uri.getLastPathSegment();
+            try(Cursor rows=c.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},
+                    null,signal)) {
+                if(rows!=null&&rows.moveToFirst()&&rows.getColumnIndex(OpenableColumns.DISPLAY_NAME)>=0)
+                    name=rows.getString(rows.getColumnIndex(OpenableColumns.DISPLAY_NAME));
+            } catch(android.os.OperationCanceledException closed) { return null; }
+            catch(RuntimeException unavailable) { /* Some providers supply MIME but no display name. */ }
+            signal.throwIfCanceled();
+            String type=FileOpenPolicy.receivedMime(requested,actual,
+                    MimeTypeMap.getSingleton().getMimeTypeFromExtension(FileOpenPolicy.extension(name)),name);
+            return received(c,uri,name,type);
+        } catch(RuntimeException unavailable) { return null; }
+    }
+
+    /** This handoff is used only by the unexported EnableActivity. */
+    static File inspectEnable(Context c,Intent request) {
+        Uri uri=request.getData();
+        String name=request.getStringExtra("file_title"),type=request.getStringExtra("file_mime");
+        return request.getBooleanExtra(RECEIVED_FILE,false)
+                ?received(c,uri,name,type):inspect(c,uri,name,type);
+    }
+
+    private static File received(Context c,Uri uri,String name,String type) {
+        if(!isReceivedUri(uri)||!FileOpenPolicy.fileMime(type)||!hasTemporaryRead(c,uri))return null;
+        return new File(uri,safeLabel(name),type,FileOpenPolicy.defaultKey(type,name),false,
+                FileOpenPolicy.markdown(type,name),true);
+    }
+
+    private static boolean isReceivedUri(Uri uri) {
+        return uri!=null&&"content".equals(uri.getScheme())&&uri.getAuthority()!=null
+                &&!uri.getAuthority().isEmpty()&&uri.toString().length()<=16384;
+    }
+
+    static boolean canEnableReceived(Context c,File file,Choice wanted) {
+        if(!file.external)return true;
+        if(!hasTemporaryRead(c,file.uri))return false;
+        for(Choice live:choices(c,file))if(wanted.component.equals(live.component)&&wanted.mime.equals(live.mime))
+            return true;
+        return false;
     }
 
     static List<Choice> choices(Context context,File file) {
@@ -67,7 +127,7 @@ final class FilesOpener {
 
     static Choice remembered(Context context,File file,List<Choice> available) {
         if(file.key==null) return null;
-        SharedPreferences prefs=prefs(context);
+        SharedPreferences prefs=prefs(context,file.external);
         String saved=prefs.getString(file.key,"");
         if(saved.isEmpty()) return null;
         for(Choice choice:available) if(saved.equals(choice.id())) return choice;
@@ -76,18 +136,21 @@ final class FilesOpener {
     }
 
     static void remember(Context context,File file,Choice choice) {
-        if(file.key!=null && choice!=null) prefs(context).edit().putString(file.key,choice.id()).apply();
+        if(file.key!=null && choice!=null) prefs(context,file.external).edit().putString(file.key,choice.id()).apply();
     }
 
     static void forget(Context context,File file) {
-        if(file.key!=null) prefs(context).edit().remove(file.key).apply();
+        if(file.key!=null) prefs(context,file.external).edit().remove(file.key).apply();
     }
 
     static boolean clearDefaults(Context context) {
-        SharedPreferences prefs=prefs(context);
-        if(prefs.getAll().isEmpty()) return false;
-        prefs.edit().clear().apply();
-        return true;
+        SharedPreferences internal=prefs(context,false),external=prefs(context,true);
+        boolean changed=!internal.getAll().isEmpty()||!external.getAll().isEmpty();
+        if(changed) {
+            internal.edit().clear().apply();
+            external.edit().clear().apply();
+        }
+        return changed;
     }
 
     static boolean launch(Context context,File file,Choice choice) {
@@ -96,6 +159,7 @@ final class FilesOpener {
             // Recheck compatibility, export, enabled state and permission on each launch.
             // A component may disappear after it was listed or a default was remembered.
             if(!hasReadGrant(context,file.uri)) return false;
+            if(file.external && !hasTemporaryRead(context,file.uri))return false;
             Map<ComponentName,Choice> current=new LinkedHashMap<>();
             find(context,file.uri,choice.mime,false,current);
             if(!current.containsKey(choice.component)) return false;
@@ -148,6 +212,10 @@ final class FilesOpener {
             java.io.File file=SharedFiles.document(context,uri);
             return file!=null&&file.isFile()&&file.canRead();
         }
+        return hasTemporaryRead(context,uri);
+    }
+
+    private static boolean hasTemporaryRead(Context context,Uri uri) {
         return context.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),
                 Intent.FLAG_GRANT_READ_URI_PERMISSION)==PackageManager.PERMISSION_GRANTED;
     }
@@ -197,14 +265,17 @@ final class FilesOpener {
         return value.length()>240?value.substring(0,240):value;
     }
 
-    private static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE); }
+    private static SharedPreferences prefs(Context c,boolean external) {
+        return c.getSharedPreferences(external?RECEIVED_PREFS:PREFS,Context.MODE_PRIVATE);
+    }
 
     static final class File {
         final Uri uri;
         final String title,mime,key;
-        final boolean preview,markdown;
-        private File(Uri uri,String title,String mime,String key,boolean preview,boolean markdown) {
-            this.uri=uri;this.title=title;this.mime=mime;this.key=key;this.preview=preview;this.markdown=markdown;
+        final boolean preview,markdown,external;
+        private File(Uri uri,String title,String mime,String key,boolean preview,boolean markdown,boolean external) {
+            this.uri=uri;this.title=title;this.mime=mime;this.key=key;this.preview=preview;
+            this.markdown=markdown;this.external=external;
         }
     }
 

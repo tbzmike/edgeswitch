@@ -115,6 +115,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".OpenWithActivity" android:exported="true"
+            android:label="EdgeSwitch" android:excludeFromRecents="true" android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:scheme="content" android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
         <activity android:name=".OpenSearchActivity" android:exported="true"
             android:excludeFromRecents="true" android:taskAffinity=""
             android:launchMode="singleTop"

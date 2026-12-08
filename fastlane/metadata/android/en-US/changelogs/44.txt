@@ -1,3 +1,4 @@
 Preview Markdown and local images inside the floating Files tab.
 Undo when you unpin an item or remove a file or folder favorite.
 Optional Compact panel saves space. Hold a toolbar icon to see its label.
+Choose EdgeSwitch from Android’s file chooser to forward a file to a compatible viewer, including an approved disabled viewer.

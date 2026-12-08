@@ -26,11 +26,16 @@ public final class EnableActivity extends Activity {
 
     static Intent forFile(android.content.Context context,FilesOpener.File file,
                           FilesOpener.Choice opener,boolean remember) {
-        return new Intent(context,EnableActivity.class).setData(file.uri)
+        Intent intent=new Intent(context,EnableActivity.class).setData(file.uri)
                 .putExtra(TARGET,opener.component.flattenToString())
                 .putExtra("file_title",file.title).putExtra("file_mime",file.mime)
                 .putExtra("opener_mime",opener.mime).putExtra("keep_opener",remember)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if(file.external) {
+            intent.putExtra(FilesOpener.RECEIVED_FILE,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.setClipData(android.content.ClipData.newRawUri("Read-only file",file.uri));
+        }
+        return intent;
     }
 
     static Intent forShortcut(android.content.Context c,String key,int mode) {
@@ -64,8 +69,7 @@ public final class EnableActivity extends Activity {
         if ((target==null&&shortcut==null)||getPackageName().equals(targetPackage())) { finish(); return; }
         if(getIntent().getData()!=null) {
             if(target==null||saved!=null) {finish();return;}
-            chosenFile=FilesOpener.inspect(this,getIntent().getData(),getIntent().getStringExtra("file_title"),
-                    getIntent().getStringExtra("file_mime"));
+            chosenFile=FilesOpener.inspectEnable(this,getIntent());
             if(chosenFile!=null)for(FilesOpener.Choice choice:FilesOpener.choices(this,chosenFile))
                 if(target.equals(choice.component)&&choice.mime.equals(getIntent().getStringExtra("opener_mime"))) {
                     chosenOpener=choice;
@@ -218,7 +222,7 @@ public final class EnableActivity extends Activity {
     }
 
     private void askShizuku() {
-        if (working || finished || openIfReady()) return;
+        if (working || finished || openIfReady() || !fileStillAvailable()) return;
         if (!ShizukuEnable.available()) {
             note.setText("Start Shizuku v13 or newer first, then tap this button again.");
             return;
@@ -248,8 +252,14 @@ public final class EnableActivity extends Activity {
         }
     }
 
+    private boolean fileStillAvailable() {
+        if(chosenFile==null||FilesOpener.canEnableReceived(this,chosenFile,chosenOpener))return true;
+        note.setText("The original file or compatible viewer is no longer available.");
+        return false;
+    }
+
     private void runShizuku() {
-        if (working || finished || openIfReady()) return;
+        if (working || finished || openIfReady() || !fileStillAvailable()) return;
         setWorking(true);
         note.setText("Enabling with Shizuku…");
         shizukuJob = new ShizukuEnable(this,targetPackage(),enabled -> {
@@ -264,7 +274,7 @@ public final class EnableActivity extends Activity {
     }
 
     private void runRoot(boolean saveOnSuccess) {
-        if (working || finished || openIfReady()) return;
+        if (working || finished || openIfReady() || !fileStillAvailable()) return;
         final String[] command;
         try { command = EnableCommand.forPackage(targetPackage(),android.os.Process.myUid()); }
         catch (IllegalArgumentException ex) { note.setText("Cannot enable this package."); return; }
