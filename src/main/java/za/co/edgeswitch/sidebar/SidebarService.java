@@ -581,8 +581,19 @@ public final class SidebarService extends Service {
         usage.setOnClickListener(v->{if(frame==panel)showUsage(null);});
         LinearLayout.LayoutParams usageSize=new LinearLayout.LayoutParams(dp(48),dp(48));
         usageSize.setMarginEnd(dp(5));
+        ImageView freeze=new ImageView(windowContext);
+        freeze.setImageResource(R.drawable.ic_sidebar_freeze);
+        freeze.setImageTintList(android.content.res.ColorStateList.valueOf(colors.text));
+        freeze.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        freeze.setContentDescription(getString(R.string.freezer_freeze_all));
+        freeze.setTooltipText("Freeze selected apps");
+        freeze.setFocusable(true);
+        Ui.ripple(freeze,Ui.shape(windowContext,colors.surface,18),colors.text);
+        Ui.pressMotion(freeze);
+        freeze.setOnClickListener(v->{if(frame==panel)openFreezerBulk(FreezerBulkAction.FREEZE);});
         bar.addView(usage,usageSize);
         bar.addView(archive,archiveSize);
+        bar.addView(freeze,new LinearLayout.LayoutParams(dp(48),dp(48)));
         bar.addView(close,new LinearLayout.LayoutParams(dp(86),dp(48)));
         LinearLayout searchBar = new LinearLayout(windowContext);
         searchBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -666,7 +677,8 @@ public final class SidebarService extends Service {
         frame.brandBadge=badge;
         frame.brandTitle=title;
         frame.titleBar=bar;
-        frame.headerActions=new View[]{usage,archive,close};
+        frame.headerActions=new View[]{usage,archive,freeze,close};
+        frame.freezeButton=freeze;
         frame.searchBar=searchBar;
         frame.clearSearch=clear;
         Ui.place(windowContext,frame.header,bar,0);
@@ -1043,6 +1055,8 @@ public final class SidebarService extends Service {
             for (SettingsSearch.AppPage appPage:supportedAppPages)
                 details.add(new Entry(app.label,app.name.getPackageName(),appPage));
         apps.addAll(details);
+        for(FreezerBulkAction action:FreezerBulkAction.values())
+            apps.add(new Entry(SearchAction.freezer(context,action)));
         Map<String,Boolean> frozenShortcuts=new HashMap<>();
         List<SearchAction> actions=includeShortcuts?ShortcutSearch.collect(context,shortcutSources):
                 SavedShortcuts.actions(context,labels);
@@ -1263,7 +1277,7 @@ public final class SidebarService extends Service {
         Ui.place(windowContext,itemMenu,title,3);
         if(app.name!=null && !app.disabled) menuButton("Create app pair",()->beginSplit(app,true),true);
         if(app.name!=null) addAppShortcutSection(app);
-        if(app.name!=null||app.action!=null||app.page!=null||app.appPage!=null){
+        if(app.name!=null||(app.action!=null&&app.action.bulkAction()==null)||app.page!=null||app.appPage!=null){
             boolean floating=FloatActivity.supported(this);
             menuButton("Open in floating window",()->open(app,FloatActivity.FLOATING),floating);
             menuButton("Open as miniature",()->open(app,FloatActivity.MINIATURE),floating);
@@ -1746,8 +1760,22 @@ public final class SidebarService extends Service {
 
     private EnableRuleRun enableRuleRun;
 
+    private void openFreezerBulk(FreezerBulkAction action){
+        if(panel==null||inSplitPicker()||filesPanel!=null||hasViewer())return;
+        cancelEnableRule();
+        hideKeyboard();
+        try{
+            startActivity(AutoFreezeActivity.bulkIntent(this,action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            closePanel();
+        }catch(RuntimeException denied){
+            Toast.makeText(this,"Could not open the Freezer review.",Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void open(Entry app,int mode) {
         if (app == null || panel == null) return;
+        FreezerBulkAction bulk=app.action==null?null:app.action.bulkAction();
+        if(bulk!=null){openFreezerBulk(bulk);return;}
         cancelEnableRule();
         String pkg=app.name!=null?app.name.getPackageName()
                 :app.action!=null&&!app.action.contact?app.action.packageName:null;
@@ -2272,6 +2300,7 @@ public final class SidebarService extends Service {
         private ActionsScroll actions;
         private boolean wide, compact, inlineHeader, reflowed, customSize;
         private View[] headerActions;
+        private View freezeButton;
         private SidebarResize.Frame resizeStart;
         private Point resizeScreen;
         private int resizeEdges,resizePointer,originalGravity,originalX,originalY,originalW,originalH;
@@ -2377,13 +2406,14 @@ public final class SidebarService extends Service {
 
         void updateArchiveTimestampVisibility() {
             archiveTimestamp.setVisibility(compact || inSplitPicker() || hasViewer() ? View.GONE : View.VISIBLE);
+            freezeButton.setVisibility(inSplitPicker()||filesPanel!=null||hasViewer()?View.GONE:View.VISIBLE);
             String archive=getString(R.string.sidebar_archive);
             headerActions[1].setTooltipText(compact ? archive+" · "+archiveTimestamp.getText() : archive);
         }
 
         void reflow(boolean landscape,int width) {
             boolean desiredCompact=prefs.getBoolean(Ui.COMPACT_PANEL,false);
-            boolean inline=landscape || (desiredCompact && width>=dp(390));
+            boolean inline=(landscape && width>=dp(450)) || (desiredCompact && width>=dp(440));
             if(reflowed&&wide==landscape&&compact==desiredCompact&&inlineHeader==inline)return;
             reflowed=true;
             wide=landscape;
@@ -2664,8 +2694,12 @@ public final class SidebarService extends Service {
             searchPackage=SearchRank.key(a.owner); settingsPath="";
         }
         int match(String query,String infoQuery) {
-            if(action!=null) return action.appFeature?action.featureRank(query)
-                    :ContactSearchPolicy.shortcutRank(query,searchLabel,searchPackage);
+            if(action!=null){
+                if(action.bulkAction()==FreezerBulkAction.DEFROST && ("unfreeze all".equals(query)||"thaw all".equals(query)))
+                    return SearchRank.score(query,query,"");
+                return action.appFeature?action.featureRank(query)
+                        :ContactSearchPolicy.shortcutRank(query,searchLabel,searchPackage);
+            }
             if(page!=null) return SettingsSearch.withParent(query,searchLabel,aliases,settingsPath);
             if(infoPackage!=null) return infoQuery.isEmpty()?SearchRank.NO_MATCH:SearchRank.score(infoQuery,searchLabel,searchPackage);
             return SearchRank.score(query,searchLabel,searchPackage);

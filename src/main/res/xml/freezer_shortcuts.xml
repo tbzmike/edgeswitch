@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="freeze_all" android:enabled="true"
+        android:icon="@drawable/ic_sidebar_freeze" android:shortcutShortLabel="@string/freezer_freeze_all">
+        <intent android:action="za.co.edgeswitch.sidebar.action.FREEZE_ALL"
+            android:targetPackage="za.co.edgeswitch.sidebar"
+            android:targetClass="za.co.edgeswitch.sidebar.FreezerShortcutEntryActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="defrost_all" android:enabled="true"
+        android:icon="@drawable/ic_sidebar_defrost" android:shortcutShortLabel="@string/freezer_defrost_all">
+        <intent android:action="za.co.edgeswitch.sidebar.action.DEFROST_ALL"
+            android:targetPackage="za.co.edgeswitch.sidebar"
+            android:targetClass="za.co.edgeswitch.sidebar.FreezerShortcutEntryActivity" />
+    </shortcut>
+</shortcuts>

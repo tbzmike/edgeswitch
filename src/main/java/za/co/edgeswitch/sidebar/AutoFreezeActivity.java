@@ -17,6 +17,7 @@ public final class AutoFreezeActivity extends Activity {
     private static String temporaryEntry;
     private static final int REQUEST_SHIZUKU=684;
     private boolean busy,unlocked,requestingShizuku;
+    private FreezerBulkAction shortcut;
     private final Shizuku.OnRequestPermissionResultListener permission=(request,result)->{
         if(request!=REQUEST_SHIZUKU)return;
         runOnUiThread(()->{
@@ -35,17 +36,22 @@ public final class AutoFreezeActivity extends Activity {
         temporaryEntry=null;
         return true;
     }
+    static Intent bulkIntent(Context c,FreezerBulkAction action){
+        return new Intent(c,AutoFreezeActivity.class).setAction(action.action());
+    }
     private void openApps(){
         Intent intent=new Intent(this,FreezeAppsActivity.class);
+        if(shortcut!=null)intent.setAction(shortcut.action());
         if(entryLocked(this)){
             if(!unlocked)return;
             temporaryEntry=UUID.randomUUID().toString();
             intent.putExtra(GRANT,temporaryEntry);
         }
         startActivity(intent);
+        if(shortcut!=null)finish();
     }
     private void unlock(){
-        auth.start("Unlock Freezer",ok->{if(ok){unlocked=true;draw();}});
+        auth.start("Unlock Freezer",ok->{if(ok){unlocked=true;if(shortcut!=null)openApps();else draw();}});
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
@@ -53,8 +59,14 @@ public final class AutoFreezeActivity extends Activity {
     }
     @Override protected void onDestroy(){Shizuku.removeRequestPermissionResultListener(permission);auth.destroy();super.onDestroy();}
     private TextView delayText;
-    @Override protected void onCreate(Bundle state){super.onCreate(state);Shizuku.addRequestPermissionResultListener(permission);draw();}
-    @Override protected void onResume(){super.onResume();if(!busy)draw();}
+    @Override protected void onCreate(Bundle state){
+        super.onCreate(state);
+        shortcut=FreezerBulkAction.fromAction(getIntent().getAction());
+        Shizuku.addRequestPermissionResultListener(permission);
+        if(shortcut!=null&&!entryLocked(this)){openApps();return;}
+        draw();
+    }
+    @Override protected void onResume(){super.onResume();if(!busy&&!isFinishing())draw();}
     private void draw(){
         Ui.Palette colors=new Ui.Palette(this);
         ScrollView scrolling=new ScrollView(this);

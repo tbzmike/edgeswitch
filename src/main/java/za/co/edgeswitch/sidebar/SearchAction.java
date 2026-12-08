@@ -29,6 +29,15 @@ final class SearchAction {
         this.appFeature=key.startsWith(AppFeaturePolicy.PREFIX);
     }
 
+    static SearchAction freezer(Context c,FreezerBulkAction action){
+        return new SearchAction(action.key(),action.label,"EdgeSwitch Freezer","Selected apps only · EdgeSwitch Freezer",
+                c.getPackageName(),AutoFreezeActivity.bulkIntent(c,action),null,null,null,false,false);
+    }
+    FreezerBulkAction bulkAction(){
+        FreezerBulkAction action=intent==null?null:FreezerBulkAction.fromAction(intent.getAction());
+        return action!=null&&key.equals(action.key())?action:null;
+    }
+
     static SearchAction shortcut(String key,String label,String owner,String pkg,String id,Intent intent) {
         return new SearchAction(key,label,owner,"App shortcut · "+owner,pkg,intent,id,null,null,false,false);
     }
@@ -130,6 +139,7 @@ final class SearchAction {
     }
 
     Intent windowIntent(Context c) {
+        if(bulkAction()!=null)return null;
         Intent route=route(c);
         return route==null?null:explicitForWindow(c,route,packageName,exactMime);
     }

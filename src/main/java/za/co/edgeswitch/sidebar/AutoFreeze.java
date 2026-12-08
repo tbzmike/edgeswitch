@@ -28,6 +28,9 @@ public final class AutoFreeze extends BroadcastReceiver {
     static Set<String> recheck(){return new HashSet<>(RECHECK);}
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("auto_freeze",Context.MODE_PRIVATE);}
     static Set<String> selected(Context c){return new TreeSet<>(prefs(c).getStringSet(APPS,Collections.emptySet()));}
+    static boolean isSelected(Context c,String pkg){
+        return prefs(c).getStringSet(APPS,Collections.emptySet()).contains(pkg);
+    }
     static boolean save(Context c,Set<String> apps) {
         if(apps.size()>LIMIT)return false;
         prefs(c).edit().putStringSet(APPS,new HashSet<>(apps)).apply();

@@ -1,0 +1,4 @@
+<resources>
+    <string name="freezer_freeze_all">Freeze all</string>
+    <string name="freezer_defrost_all">Defrost all</string>
+</resources>

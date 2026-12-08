@@ -22,6 +22,7 @@ public final class FreezeAppsActivity extends Activity {
     private boolean system,busy,includeHidden=true,resumed,authPassed;
     private int sortMode,statusMode,selectionMode,tabEpoch;
     private int frozenTint;
+    private FreezerBulkAction pendingBulk;
     private final FreezerDeviceAuth auth=new FreezerDeviceAuth(this);
     private AlertDialog systemDialog;
     private Ui.Palette colors;
@@ -127,6 +128,7 @@ public final class FreezeAppsActivity extends Activity {
             finish();
             return;
         }
+        if(b==null)pendingBulk=FreezerBulkAction.fromAction(getIntent().getAction());
         colors=new Ui.Palette(this);
         frozenTint=FreezerViewPolicy.frozenTint(colors.bg,colors.text,colors.sub,Ui.dark(this));
         if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(false);
@@ -204,7 +206,16 @@ public final class FreezeAppsActivity extends Activity {
                     }catch(RuntimeException gone){}
                 }
             } catch(RuntimeException unavailable){}
-            runOnUiThread(()->{if(!alive())return;((FreezeList)list).finishPaint(false);apps.clear();apps.addAll(loaded);render();});
+            runOnUiThread(()->{
+                if(!alive())return;
+                ((FreezeList)list).finishPaint(false);
+                apps.clear();apps.addAll(loaded);render();
+                if(pendingBulk!=null&&resumed&&!system&&!busy){
+                    FreezerBulkAction action=pendingBulk;
+                    pendingBulk=null;
+                    bulkPicker(action.freeze);
+                }
+            });
         },"EdgeSwitch freezer app list");scan.start();
     }
     private void render(){
@@ -504,6 +515,7 @@ public final class FreezeAppsActivity extends Activity {
             if(allowed)for(String pkg:targets){
                 if(Thread.currentThread().isInterrupted()||!ManualData.interactive(app)
                         ||android.os.SystemClock.elapsedRealtime()>=end)break;
+                if(!AutoFreeze.isSelected(app,pkg))continue;
                 if(AutoFreeze.manual(app,pkg,freeze,false,access))done++;else failed++;
                 final int checked=done+failed;
                 runOnUiThread(()->{if(alive()&&progress.isShowing()
