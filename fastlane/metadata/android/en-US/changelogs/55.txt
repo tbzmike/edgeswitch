@@ -1,0 +1,1 @@
+Add a dedicated root access check and setup for Live Recents without enabling Auto Freeze or automatic thaw.

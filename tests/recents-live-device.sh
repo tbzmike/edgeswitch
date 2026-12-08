@@ -7,7 +7,7 @@ mkdir -p diagnostics/live-recents
 javac -d diagnostics/live-recents src/main/java/za/co/edgeswitch/sidebar/RecentTaskState.java tests/RecentTaskStateTest.java
 snapshot(){
   local phase="$1" state="$2"
-  adb shell "set -o pipefail; /system/bin/dumpsys -t 1 activity -a activities | /system/bin/toybox grep -E '(^ACTIVITY MANAGER ACTIVITIES|^[[:space:]]+(packageName=.* processName=|launchedFromUid=.* userId=|app=|state=|mVisibleRequested=))'" \
+  adb shell "set -o pipefail; /system/bin/dumpsys -t 2 activity -a activities | /system/bin/toybox grep -E '(^ACTIVITY MANAGER ACTIVITIES|^[[:space:]]+(packageName=.* processName=|launchedFromUid=.* userId=|app=|state=|mVisibleRequested=))'" \
       > "diagnostics/$phase.txt"
   java -cp diagnostics/live-recents za.co.edgeswitch.sidebar.RecentTaskStateTest "diagnostics/$phase.txt" "$state"
 }
@@ -62,3 +62,6 @@ adb shell input tap "$x" "$y"
 read -r x y on <<< "$(locate)"
 [[ "$on" == "true" ]]
 echo 'PASS: Live Recents defaults on, can be disabled, persists across restart, and can be re-enabled.'
+adb shell uiautomator dump /sdcard/es-toggle.xml >/dev/null
+adb exec-out cat /sdcard/es-toggle.xml | grep -F 'Check Live Recents root access' >/dev/null
+echo 'PASS: the dedicated Live Recents root check is discoverable in Settings.'

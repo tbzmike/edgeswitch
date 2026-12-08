@@ -167,7 +167,7 @@ public final class SidebarService extends Service {
         } else if (ContactSearch.OPT_IN.equals(key)&&!ContactSearch.allowed(this)) {
             ManualData.clearContacts();
             if(panel!=null) {updateContactSearch();renderList();}
-        } else if(RecentTaskSnapshot.ENABLED.equals(key)){
+        } else if(RecentTaskSnapshot.ENABLED.equals(key)||RecentTaskSnapshot.ROOT_ALLOWED.equals(key)){
             if(panel!=null)renderList();
         } else if (panel!=null&&("pins".equals(key)||("recent".equals(key)&&selected==1&&searchKey.isEmpty()))) {
             updateContactSearch();
@@ -1112,10 +1112,16 @@ public final class SidebarService extends Service {
         boolean show=recentTaskListVisible();
         recentSummary.setVisibility(show?View.VISIBLE:View.GONE);
         if(!show)return;
+        boolean needsCheck=!RecentTaskSnapshot.allowed(this)||(!recentSnapshotKnown&&!watchingRecentTasks);
+        recentSummary.setOnClickListener(needsCheck?v->{
+            Intent intent=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            closePanel();
+        }:null);
         if(!RecentTaskSnapshot.allowed(this)){
-            recentSummary.setText("Running count needs root access");
+            recentSummary.setText("Running count needs root access · Open settings");
         }else if(!recentSnapshotKnown){
-            recentSummary.setText(watchingRecentTasks?"Checking running apps…":"Running count unavailable");
+            recentSummary.setText(watchingRecentTasks?"Checking running apps…":"Running count unavailable · Open settings");
         }else if(list.getAdapter() instanceof Rows){
             int count=((Rows)list.getAdapter()).runningCount();
             recentSummary.setText(count==1?"1 app running":count+" apps running");

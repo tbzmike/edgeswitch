@@ -1,6 +1,10 @@
-# EdgeSwitch 0.1.53
+# EdgeSwitch 0.1.54
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.54
+
+- **Check Live Recents root access** lets you authorize root directly for Live Recents, without enabling Auto Freeze or automatic thaw. It distinguishes missing root from an unavailable Android live-task list. A slower task check has more time to complete.
 
 ## New in 0.1.53
 

@@ -22,7 +22,7 @@ import android.widget.Toast;
 
 public final class MainActivity extends Activity {
     private TextView summary, enable, edge, notifications, rootOff, shizukuOff, windows;
-    private TextView motion, iconPacks, panelDock, panelOpening;
+    private TextView motion, iconPacks, panelDock, panelOpening, recentRoot;
     private Switch keyboardOnLaunch, contactSearch, pixelSwipe, compactPanel;
     private boolean updatingContactSwitch;
     private final BroadcastReceiver state = new BroadcastReceiver() {
@@ -143,12 +143,18 @@ public final class MainActivity extends Activity {
         liveRecents.setTextColor(colors.text);
         liveRecents.setMinHeight(Ui.dp(this,48));
         liveRecents.setChecked(RecentTaskSnapshot.enabled(this));
-        liveRecents.setOnCheckedChangeListener((button,checked)->
-                Ui.prefs(this).edit().putBoolean(RecentTaskSnapshot.ENABLED,checked).apply());
+        liveRecents.setOnCheckedChangeListener((button,checked)->{
+            Ui.prefs(this).edit().putBoolean(RecentTaskSnapshot.ENABLED,checked).apply();
+            updateRecentRoot();
+        });
         Ui.place(this,controls,liveRecents,8);
         Ui.place(this,controls,Ui.label(this,
                 "Show green dots and a running count in Recents (root required). Off stops live checks and only removes the extra Auto Freeze protection for live recents.",
                 13,colors.sub),0);
+        recentRoot=Ui.action(this,"Check Live Recents root access",false,colors);
+        recentRoot.setOnClickListener(v->checkRecentRoot());
+        Ui.place(this,controls,recentRoot,6);
+        updateRecentRoot();
 
         keyboardOnLaunch = new Switch(this);
         keyboardOnLaunch.setText("Open keyboard on launch");
@@ -269,6 +275,29 @@ public final class MainActivity extends Activity {
         IntentFilter filter = new IntentFilter(SidebarService.STATE);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(state,filter,RECEIVER_NOT_EXPORTED);
         else registerReceiver(state,filter);
+    }
+
+    private void updateRecentRoot(){
+        if(recentRoot!=null)recentRoot.setVisibility(RecentTaskSnapshot.enabled(this)?View.VISIBLE:View.GONE);
+    }
+    private void checkRecentRoot(){
+        recentRoot.setEnabled(false);
+        recentRoot.setText("Checking Live Recents…");
+        new Thread(()->{
+            boolean granted=AutoFreeze.probeRoot();
+            if(granted)Ui.prefs(this).edit().putBoolean(RecentTaskSnapshot.ROOT_ALLOWED,true).apply();
+            java.util.Map<String,Integer> snapshot=granted?RecentTaskSnapshot.read():null;
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                recentRoot.setEnabled(true);
+                recentRoot.setText("Check Live Recents root access");
+                String message=!granted?"Root wasn’t confirmed. Allow EdgeSwitch in Magisk and try again."
+                        :snapshot==null?"Root granted, but Android didn’t provide a usable live task list."
+                        :"Root and live tasks verified. Open a regular app from EdgeSwitch, press Home, then open Recent.";
+                new android.app.AlertDialog.Builder(this).setTitle("Live Recents")
+                        .setMessage(message).setPositiveButton("OK",null).show();
+            });
+        },"Live Recents root check").start();
     }
 
     @Override public void onResume() { super.onResume(); FloatActivity.resumeWindows(this); refreshMotion(); refresh(); }

@@ -10,12 +10,15 @@ import java.util.concurrent.*;
 /** Bounded, read-only snapshot. Only activity identity/lifecycle lines leave the root shell. */
 final class RecentTaskSnapshot {
     static final String ENABLED="live_recents_enabled";
-    private static final String COMMAND="set -o pipefail; /system/bin/dumpsys -t 1 activity -a activities"
+    static final String ROOT_ALLOWED="live_recents_root";
+    private static final long SNAPSHOT_MS=2700;
+    private static final String COMMAND="set -o pipefail; /system/bin/dumpsys -t 2 activity -a activities"
             +" | /system/bin/toybox grep -E '(^ACTIVITY MANAGER ACTIVITIES|^[[:space:]]+(packageName=.* processName=|launchedFromUid=.* userId=|app=|state=|mVisibleRequested=))'";
     private RecentTaskSnapshot(){}
     static boolean enabled(Context c){return Ui.prefs(c).getBoolean(ENABLED,true);}
     static boolean allowed(Context c){
-        return Ui.prefs(c).getBoolean(AppLaunch.ROOT_OPT_IN,false)
+        return Ui.prefs(c).getBoolean(ROOT_ALLOWED,false)
+                ||Ui.prefs(c).getBoolean(AppLaunch.ROOT_OPT_IN,false)
                 ||AutoFreeze.prefs(c).getInt(AutoFreeze.DELAY,0)>0;
     }
     static Map<String,Integer> read(){
@@ -34,8 +37,8 @@ final class RecentTaskSnapshot {
             });
             Thread reader=new Thread(result,"Recent activity snapshot");
             reader.setDaemon(true);reader.start();
-            long end=SystemClock.elapsedRealtime()+1800;
-            Map<String,Integer> map=result.get(1800,TimeUnit.MILLISECONDS);
+            long end=SystemClock.elapsedRealtime()+SNAPSHOT_MS;
+            Map<String,Integer> map=result.get(SNAPSHOT_MS,TimeUnit.MILLISECONDS);
             return process.waitFor(Math.max(0,end-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS)
                     &&process.exitValue()==0?map:null;
         }catch(InterruptedException canceled){Thread.currentThread().interrupt();return null;}
