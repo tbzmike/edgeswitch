@@ -1,0 +1,2 @@
+f8ffec39cfb94a9068295c759add43865ccb8f659bf9c4f5e1cb3a99334156ad  EdgeSwitch-0.1.47-source.zip
+d7a4ef9d3186828d5c7fa86ad0b4797f74ec37005aa5beb8e8339eb173e1c99e  EdgeSwitch-0.1.47.apk

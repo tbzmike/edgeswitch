@@ -1,0 +1,45 @@
+name: Publish EdgeSwitch 0.1.47
+on:
+  push:
+    branches: [release-assets/auto-freeze-047]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SRC: 3c88dced3ac85d99a98ea9dd9826f9ef114cf2ab
+      SIGNER: 6a3370403e0aae5912726609274da87c6d92150dd373e9d8ee6a2f7a2d7e6ae4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify candidate test result and current source
+        run: |
+          set -Eeuo pipefail
+          repo="$GITHUB_REPOSITORY"
+          gh api "repos/$repo/actions/runs/48015647493" |
+            jq -e --arg src "$SRC" '.conclusion=="success" and .head_sha==$src and .event=="push"'
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" = "$SRC"
+      - name: Set up Android tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;36.0.0
+          log-accepted-android-sdk-licenses: false
+      - name: Verify and publish signed release and source
+        run: |
+          set -Eeuo pipefail
+          cd release-payload
+          sha256sum -c SHA256SUMS.txt
+          test "$(unzip -z EdgeSwitch-0.1.47-source.zip | tail -1)" = "$SRC"
+          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --print-certs EdgeSwitch-0.1.47.apk | grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER"
+          gh release create v0.1.47 EdgeSwitch-0.1.47.apk EdgeSwitch-0.1.47-source.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$SRC" --title "EdgeSwitch 0.1.47" --notes-file RELEASE-NOTES.md --latest
+          apk=$(sha256sum EdgeSwitch-0.1.47.apk | cut -d' ' -f1)
+          zip=$(sha256sum EdgeSwitch-0.1.47-source.zip | cut -d' ' -f1)
+          for i in 1 2 3 4 5; do
+            if gh api "repos/$GITHUB_REPOSITORY/releases/latest" |
+               jq -e --arg apk "sha256:$apk" --arg zip "sha256:$zip" '.tag_name=="v0.1.47" and (.draft|not) and (.prerelease|not) and any(.assets[];.name=="EdgeSwitch-0.1.47.apk" and .digest==$apk) and any(.assets[];.name=="EdgeSwitch-0.1.47-source.zip" and .digest==$zip)'; then exit 0; fi
+            sleep 5
+          done
+          exit 1

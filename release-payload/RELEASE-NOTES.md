@@ -1,0 +1,5 @@
+- **Settings → Auto Freeze → Manage user and system apps** opens the Freezer. Search by app name or package, filter by frozen state or selection, and drag down the checkbox column to select or deselect a batch. Drag elsewhere to scroll.
+- Long-press a row for Run, Freeze/Defrost where allowed, list controls, App info, compatible settings handlers, Android’s uninstall confirmation and launcher pinning for the app or available shortcuts.
+- Choose a screen-off delay of **1, 5, 10, 15, 30, 45 or 60 minutes**. Auto Freeze is off by default. It requires root and Usage Access and only acts on selected user apps. Protected system packages are visible but cannot be frozen.
+- No polling, new resident service or live notification capture. Uses one Android alarm for the chosen screen-off delay; Android may defer it. Skips on wake, during media or calls, while EdgeSwitch manages floating windows, and while charging if enabled.
+- Frozen apps stop sending notifications until defrosted. Defrost apps in your old freezer before removing it.
