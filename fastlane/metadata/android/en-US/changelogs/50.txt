@@ -1,0 +1,1 @@
+Remove blanket Freezer exclusions for user apps. System apps show a warning for manual freeze and can be checked for manual bulk actions. Bulk actions still affect checked apps only.

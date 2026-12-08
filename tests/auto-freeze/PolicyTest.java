@@ -13,6 +13,11 @@ public final class PolicyTest {
         check(AutoFreezePolicy.safe(true,false,false,false));
         check(!AutoFreezePolicy.safe(false,false,true,false));
         check(!AutoFreezePolicy.safe(false,false,false,true));
+        check(AutoFreezePolicy.manualTarget("test.example.vpn","edge.switch",true));
+        check(AutoFreezePolicy.manualTarget("com.android.settings","edge.switch",true));
+        check(!AutoFreezePolicy.manualTarget("edge.switch","edge.switch",true));
+        check(!AutoFreezePolicy.manualTarget("test.uninstalled","edge.switch",false));
+        check(EnableCommand.freezePackage("android",0)[2].endsWith("disable-user --user 0 android"));
         String[] cmd=EnableCommand.freezePackage("test.example.game",1000001);
         check(cmd.length==3&&cmd[2].equals("/system/bin/cmd package disable-user --user 10 test.example.game"));
         for(String pkg:new String[]{"za.co.edgeswitch.sidebar","x.y;id","",null}){

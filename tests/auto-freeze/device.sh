@@ -123,5 +123,16 @@ position 'com.android.settings' >/dev/null
 a shell input keyevent 4
 tap 'Settings'
 position 'App info' >/dev/null
-if xy 'Freeze'; then echo 'Protected Settings package was offered freeze' >&2; exit 1; fi
-echo 'PASS: searchable user and system categories, action menu, canceled manual freeze, and protected system package.'
+tap 'Freeze'
+position 'Freeze Settings?' >/dev/null
+dump | grep -F 'Freezing system apps can break'
+tap 'Cancel'
+tap 'Bulk selection Settings'
+tap 'Bulk actions'
+tap 'Freeze all checked apps'
+position 'Freeze 3' >/dev/null
+tap 'Freeze 3'
+position 'Freeze checked system apps?' >/dev/null
+tap 'Cancel'
+a shell pm list packages -e | tr -d '\r' | grep -Fx 'package:com.android.settings'
+echo 'PASS: a user app declaring VPN is selectable; manual and selected-only bulk system freeze show a warning and can be canceled.'

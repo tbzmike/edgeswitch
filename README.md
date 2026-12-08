@@ -1,6 +1,12 @@
-# EdgeSwitch 0.1.48
+# EdgeSwitch 0.1.49
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.49
+
+- User-installed apps are no longer blocked just because they provide VPN, keyboard, launcher, accessibility or similar services, or have no launcher icon. EdgeSwitch keeps itself out of its own freezer so it remains available for recovery.
+- Manual freezing of system apps shows a warning instead of hiding the action. Check them on the System apps tab to include them in a manual bulk run. Android may still deny a package change. System app selection is session-only and never enters the screen-off Auto Freeze list.
+- Bulk actions still apply only to checked apps, and individual apps can be unticked before confirmation. No new background jobs.
 
 ## New in 0.1.48
 
@@ -9,12 +15,12 @@ A native, standalone Android sidebar. It does not replace the default launcher.
 - In the Freezer, **Bulk actions** lets you freeze or unfreeze all checked apps in one run. Untick individual apps in the confirmation list to skip them without changing their Auto Freeze selection.
 
 ## New in 0.1.47
-- The Freezer has searchable **User apps** and **System apps** tabs with names, icons, package IDs, selection checkboxes and frozen-state filters. Long-press for Run, Freeze/Defrost, list controls, App info, supported launcher shortcuts and Android’s uninstall confirmation. Protected system packages are visible but cannot be frozen. Home shortcuts are limited to actions an app exposes and launchers that accept pinning. The full installed package list stays on-device.
+- The Freezer has searchable **User apps** and **System apps** tabs with names, icons, package IDs, selection checkboxes and frozen-state filters. Long-press for Run, Freeze/Defrost, list controls, App info, supported launcher shortcuts and Android’s uninstall confirmation. Home shortcuts are limited to actions an app exposes and launchers that accept pinning. The full installed package list stays on-device.
 - Drag down the checkbox column to select or deselect a batch; the rest of the list still scrolls normally. A selection is saved once when you lift your finger.
 
 - **Settings → Auto Freeze** is off by default. Select the apps you want to freeze and a screen-off delay of 1, 5, 10, 15, 30, 45 or 60 minutes. The optional 30-minute choice is not preset.
 - Auto Freeze runs only while the regular sidebar is enabled. It schedules one Android alarm per screen-off session, cancels on wake or sidebar stop, and uses no periodic polling, notification listener, exact-alarm permission or new resident service. Android may defer the alarm in Doze.
-- Requires root and Usage Access to protect the last foreground app. It skips while playing media, on a call, or while EdgeSwitch manages floating windows. Skip while charging is on by default. System apps, launcher apps, default phone/SMS apps and declared VPN, input, accessibility, notification-listener and device-admin packages aren’t eligible.
+- Requires root and Usage Access to protect the last foreground app. It skips while playing media, on a call, or while EdgeSwitch manages floating windows. Skip while charging is on by default. System apps are not scheduled for Auto Freeze.
 - Freeze means Android disables the chosen package without uninstalling it or deleting its data. Its notifications and background jobs won’t run while disabled. Use EdgeSwitch’s existing Disabled tab to re-enable it. After switching from another freezer, defrost your apps there first. Disabling the schedule does not automatically thaw them.
 
 ## New in 0.1.46

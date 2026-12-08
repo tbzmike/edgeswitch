@@ -26,7 +26,17 @@ public final class FreezeAppsActivity extends Activity {
     private final List<RowData> apps=new ArrayList<>();
     private final List<RowData> visible=new ArrayList<>();
     private Set<String> selected=Collections.emptySet();
+    private final Set<String> systemChecked=new HashSet<>();
+    private static final String SYSTEM_WARNING="Freezing system apps can break calls, the home screen, or other phone features. Android may refuse to freeze some packages.";
     private Thread scan,bulkThread;
+    private Set<String> checks(){return system?systemChecked:selected;}
+    private boolean saveChecks(Set<String> next){
+        if(!system)return AutoFreeze.save(this,next);
+        if(next.size()>AutoFreeze.LIMIT)return false;
+        systemChecked.clear();
+        systemChecked.addAll(next);
+        return true;
+    }
     private static final class RowData {
         final ApplicationInfo app;
         final String label;
@@ -49,10 +59,9 @@ public final class FreezeAppsActivity extends Activity {
             cell.subtitle.setText(row.app.packageName+(row.frozen?"  ·  Frozen":""));
             try{cell.icon.setImageDrawable(row.app.loadIcon(getPackageManager()));}
             catch(RuntimeException ex){cell.icon.setImageDrawable(getPackageManager().getDefaultActivityIcon());}
-            cell.bindCheck(row,selected.contains(row.app.packageName));
-            cell.check.setEnabled(!AutoFreeze.system(row.app)&&row.component!=null
-                    && !getPackageName().equals(row.app.packageName));
-            cell.check.setContentDescription((cell.check.isEnabled()?"Auto Freeze ":"Auto Freeze unavailable for ")+row.label);
+            cell.bindCheck(row,checks().contains(row.app.packageName));
+            cell.check.setEnabled(AutoFreeze.manageable(FreezeAppsActivity.this,row.app));
+            cell.check.setContentDescription((system?"Bulk selection ":"Auto Freeze ")+row.label);
             return cell;
         }
     };
@@ -169,7 +178,7 @@ public final class FreezeAppsActivity extends Activity {
         visible.clear();
         for(RowData row:apps){
             if(system!=AutoFreeze.system(row.app)||(showOnlyFrozen&&!row.frozen)
-                    ||(showOnlySelected&&!selected.contains(row.app.packageName)))continue;
+                    ||(showOnlySelected&&!checks().contains(row.app.packageName)))continue;
             if(!q.isEmpty()&&!SearchRank.key(row.label).contains(q)
                     && !SearchRank.key(row.app.packageName).contains(q))continue;
             visible.add(row);
@@ -177,12 +186,12 @@ public final class FreezeAppsActivity extends Activity {
         visible.sort(Comparator.comparing((RowData r)->sortPackage?r.app.packageName:r.label,String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(r->r.app.packageName));
         tabUser.setSelected(!system);tabSystem.setSelected(system);
-        empty.setText(visible.isEmpty()?"No matching apps.":system?"System packages · protected packages cannot be frozen automatically."
+        empty.setText(visible.isEmpty()?"No matching apps.":system?"System apps · check to include in manual bulk actions only."
                 :"Check an app to include it in Auto Freeze.");
         rows.notifyDataSetChanged();
     }
     private final class FreezeList extends ListView {
-        private boolean tracking, painting, add, reachedLimit, protectedSkipped;
+        private boolean tracking, painting, add, reachedLimit;
         private final int slop=ViewConfiguration.get(FreezeAppsActivity.this).getScaledTouchSlop();
         private int pointer=-1, previous=-1, anchor=-1;
         private long lastHaptic;
@@ -227,9 +236,9 @@ public final class FreezeAppsActivity extends Activity {
                     if(!painting && FreezeSelectionGesture.isDrag(e.getX(n)-downX,positionY-downY,slop)){
                         painting=true;
                         clearPressed();
-                        batch=AutoFreeze.selected(FreezeAppsActivity.this);
+                        batch=new HashSet<>(checks());
                         add=!batch.contains(anchorPackage);
-                        reachedLimit=protectedSkipped=false;
+                        reachedLimit=false;
                         lastHaptic=0;
                         visited.clear();
                         mark(anchor);
@@ -294,12 +303,11 @@ public final class FreezeAppsActivity extends Activity {
             if(i<0||i>=visible.size())return;
             RowData row=visible.get(i);
             String pkg=row.app.packageName;
-            if(!visited.add(pkg)||AutoFreeze.system(row.app)||row.component==null)return;
+            if(!visited.add(pkg)||!AutoFreeze.manageable(FreezeAppsActivity.this,row.app))return;
             boolean changed=false;
             if(!add)changed=batch.remove(pkg);
             else if(!batch.contains(pkg)){
-                if(!AutoFreeze.eligible(FreezeAppsActivity.this,row.app))protectedSkipped=true;
-                else if(batch.size()>=AutoFreeze.LIMIT)reachedLimit=true;
+                if(batch.size()>=AutoFreeze.LIMIT)reachedLimit=true;
                 else changed=batch.add(pkg);
             }
             long now=android.os.SystemClock.uptimeMillis();
@@ -326,9 +334,8 @@ public final class FreezeAppsActivity extends Activity {
             clearPressed();
             removeCallbacks(edge);
             if(didPaint&&commit){
-                AutoFreeze.save(FreezeAppsActivity.this,batch);
+                saveChecks(batch);
                 if(reachedLimit)toast("You reached the "+AutoFreeze.LIMIT+"-app selection limit.");
-                else if(protectedSkipped)toast("Protected apps were skipped.");
             }
             batch=null;
             anchorPackage=null;
@@ -340,7 +347,7 @@ public final class FreezeAppsActivity extends Activity {
     @Override protected void onPause(){if(list instanceof FreezeList)((FreezeList)list).finishPaint(false);super.onPause();}
     private void filterMenu(){
         new AlertDialog.Builder(this).setTitle("Sort and filter")
-                .setMultiChoiceItems(new String[]{"Sort by package name","Only frozen apps","Only Auto Freeze selections"},
+                .setMultiChoiceItems(new String[]{"Sort by package name","Only frozen apps","Only checked apps"},
                         new boolean[]{sortPackage,showOnlyFrozen,showOnlySelected},(d,i,v)->{
                     if(i==0)sortPackage=v;else if(i==1)showOnlyFrozen=v;else showOnlySelected=v;render();
                 }).setPositiveButton("Done",null).show();
@@ -352,12 +359,12 @@ public final class FreezeAppsActivity extends Activity {
     }
     private void setSelected(RowData row,boolean add){setSelected(row,add,list);}
     private void setSelected(RowData row,boolean add,View feedback){
-        if(add&&!AutoFreeze.eligible(this,row.app)){toast("This app is protected from automatic freezing.");render();return;}
-        Set<String> next=AutoFreeze.selected(this);
+        if(!AutoFreeze.manageable(this,row.app)){render();return;}
+        Set<String> next=new HashSet<>(checks());
         boolean changed=add?next.add(row.app.packageName):next.remove(row.app.packageName);
         if(changed){
-            if(AutoFreeze.save(this,next))selectionHaptic(feedback,add);
-            else toast("Choose up to "+AutoFreeze.LIMIT+" Auto Freeze apps.");
+            if(saveChecks(next))selectionHaptic(feedback,add);
+            else toast("Choose up to "+AutoFreeze.LIMIT+" apps.");
         }
         render();
     }
@@ -369,9 +376,10 @@ public final class FreezeAppsActivity extends Activity {
                 .setNegativeButton("Cancel",null).show();
     }
     private void bulkPicker(boolean freeze){
-        Set<String> checked=AutoFreeze.selected(this);
+        Set<String> checked=new HashSet<>(selected);
+        checked.addAll(systemChecked);
         List<RowData> candidates=new ArrayList<>();
-        for(RowData row:apps)if(checked.contains(row.app.packageName)&&!AutoFreeze.system(row.app)&&row.component!=null)
+        for(RowData row:apps)if(checked.contains(row.app.packageName)&&AutoFreeze.manageable(this,row.app))
             candidates.add(row);
         candidates.sort(Comparator.comparing((RowData row)->row.label,String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(row->row.app.packageName));
@@ -395,8 +403,18 @@ public final class FreezeAppsActivity extends Activity {
                 }).setNegativeButton("Cancel",null)
                 .setPositiveButton(verb+" "+candidates.size(),(dialog,id)->{
                     List<String> targets=new ArrayList<>();
-                    for(int i=0;i<included.length;i++)if(included[i])targets.add(candidates.get(i).app.packageName);
-                    if(!targets.isEmpty())runBulk(targets,freeze);
+                    boolean hasSystem=false;
+                    for(int i=0;i<included.length;i++)if(included[i]){
+                        RowData row=candidates.get(i);
+                        targets.add(row.app.packageName);
+                        hasSystem|=AutoFreeze.system(row.app);
+                    }
+                    if(targets.isEmpty())return;
+                    if(freeze&&hasSystem)new AlertDialog.Builder(this).setTitle("Freeze checked system apps?")
+                            .setMessage(SYSTEM_WARNING)
+                            .setNegativeButton("Cancel",null)
+                            .setPositiveButton("Freeze "+targets.size(),(warn,button)->runBulk(targets,true)).show();
+                    else runBulk(targets,freeze);
                 }).create();
         picker.show();
     }
@@ -466,7 +484,7 @@ public final class FreezeAppsActivity extends Activity {
     private Intent info(RowData row){return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",row.app.packageName,null));}
     private void change(RowData row,boolean freeze){
         String title=freeze?"Freeze "+row.label+"?":"Defrost "+row.label+"?";
-        String message=freeze?(AutoFreeze.system(row.app)?"This is a preinstalled app. Freezing it may affect features that rely on it. ":"")
+        String message=freeze?(AutoFreeze.system(row.app)?SYSTEM_WARNING+" ":"")
                 +"It will stop running and receiving notifications until defrosted. Its data stays on your phone."
                 :"Enable this app without opening it.";
         new AlertDialog.Builder(this).setTitle(title).setMessage(message).setNegativeButton("Cancel",null)
@@ -475,7 +493,7 @@ public final class FreezeAppsActivity extends Activity {
                     new Thread(()->{
                         boolean success=AutoFreeze.probeRoot()&&AutoFreeze.manual(getApplicationContext(),row.app.packageName,freeze);
                         runOnUiThread(()->{busy=false;if(!alive())return;
-                            toast(success?(freeze?"App frozen.":"App defrosted."):"No change. Check root or close active media and floating windows.");
+                            toast(success?(freeze?"App frozen.":"App defrosted."):"No change confirmed. Check root access; Android may deny the operation.");
                             load();
                         });
                     },"EdgeSwitch freeze action").start();
