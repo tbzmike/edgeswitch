@@ -1,7 +1,7 @@
 name: EdgeSwitch live Recents candidate
 on:
   push:
-    branches: [stage/live-recents-052, stage/live-recents-toggle-053, stage/live-recents-root-054]
+    branches: [stage/live-recents-052, stage/live-recents-toggle-053, stage/live-recents-root-054, stage/shizuku-first-055]
 permissions:
   contents: read
 jobs:
@@ -31,6 +31,9 @@ jobs:
           bash tests/host-checks.sh
           bash build.sh
           bash tests/build-test-apks.sh
+      - name: Fetch official Shizuku test package
+        run: |
+          curl -fL --retry 3 https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/shizuku-v13.6.0.r1086.2650830c-release.apk -o build/shizuku-test.apk
       - name: Verify live tasks on Android 16
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -39,7 +42,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/recents-live-device.sh
+          script: bash tests/recents-live-device.sh && bash tests/shizuku-live-device.sh
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

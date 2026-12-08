@@ -19,10 +19,23 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
     private TextView summary, enable, edge, notifications, rootOff, shizukuOff, windows;
-    private TextView motion, iconPacks, panelDock, panelOpening, recentRoot;
+    private TextView motion, iconPacks, panelDock, panelOpening, recentRoot, recentShizuku;
+    private static final int REQUEST_RECENTS_SHIZUKU=671;
+    private boolean requestingRecentShizuku;
+    private Thread recentAccessWork;
+    private final Shizuku.OnRequestPermissionResultListener recentPermission=(request,grant)->{
+        if(request!=REQUEST_RECENTS_SHIZUKU)return;
+        runOnUiThread(()->{
+            if(!requestingRecentShizuku||isFinishing()||isDestroyed())return;
+            requestingRecentShizuku=false;
+            if(grant==PackageManager.PERMISSION_GRANTED)checkRecentShizuku();
+            else recentAccessResult("Shizuku access wasn’t granted. You can still use regular Recents.");
+        });
+    };
     private Switch keyboardOnLaunch, contactSearch, pixelSwipe, compactPanel;
     private boolean updatingContactSwitch;
     private final BroadcastReceiver state = new BroadcastReceiver() {
@@ -31,6 +44,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        Shizuku.addRequestPermissionResultListener(recentPermission);
         BackupActivity.recoverInterruptedRestore(this);
         Ui.Palette colors = new Ui.Palette(this);
         ScrollView page = new ScrollView(this);
@@ -149,9 +163,12 @@ public final class MainActivity extends Activity {
         });
         Ui.place(this,controls,liveRecents,8);
         Ui.place(this,controls,Ui.label(this,
-                "Show green dots and a running count in Recents (root required). Off stops live checks and only removes the extra Auto Freeze protection for live recents.",
+                "Show green dots and a running count with Shizuku. Root is optional. Off stops live checks and removes the extra Auto Freeze protection for live recents.",
                 13,colors.sub),0);
-        recentRoot=Ui.action(this,"Check Live Recents root access",false,colors);
+        recentShizuku=Ui.action(this,"Set up Live Recents with Shizuku",true,colors);
+        recentShizuku.setOnClickListener(v->askRecentShizuku());
+        Ui.place(this,controls,recentShizuku,6);
+        recentRoot=Ui.action(this,"Check Live Recents root access (optional)",false,colors);
         recentRoot.setOnClickListener(v->checkRecentRoot());
         Ui.place(this,controls,recentRoot,6);
         updateRecentRoot();
@@ -278,26 +295,90 @@ public final class MainActivity extends Activity {
     }
 
     private void updateRecentRoot(){
-        if(recentRoot!=null)recentRoot.setVisibility(RecentTaskSnapshot.enabled(this)?View.VISIBLE:View.GONE);
+        int visibility=RecentTaskSnapshot.enabled(this)?View.VISIBLE:View.GONE;
+        if(recentRoot!=null)recentRoot.setVisibility(visibility);
+        if(recentShizuku!=null)recentShizuku.setVisibility(visibility);
     }
-    private void checkRecentRoot(){
+    private void recentAccessResult(String message){
+        if(!isFinishing()&&!isDestroyed())new android.app.AlertDialog.Builder(this).setTitle("Live Recents")
+                .setMessage(message).setPositiveButton("OK",null).show();
+    }
+    private void askRecentShizuku(){
+        if(requestingRecentShizuku||recentAccessWork!=null)return;
+        try {
+            if(!ShizukuEnable.available()){
+                recentAccessResult("Start Shizuku v13 or newer, then try again. You can start it with Android’s Wireless debugging without root.");
+            }else if(ShizukuEnable.allowed())checkRecentShizuku();
+            else if(Shizuku.shouldShowRequestPermissionRationale()){
+                recentAccessResult("Allow EdgeSwitch in Shizuku’s authorized apps, then try again.");
+            }else {
+                requestingRecentShizuku=true;
+                Shizuku.requestPermission(REQUEST_RECENTS_SHIZUKU);
+                recentShizuku.postDelayed(()->{
+                    if(!requestingRecentShizuku||isFinishing()||isDestroyed())return;
+                    requestingRecentShizuku=false;
+                    recentAccessResult("No response from Shizuku. Check that it’s running, then try again.");
+                },30000);
+            }
+        }catch(RuntimeException disconnected){
+            requestingRecentShizuku=false;
+            recentAccessResult("Shizuku disconnected. Start it and try again.");
+        }
+    }
+    private void checkRecentShizuku(){
+        if(recentAccessWork!=null)return;
+        recentShizuku.setEnabled(false);
         recentRoot.setEnabled(false);
-        recentRoot.setText("Checking Live Recents…");
-        new Thread(()->{
-            boolean granted=AutoFreeze.probeRoot();
-            if(granted)Ui.prefs(this).edit().putBoolean(RecentTaskSnapshot.ROOT_ALLOWED,true).apply();
-            java.util.Map<String,Integer> snapshot=granted?RecentTaskSnapshot.read():null;
+        recentShizuku.setText("Checking Shizuku…");
+        recentAccessWork=new Thread(()->{
+            boolean verified=false;
+            try(ShizukuRecents check=new ShizukuRecents(this,"setup")){
+                verified=check.read(35000)!=null;
+            }catch(InterruptedException canceled){Thread.currentThread().interrupt();return;}
+            final boolean usable=verified;
+            final boolean adbMode=verified&&ShizukuEnable.shellMode();
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
+                recentAccessWork=null;
+                recentShizuku.setEnabled(true);
                 recentRoot.setEnabled(true);
-                recentRoot.setText("Check Live Recents root access");
+                recentShizuku.setText("Set up Live Recents with Shizuku");
+                if(usable)Ui.prefs(this).edit().putBoolean(RecentTaskSnapshot.SHIZUKU_ALLOWED,true).apply();
+                recentAccessResult(usable?(adbMode?"Shizuku verified without root. ":"Shizuku and live tasks verified. ")
+                        +"Open an app from EdgeSwitch, press Home, then open Recent."
+                        :"Shizuku didn’t return a usable live task list. Regular Recents still works.");
+            });
+        },"Live Recents Shizuku check");
+        recentAccessWork.start();
+    }
+    @Override protected void onDestroy(){
+        Shizuku.removeRequestPermissionResultListener(recentPermission);
+        if(recentAccessWork!=null)recentAccessWork.interrupt();
+        super.onDestroy();
+    }
+    private void checkRecentRoot(){
+        if(recentAccessWork!=null||requestingRecentShizuku)return;
+        recentRoot.setEnabled(false);
+        recentShizuku.setEnabled(false);
+        recentRoot.setText("Checking Live Recents…");
+        recentAccessWork=new Thread(()->{
+            boolean granted=AutoFreeze.probeRoot();
+            if(granted)Ui.prefs(this).edit().putBoolean(RecentTaskSnapshot.ROOT_ALLOWED,true).apply();
+            java.util.Map<String,Integer> snapshot=granted?RecentTaskSnapshot.readRoot():null;
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                recentAccessWork=null;
+                recentRoot.setEnabled(true);
+                recentShizuku.setEnabled(true);
+                recentRoot.setText("Check Live Recents root access (optional)");
                 String message=!granted?"Root wasn’t confirmed. Allow EdgeSwitch in Magisk and try again."
                         :snapshot==null?"Root granted, but Android didn’t provide a usable live task list."
                         :"Root and live tasks verified. Open a regular app from EdgeSwitch, press Home, then open Recent.";
                 new android.app.AlertDialog.Builder(this).setTitle("Live Recents")
                         .setMessage(message).setPositiveButton("OK",null).show();
             });
-        },"Live Recents root check").start();
+        },"Live Recents root check");
+        recentAccessWork.start();
     }
 
     @Override public void onResume() { super.onResume(); FloatActivity.resumeWindows(this); refreshMotion(); refresh(); }

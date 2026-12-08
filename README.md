@@ -1,6 +1,10 @@
-# EdgeSwitch 0.1.54
+# EdgeSwitch 0.1.55
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.55
+
+- Live Recents checks ADB-started Shizuku first; root is an optional, separately authorized fallback. No notification or accessibility access is needed.
 
 ## New in 0.1.54
 
