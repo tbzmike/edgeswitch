@@ -75,7 +75,7 @@ public final class SidebarService extends Service {
     private static final String STOP = "za.co.edgeswitch.sidebar.STOP";
     private static final String CHANNEL = "sidebar";
     private static final String HANDLE_Y = "handle_y";
-    static boolean running;
+    static volatile boolean running;
     private Context windowContext;
     private SharedPreferences prefs;
     private WindowManager wm;
@@ -184,8 +184,11 @@ public final class SidebarService extends Service {
                 closePanel();
                 detach(handle);
                 handle=null;
-            } else if(Intent.ACTION_SCREEN_ON.equals(i.getAction())&&running
-                    &&ManualData.interactive(SidebarService.this)&&!addHandle()) stopSelf();
+                if(running)AutoFreeze.arm(SidebarService.this);
+            } else if(Intent.ACTION_SCREEN_ON.equals(i.getAction())&&running) {
+                AutoFreeze.cancel(SidebarService.this);
+                if(ManualData.interactive(SidebarService.this)&&!addHandle())stopSelf();
+            }
         }
     };
 
@@ -877,6 +880,20 @@ public final class SidebarService extends Service {
         ManualData.Snapshot snapshot=ManualData.current;
         catalog=snapshot.catalog==null?null:snapshot.catalog.items;
         iconPack=IconPacks.selected(this).equals(snapshot.iconKey)?snapshot.icons:null;
+        if(catalog==null)return;
+        java.util.Set<String> changed=AutoFreeze.recheck();
+        if(changed.isEmpty())return;
+        Map<String,Boolean> disabled=new HashMap<>();
+        List<Entry> updated=new ArrayList<>(catalog.size());
+        for(Entry entry:catalog){
+            String pkg=entry.name!=null?entry.name.getPackageName()
+                    :entry.action!=null?entry.action.packageName:null;
+            if(!changed.contains(pkg)){updated.add(entry);continue;}
+            boolean frozen=disabled.computeIfAbsent(pkg,p->SearchAction.frozen(this,p));
+            if(entry.disabled==frozen)updated.add(entry);
+            else updated.add(entry.name!=null?new Entry(entry.name,entry.label,frozen):new Entry(entry.action,frozen));
+        }
+        catalog=updated;
     }
 
     private void applySelectedIconPack() {
@@ -2083,6 +2100,7 @@ public final class SidebarService extends Service {
     @Override public void onDestroy() {
         destroyed = true;
         main.removeCallbacks(resizeOverlays);
+        if(running)AutoFreeze.cancel(this);
         running = false;
         closePanel();
         detach(handle);

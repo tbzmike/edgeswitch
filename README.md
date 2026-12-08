@@ -1,6 +1,13 @@
-# EdgeSwitch 0.1.46
+# EdgeSwitch 0.1.47
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.47
+
+- **Settings → Auto Freeze** is off by default. Select the apps you want to freeze and a screen-off delay of 1, 5, 10, 15, 30, 45 or 60 minutes. The optional 30-minute choice is not preset.
+- Auto Freeze runs only while the regular sidebar is enabled. It schedules one Android alarm per screen-off session, cancels on wake or sidebar stop, and uses no periodic polling, notification listener, exact-alarm permission or new resident service. Android may defer the alarm in Doze.
+- Requires root and Usage Access to protect the last foreground app. It skips while playing media, on a call, or while EdgeSwitch manages floating windows. Skip while charging is on by default. System apps, launcher apps, default phone/SMS apps and declared VPN, input, accessibility, notification-listener and device-admin packages aren’t eligible.
+- Freeze means Android disables the chosen package without uninstalling it or deleting its data. Its notifications and background jobs won’t run while disabled. Use EdgeSwitch’s existing Disabled tab to re-enable it. After switching from another freezer, defrost your apps there first. Disabling the schedule does not automatically thaw them.
 
 ## New in 0.1.46
 

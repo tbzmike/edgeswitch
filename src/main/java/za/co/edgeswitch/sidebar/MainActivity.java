@@ -135,6 +135,9 @@ public final class MainActivity extends Activity {
         TextView enableRules=Ui.action(this,"Enable rules",false,colors);
         enableRules.setOnClickListener(v->startActivity(new Intent(this,EnableRulesActivity.class)));
         Ui.place(this,controls,enableRules,8);
+        TextView autoFreeze=Ui.action(this,"Auto Freeze",false,colors);
+        autoFreeze.setOnClickListener(v->startActivity(new Intent(this,AutoFreezeActivity.class)));
+        Ui.place(this,controls,autoFreeze,8);
 
         keyboardOnLaunch = new Switch(this);
         keyboardOnLaunch.setText("Open keyboard on launch");

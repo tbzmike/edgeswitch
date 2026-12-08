@@ -9,6 +9,8 @@ compile() {
  else java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$ANDROID_JAR" -d "$out" "$@"; fi
 }
 src=src/main/java/za/co/edgeswitch/sidebar
+compile "$src"/{AutoFreezePolicy,EnableCommand}.java tests/auto-freeze/PolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.PolicyTest
 compile "$src"/{RemovalUndo,AppOrder,EnableCommand,SearchRank,SettingsSearch,ExpressiveMotion,HandlePosition,SearchSubmit,ContactSearchPolicy,TagRules,SidebarImePolicy,ReleasePolicy,SidebarGeometry}.java tests/{RemovalUndoTest,AppOrderTest,EnableCommandTest,SearchRankTest,SettingsSearchTest,ExpressiveMotionTest,HandlePositionTest,SearchSubmitTest,ExtendedSearchTest,SidebarImeTest,ReleasePolicyTest}.java tests/landscape/SidebarGeometryTest.java
 for t in RemovalUndo AppOrder EnableCommand SearchRank SettingsSearch ExpressiveMotion HandlePosition SearchSubmit ExtendedSearch SidebarIme ReleasePolicy SidebarGeometry; do java -cp "$out" "za.co.edgeswitch.sidebar.${t}Test"; done
 compile $(find tests/router-host -name '*.java') "$src/SearchRank.java" "$src/SettingsSearch.java" "$src/SystemPages.java" tests/SettingsResolverTest.java tests/CatalogActions.java

@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+cd "$(dirname "$0")/../.."
+adb=${ADB:-adb}; ev=${EV:-emulator-5554}
+a(){ timeout 25 "$adb" -s "$ev" "$@"; }
+pkg=za.co.edgeswitch.sidebar
+fixture=za.co.edgeswitch.testfixture
+[[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
+mkdir -p diagnostics
+dump(){ a shell rm -f /sdcard/es-freeze-ui.xml; a shell uiautomator dump /sdcard/es-freeze-ui.xml >/dev/null 2>&1; a exec-out cat /sdcard/es-freeze-ui.xml; }
+trap 'dump > diagnostics/auto-freeze.xml || true; a shell logcat -d -s AndroidRuntime:E > diagnostics/auto-freeze-crash.txt || true' ERR
+xy(){
+  dump | python3 -c '
+import re,sys,xml.etree.ElementTree as ET
+for n in ET.parse(sys.stdin).iter("node"):
+    txt=n.get("text","")
+    if txt==sys.argv[1] or txt.startswith(sys.argv[1]+"\n"):
+        x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+        if r>x and b>y:
+            print((x+r)//2,(y+b)//2)
+            break
+else: sys.exit(1)
+' "$1" 2>/dev/null
+}
+position(){ for _ in {1..8}; do if xy "$1"; then return; fi; sleep .5; done; echo "Did not find: $1" >&2; return 1; }
+tap(){ local pos; pos=$(position "$1"); a shell input tap $pos; }
+a install -r --no-incremental "$1"
+a install -r --no-incremental "$2"
+a shell pm clear "$pkg"
+a shell pm enable --user 0 "$fixture"
+a shell appops set "$pkg" GET_USAGE_STATS allow
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+settings(){
+    a shell am start -W -n "$pkg/.MainActivity"
+    for _ in {1..5}; do
+        if xy 'Auto Freeze' >/dev/null; then break; fi
+        a shell input swipe 470 1480 470 690 400
+    done
+    tap 'Auto Freeze'
+}
+settings
+tap 'Screen-off delay: Off'
+position '30 minutes' >/dev/null
+tap 'Cancel'
+tap 'Choose apps to freeze (0)'
+tap 'Edge Test App'
+tap 'Save'
+position 'Choose apps to freeze (1)' >/dev/null
+tap 'Screen-off delay: Off'
+tap '30 minutes'
+position 'Enable Auto Freeze?' >/dev/null
+tap 'Cancel'
+position 'Screen-off delay: Off' >/dev/null
+a shell am force-stop "$pkg"
+settings
+position 'Choose apps to freeze (1)' >/dev/null
+position 'Screen-off delay: Off' >/dev/null
+a shell pm list packages -e | tr -d '\r' | grep -Fx "package:$fixture"
+echo 'PASS: selected app persisted, 30 minutes offered but not preset, declining root confirmation leaves Auto Freeze off and the selected app enabled.'

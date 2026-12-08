@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="47" android:versionName="0.1.46">
+    package="za.co.edgeswitch.sidebar" android:versionCode="48" android:versionName="0.1.47">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <permission android:name="za.co.edgeswitch.sidebar.permission.REQUEST_SPLIT" android:protectionLevel="signature" />
@@ -209,6 +209,8 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-controlled live previews and controls for existing Android tasks." />
         </service>
+        <receiver android:name=".AutoFreeze" android:exported="false" />
+        <activity android:name=".AutoFreezeActivity" android:exported="false" />
         <receiver android:name=".SidebarStartupReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>

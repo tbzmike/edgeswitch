@@ -8,6 +8,13 @@ final class EnableCommand {
         return new String[]{"su","-c",String.join(" ",args)};
     }
 
+    static String[] freezePackage(String pkg,int uid) {
+        String[] args=forShell(pkg,uid);
+        if ("za.co.edgeswitch.sidebar".equals(pkg)) throw new IllegalArgumentException("Cannot freeze EdgeSwitch");
+        args[2]="disable-user";
+        return new String[]{"su","-c",String.join(" ",args)};
+    }
+
     static String[] forShell(String pkg,int uid) {
         if (uid < 0 || pkg == null || !pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))
             throw new IllegalArgumentException("Invalid package or user");

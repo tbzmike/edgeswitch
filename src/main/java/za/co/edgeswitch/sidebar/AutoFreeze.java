@@ -1,0 +1,165 @@
+package za.co.edgeswitch.sidebar;
+
+import android.app.AlarmManager;
+import android.app.AppOpsManager;
+import android.app.PendingIntent;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
+import android.content.*;
+import android.content.pm.*;
+import android.media.AudioManager;
+import android.os.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import fr.neamar.kiss.freeform.FreeformOverlayService;
+
+/** One alarm per screen-off session, only while the user-enabled sidebar is running. */
+public final class AutoFreeze extends BroadcastReceiver {
+    static final String DELAY="delay", APPS="apps", CHARGE="skip_charging", LAST="last";
+    private static final String ACTION="za.co.edgeswitch.sidebar.AUTO_FREEZE";
+    private static final int LIMIT=32;
+    private static volatile long armed=-1, screenOffWall;
+    private static volatile boolean busy;
+    private static final Set<String> RECHECK = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    static Set<String> recheck(){return new HashSet<>(RECHECK);}
+    static SharedPreferences prefs(Context c){return c.getSharedPreferences("auto_freeze",Context.MODE_PRIVATE);}
+    static Set<String> selected(Context c){return new TreeSet<>(prefs(c).getStringSet(APPS,Collections.emptySet()));}
+    static boolean save(Context c,Set<String> apps) {
+        if(apps.size()>LIMIT)return false;
+        prefs(c).edit().putStringSet(APPS,new HashSet<>(apps)).apply();
+        return true;
+    }
+    static void arm(Context c) {
+        cancel(c);
+        int delay=prefs(c).getInt(DELAY,0);
+        if(!AutoFreezePolicy.validDelay(delay)||selected(c).isEmpty()||!SidebarService.running
+                ||ManualData.interactive(c))return;
+        AlarmManager alarms=c.getSystemService(AlarmManager.class);
+        if(alarms==null)return;
+        long now=SystemClock.elapsedRealtime();
+        screenOffWall=System.currentTimeMillis();
+        armed=now;
+        try { alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,now+delay*60_000L,alarm(c)); }
+        catch(RuntimeException unavailable){armed=-1;}
+    }
+    static void cancel(Context c) {
+        armed=-1;
+        AlarmManager alarms=c.getSystemService(AlarmManager.class);
+        if(alarms!=null)alarms.cancel(alarm(c));
+    }
+    private static PendingIntent alarm(Context c) {
+        return PendingIntent.getBroadcast(c,481,new Intent(c,AutoFreeze.class).setAction(ACTION),
+                PendingIntent.FLAG_IMMUTABLE);
+    }
+    static boolean usageGranted(Context c){
+        AppOpsManager ops=c.getSystemService(AppOpsManager.class);
+        return ops!=null&&ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(),c.getPackageName())==AppOpsManager.MODE_ALLOWED;
+    }
+    private static String recentForeground(Context c,long end){
+        if(!usageGranted(c))return null;
+        UsageStatsManager stats=c.getSystemService(UsageStatsManager.class);
+        if(stats==null)return null;
+        UsageEvents events=Build.VERSION.SDK_INT>=35
+                ? stats.queryEvents(new android.app.usage.UsageEventsQuery.Builder(end-86_400_000L,end)
+                    .setEventTypes(UsageEvents.Event.ACTIVITY_RESUMED).build())
+                : stats.queryEvents(end-86_400_000L,end);
+        if(events==null)return null;
+        String last=null;
+        UsageEvents.Event event=new UsageEvents.Event();
+        while(events.hasNextEvent()){
+            if(!events.getNextEvent(event))break;
+            if(event.getEventType()==UsageEvents.Event.ACTIVITY_RESUMED
+                    && !"com.android.systemui".equals(event.getPackageName()))last=event.getPackageName();
+        }
+        return last;
+    }
+    private static boolean safeState(Context c){
+        AudioManager a=c.getSystemService(AudioManager.class);
+        if(a==null)return false;
+        Intent b=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        boolean charging=b==null||b.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0;
+        return AutoFreezePolicy.safe(charging,prefs(c).getBoolean(CHARGE,true),
+                a.isMusicActive()||a.getMode()!=AudioManager.MODE_NORMAL,FreeformOverlayService.hasManaged(c));
+    }
+    static boolean eligible(Context c,ApplicationInfo info) {
+        if(!EnableRules.valid(c,info.packageName)||(info.flags&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0
+                ||(info.flags&ApplicationInfo.FLAG_INSTALLED)==0)return false;
+        PackageManager pm=c.getPackageManager();
+        String id=info.packageName;
+        Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(id);
+        if(!pm.queryIntentActivities(home,AppLaunch.MATCH_INACTIVE).isEmpty())return false;
+        try {
+            PackageInfo pack=pm.getPackageInfo(id,AppLaunch.MATCH_INACTIVE|PackageManager.GET_SERVICES
+                    |PackageManager.GET_RECEIVERS);
+            if(pack.services!=null)for(ServiceInfo service:pack.services)
+                if(Arrays.asList("android.permission.BIND_VPN_SERVICE","android.permission.BIND_INPUT_METHOD",
+                        "android.permission.BIND_ACCESSIBILITY_SERVICE","android.permission.BIND_NOTIFICATION_LISTENER_SERVICE")
+                        .contains(service.permission))return false;
+            if(pack.receivers!=null)for(ActivityInfo receiver:pack.receivers)
+                if("android.permission.BIND_DEVICE_ADMIN".equals(receiver.permission))return false;
+            android.telecom.TelecomManager telecom=c.getSystemService(android.telecom.TelecomManager.class);
+            if(telecom!=null&&id.equals(telecom.getDefaultDialerPackage()))return false;
+            if(id.equals(android.provider.Telephony.Sms.getDefaultSmsPackage(c)))return false;
+            Intent launch=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(id);
+            return !pm.queryIntentActivities(launch,AppLaunch.MATCH_INACTIVE).isEmpty();
+        } catch(PackageManager.NameNotFoundException|RuntimeException removed){return false;}
+    }
+    static boolean probeRoot(){
+        return root(new String[]{"su","-c","id -u"},true);
+    }
+    private static boolean root(String[] command,boolean checkUid){
+        java.lang.Process p=null;
+        try {
+            p=new ProcessBuilder(command).redirectErrorStream(true).start();
+            if(!p.waitFor(checkUid?25:2,TimeUnit.SECONDS)||p.exitValue()!=0)return false;
+            if(!checkUid)return true;
+            return "0".equals(new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream())).readLine());
+        }catch(InterruptedException ex){Thread.currentThread().interrupt();return false;}
+        catch(java.io.IOException|RuntimeException failure){return false;}
+        finally{if(p!=null)p.destroyForcibly();}
+    }
+    private static boolean stillDue(Context c,long token,int delay){
+        return armed==token && SidebarService.running && prefs(c).getInt(DELAY,0)==delay
+                && AutoFreezePolicy.due(delay,token,SystemClock.elapsedRealtime(),ManualData.interactive(c));
+    }
+    @Override public void onReceive(Context c,Intent i) {
+        if(i==null||!ACTION.equals(i.getAction())||busy)return;
+        final Context app=c.getApplicationContext();
+        final long token=armed, offTime=screenOffWall;
+        final int delay=prefs(app).getInt(DELAY,0);
+        if(!stillDue(app,token,delay))return;
+        final PendingResult pending=goAsync();
+        busy=true;
+        new Thread(()->{
+            long deadline=SystemClock.elapsedRealtime()+6_000L;
+            try {
+                if(!safeState(app)){status(app,"Skipped: charging, media, a call, or floating windows.");return;}
+                String last=recentForeground(app,offTime);
+                if(last==null){status(app,"Skipped: couldn’t verify the last foreground app.");return;}
+                int count=0, failed=0;
+                boolean expired=false;
+                PackageManager pm=app.getPackageManager();
+                for(String pkg:selected(app)) {
+                    if(SystemClock.elapsedRealtime()>=deadline){expired=true;break;}
+                    if(!stillDue(app,token,delay)||!safeState(app))break;
+                    if(pkg.equals(last)||!selected(app).contains(pkg))continue;
+                    try {
+                        ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
+                        if(AppLaunch.isDisabled(pm,info)||!eligible(app,info)||!stillDue(app,token,delay))continue;
+                        root(EnableCommand.freezePackage(pkg,android.os.Process.myUid()),false);
+                        if(AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE))){
+                            count++;
+                            if(RECHECK.size()>=64)RECHECK.clear();
+                            RECHECK.add(pkg);
+                        } else failed++;
+                    } catch(PackageManager.NameNotFoundException|RuntimeException gone) { /* No package to change. */ }
+                }
+                if(stillDue(app,token,delay))status(app,"Last run: "+count+" frozen."+ (failed>0?" "+failed+" could not be frozen. Check root access.":"")
+                        +(expired?" Stopped at the time limit.":""));
+            } catch(RuntimeException ex){status(app,"Auto Freeze could not finish.");}
+            finally{if(armed==token)armed=-1;busy=false;pending.finish();}
+        },"EdgeSwitch auto freeze").start();
+    }
+    private static void status(Context c,String message){prefs(c).edit().putString(LAST,message).apply();}
+}
