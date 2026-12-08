@@ -1,7 +1,7 @@
 name: Capture EdgeSwitch 0.1.56 store screenshots
 on:
   push:
-    branches: [assets/store-screens-clean-056]
+    branches: [assets/store-screens-final-056]
 permissions:
   contents: read
 jobs:

@@ -33,41 +33,18 @@ tap(){
   done
   echo "UI label not found: $1" >&2; return 1
 }
-adb shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
+adb shell am start -W -n "$pkg/.MainActivity"
+tap 'Start sidebar'
+sleep 1
+dump
+xy 'EdgeSwitch' >/dev/null
+adb exec-out screencap -p > store-screens/02-edge-switch-settings.png
+adb shell input keyevent KEYCODE_HOME
+tap 'Open EdgeSwitch sidebar'
 tap 'All apps'
 dump
-# Back goes to the shown Android keyboard, not to an obscured overlay control.
-if adb shell dumpsys input_method | grep -F 'mInputShown=true' > /dev/null; then
-  adb shell input keyevent KEYCODE_BACK
-fi
-dump
-xy 'All apps' >/dev/null
-if grep -Eq 'Emoji|SMILEYS' /tmp/store-ui.xml; then
-  echo 'Keyboard still visible over the sidebar' >&2
-  exit 1
-fi
 xy 'All apps' >/dev/null
 adb exec-out screencap -p > store-screens/01-app-sidebar.png
-tap 'Search apps & settings'
-adb shell input text 'defrost%sall'
-for _ in {1..10}; do
-  dump
-  if grep -Fq 'Selected apps only · EdgeSwitch Freezer' /tmp/store-ui.xml; then break; fi
-  sleep .5
-done
-grep -Fq 'Selected apps only · EdgeSwitch Freezer' /tmp/store-ui.xml
-# Back goes to the shown Android keyboard, not to an obscured overlay control.
-if adb shell dumpsys input_method | grep -F 'mInputShown=true' > /dev/null; then
-  adb shell input keyevent KEYCODE_BACK
-fi
-dump
-xy 'All apps' >/dev/null
-if grep -Eq 'Emoji|SMILEYS' /tmp/store-ui.xml; then
-  echo 'Keyboard still visible over the sidebar' >&2
-  exit 1
-fi
-grep -Fq 'Selected apps only · EdgeSwitch Freezer' /tmp/store-ui.xml
-adb exec-out screencap -p > store-screens/02-search-shortcuts.png
 adb shell input keyevent KEYCODE_HOME
 adb shell am start -W -n "$pkg/.MainActivity"
 for _ in {1..9}; do
