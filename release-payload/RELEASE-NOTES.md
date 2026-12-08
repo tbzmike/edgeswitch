@@ -1,0 +1,3 @@
+- Frozen apps have a blue tint regardless of checkbox selection. Filter by frozen status or selection, include apps without launcher icons, and sort by name, package name, or last update.
+- The System apps tab uses the phone’s own authentication. System checkboxes are disabled; manual Freeze still shows a warning.
+- Optional Lock Freezer on entry (under Settings → Auto Freeze) is off by default. No new background work.
