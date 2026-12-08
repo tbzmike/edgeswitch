@@ -138,6 +138,17 @@ public final class MainActivity extends Activity {
         TextView autoFreeze=Ui.action(this,"Auto Freeze",false,colors);
         autoFreeze.setOnClickListener(v->startActivity(new Intent(this,AutoFreezeActivity.class)));
         Ui.place(this,controls,autoFreeze,8);
+        Switch liveRecents=new Switch(this);
+        liveRecents.setText("Live Recents");
+        liveRecents.setTextColor(colors.text);
+        liveRecents.setMinHeight(Ui.dp(this,48));
+        liveRecents.setChecked(RecentTaskSnapshot.enabled(this));
+        liveRecents.setOnCheckedChangeListener((button,checked)->
+                Ui.prefs(this).edit().putBoolean(RecentTaskSnapshot.ENABLED,checked).apply());
+        Ui.place(this,controls,liveRecents,8);
+        Ui.place(this,controls,Ui.label(this,
+                "Show green dots and a running count in Recents (root required). Off stops live checks and only removes the extra Auto Freeze protection for live recents.",
+                13,colors.sub),0);
 
         keyboardOnLaunch = new Switch(this);
         keyboardOnLaunch.setText("Open keyboard on launch");

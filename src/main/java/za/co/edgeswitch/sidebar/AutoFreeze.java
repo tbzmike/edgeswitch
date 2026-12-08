@@ -183,7 +183,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                         ?recentForeground(app,offTime):Collections.emptySet();
                 if(foreground==null){status(app,"Skipped: couldn’t verify foreground apps. Check Usage Access.");return;}
                 if(!stillDue(app,token,delay))return;
-                if(prefs(app).getBoolean(KEEP_FOREGROUND,true)){
+                if(RecentTaskSnapshot.enabled(app)&&prefs(app).getBoolean(KEEP_FOREGROUND,true)){
                     Set<String> recent=AppLaunch.recentPackages(app);
                     if(!Collections.disjoint(recent,selected(app))){
                         Map<String,Integer> live=RecentTaskSnapshot.read();

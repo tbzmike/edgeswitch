@@ -1,7 +1,7 @@
 name: EdgeSwitch live Recents candidate
 on:
   push:
-    branches: [stage/live-recents-052]
+    branches: [stage/live-recents-052, stage/live-recents-toggle-053]
 permissions:
   contents: read
 jobs:

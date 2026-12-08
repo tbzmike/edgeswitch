@@ -1,0 +1,1 @@
+Add a Live Recents switch for the green dots, running count and live task checks. The regular Recents list and other Auto Freeze exceptions stay available.

@@ -9,9 +9,11 @@ import java.util.concurrent.*;
 
 /** Bounded, read-only snapshot. Only activity identity/lifecycle lines leave the root shell. */
 final class RecentTaskSnapshot {
+    static final String ENABLED="live_recents_enabled";
     private static final String COMMAND="set -o pipefail; /system/bin/dumpsys -t 1 activity -a activities"
-            +" | /system/bin/toybox grep -E '(^ACTIVITY MANAGER ACTIVITIES|^[[:space:]]+\\*?[[:space:]]*Hist #|^[[:space:]]+(app=|state=|mVisibleRequested=))'";
+            +" | /system/bin/toybox grep -E '(^ACTIVITY MANAGER ACTIVITIES|^[[:space:]]+(packageName=.* processName=|launchedFromUid=.* userId=|app=|state=|mVisibleRequested=))'";
     private RecentTaskSnapshot(){}
+    static boolean enabled(Context c){return Ui.prefs(c).getBoolean(ENABLED,true);}
     static boolean allowed(Context c){
         return Ui.prefs(c).getBoolean(AppLaunch.ROOT_OPT_IN,false)
                 ||AutoFreeze.prefs(c).getInt(AutoFreeze.DELAY,0)>0;

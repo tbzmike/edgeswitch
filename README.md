@@ -1,6 +1,10 @@
-# EdgeSwitch 0.1.52
+# EdgeSwitch 0.1.53
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.53
+
+- **Settings → Live Recents** controls the dots, count, and live task snapshots (including the extra Auto Freeze protection for live recent apps). It is on by default and changes immediately. Turning it off leaves the normal 20-entry history and other Auto Freeze exceptions intact.
 
 ## New in 0.1.52
 

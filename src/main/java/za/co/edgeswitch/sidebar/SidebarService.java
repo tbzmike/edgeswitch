@@ -167,6 +167,8 @@ public final class SidebarService extends Service {
         } else if (ContactSearch.OPT_IN.equals(key)&&!ContactSearch.allowed(this)) {
             ManualData.clearContacts();
             if(panel!=null) {updateContactSearch();renderList();}
+        } else if(RecentTaskSnapshot.ENABLED.equals(key)){
+            if(panel!=null)renderList();
         } else if (panel!=null&&("pins".equals(key)||("recent".equals(key)&&selected==1&&searchKey.isEmpty()))) {
             updateContactSearch();
             renderList();
@@ -1101,7 +1103,7 @@ public final class SidebarService extends Service {
     }
 
     private boolean recentTaskListVisible(){
-        return panel!=null&&list!=null&&list.getVisibility()==View.VISIBLE
+        return RecentTaskSnapshot.enabled(this)&&panel!=null&&list!=null&&list.getVisibility()==View.VISIBLE
                 &&selected==1&&searchKey.isEmpty()&&!inSplitPicker()&&filesPanel==null&&!hasViewer()
                 &&ManualData.interactive(this);
     }
@@ -2671,7 +2673,7 @@ public final class SidebarService extends Service {
             return targets.size();
         }
         int runningAt(int index){
-            if(pickingSplit||selected!=1||!searchKey.isEmpty())return RecentTaskState.NOT_RUNNING;
+            if(!RecentTaskSnapshot.enabled(SidebarService.this)||pickingSplit||selected!=1||!searchKey.isEmpty())return RecentTaskState.NOT_RUNNING;
             String target=AppLaunch.recentTarget(prefs,entries.get(index).key);
             if(target==null||!recentTasks.containsKey(target))return RecentTaskState.NOT_RUNNING;
             for(int i=0;i<index;i++){

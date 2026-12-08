@@ -26,13 +26,14 @@ public final class RecentTaskStateTest {
         Map<String,Integer> actual=RecentTaskState.parse(new StringReader(dump),0);
         if(!actual.equals(Map.of(P,1,"com.example.running",2)))throw new AssertionError(actual);
         try{
-            RecentTaskState.parse(new StringReader(HEADER+"* Hist #0: ActivityRecord{xyz u0 "+P+"/.A t12}\n"),0);
+            RecentTaskState.parse(new StringReader(HEADER+"packageName="+P+" processName="+P+"\n"),0);
             throw new AssertionError("Incomplete dump accepted");
         }catch(java.io.IOException expected){}
         System.out.println("PASS: true live tasks, cached UI, dead tasks, finishing and profile scoping.");
     }
     private static String record(String pkg,int user,String state,String process,boolean visible,boolean finishing){
-        return "* Hist #0: ActivityRecord{xyz u"+user+" "+pkg+"/.A t12}\n"
+        return "packageName="+pkg+" processName="+pkg+"\n"
+                +"  launchedFromUid=2000 launchedFromPackage=com.android.shell launchedFromFeature=null userId="+user+"\n"
                 +"  app="+process+"\n  state="+state+" delayedResume=false finishing="+finishing+"\n"
                 +"  mVisibleRequested="+visible+" mVisible="+visible+" reportedVisible="+visible+"\n";
     }
