@@ -42,33 +42,47 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
     @Override public void onServiceDisconnected(ComponentName name){remote=null;ready.countDown();}
 
     Map<String,Integer> read(long bindMs) throws InterruptedException {
-        IBinder service=await(bindMs);
-        if(service==null){
-            android.util.Log.w("EdgeRecents","No Shizuku service connection");
-            return null;
+        IBinder service=await(Math.min(1800,bindMs));
+        if(closed||Thread.currentThread().isInterrupted())return null;
+        if(service!=null){
+            try {
+                Map<String,Integer> snapshot=ShizukuRecentsService.read(service);
+                if(snapshot!=null)return snapshot;
+            }catch(android.os.RemoteException|RuntimeException failure){
+                android.util.Log.w("EdgeRecents","Shizuku snapshot error: "+failure.getClass().getSimpleName());
+            }
         }
-        try{return ShizukuRecentsService.read(service);}
-        catch(android.os.RemoteException|RuntimeException failure){
-            android.util.Log.w("EdgeRecents","Shizuku snapshot error: "+failure.getClass().getSimpleName());
-            return null;
-        }
+        return closed?null:RecentTaskSnapshot.readShizukuShell();
     }
 
     private IBinder await(long bindMs) throws InterruptedException {
         return ready.await(bindMs,TimeUnit.MILLISECONDS)&&!closed&&ShizukuEnable.allowed()?remote:null;
     }
-    boolean connected(long ms) throws InterruptedException {return await(ms)!=null;}
+    boolean connected(long ms) throws InterruptedException {
+        return await(Math.min(1800,ms))!=null||(!closed&&ShizukuEnable.allowed());
+    }
     boolean setFrozen(String pkg,boolean freeze,long ms) throws InterruptedException {
-        IBinder service=await(ms);
-        if(service==null||Thread.currentThread().isInterrupted())return false;
-        try{return ShizukuRecentsService.setFrozen(service,pkg,freeze);}
-        catch(android.os.RemoteException|RuntimeException failure){return false;}
+        IBinder service=await(Math.min(1800,ms));
+        if(closed||Thread.currentThread().isInterrupted())return false;
+        if(service!=null){
+            try{return ShizukuRecentsService.setFrozen(service,pkg,freeze);}
+            catch(android.os.RemoteException|RuntimeException failure){return false;}
+        }
+        int uid=android.os.Process.myUid();
+        return AutoFreeze.runCommand(freeze?EnableCommand.freezeForShell(pkg,uid):EnableCommand.forShell(pkg,uid),
+                false,true);
     }
     java.util.Set<String> notificationPackages(long ms) throws InterruptedException {
         IBinder service=await(ms);
-        if(service==null)return null;
-        try{return ShizukuRecentsService.notificationPackages(service);}
-        catch(android.os.RemoteException|RuntimeException failure){return null;}
+        if(closed||Thread.currentThread().isInterrupted())return null;
+        if(service!=null){
+            try{
+                java.util.Set<String> result=ShizukuRecentsService.notificationPackages(service);
+                if(result!=null)return result;
+            }catch(android.os.RemoteException|RuntimeException failure){}
+        }
+        return AutoFreeze.activeNotifications(new String[]{"/system/bin/cmd","notification","list"},
+                android.os.Process.myUid()/100000,true);
     }
 
     @Override public void close(){

@@ -88,11 +88,13 @@ public final class AutoFreeze extends BroadcastReceiver {
         return foreground;
     }
     static Set<String> activeNotifications(String[] args,int user) {
+        return activeNotifications(args,user,false);
+    }
+    static Set<String> activeNotifications(String[] args,int user,boolean shizuku) {
         java.lang.Process process=null;
         FutureTask<Set<String>> read=null;
         try {
-            process=new ProcessBuilder(args)
-                    .redirectErrorStream(true).start();
+            process=shizuku?ShizukuShellCompat.start(args):new ProcessBuilder(args).redirectErrorStream(true).start();
             final java.lang.Process command=process;
             read=new FutureTask<>(()->{
                 try(java.io.Reader out=new java.io.InputStreamReader(command.getInputStream(),java.nio.charset.StandardCharsets.UTF_8)){
@@ -104,14 +106,14 @@ public final class AutoFreeze extends BroadcastReceiver {
             reader.start();
             long until=SystemClock.elapsedRealtime()+1800;
             Set<String> packages=read.get(1800,TimeUnit.MILLISECONDS);
-            return process.waitFor(Math.max(0,until-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS)
+            return ShizukuShellCompat.waitFor(process,Math.max(0,until-SystemClock.elapsedRealtime()))
                     &&process.exitValue()==0?packages:null;
         }catch(InterruptedException e){Thread.currentThread().interrupt();return null;}
         catch(java.io.IOException|java.util.concurrent.ExecutionException
                 |java.util.concurrent.TimeoutException|RuntimeException failure){return null;}
         finally{
             if(read!=null)read.cancel(true);
-            if(process!=null)process.destroyForcibly();
+            ShizukuShellCompat.close(process);
         }
     }
     private static boolean safeState(Context c){
@@ -165,15 +167,18 @@ public final class AutoFreeze extends BroadcastReceiver {
         return runCommand(new String[]{"su","-c","id -u"},true);
     }
     static boolean runCommand(String[] command,boolean checkUid){
+        return runCommand(command,checkUid,false);
+    }
+    static boolean runCommand(String[] command,boolean checkUid,boolean shizuku){
         java.lang.Process p=null;
         try {
-            p=new ProcessBuilder(command).redirectErrorStream(true).start();
-            if(!p.waitFor(checkUid?25:2,TimeUnit.SECONDS)||p.exitValue()!=0)return false;
+            p=shizuku?ShizukuShellCompat.start(command):new ProcessBuilder(command).redirectErrorStream(true).start();
+            if(!ShizukuShellCompat.waitFor(p,checkUid?25000:2000)||p.exitValue()!=0)return false;
             if(!checkUid)return true;
             return "0".equals(new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream())).readLine());
         }catch(InterruptedException ex){Thread.currentThread().interrupt();return false;}
         catch(java.io.IOException|RuntimeException failure){return false;}
-        finally{if(p!=null)p.destroyForcibly();}
+        finally{ShizukuShellCompat.close(p);}
     }
     private static boolean stillDue(Context c,long token,int delay){
         return ARMED.get()==token && SidebarService.running && prefs(c).getInt(DELAY,0)==delay

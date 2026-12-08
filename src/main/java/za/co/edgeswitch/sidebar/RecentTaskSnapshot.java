@@ -46,10 +46,17 @@ final class RecentTaskSnapshot {
         return readCommand(new String[]{"su","-c",COMMAND},android.os.Process.myUid()/100000);
     }
     static Map<String,Integer> readCommand(String[] args,int user){
+        return readCommand(args,user,false);
+    }
+    static Map<String,Integer> readShizukuShell(){
+        return readCommand(new String[]{"/system/bin/sh","-c","exec 2>/dev/null; "+COMMAND},
+                android.os.Process.myUid()/100000,true);
+    }
+    private static Map<String,Integer> readCommand(String[] args,int user,boolean shizuku){
         java.lang.Process process=null;
         FutureTask<Map<String,Integer>> result=null;
         try{
-            process=new ProcessBuilder(args).redirectErrorStream(true).start();
+            process=shizuku?ShizukuShellCompat.start(args):new ProcessBuilder(args).redirectErrorStream(true).start();
             final java.lang.Process child=process;
             result=new FutureTask<>(()->{
                 try(InputStreamReader input=new InputStreamReader(child.getInputStream(),StandardCharsets.UTF_8)){
@@ -60,7 +67,7 @@ final class RecentTaskSnapshot {
             reader.setDaemon(true);reader.start();
             long end=SystemClock.elapsedRealtime()+SNAPSHOT_MS;
             Map<String,Integer> map=result.get(SNAPSHOT_MS,TimeUnit.MILLISECONDS);
-            if(!process.waitFor(Math.max(0,end-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS)){
+            if(!ShizukuShellCompat.waitFor(process,Math.max(0,end-SystemClock.elapsedRealtime()))){
                 android.util.Log.w("EdgeRecents","Snapshot process timed out");
                 return null;
             }
@@ -80,6 +87,6 @@ final class RecentTaskSnapshot {
             android.util.Log.w("EdgeRecents","Snapshot error: "+unavailable.getClass().getSimpleName());
             return null;
         }
-        finally{if(result!=null)result.cancel(true);if(process!=null)process.destroyForcibly();}
+        finally{if(result!=null)result.cancel(true);ShizukuShellCompat.close(process);}
     }
 }
