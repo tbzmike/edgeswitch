@@ -1,0 +1,3 @@
+- **Settings → Enable rules**: for any app, choose specific helper apps, **Every detected game**, or both.
+- Launch that app or its shortcut from the EdgeSwitch panel. Using existing root or Shizuku permission, EdgeSwitch enables matching frozen packages before opening the app. No background checks, signal interception, or game launches.
+- Game matching uses Android’s game metadata. Add unmarked games by selecting them individually.
