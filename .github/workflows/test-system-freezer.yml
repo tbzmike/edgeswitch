@@ -1,0 +1,81 @@
+name: EdgeSwitch system Freezer verification
+on:
+  push:
+    branches: [verify/system-freezer-0.1.62]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build and test policy
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          bash tests/host-checks.sh
+          bash build.sh
+          bash tests/build-test-apks.sh
+      - name: Sign with the EdgeSwitch update key when configured
+        if: github.event_name != 'pull_request'
+        env:
+          RELEASE_KEY_B64: ${{ secrets.EDGESWITCH_KEYSTORE_BASE64 }}
+          RELEASE_PASSWORD: ${{ secrets.EDGESWITCH_KEYSTORE_PASSWORD }}
+          SIGNING_ALIAS: ${{ vars.EDGESWITCH_KEY_ALIAS || 'edgeswitch' }}
+        run: |
+          if [[ -z "$RELEASE_KEY_B64" ]]; then
+            echo "::notice::EdgeSwitch update signing key is unavailable. Uploading unsigned build."
+            exit 0
+          fi
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          EDGESWITCH_VERSION=0.1.62
+          SIGNER_SHA256=6a3370403e0aae5912726609274da87c6d92150dd373e9d8ee6a2f7a2d7e6ae4
+          mkdir -p dist
+          # Safeguard the emulator APKs because build.sh recreates build/.
+          mv build "$RUNNER_TEMP/test-build"
+          test -n "$RELEASE_PASSWORD"
+          umask 077
+          keydir=$(mktemp -d "$RUNNER_TEMP/edgeswitch-signing.XXXXXX")
+          trap 'rm -rf "$keydir"' EXIT
+          printf '%s' "$RELEASE_KEY_B64" | base64 --decode > "$keydir/release.keystore"
+          printf '%s\n' "$RELEASE_PASSWORD" > "$keydir/password"
+          SIGNING_KEYSTORE="$keydir/release.keystore" SIGNING_PASSWORD_FILE="$keydir/password" bash build.sh
+          "$BUILD_TOOLS/apksigner" verify --print-certs "build/EdgeSwitch-${EDGESWITCH_VERSION}.apk" \
+            | grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER_SHA256"
+          cp "build/EdgeSwitch-${EDGESWITCH_VERSION}.apk" dist/
+          rm -rf build; mv "$RUNNER_TEMP/test-build" build
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('dist/EdgeSwitch-0.1.62.apk') != ''
+        with:
+          name: EdgeSwitch-0.1.62-signed
+          path: dist/EdgeSwitch-0.1.62.apk
+      - name: Verify system Freezer selection on Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/freezer-system-device.sh build/emulator-app.apk
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: auto-freeze-diagnostics
+          path: diagnostics/
