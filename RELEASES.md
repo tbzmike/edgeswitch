@@ -75,3 +75,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 0.1.45
 
 - Add configurable one-way helper app enable rules for sidebar launches.
+
+## 0.1.46
+
+- Add an optional Every detected game group to any enable rule.

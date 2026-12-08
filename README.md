@@ -1,6 +1,10 @@
-# EdgeSwitch 0.1.45
+# EdgeSwitch 0.1.46
 
 A native, standalone Android sidebar. It does not replace the default launcher.
+
+## New in 0.1.46
+
+- Any enable rule can include **Every detected game**. When you launch that rule’s app from the panel, EdgeSwitch checks Android’s game metadata and re-enables the matching frozen games. No game is opened. You can still add specific helpers, including apps Android does not label as games.
 
 ## New in 0.1.45
 

@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -96,8 +97,11 @@ public final class EnableRulesActivity extends Activity {
         action(ready?"Add enable rule":"Finding installed apps…",ready?()->pick(null):null);
         for(String owner:EnableRules.targets(this)){
             List<String> helpers=EnableRules.helpers(this,owner);
-            if(helpers.isEmpty())continue;
-            action(label(owner)+" · "+helpers.size()+" helper"+(helpers.size()==1?"":"s"),ready?()->pick(owner):null);
+            boolean includeGames=EnableRules.allGames(this,owner);
+            if(helpers.isEmpty()&&!includeGames)continue;
+            String mode=includeGames?"Every detected game":"";
+            if(!helpers.isEmpty())mode+=(includeGames?" + ":"")+helpers.size()+" helper"+(helpers.size()==1?"":"s");
+            action(label(owner)+" · "+mode,ready?()->pick(owner):null);
         }
         if(EnableRules.targets(this).isEmpty()&&ready)
             Ui.place(this,content,Ui.label(this,"No rules yet.",14,colors.sub),10);
@@ -127,9 +131,18 @@ public final class EnableRulesActivity extends Activity {
         search.setSingleLine(true);
         search.setHint("Search app name or package");
         box.addView(search);
+        CheckBox games=new CheckBox(this);
+        if(editing){
+            games.setText("Every detected game");
+            games.setContentDescription("Every detected game");
+            games.setChecked(EnableRules.allGames(this,owner));
+            box.addView(games);
+            TextView detail=Ui.label(this,"Also enable apps Android marks as games. The game check runs only when you open this rule’s app.",13,colors.sub);
+            box.addView(detail);
+        }
         ListView items=new ListView(this);
         items.setChoiceMode(editing?ListView.CHOICE_MODE_MULTIPLE:ListView.CHOICE_MODE_NONE);
-        box.addView(items,new LinearLayout.LayoutParams(-1,Ui.dp(this,310)));
+        box.addView(items,new LinearLayout.LayoutParams(-1,Ui.dp(this,editing?245:310)));
         List<App> shown=new ArrayList<>();
         ArrayAdapter<String> adapter=new ArrayAdapter<>(this,
                 editing?android.R.layout.simple_list_item_multiple_choice:android.R.layout.simple_list_item_1);
@@ -155,10 +168,10 @@ public final class EnableRulesActivity extends Activity {
                 .setTitle(editing?"Helpers for "+label(owner):"Choose the app you open")
                 .setView(box).setNegativeButton("Cancel",null);
         if(editing)build.setPositiveButton("Save rule",(d,w)->{
-            if(!EnableRules.save(this,owner,new ArrayList<>(selected)))
+            if(!EnableRules.save(this,owner,new ArrayList<>(selected),games.isChecked()))
                 Toast.makeText(this,"You can save up to 64 enable rules.",Toast.LENGTH_LONG).show();
             render();
-        }).setNeutralButton("Remove rule",(d,w)->{EnableRules.save(this,owner,java.util.Collections.emptyList());render();});
+        }).setNeutralButton("Remove rule",(d,w)->{EnableRules.save(this,owner,java.util.Collections.emptyList(),false);render();});
         dialog=build.create();
         dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         items.setOnItemClickListener((a,v,i,id)->{

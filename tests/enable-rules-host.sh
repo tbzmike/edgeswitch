@@ -16,14 +16,14 @@ public class Looper { public static Looper getMainLooper(){return new Looper();}
 JAVA
 cat >"$tmp/android/os/Handler.java" <<'JAVA'
 package android.os;
-import java.util.ArrayDeque;
+import java.util.concurrent.ConcurrentLinkedQueue;
 public class Handler {
- public static final ArrayDeque<Runnable> q=new ArrayDeque<>();
+ public static final ConcurrentLinkedQueue<Runnable> q=new ConcurrentLinkedQueue<>();
  public Handler(Looper ignored){}
  public void post(Runnable r){q.add(r);}
  public void postDelayed(Runnable r,long n){}
  public void removeCallbacks(Runnable r){q.remove(r);}
- public static void run(){while(!q.isEmpty())q.remove().run();}
+ public static void run(){for(Runnable r;(r=q.poll())!=null;)r.run();}
 }
 JAVA
 cat >"$tmp/za/co/edgeswitch/sidebar/Driver.java" <<'JAVA'
@@ -33,8 +33,12 @@ import android.content.Context;
 import android.os.Handler;
 import java.util.*;
 
-final class AppLaunch { static final String ROOT_OPT_IN="root"; }
-final class EnableCommand { static String[] forPackage(String a,int b){throw new AssertionError("root not requested");} }
+final class AppLaunch {
+ static final String ROOT_OPT_IN="root";
+ static final int MATCH_INACTIVE=1;
+ static boolean isDisabled(Object pm,Object info){return false;}
+}
+final class EnableCommand { static String[] forPackage(String a,int b){throw new AssertionError("root not requested");} static String[] forShell(String a,int b){return new String[0];} }
 final class Ui {
  static boolean authorized=true;
  static Ui prefs(Context c){return new Ui();}
@@ -43,6 +47,7 @@ final class Ui {
 final class EnableRules {
  static final Set<String> enabled=new HashSet<>();
  static final Set<String> installed=new HashSet<>(Arrays.asList("first","second","already","broken"));
+ static List<String> disabledGames(Context c,String p){return Arrays.asList("second","first");}
  static List<String> helpers(Context c,String p){return Arrays.asList("already","first","second","missing","broken");}
  static boolean enabled(Context c,String p){return enabled.contains(p);}
  static boolean installed(Context c,String p){return installed.contains(p);}
@@ -64,7 +69,7 @@ final class ShizukuEnable {
  void close(){cancelled=true;}
 }
 public final class Driver {
- public static void main(String[] args){
+ public static void main(String[] args) throws Exception {
    Context c=new Context();
    EnableRules.enabled.add("already");
    List<String> pending=EnableRuleRun.needed(c,"example");
@@ -82,6 +87,13 @@ public final class Driver {
    int before=ShizukuEnable.calls.size();
    new EnableRuleRun(c,Arrays.asList("first"),n->seen[0]=n).start();Handler.run();
    if(seen[0]!=1||before!=ShizukuEnable.calls.size())throw new AssertionError("unexpected authorization");
+   Ui.authorized=true;
+   ShizukuEnable.calls.clear();
+   EnableRules.enabled.remove("second");
+   seen[0]=-1;
+   new EnableRuleRun(c,Arrays.asList("first"),"any.owner",n->seen[0]=n).start();
+   for(int i=0;i<60&&seen[0]<0;i++){Handler.run();Thread.sleep(5);}
+   if(seen[0]!=0||!ShizukuEnable.calls.equals(Arrays.asList("first","second")))throw new AssertionError("game discovery or dedupe");
    System.out.println("PASS: one-way user rule order, verified enabled state, missing helper, cancellation, and no implicit permission.");
  }
 }
@@ -101,3 +113,22 @@ m=Path('src/main/AndroidManifest.xml').read_text()
 assert '.EnableRulesActivity" android:exported="false"' in m
 print('PASS: only the Sidebar launch path starts rule checks; helper settings are private.')
 PY
+
+if [[ -n ${ANDROID_JAR:-} ]]; then
+    cat > "$tmp/GameMetadataTest.java" <<'JAVA'
+package za.co.edgeswitch.sidebar;
+import android.content.pm.ApplicationInfo;
+public class GameMetadataTest {
+ public static void main(String[] args) {
+  if(!EnableRules.isGame(ApplicationInfo.CATEGORY_GAME,0))throw new AssertionError("current game marker");
+  if(!EnableRules.isGame(ApplicationInfo.CATEGORY_UNDEFINED,ApplicationInfo.FLAG_IS_GAME))throw new AssertionError("old game marker");
+  if(EnableRules.isGame(ApplicationInfo.CATEGORY_VIDEO,0))throw new AssertionError("non-game");
+  if(EnableRules.isGame(ApplicationInfo.CATEGORY_UNDEFINED,0))throw new AssertionError("unmarked app");
+  System.out.println("PASS: current and legacy Android game metadata, no name guesses.");
+ }
+}
+JAVA
+    mkdir "$tmp/metadata"
+    java -m jdk.compiler/com.sun.tools.javac.Main -cp "$ANDROID_JAR:$tmp" -sourcepath "$tmp/metadata" -d "$tmp/metadata"       src/main/java/za/co/edgeswitch/sidebar/EnableRules.java "$tmp/GameMetadataTest.java"
+    java -cp "$tmp/metadata:$ANDROID_JAR:$tmp" za.co.edgeswitch.sidebar.GameMetadataTest
+fi

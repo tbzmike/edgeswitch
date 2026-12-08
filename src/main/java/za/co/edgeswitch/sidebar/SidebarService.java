@@ -1650,10 +1650,11 @@ public final class SidebarService extends Service {
         String pkg=app.name!=null?app.name.getPackageName()
                 :app.action!=null&&!app.action.contact?app.action.packageName:null;
         List<String> helpers=EnableRuleRun.needed(this,pkg);
-        if(helpers.isEmpty()){openAfterEnableRule(app,mode);return;}
+        boolean games=EnableRules.allGames(this,pkg);
+        if(helpers.isEmpty()&&!games){openAfterEnableRule(app,mode);return;}
         Panel owner=panel;
         Toast.makeText(this,"Checking helper apps for "+app.label,Toast.LENGTH_SHORT).show();
-        enableRuleRun=new EnableRuleRun(this,helpers,failures->{
+        enableRuleRun=new EnableRuleRun(this,helpers,games?pkg:null,failures->{
             enableRuleRun=null;
             if(panel!=owner||destroyed)return;
             if(failures>0)Toast.makeText(this,"Some helper apps couldn’t be enabled. Check Enable rules or root/Shizuku access.",Toast.LENGTH_LONG).show();

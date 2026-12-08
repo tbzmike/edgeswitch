@@ -14,11 +14,12 @@ final class EnableRuleRun {
     private final List<String> pending;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Result done;
+    private final String gamesFor;
     private final Runnable timeout=this::expire;
     private boolean closed;
     private int index,failures;
     private ShizukuEnable shizuku;
-    private Thread root;
+    private Thread root,discovery;
     private volatile Process command;
 
     static List<String> needed(Context context,String pkg){
@@ -29,14 +30,40 @@ final class EnableRuleRun {
     }
 
     EnableRuleRun(Context c,List<String> pending,Result done){
-        context=c.getApplicationContext();this.pending=new ArrayList<>(pending);this.done=done;
+        this(c,pending,null,done);
     }
-    void start(){main.postDelayed(timeout,30000);main.post(this::next);}
+    EnableRuleRun(Context c,List<String> pending,String gamesFor,Result done){
+        context=c.getApplicationContext();this.pending=new ArrayList<>(pending);this.gamesFor=gamesFor;this.done=done;
+    }
+    void start(){
+        main.postDelayed(timeout,gamesFor==null?30000:90000);
+        if(gamesFor==null){main.post(this::next);return;}
+        discovery=new Thread(()->{
+            List<String> found;
+            boolean unavailable=false;
+            try {found=EnableRules.disabledGames(context,gamesFor);}
+            catch(RuntimeException denied){found=java.util.Collections.emptyList();unavailable=true;}
+            final List<String> detected=found;
+            final boolean failed=unavailable;
+            if(Thread.currentThread().isInterrupted())return;
+            main.post(()->{
+                if(closed)return;
+                discovery=null;
+                if(failed)failures++;
+                java.util.LinkedHashSet<String> union=new java.util.LinkedHashSet<>(pending);
+                union.addAll(detected);
+                pending.clear();
+                pending.addAll(union);
+                next();
+            });
+        },"EdgeSwitch detected games");
+        discovery.start();
+    }
     private void next(){
         if(closed)return;
         if(index>=pending.size()){finish();return;}
         String pkg=pending.get(index);
-        if(EnableRules.enabled(context,pkg)){index++;next();return;}
+        if(EnableRules.enabled(context,pkg)){resume(true);return;}
         if(!EnableRules.installed(context,pkg)){resume(false);return;}
         if(Ui.prefs(context).getBoolean(ShizukuEnable.OPT_IN,false)&&ShizukuEnable.allowed()){
             shizuku=new ShizukuEnable(context,pkg,ignored->{
@@ -72,8 +99,8 @@ final class EnableRuleRun {
         },"EdgeSwitch selected launch rule");
         root.start();
     }
-    private void resume(boolean enabled){if(!enabled)failures++;index++;next();}
-    private void expire(){if(!closed){failures+=pending.size()-index;finish();}}
+    private void resume(boolean enabled){if(!enabled)failures++;index++;main.post(this::next);}
+    private void expire(){if(!closed){failures+=pending.size()-index+(discovery!=null?1:0);finish();}}
     private void finish(){int result=failures;close();done.finished(result);}
     void close(){
         if(closed)return;
@@ -81,6 +108,7 @@ final class EnableRuleRun {
         main.removeCallbacks(timeout);
         if(shizuku!=null){shizuku.close();shizuku=null;}
         if(root!=null){root.interrupt();root=null;}
+        if(discovery!=null){discovery.interrupt();discovery=null;}
         Process p=command;
         if(p!=null)p.destroyForcibly();
     }

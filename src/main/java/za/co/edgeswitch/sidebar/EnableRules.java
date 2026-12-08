@@ -12,7 +12,7 @@ import java.util.List;
 /** Explicit one-way dependencies. No recursive rules, package changes, or background monitoring here. */
 final class EnableRules {
     static final int MAX_HELPERS=8,MAX_RULES=64;
-    private static final String PREFS="launch_enable_rules";
+    private static final String PREFS="launch_enable_rules", GAMES="@games";
     private EnableRules(){}
 
     static boolean valid(Context c,String pkg){
@@ -30,22 +30,47 @@ final class EnableRules {
         ArrayList<String> list=new ArrayList<>();
         if(!valid(c,owner))return list;
         String raw=prefs(c).getString(owner,"");
-        if(raw.length()>MAX_HELPERS*256)return list;
+        if(raw.length()>MAX_HELPERS*256+GAMES.length()+1)return list;
         for(String p:raw.split("\n")){
             if(list.size()==MAX_HELPERS)break;
             if(valid(c,p)&&!owner.equals(p)&&!list.contains(p))list.add(p);
         }
         return list;
     }
-    static boolean save(Context c,String owner,List<String> selected){
+    static boolean allGames(Context c,String owner){
+        if(!valid(c,owner))return false;
+        String raw=prefs(c).getString(owner,"");
+        return GAMES.equals(raw)||raw.startsWith(GAMES+"\n");
+    }
+    static boolean isGame(int category,int flags){
+        return category==ApplicationInfo.CATEGORY_GAME||(flags&ApplicationInfo.FLAG_IS_GAME)!=0;
+    }
+    static List<String> disabledGames(Context c,String owner){
+        ArrayList<String> out=new ArrayList<>();
+        if(!valid(c,owner))return out;
+        PackageManager pm=c.getPackageManager();
+        for(ApplicationInfo info:pm.getInstalledApplications(AppLaunch.MATCH_INACTIVE)){
+            if(Thread.currentThread().isInterrupted())break;
+            String pkg=info.packageName;
+            if(!valid(c,pkg)||owner.equals(pkg)||!isGame(info.category,info.flags)
+                    ||(info.flags&ApplicationInfo.FLAG_INSTALLED)==0)continue;
+            try {if(AppLaunch.isDisabled(pm,info))out.add(pkg);}
+            catch(IllegalArgumentException removed) { /* App changed during lookup. */ }
+        }
+        Collections.sort(out);
+        return out;
+    }
+    static boolean save(Context c,String owner,List<String> selected,boolean includeGames){
         if(!valid(c,owner))return false;
         LinkedHashSet<String> packages=new LinkedHashSet<>();
         for(String p:selected)if(valid(c,p)&&!owner.equals(p))packages.add(p);
         if(packages.size()>MAX_HELPERS)return false;
         SharedPreferences prefs=prefs(c);
-        if(packages.isEmpty()){prefs.edit().remove(owner).apply();return true;}
+        if(packages.isEmpty()&&!includeGames){prefs.edit().remove(owner).apply();return true;}
         if(!prefs.contains(owner)&&prefs.getAll().size()>=MAX_RULES)return false;
-        prefs.edit().putString(owner,String.join("\n",packages)).apply();
+        String joined=String.join("\n",packages);
+        if(includeGames)joined=joined.isEmpty()?GAMES:GAMES+"\n"+joined;
+        prefs.edit().putString(owner,joined).apply();
         return true;
     }
     static boolean enabled(Context c,String pkg){
