@@ -15,6 +15,8 @@ compile "$src/FreezeSelectionGesture.java" tests/auto-freeze/GestureTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.GestureTest
 compile "$src"/{FreezerViewPolicy,PanelTones}.java tests/auto-freeze/ViewPolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.ViewPolicyTest
+compile "$src/FreezerSystemPolicy.java" tests/FreezerSystemPolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.FreezerSystemPolicyTest
 compile "$src/FreezeNotificationKeys.java" tests/auto-freeze/NotificationKeysTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.NotificationKeysTest
 compile "$src/RecentTaskState.java" tests/RecentTaskStateTest.java

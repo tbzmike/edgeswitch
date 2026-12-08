@@ -1,4 +1,8 @@
-# EdgeSwitch 0.1.61
+# EdgeSwitch 0.1.62
+
+## New in 0.1.62
+
+- Unlock Freezer → System apps with your phone lock to check or drag-select preinstalled apps and freeze or unfreeze the checked apps. Core Android and active home/keyboard components stay protected. System selections do not run on the Auto Freeze timer.
 
 ## New in 0.1.61
 

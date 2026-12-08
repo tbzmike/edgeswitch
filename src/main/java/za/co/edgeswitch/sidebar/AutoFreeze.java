@@ -19,6 +19,7 @@ public final class AutoFreeze extends BroadcastReceiver {
     static final String DELAY="delay", APPS="apps", CHARGE="skip_charging", LAST="last";
     static final String ROOT_FALLBACK="freezer_root_fallback";
     static final String KEEP_NOTIFICATIONS="skip_active_notifications", KEEP_FOREGROUND="skip_foreground_apps";
+    private static final String SYSTEM_SELECTION="manual_system_selection";
     private static final String ACTION="za.co.edgeswitch.sidebar.AUTO_FREEZE";
     static final int LIMIT=128;
     private static final java.util.concurrent.atomic.AtomicLong ARMED=new java.util.concurrent.atomic.AtomicLong(-1);
@@ -27,13 +28,17 @@ public final class AutoFreeze extends BroadcastReceiver {
     private static final Set<String> RECHECK = java.util.concurrent.ConcurrentHashMap.newKeySet();
     static Set<String> recheck(){return new HashSet<>(RECHECK);}
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("auto_freeze",Context.MODE_PRIVATE);}
-    static Set<String> selected(Context c){return new TreeSet<>(prefs(c).getStringSet(APPS,Collections.emptySet()));}
+    static Set<String> selected(Context c){return selected(c,false);}
+    static Set<String> selected(Context c,boolean system){
+        return new TreeSet<>(prefs(c).getStringSet(system?SYSTEM_SELECTION:APPS,Collections.emptySet()));
+    }
     static boolean isSelected(Context c,String pkg){
         return prefs(c).getStringSet(APPS,Collections.emptySet()).contains(pkg);
     }
-    static boolean save(Context c,Set<String> apps) {
+    static boolean save(Context c,Set<String> apps) { return save(c,apps,false); }
+    static boolean save(Context c,Set<String> apps,boolean system) {
         if(apps.size()>LIMIT)return false;
-        prefs(c).edit().putStringSet(APPS,new HashSet<>(apps)).apply();
+        prefs(c).edit().putStringSet(system?SYSTEM_SELECTION:APPS,new HashSet<>(apps)).apply();
         return true;
     }
     static void arm(Context c) {
@@ -148,12 +153,20 @@ public final class AutoFreeze extends BroadcastReceiver {
         return runCommand(freeze?EnableCommand.freezePackage(pkg,uid):EnableCommand.forPackage(pkg,uid),false);
     }
     static boolean manual(Context c,String pkg,boolean freeze,boolean allowSystem,ShizukuRecents session) {
+        return manual(c,pkg,freeze,allowSystem,session,()->true);
+    }
+    static boolean manual(Context c,String pkg,boolean freeze,boolean allowSystem,ShizukuRecents session,
+                          java.util.function.BooleanSupplier authorized) {
         PackageManager pm=c.getPackageManager();
         try {
             ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
-            if(!manageable(c,info)||(system(info)&&!allowSystem))return false;
+            boolean systemTarget=system(info);
+            java.util.function.BooleanSupplier stillAllowed=()->ManualData.interactive(c)
+                    && !Thread.currentThread().isInterrupted() && authorized.getAsBoolean()
+                    && (!systemTarget || (allowSystem && FreezerSystemTargets.canChange(c,pkg,freeze)));
+            if(!manageable(c,info)||!stillAllowed.getAsBoolean())return false;
             if(AppLaunch.isDisabled(pm,info)==freeze)return true;
-            change(c,session,pkg,freeze,()->ManualData.interactive(c)&&!Thread.currentThread().isInterrupted());
+            change(c,session,pkg,freeze,stillAllowed);
             boolean confirmed=AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE))==freeze;
             if(confirmed)rememberChanged(pkg);
             return confirmed;
