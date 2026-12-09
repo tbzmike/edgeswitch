@@ -1,7 +1,7 @@
 name: EdgeSwitch frozen split pair candidate
 on:
   push:
-    branches: [stage/split-thaw-072, stage/split-thaw-072b]
+    branches: [stage/split-thaw-072, stage/split-thaw-072b, stage/split-thaw-072c]
 permissions:
   contents: read
 jobs:

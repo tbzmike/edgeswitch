@@ -197,23 +197,13 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         boundsFor("Hide keyboard");
         shell("input text Fixture%sText%sReader");
         boundsFor(second);
-        tapVisible("Hide keyboard");
-        boundsFor("Show keyboard");
-        waitFor("second app layout settled", new BooleanSupplier() {
-            private Rect previous;
-            @Override public boolean getAsBoolean() {
-                Rect now=findBounds(second);
-                boolean stable=now!=null&&now.equals(previous);
-                previous=now;
-                return stable;
-            }
-        });
-        tapVisible(second);
+        // Submit in the actual picker, without relying on overlay coordinates during IME reflow.
+        shell("input keyevent KEYCODE_ENTER");
         Class<?> transport=Class.forName("za.co.edgeswitch.sidebar.NativeSplitRequest");
         java.lang.reflect.Method recorded=transport.getDeclaredMethod("recorded");
         recorded.setAccessible(true);
         String expected=FIXTURE+"/.FixtureActivity + "+reader+"/.Launcher ready=true";
-        long end=SystemClock.elapsedRealtime()+140000;
+        long end=SystemClock.elapsedRealtime()+120000;
         String received;
         while((received=(String)reflect(recorded)).isEmpty()&&SystemClock.elapsedRealtime()<end)
             SystemClock.sleep(250);
