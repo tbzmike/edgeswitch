@@ -1,0 +1,3 @@
+- Split-screen picks and saved pairs can include frozen apps. EdgeSwitch re-enables only the selected apps that need it after both are chosen, before handing them to the native split launcher.
+- Uses the existing automatic-enable permission: Shizuku first, then root only if opted in. Saving a pair does not thaw its apps.
+- No Pixel Swipe Bridge update or additional background service.
