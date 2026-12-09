@@ -65,3 +65,5 @@ compile "$src/ExpressiveMotion.java" "$src/PanelEntrance.java" "$src/PanelTones.
 java -cp "$out" za.co.edgeswitch.sidebar.PanelAppearanceTest
 compile "$src/PickerAppFilter.java" tests/PickerAppFilterTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.PickerAppFilterTest
+compile "$src"/{PickerAppFilter,DescriptionStores}.java tests/DescriptionStoresTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.DescriptionStoresTest

@@ -28,10 +28,10 @@ public final class AppDescriptionsActivity extends Activity {
         setContentView(scroll);
         Ui.place(this,screen,Ui.label(this,"App descriptions",24,colors.text),8);
         Ui.place(this,screen,Ui.label(this,
-                "Download public Google Play and F-Droid descriptions for your installed apps, including frozen apps. Open with and Share with can then search those descriptions offline.",
+                "Download public Google Play, F-Droid, Aptoide, Uptodown and APKPure descriptions for your installed apps, including frozen apps. Open with and Share with can then search those descriptions offline.",
                 15,colors.text),10);
         Ui.place(this,screen,Ui.label(this,
-                "Only package names are sent to the stores, one at a time. Your files, links and searches are never sent. Keep this screen open while downloading. Some apps have no public listing.",
+                "Only app identifiers are sent to the stores, one app at a time. Uptodown uses the app name to find a listing. Your files, links and searches are never sent. Keep this screen open while downloading. Some apps have no public listing.",
                 14,colors.sub),8);
         android.widget.Switch search=new android.widget.Switch(this);
         search.setText("Search app descriptions in the main panel");
@@ -50,7 +50,7 @@ public final class AppDescriptionsActivity extends Activity {
         clear=Ui.action(this,"Clear downloaded descriptions",false,colors);
         download.setOnClickListener(v->new AlertDialog.Builder(this)
                 .setTitle("Download store descriptions?")
-                .setMessage("Google Play and F-Droid will receive individual package names for the apps checked. Nothing you open or share is sent.")
+                .setMessage("Store lookups use package names or, for Uptodown, app names. Nothing you open or share is sent.")
                 .setNegativeButton("Cancel",null)
                 .setPositiveButton("Download",(d,w)->startDownload()).show());
         stop.setOnClickListener(v->stopDownload());
@@ -91,26 +91,20 @@ public final class AppDescriptionsActivity extends Activity {
         try{
             List<ApplicationInfo> apps=pm.getInstalledApplications(AppLaunch.MATCH_INACTIVE);
             total=apps.size();
-            boolean play=true,fdroid=true;
+            java.util.EnumSet<DescriptionStores> blocked=java.util.EnumSet.noneOf(DescriptionStores.class);
             for(ApplicationInfo app:apps){
-                if(thisJob.isInterrupted()||(!play&&!fdroid))break;
+                if(thisJob.isInterrupted()||blocked.size()==DescriptionStores.values().length)break;
                 index++;
                 String pkg=app.packageName;
-                boolean fFirst=false;
-                try{
-                    String installer=pm.getInstallerPackageName(pkg);
-                    fFirst="org.fdroid.fdroid".equals(installer)||"org.fdroid.basic".equals(installer);
-                }catch(RuntimeException unavailableInstaller){}
                 String name=null;
-                for(int i=0;i<2;i++){
+                for(DescriptionStores store:DescriptionStores.values()){
                     if(thisJob.isInterrupted())break;
-                    boolean f=i==0?fFirst:!fFirst;
-                    if(f?!fdroid:!play)continue;
-                    String store=f?"F-Droid":"Google Play";
-                    PickerStoreInfo.Result result=PickerStoreInfo.download(pkg,store);
-                    if(result.throttled){if(f)fdroid=false;else play=false;}
+                    if(blocked.contains(store))continue;
+                    CharSequence label=store==DescriptionStores.UPTODOWN?app.loadLabel(pm):null;
+                    PickerStoreInfo.Result result=PickerStoreInfo.download(pkg,label==null?null:label.toString(),store);
+                    if(result.throttled)blocked.add(store);
                     if(thisJob.isInterrupted())break;
-                    if(result.text!=null){cache.save(pkg,result.text,store);name=result.text;}
+                    if(result.text!=null){cache.save(pkg,result.text,store.title);name=result.text;}
                     // Keep a single polite request stream and stop when cancelled.
                     Thread.sleep(250);
                     if(name!=null)break;
