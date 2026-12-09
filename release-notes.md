@@ -1,0 +1,1 @@
+Restores live miniature and floating windows after unlocking even if the usual unlock broadcast is delayed. Recovery checks are limited to a short wake window and never intentionally reveal windows on the lock screen. Tested on the Android 16 emulator; behavior on individual ROM builds can differ.
