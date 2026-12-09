@@ -20,13 +20,19 @@ public final class OpenWithActivity extends Activity {
     private Thread loader;
     private Ui.Palette palette;
     private LinearLayout rows;
-    private boolean routing,showBroad;
+    private boolean routing,showBroad,rememberSelection;
+    private String appQuery="";
     private PickerWindow picker;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         palette=new Ui.Palette(this);
+        if(state!=null){
+            appQuery=state.getString("appQuery","");
+            showBroad=state.getBoolean("showBroad");
+            rememberSelection=state.getBoolean("rememberSelection");
+        }
         setScreen(state!=null&&state.getBoolean("fullscreen"));
         if(state!=null&&state.getBoolean("enabling")) {
             routing=true;
@@ -63,6 +69,8 @@ public final class OpenWithActivity extends Activity {
         scroll.setFillViewport(true);
         rows=new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setFocusableInTouchMode(true);
+        rows.requestFocus();
         rows.setPadding(pad,pad,pad,pad);
         scroll.addView(rows,new ScrollView.LayoutParams(-1,-2));
         if(Build.VERSION.SDK_INT>=30)scroll.setOnApplyWindowInsetsListener((v,insets)->{
@@ -82,9 +90,12 @@ public final class OpenWithActivity extends Activity {
             return;
         }
         rows.removeAllViews();
+        rows.requestFocus();
         header();
         label(file.title+" · "+file.mime,15,palette.sub);
         CheckBox remember=new CheckBox(this);
+        remember.setChecked(rememberSelection);
+        remember.setOnCheckedChangeListener((button,checked)->rememberSelection=checked);
         if(file.key!=null){
             remember.setTextColor(palette.text);
             remember.setText("Remember this viewer for this file type, even if it needs re-enabling");
@@ -109,17 +120,19 @@ public final class OpenWithActivity extends Activity {
         if(choices.stream().anyMatch(choice->choice.match<2))
             action(showBroad?"Hide unverified matches":"Show unverified matches",
                     ()->{showBroad=!showBroad;showChoices(file,choices);});
-        int shown=0;
+        PickerAppSearch appSearch=new PickerAppSearch(rows,palette,appQuery,q->appQuery=q,
+                "No installed app specifically declares support for this file.");
         for(FilesOpener.Choice choice:choices){
             if(choice.match<2&&!showBroad)continue;
-            shown++;
-            Ui.place(this,rows,PickerViews.appRow(this,palette,choice.component,choice.label,
+            android.view.View row=PickerViews.appRow(this,palette,choice.component,choice.label,
                     choice.explanation(),choice.disabled,()->{
                         if(!route(file,choice,remember.isChecked()&&choice.match>=2))
                             error.setText("This viewer or file is no longer available.");
-                    }),8);
+                    });
+            Ui.place(this,rows,row,8);
+            appSearch.add(row,choice.label,choice.component,null);
         }
-        if(shown==0)label("No installed app specifically declares support for this file.",15,palette.sub);
+        appSearch.finish();
         action("Cancel",this::finish);
     }
 
@@ -177,6 +190,9 @@ public final class OpenWithActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean("enabling",routing);
+        state.putString("appQuery",appQuery);
+        state.putBoolean("showBroad",showBroad);
+        state.putBoolean("rememberSelection",rememberSelection);
         state.putBoolean("fullscreen",picker.fullscreen());
     }
     @Override protected void onDestroy() {

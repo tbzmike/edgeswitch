@@ -19,7 +19,8 @@ public final class ShareWithActivity extends Activity {
     private Ui.Palette palette;
     private LinearLayout screen,rows;
     private PickerWindow picker;
-    private boolean enabling, showBroad,shareText;
+    private boolean enabling, showBroad,shareText,rememberSelection;
+    private String appQuery="";
     private int linkIndex;
     private List<WebLinkRouting.Choice> linkOptions=java.util.Collections.emptyList();
     private ScrollView body;
@@ -34,6 +35,8 @@ public final class ShareWithActivity extends Activity {
         body=new ScrollView(this);
         screen=new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
+        screen.setFocusableInTouchMode(true);
+        screen.requestFocus();
         screen.setBackgroundColor(palette.bg);
         int padding=Ui.dp(this,16);
         screen.setPadding(padding,padding,padding,padding);
@@ -43,6 +46,11 @@ public final class ShareWithActivity extends Activity {
         enabling=state!=null&&state.getBoolean("enabling");
         shareText=state!=null&&state.getBoolean("shareText");
         linkIndex=state==null?0:Math.max(0,state.getInt("linkIndex"));
+        if(state!=null){
+            appQuery=state.getString("appQuery","");
+            showBroad=state.getBoolean("showBroad");
+            rememberSelection=state.getBoolean("rememberSelection");
+        }
         header();
         label(enabling?"Waiting for the selected app…":"Finding compatible apps…",15,palette.sub,screen);
         button("Cancel",this::finish,screen);
@@ -70,6 +78,7 @@ public final class ShareWithActivity extends Activity {
 
     private void header(){
         screen.removeAllViews();
+        screen.requestFocus();
         label("Share with EdgeSwitch",24,palette.text,screen);
         TextView size=Ui.action(this,picker.fullscreen()?"Floating window":"Full screen",false,palette);
         size.setOnClickListener(v->{
@@ -106,6 +115,8 @@ public final class ShareWithActivity extends Activity {
             Ui.place(this,screen,clear,6);
         }
         CheckBox remember=new CheckBox(this);
+        remember.setChecked(rememberSelection);
+        remember.setOnCheckedChangeListener((button,checked)->rememberSelection=checked);
         remember.setTextColor(palette.text);
         remember.setText("Remember selected app for this share type");
         Ui.place(this,screen,remember,6);
@@ -120,16 +131,17 @@ public final class ShareWithActivity extends Activity {
         screen.addView(rows);
         ArrayList<ShareRouting.Choice> sorted=new ArrayList<>(options);
         if(preferred!=null){sorted.remove(preferred);sorted.add(0,preferred);}
-        int shown=0;
+        PickerAppSearch appSearch=new PickerAppSearch(rows,palette,appQuery,q->appQuery=q,
+                "No installed app specifically declares support for this share.");
         for(ShareRouting.Choice choice:sorted){
             if(choice.match<2&&!showBroad)continue;
-            shown++;
             String support=PickerMatch.explanation(true,payload.type,payload.isLink(),choice.match);
             View row=PickerViews.appRow(this,palette,choice.component,choice.label,support,choice.disabled,
                     ()->{if(!route(choice,remember.isChecked()))status.setText("That app or share is no longer available.");});
             Ui.place(this,rows,row,6);
+            appSearch.add(row,choice.label,choice.component,null);
         }
-        if(shown==0)label("No installed app specifically declares support for this share.",15,palette.sub,rows);
+        appSearch.finish();
         button("Cancel",this::finish,screen);
     }
 
@@ -157,16 +169,27 @@ public final class ShareWithActivity extends Activity {
         button("Share original text",()->{shareText=true;body.scrollTo(0,0);render();},screen);
         TextView status=Ui.label(this,"",14,palette.sub);
         Ui.place(this,screen,status,1);
-        boolean site=false,browser=false;
+        PickerAppSearch appSearch=new PickerAppSearch(screen,palette,appQuery,q->appQuery=q,
+                "No installed app or browser can open this link.");
+        PickerAppSearch.Group site=null,browser=null;
         for(WebLinkRouting.Choice choice:linkOptions){
-            if(choice.website&&!site){label("Apps for this website",15,palette.text,screen);site=true;}
-            if(!choice.website&&!browser){label("Web browsers",15,palette.text,screen);browser=true;}
+            if(choice.website&&site==null)site=appSearch.group(linkHeading("Apps for this website"));
+            if(!choice.website&&browser==null)browser=appSearch.group(linkHeading("Web browsers"));
             String support=choice.website?"Declared support for "+host:"Open this link in a browser";
-            Ui.place(this,screen,PickerViews.appRow(this,palette,choice.component,choice.label,support,
-                    choice.frozen,()->{if(!openLink(active,choice))status.setText("That app no longer handles this link.");}),6);
+            View row=PickerViews.appRow(this,palette,choice.component,choice.label,support,
+                    choice.frozen,()->{if(!openLink(active,choice))status.setText("That app no longer handles this link.");});
+            Ui.place(this,screen,row,6);
+            appSearch.add(row,choice.label,choice.component,choice.website?site:browser);
         }
-        if(linkOptions.isEmpty())label("No installed app or browser can open this link.",15,palette.sub,screen);
+        appSearch.finish();
         button("Cancel",this::finish,screen);
+    }
+
+    private View linkHeading(String text){
+        TextView heading=Ui.label(this,text,15,palette.text);
+        heading.setAccessibilityHeading(true);
+        Ui.place(this,screen,heading,6);
+        return heading;
     }
 
     private boolean openLink(java.net.URI url,WebLinkRouting.Choice choice) {
@@ -229,6 +252,9 @@ public final class ShareWithActivity extends Activity {
         super.onSaveInstanceState(state);
         state.putBoolean("enabling",enabling);
         state.putBoolean("shareText",shareText);
+        state.putString("appQuery",appQuery);
+        state.putBoolean("showBroad",showBroad);
+        state.putBoolean("rememberSelection",rememberSelection);
         state.putInt("linkIndex",linkIndex);
         state.putBoolean("fullscreen",picker.fullscreen());
     }

@@ -26,6 +26,8 @@ final class PickerWindow {
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND | WindowManager.LayoutParams.FLAG_SECURE);
         window.setDimAmount(.28f);
         window.setGravity(Gravity.CENTER);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         activity.setContentView(content);
         apply();
     }

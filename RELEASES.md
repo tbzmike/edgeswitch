@@ -79,3 +79,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 0.1.46
 
 - Add an optional Every detected game group to any enable rule.
+
+## 0.1.64
+- Search compatible apps by name or Android package name in the floating Open with and Share with pickers, including the link chooser and the Files panel’s Open with list.
+- Clearing the search restores the original choices. Existing compatibility checks, frozen-app handling, and remembered defaults are unchanged.

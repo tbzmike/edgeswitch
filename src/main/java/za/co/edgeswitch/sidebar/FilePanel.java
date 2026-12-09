@@ -68,6 +68,7 @@ final class FilePanel extends LinearLayout {
     private final ScrollView detail;
     private final LinearLayout detailContent;
     private final EditText field;
+    private EditText chooserEditor;
     private final TextView location,status,type,sort,direction,favoritesButton;
     private int view=BROWSER;
     private FilesOpener.File openFile;
@@ -258,7 +259,7 @@ final class FilePanel extends LinearLayout {
         catch (IllegalArgumentException ignored) { }
         if(b.containsKey("asc"))ascending=b.getBoolean("asc",true);
     }
-    EditText editor(){ return view==BROWSER&&!favorites?field:null; }
+    EditText editor(){ return view==CHOOSER?chooserEditor:view==BROWSER&&!favorites?field:null; }
     void refresh(){cached=null;browse();}
     boolean back() {
         if(view==PREVIEW || view==CHOOSER || view==MENU) { browse(); return true; }
@@ -299,6 +300,7 @@ final class FilePanel extends LinearLayout {
         InputMethodManager manager=ctx.getSystemService(InputMethodManager.class);
         if(manager!=null && field.getWindowToken()!=null) manager.hideSoftInputFromWindow(field.getWindowToken(),0);
         field.clearFocus();
+        if(chooserEditor!=null)chooserEditor.clearFocus();
     }
     private void submitSearch(){
         term=field.getText().toString().trim();
@@ -326,7 +328,8 @@ final class FilePanel extends LinearLayout {
     private void browse() {
         if(closed)return;
         cancel();
-        view=BROWSER;openFile=null;chooserRemember=null;
+        if(chooserEditor!=null)hideIme();
+        view=BROWSER;openFile=null;chooserRemember=null;chooserEditor=null;
         favoriteUndo.setAvailable(true);
         controls.setVisibility(VISIBLE);
         detail.setVisibility(GONE);
@@ -410,6 +413,7 @@ final class FilePanel extends LinearLayout {
     private void showDetail(int next,String caption) {
         cancel();hideIme();
         view=next;
+        chooserEditor=null;
         chooserRemember=null;
         favoriteUndo.setAvailable(false);
         controls.setVisibility(GONE);
@@ -604,9 +608,9 @@ final class FilePanel extends LinearLayout {
     }
     private void choices(FilesOpener.File file,List<FilesOpener.Choice> candidates){choices(file,candidates,false);}
     private void choices(FilesOpener.File file,List<FilesOpener.Choice> candidates,boolean remember) {
-        choices(file,candidates,remember,false);
+        choices(file,candidates,remember,false,"");
     }
-    private void choices(FilesOpener.File file,List<FilesOpener.Choice> candidates,boolean remember,boolean showBroad) {
+    private void choices(FilesOpener.File file,List<FilesOpener.Choice> candidates,boolean remember,boolean showBroad,String query) {
         showDetail(CHOOSER,"Open with · "+file.title);
         openFile=file;
         CheckBox keep=new CheckBox(ctx);
@@ -615,19 +619,23 @@ final class FilePanel extends LinearLayout {
         keep.setTextColor(colors.text);
         keep.setText("Remember for this type");
         if(!candidates.isEmpty()&&file.key!=null) detailContent.addView(keep,new LayoutParams(-1,-2));
-        else if(candidates.isEmpty()) detailContent.addView(Ui.label(ctx,"No installed app can read this type.",14,colors.sub));
         FilesOpener.Choice saved=FilesOpener.remembered(ctx,file,candidates);
         if(saved!=null)Ui.place(ctx,detailContent,Ui.label(ctx,"Default: "+saved.label,13,colors.sub),5);
         TextView clear=action("Clear default for this type",()->{
-            FilesOpener.forget(ctx,file); choices(file,candidates,keep.isChecked());
+            FilesOpener.forget(ctx,file); choices(file,candidates,keep.isChecked(),showBroad,chooserEditor.getText().toString());
         });
         clear.setEnabled(saved!=null);
         if(!clear.isEnabled())clear.setAlpha(.62f);
         Ui.place(ctx,detailContent,clear,5);
-        boolean broad=false;
+        if(candidates.stream().anyMatch(choice->choice.match<2))
+            option(showBroad?"Hide unverified matches":"Show unverified matches",
+                    ()->choices(file,candidates,keep.isChecked(),!showBroad,chooserEditor.getText().toString()));
+        PickerAppSearch appSearch=new PickerAppSearch(detailContent,colors,query,q->{},
+                "No installed app specifically declares support for this file.");
+        chooserEditor=appSearch.editor();
         for(FilesOpener.Choice choice:candidates) {
-            if(choice.match<2){broad=true;if(!showBroad)continue;}
-            Ui.place(ctx,detailContent,PickerViews.appRow(ctx,colors,choice.component,choice.label,
+            if(choice.match<2&&!showBroad)continue;
+            View row=PickerViews.appRow(ctx,colors,choice.component,choice.label,
                     choice.explanation(),choice.disabled,()->{
                         boolean save=keep.isChecked()&&choice.match>=2;
                         if(choice.isPreview()) preview(file,save?choice:null);
@@ -636,10 +644,11 @@ final class FilePanel extends LinearLayout {
                             if(save) FilesOpener.remember(ctx,file,choice);
                             host.externalOpened();
                         } else status.setText("That app isn’t available for this file.");
-                    }),5);
+                    });
+            Ui.place(ctx,detailContent,row,5);
+            appSearch.add(row,choice.label,choice.component,null);
         }
-        if(broad)option(showBroad?"Hide unverified matches":"Show unverified matches",
-                ()->choices(file,candidates,keep.isChecked(),!showBroad));
+        appSearch.finish();
         option(backLabel(),this::browse);
     }
     private void enableAndOpen(FilesOpener.File file,FilesOpener.Choice choice,boolean remember) {
