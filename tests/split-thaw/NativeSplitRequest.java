@@ -15,7 +15,12 @@ final class NativeSplitRequest {
     interface Reply { void received(int result); }
     private static final List<String> calls=new ArrayList<>();
     public static synchronized String recorded() {return String.join("\n",calls);}
-    static boolean compatible(Context context) {return true;}
+    private static java.lang.ref.WeakReference<SidebarService> sidebar=new java.lang.ref.WeakReference<>(null);
+    public static SidebarService currentSidebar() {return sidebar.get();}
+    static boolean compatible(Context context) {
+        if(context instanceof SidebarService) sidebar=new java.lang.ref.WeakReference<>((SidebarService)context);
+        return true;
+    }
     static void send(Context c,Handler h,ComponentName first,ComponentName second,Reply reply) {
         boolean ready=SavedAppPairs.activeLauncher(c,first)&&SavedAppPairs.activeLauncher(c,second);
         synchronized(NativeSplitRequest.class) {

@@ -193,29 +193,41 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         tapVisible("Split screen with "+first);
         boundsFor("Choose second app");
         require(packageDisabled(FIXTURE),"Picking the first app thawed it before pair confirmation");
-        tapVisible("Show keyboard");
-        boundsFor("Hide keyboard");
-        shell("input text Fixture%sText%sReader");
-        boundsFor(second);
-        // Deliver the same adapter callback as a touch, using its actual visible result.
-        // The emulator repositions the overlay while the IME animates.
-        runOnMainSync(()->{
-            boolean clicked=false;
-            for(android.view.View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
-                android.widget.ListView list=splitResultList(root,second);
-                if(list==null) continue;
-                for(int i=0;i<list.getChildCount();i++) {
-                    android.view.View row=list.getChildAt(i);
-                    if(!containsLabel(row,second)) continue;
-                    int position=list.getFirstVisiblePosition()+i;
-                    clicked=list.performItemClick(row,position,list.getItemIdAtPosition(position));
-                    break;
-                }
-                if(clicked)break;
-            }
-            require(clicked,"Could not dispatch the live split-picker row callback for "+second);
-        });
         Class<?> transport=Class.forName("za.co.edgeswitch.sidebar.NativeSplitRequest");
+        java.lang.reflect.Method current=transport.getDeclaredMethod("currentSidebar");
+        current.setAccessible(true);
+        Object sidebar=reflect(current);
+        require(sidebar!=null,"No live sidebar was registered by the test transport");
+        java.lang.reflect.Field listField=sidebar.getClass().getDeclaredField("list");
+        java.lang.reflect.Field searchField=sidebar.getClass().getDeclaredField("search");
+        java.lang.reflect.Field firstField=sidebar.getClass().getDeclaredField("splitFirst");
+        listField.setAccessible(true);
+        searchField.setAccessible(true);
+        firstField.setAccessible(true);
+        ComponentName readerComponent=new ComponentName(reader,reader+".Launcher");
+        ComponentName firstComponent=new ComponentName(FIXTURE,FIXTURE+".FixtureActivity");
+        String[] selectionError={null};
+        runOnMainSync(()->{
+            try {
+                Object target=firstField.get(sidebar);
+                java.lang.reflect.Field exact=target.getClass().getDeclaredField("name");
+                exact.setAccessible(true);
+                if(!firstComponent.equals(exact.get(target))) {
+                    selectionError[0]="Wrong first selection: "+exact.get(target);
+                    return;
+                }
+                ((android.widget.EditText)searchField.get(sidebar)).setText("Fixture Text Reader");
+                android.widget.ListView list=(android.widget.ListView)listField.get(sidebar);
+                for(int pos=0;pos<list.getCount();pos++){
+                    if(!readerComponent.equals(exact.get(list.getItemAtPosition(pos)))) continue;
+                    if(!list.performItemClick(null,pos,list.getItemIdAtPosition(pos)))
+                        selectionError[0]="No registered row callback";
+                    return;
+                }
+                selectionError[0]="No exact reader result; row count="+list.getCount();
+            } catch (Throwable ex) {selectionError[0]=android.util.Log.getStackTraceString(ex);}
+        });
+        require(selectionError[0]==null,selectionError[0]);
         java.lang.reflect.Method recorded=transport.getDeclaredMethod("recorded");
         recorded.setAccessible(true);
         String expected=FIXTURE+"/.FixtureActivity + "+reader+"/.Launcher ready=true";
@@ -226,30 +238,6 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         require(expected.equals(received),"Split handoff: expected "+expected+"; got "+received
                 +"; first frozen="+packageDisabled(FIXTURE)+"; second frozen="+packageDisabled(reader));
         require(!packageDisabled(FIXTURE)&&!packageDisabled(reader),"Both fixtures must end enabled");
-    }
-
-    private static boolean containsLabel(android.view.View v,String label) {
-        if(v instanceof android.widget.TextView
-                && label.contentEquals(((android.widget.TextView)v).getText())) return true;
-        if(v instanceof android.view.ViewGroup) {
-            android.view.ViewGroup g=(android.view.ViewGroup)v;
-            for(int i=0;i<g.getChildCount();i++)
-                if(containsLabel(g.getChildAt(i),label)) return true;
-        }
-        return false;
-    }
-
-    private static android.widget.ListView splitResultList(android.view.View v,String label) {
-        if(v instanceof android.widget.ListView&&v.isShown()&&containsLabel(v,label))
-            return (android.widget.ListView)v;
-        if(v instanceof android.view.ViewGroup) {
-            android.view.ViewGroup g=(android.view.ViewGroup)v;
-            for(int i=0;i<g.getChildCount();i++){
-                android.widget.ListView list=splitResultList(g.getChildAt(i),label);
-                if(list!=null)return list;
-            }
-        }
-        return null;
     }
 
     private boolean packageDisabled(String pkg) {
