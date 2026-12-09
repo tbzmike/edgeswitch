@@ -1,0 +1,1 @@
+App rows, including search results, now have split-screen and floating-window shortcuts on the left. The app label and icon stay a separate fullscreen tap target. Duplicate aliases from older shortcut sources no longer repeat in the long-press menu. Android split-screen still uses the existing compatible Pixel Launcher bridge.
