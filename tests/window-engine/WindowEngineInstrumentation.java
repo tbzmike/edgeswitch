@@ -32,7 +32,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private static final int FIRST_COLOR = 0xffbd24d6, FIRST_PULSE = 0xffd68f24, SECOND_COLOR = 0xff106f65;
     private Context app;
     private UiAutomation ui;
-    private boolean actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly;
+    private boolean actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly, splitThawOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
@@ -41,6 +41,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         screenOnly=arguments!=null&&"true".equals(arguments.getString("screenOnly"));
         rowActionsOnly=arguments!=null&&"true".equals(arguments.getString("rowActionsOnly"));
         handleOnly=arguments!=null&&"true".equals(arguments.getString("handleOnly"));
+        splitThawOnly=arguments!=null&&"true".equals(arguments.getString("splitThawOnly"));
         start();
     }
 
@@ -55,13 +56,14 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         try {
             require("0".equals(shell("su 0 id -u").trim()), "A root-enabled emulator is required");
             installTransport();
-            if(handleOnly) exerciseHandle();
+            if(splitThawOnly) exerciseSplitThaw();
+            else if(handleOnly) exerciseHandle();
             else if(rowActionsOnly) exerciseRowActions();
             else if(screenOnly) exerciseScreenSleep();
             else if (miniatureOnly) exerciseHiddenMiniatures();
             else if (actionOnly) exerciseAction();
             else exerciseWindows();
-            result.putString("stream",handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
+            result.putString("stream",splitThawOnly?"\nEdgeSwitch split picker enabled both frozen apps via Shizuku before handoff.\n":handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
                     actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -156,6 +158,60 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         android.view.MotionEvent event=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
         event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
         try{require(ui.injectInputEvent(event,true),"Could not inject test gesture");}finally{event.recycle();}
+    }
+
+    private void exerciseSplitThaw() throws Exception {
+        final String reader="za.co.edgeswitch.filehandler";
+        final String first="Edge Test App", second="Fixture Text Reader";
+        // Use real ADB-started Shizuku. The test substitutes only the native launcher receiver.
+        Class<?> shizuku=Class.forName("rikka.shizuku.Shizuku");
+        java.lang.reflect.Method ping=shizuku.getMethod("pingBinder");
+        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitFor("Shizuku binder",()->Boolean.TRUE.equals(reflect(ping)));
+        require(Integer.valueOf(2000).equals(reflect(shizuku.getMethod("getUid"))),"Shizuku must be non-root");
+        java.lang.reflect.Method permission=shizuku.getMethod("checkSelfPermission");
+        if(!Integer.valueOf(0).equals(reflect(permission))) {
+            java.lang.reflect.Method ask=shizuku.getMethod("requestPermission",int.class);
+            runOnMainSync(()->reflect(ask,602));
+            waitFor("Shizuku permission",()->{
+                for(String label:new String[]{"Allow all the time","Always allow","Allow","Allow only this time"}){
+                    Rect button=findBounds(label);
+                    if(button!=null){tap(button.centerX(),button.centerY());break;}
+                }
+                return Integer.valueOf(0).equals(reflect(permission));
+            });
+        }
+        app.getSharedPreferences("sidebar",Context.MODE_PRIVATE).edit()
+                .putBoolean("enable_shizuku",true).putBoolean("root_app_enable",false).commit();
+        shell("pm disable-user --user 0 "+FIXTURE);
+        shell("pm disable-user --user 0 "+reader);
+        require(packageDisabled(FIXTURE)&&packageDisabled(reader),"Both fixtures must begin frozen");
+        tapVisible("Start sidebar");
+        openSidebarHandle();
+        if(findBounds("Hide keyboard")==null) tapVisible("Show keyboard");
+        shell("input text Edge%sTest");
+        tapVisible("Split screen with "+first);
+        boundsFor("Choose second app");
+        require(packageDisabled(FIXTURE),"Picking the first app thawed it before pair confirmation");
+        tapVisible("Show keyboard");
+        shell("input text Fixture%sText%sReader");
+        tapVisible(second);
+        Class<?> transport=Class.forName("za.co.edgeswitch.sidebar.NativeSplitRequest");
+        java.lang.reflect.Method recorded=transport.getDeclaredMethod("recorded");
+        recorded.setAccessible(true);
+        String expected=FIXTURE+"/.FixtureActivity + "+reader+"/.Launcher ready=true";
+        waitFor("exact enabled pair handed to native split",()->expected.equals(reflect(recorded)));
+        require(!packageDisabled(FIXTURE)&&!packageDisabled(reader),"Both fixtures must end enabled");
+    }
+
+    private boolean packageDisabled(String pkg) {
+        return java.util.Arrays.asList(shell("pm list packages -d --user 0 "+pkg).split("\\R"))
+                .contains("package:"+pkg);
+    }
+
+    private static Object reflect(java.lang.reflect.Method method,Object... args) {
+        try{return method.invoke(null,args);}
+        catch(ReflectiveOperationException ex){throw new AssertionError(ex);}
     }
 
     private void exerciseRowActions() {

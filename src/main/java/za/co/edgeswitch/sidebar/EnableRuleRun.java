@@ -15,6 +15,7 @@ final class EnableRuleRun {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Result done;
     private final String gamesFor;
+    private final long timeoutMs;
     private final Runnable timeout=this::expire;
     private boolean closed;
     private int index,failures;
@@ -33,10 +34,14 @@ final class EnableRuleRun {
         this(c,pending,null,done);
     }
     EnableRuleRun(Context c,List<String> pending,String gamesFor,Result done){
+        this(c,pending,gamesFor,gamesFor==null?30000L:90000L,done);
+    }
+    EnableRuleRun(Context c,List<String> pending,String gamesFor,long timeoutMs,Result done){
         context=c.getApplicationContext();this.pending=new ArrayList<>(pending);this.gamesFor=gamesFor;this.done=done;
+        this.timeoutMs=timeoutMs;
     }
     void start(){
-        main.postDelayed(timeout,gamesFor==null?30000:90000);
+        main.postDelayed(timeout,timeoutMs);
         if(gamesFor==null){main.post(this::next);return;}
         discovery=new Thread(()->{
             List<String> found;

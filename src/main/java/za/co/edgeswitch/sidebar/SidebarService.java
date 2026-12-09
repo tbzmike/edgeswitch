@@ -112,6 +112,7 @@ public final class SidebarService extends Service {
     private Future<?> splitLoad;
     private TextView splitCaption;
     private int splitTicket;
+    private EnableRuleRun splitEnableRun;
     private boolean splitLaunching, splitSaving, splitFromTray;
     private String previousSearch;
     private boolean savingHandlePosition;
@@ -1376,6 +1377,7 @@ public final class SidebarService extends Service {
     }
 
     private void dismissItemMenu(){
+        if(splitEnableRun!=null&&!inSplitPicker()) cancelSplitEnable();
         if(tagEditor!=null) hideKeyboard();
         tagEditor=null;
         editingResultTags=false;
@@ -1398,7 +1400,7 @@ public final class SidebarService extends Service {
         TextView title=Ui.label(windowContext,app.label,15,colors.text);
         Ui.emphasize(title);
         Ui.place(windowContext,itemMenu,title,3);
-        if(app.name!=null && !app.disabled) menuButton("Create app pair",()->beginSplit(app,true),true);
+        if(app.name!=null) menuButton("Create app pair",()->beginSplit(app,true),true);
         if(app.name!=null) addAppShortcutSection(app);
         if(app.name!=null||(app.action!=null&&app.action.bulkAction()==null)||app.page!=null||app.appPage!=null){
             boolean floating=FloatActivity.supported(this);
@@ -1407,7 +1409,7 @@ public final class SidebarService extends Service {
             if(!floating) Ui.place(windowContext,itemMenu,
                     Ui.label(windowContext,"Floating requires Android 15 or newer and device support for freeform windows.",12,colors.sub),4);
         }
-        if(app.name!=null && !app.disabled && NativeSplitRequest.compatible(this))
+        if(app.name!=null && NativeSplitRequest.compatible(this))
             menuButton("Split screen",()->beginSplit(app,false),true);
         if(app.action!=null && app.action.contact) menuButton("Open",()->open(app),true);
         else {
@@ -1643,7 +1645,7 @@ public final class SidebarService extends Service {
 
     private void beginSplit(Entry first,boolean saveOnly) {
         if(panel==null||search==null||inSplitPicker()||splitLaunching||(first==null&&!saveOnly)) return;
-        if(first!=null&&!SavedAppPairs.activeLauncher(this,first.name)) {
+        if(first!=null&&!SavedAppPairs.selectableLauncher(this,first.name)) {
             Toast.makeText(this,"This app is no longer available.",Toast.LENGTH_SHORT).show();
             return;
         }
@@ -1724,7 +1726,16 @@ public final class SidebarService extends Service {
         if(restoreTray) showSavedAppPairs();
     }
 
+    private void cancelSplitEnable() {
+        if(splitEnableRun==null) return;
+        splitEnableRun.close();
+        splitEnableRun=null;
+        ++splitTicket;
+        splitLaunching=false;
+    }
+
     private void clearSplitState() {
+        cancelSplitEnable();
         ++splitTicket;
         if(splitLoad!=null) { splitLoad.cancel(true); splitLoad=null; }
         splitFirst=null;
@@ -1739,7 +1750,6 @@ public final class SidebarService extends Service {
         if (item==null || item.name==null) return "No app to open";
         if (splitFirst!=null&&!SplitPickerPolicy.distinct(splitFirst.name.getPackageName(),item.name.getPackageName()))
             return "Already chosen as the first app";
-        if (item.disabled) return "App is disabled or frozen";
         return null;
     }
 
@@ -1777,7 +1787,7 @@ public final class SidebarService extends Service {
             return;
         }
         String blocked=splitBlock(app);
-        if(blocked!=null || !SavedAppPairs.activeLauncher(this,app.name)) {
+        if(blocked!=null || !SavedAppPairs.selectableLauncher(this,app.name)) {
             Toast.makeText(this,blocked!=null?blocked:"This app is no longer available.",Toast.LENGTH_SHORT).show();
             return;
         }
@@ -1792,8 +1802,8 @@ public final class SidebarService extends Service {
         String blocked=splitBlock(second);
         if(blocked!=null) { Toast.makeText(this,blocked,Toast.LENGTH_SHORT).show(); return; }
         if(splitSaving) {
-            if(!SavedAppPairs.activeLauncher(this,splitFirst.name)
-                    || !SavedAppPairs.activeLauncher(this,second.name)
+            if(!SavedAppPairs.selectableLauncher(this,splitFirst.name)
+                    || !SavedAppPairs.selectableLauncher(this,second.name)
                     || !SavedAppPairs.save(this,splitFirst.name,second.name)) {
                 Toast.makeText(this,"Couldn’t save. One of these apps is no longer available.",Toast.LENGTH_SHORT).show();
                 return;
@@ -1864,8 +1874,8 @@ public final class SidebarService extends Service {
             return;
         }
         if(first==null || second==null || !SplitPickerPolicy.distinct(first.getPackageName(),second.getPackageName())
-                || !SavedAppPairs.activeLauncher(this,first)||!SavedAppPairs.activeLauncher(this,second)) {
-            Toast.makeText(this,"One of these apps is disabled, changed or no longer installed.",
+                || !SavedAppPairs.selectableLauncher(this,first)||!SavedAppPairs.selectableLauncher(this,second)) {
+            Toast.makeText(this,"One of these apps changed or is no longer installed.",
                     Toast.LENGTH_SHORT).show();
             return;
         }
@@ -1878,6 +1888,39 @@ public final class SidebarService extends Service {
         final int ticket=++splitTicket,menu=menuGeneration;
         splitLaunching=true;
         hideKeyboard();
+        List<String> frozen=new ArrayList<>(2);
+        if(!EnableRules.enabled(this,first.getPackageName())) frozen.add(first.getPackageName());
+        if(!EnableRules.enabled(this,second.getPackageName())) frozen.add(second.getPackageName());
+        if(frozen.isEmpty()) {
+            sendSplitPair(first,second,fromSaved,owner,ticket,menu);
+            return;
+        }
+        splitEnableRun=new EnableRuleRun(this,frozen,null,150000L,failures->{
+            if(panel!=owner||ticket!=splitTicket||!splitLaunching) return;
+            splitEnableRun=null;
+            if(fromSaved&&menu!=menuGeneration) {splitLaunching=false;return;}
+            if(failures>0) {
+                splitLaunching=false;
+                Toast.makeText(this,"Couldn’t enable a selected app. Set up automatic enable with Shizuku or root, then try again.",Toast.LENGTH_LONG).show();
+                return;
+            }
+            sendSplitPair(first,second,fromSaved,owner,ticket,menu);
+        });
+        splitEnableRun.start();
+    }
+
+    private void sendSplitPair(ComponentName first,ComponentName second,boolean fromSaved,
+                               Panel owner,int ticket,int menu) {
+        if(!SavedAppPairs.activeLauncher(this,first)||!SavedAppPairs.activeLauncher(this,second)) {
+            splitLaunching=false;
+            Toast.makeText(this,"One of these apps still has no enabled launcher screen.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        if(FloatActivity.manages(first)||FloatActivity.manages(second)) {
+            splitLaunching=false;
+            Toast.makeText(this,"Restore the miniature or floating app to fullscreen first.",Toast.LENGTH_SHORT).show();
+            return;
+        }
         NativeSplitRequest.send(this,main,first,second,result->{
             if(panel!=owner||ticket!=splitTicket||!splitLaunching) return;
             splitLaunching=false;
@@ -2961,11 +3004,7 @@ public final class SidebarService extends Service {
             if(quick) {
                 row.mark.setVisibility(pin?View.VISIBLE:View.GONE);
                 row.split.setContentDescription("Split screen with "+e.label);
-                row.split.setOnClickListener(v->{
-                    if(e.disabled) {
-                        Toast.makeText(SidebarService.this,"Enable this app before using split screen.",Toast.LENGTH_SHORT).show();
-                    } else beginSplit(e,false);
-                });
+                row.split.setOnClickListener(v->beginSplit(e,false));
                 row.floating.setContentDescription("Open "+e.label+" in floating window");
                 row.floating.setOnClickListener(v->{
                     if(FloatActivity.supported(SidebarService.this))open(e,FloatActivity.FLOATING);

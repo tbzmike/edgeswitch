@@ -37,17 +37,27 @@ final class SavedAppPairs {
 
     /** Never launch a fallback alias, a disabled package, or a component that lost its launcher filter. */
     static boolean activeLauncher(Context context,ComponentName name) {
-        if(name==null) return false;
+        return launcher(context,name,false);
+    }
+
+    /** Check an exact launcher without mistaking a disabled component for a frozen package. */
+    static boolean selectableLauncher(Context context,ComponentName name) {
+        return launcher(context,name,true);
+    }
+
+    private static boolean launcher(Context context,ComponentName name,boolean includeFrozen) {
+        if(name==null || context.getPackageName().equals(name.getPackageName())) return false;
         try {
             PackageManager pm=context.getPackageManager();
             Intent request=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                     .setPackage(name.getPackageName());
-            for(ResolveInfo resolved:pm.queryIntentActivities(request,0)) {
+            for(ResolveInfo resolved:pm.queryIntentActivities(request,includeFrozen?AppLaunch.MATCH_INACTIVE:0)) {
                 ActivityInfo info=resolved.activityInfo;
                 if(info==null||!info.exported||info.applicationInfo==null
                         ||!name.getPackageName().equals(info.packageName)||!name.getClassName().equals(info.name)) continue;
                 return (info.permission==null || context.checkSelfPermission(info.permission)==PackageManager.PERMISSION_GRANTED)
-                        && !AppLaunch.isDisabled(pm,info.applicationInfo)
+                        && (info.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_INSTALLED)!=0
+                        && (includeFrozen || !AppLaunch.isDisabled(pm,info.applicationInfo))
                         && AppLaunch.isLauncherComponentEnabled(pm,info);
             }
         } catch (RuntimeException unavailable) {

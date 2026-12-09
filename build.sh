@@ -38,6 +38,14 @@ if [[ "${TEST_WINDOW_ENGINE:-0}" == 1 ]]; then
 else
     sources+=(src/main/java/fr/neamar/kiss/freeform/FreeformTestTransport.java)
 fi
+if [[ "${TEST_SPLIT_THAW:-0}" == 1 ]]; then
+    [[ "${TEST_WINDOW_ENGINE:-0}" == 1 && -z "${SIGNING_KEYSTORE:-}" ]] || exit 1
+    filtered=()
+    for source in "${sources[@]}"; do
+        [[ "$source" == src/main/java/za/co/edgeswitch/sidebar/NativeSplitRequest.java ]] || filtered+=("$source")
+    done
+    sources=("${filtered[@]}" tests/split-thaw/NativeSplitRequest.java)
+fi
 if [[ -n "${ECJ_JAR:-}" ]]; then
     java -jar "$ECJ_JAR" -source 8 -target 8 -nowarn -classpath "$classpath" -d "$out/java" "${sources[@]}"
 else
