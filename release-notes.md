@@ -1,0 +1,1 @@
+Hold and drag the sidebar handle anywhere in the usable screen area, or choose a bottom, middle, or top preset. The Sidebar handle settings control size, orientation, style, colour, opening gesture, position lock and vibration. The handle stays outside the system navigation strip and lifts above the keyboard when needed.
