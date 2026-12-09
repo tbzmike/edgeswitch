@@ -100,11 +100,7 @@ public final class MainActivity extends Activity {
         enable.setOnClickListener(this::toggle);
         Ui.place(this,controls,enable,8);
         edge = Ui.action(this,"",false,colors);
-        edge.setOnClickListener(v -> {
-            boolean left = !Ui.prefs(this).getBoolean("left",false);
-            Ui.prefs(this).edit().putBoolean("left",left).apply();
-            refresh();
-        });
+        edge.setOnClickListener(v -> HandleSettings.show(this));
         Ui.place(this,controls,edge,8);
         panelDock=Ui.action(this,"",false,colors);
         panelDock.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
@@ -463,7 +459,7 @@ public final class MainActivity extends Activity {
         windows.setVisibility(FloatActivity.hasWindows(this) ? View.VISIBLE : View.GONE);
         summary.setText(SidebarService.running ? "Sidebar is on" : "Sidebar is off");
         enable.setText(SidebarService.running ? "Stop sidebar" : allowed ? "Start sidebar" : "Allow display over other apps");
-        edge.setText(Ui.prefs(this).getBoolean("left",false) ? "Handle: Left  •  Tap for right" : "Handle: Right  •  Tap for left");
+        edge.setText("Sidebar handle");
         shizukuOff.setVisibility(Ui.prefs(this).getBoolean(ShizukuEnable.OPT_IN,false)
                 ? View.VISIBLE : View.GONE);
         rootOff.setVisibility(Ui.prefs(this).getBoolean(AppLaunch.ROOT_OPT_IN,false) ? View.VISIBLE : View.GONE);

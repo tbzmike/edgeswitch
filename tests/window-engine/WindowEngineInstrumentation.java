@@ -32,7 +32,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private static final int FIRST_COLOR = 0xffbd24d6, FIRST_PULSE = 0xffd68f24, SECOND_COLOR = 0xff106f65;
     private Context app;
     private UiAutomation ui;
-    private boolean actionOnly, miniatureOnly, screenOnly, rowActionsOnly;
+    private boolean actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
@@ -40,6 +40,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         miniatureOnly=arguments!=null&&"true".equals(arguments.getString("miniatureOnly"));
         screenOnly=arguments!=null&&"true".equals(arguments.getString("screenOnly"));
         rowActionsOnly=arguments!=null&&"true".equals(arguments.getString("rowActionsOnly"));
+        handleOnly=arguments!=null&&"true".equals(arguments.getString("handleOnly"));
         start();
     }
 
@@ -54,12 +55,13 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         try {
             require("0".equals(shell("su 0 id -u").trim()), "A root-enabled emulator is required");
             installTransport();
-            if(rowActionsOnly) exerciseRowActions();
+            if(handleOnly) exerciseHandle();
+            else if(rowActionsOnly) exerciseRowActions();
             else if(screenOnly) exerciseScreenSleep();
             else if (miniatureOnly) exerciseHiddenMiniatures();
             else if (actionOnly) exerciseAction();
             else exerciseWindows();
-            result.putString("stream",rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
+            result.putString("stream",handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
                     actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -68,6 +70,92 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         } finally {
             FreeformTestTransport.install(null);
         }
+    }
+
+    private void exerciseHandle() {
+        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        tapVisible("Start sidebar");
+        Rect start=handleFrame();
+        android.view.WindowManager wm=app.getSystemService(android.view.WindowManager.class);
+        android.view.WindowMetrics metrics=wm.getMaximumWindowMetrics();
+        android.graphics.Insets bars=metrics.getWindowInsets().getInsetsIgnoringVisibility(
+                android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+        Rect screen=metrics.getBounds();
+        int navTop=screen.bottom-bars.bottom;
+        int bottomY=navTop-start.height()/2;
+        holdDrag(start.centerX(),start.centerY(),screen.centerX(),bottomY);
+        waitFor("handle stays bottom centre after release",()->{
+            Rect f=frame("EdgeSwitch handle");
+            return f!=null&&Math.abs(f.centerX()-screen.centerX())<=dp(8)
+                    &&f.bottom<=navTop+dp(2)&&f.bottom>=navTop-dp(8);
+        });
+        Rect centre=handleFrame();
+        holdDrag(centre.centerX(),centre.centerY(),screen.left+bars.left+start.width()/2,bottomY);
+        waitFor("handle stays bottom left after release",()->{
+            Rect f=frame("EdgeSwitch handle");
+            return f!=null&&Math.abs(f.left-(screen.left+bars.left))<=dp(8)
+                    &&Math.abs(f.bottom-navTop)<=dp(8);
+        });
+        Rect left=handleFrame();
+        holdDrag(left.centerX(),left.centerY(),screen.right-bars.right-start.width()/2,bottomY);
+        waitFor("handle stays bottom right after release",()->{
+            Rect f=frame("EdgeSwitch handle");
+            return f!=null&&Math.abs(f.right-(screen.right-bars.right))<=dp(8)
+                    &&Math.abs(f.bottom-navTop)<=dp(8);
+        });
+
+        // Persisted appearance/behaviour updates are rebound without restarting the service.
+        android.content.SharedPreferences prefs=app.getSharedPreferences("sidebar",Context.MODE_PRIVATE);
+        prefs.edit().putBoolean("sidebar_handle_horizontal",true).putInt("sidebar_handle_length",86)
+                .putInt("sidebar_handle_thickness",12).putInt("sidebar_handle_style",1)
+                .putInt("sidebar_handle_color",0xffe85a17).putBoolean("sidebar_handle_lock",true).commit();
+        waitFor("handle switches to requested horizontal size",()->{
+            Rect f=frame("EdgeSwitch handle");
+            return f!=null&&Math.abs(f.width()-dp(106))<=dp(2)&&f.height()==dp(32);
+        });
+        Rect right=handleFrame();
+        holdDrag(right.centerX(),right.centerY(),screen.centerX(),bottomY);
+        require(right.equals(handleFrame()),"Locked handle moved");
+        // A hold with drag lock must not activate tap mode on release.
+        if(findBounds("Close EdgeSwitch panel")!=null)tapVisible("Close EdgeSwitch panel");
+        openSidebarHandle();
+        tapVisible("Show keyboard");
+        waitFor("handle above visible keyboard",()->{
+            Rect f=frame("EdgeSwitch handle");
+            for(android.view.accessibility.AccessibilityWindowInfo window:ui.getWindows()) {
+                if(window.getType()!=android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD)continue;
+                Rect ime=new Rect();window.getBoundsInScreen(ime);
+                if(!ime.isEmpty()&&ime.top>screen.top&&f!=null&&f.bottom<=ime.top+dp(2))return true;
+            }
+            return false;
+        });
+        tapVisible("Hide keyboard");
+        waitFor("keyboard dismissal restores saved bottom position",()->right.equals(frame("EdgeSwitch handle")));
+        tapVisible("Close EdgeSwitch panel");
+    }
+
+    private Rect handleFrame() {
+        Rect[] handle={null};
+        waitFor("sidebar handle frame",()->(handle[0]=frame("EdgeSwitch handle"))!=null);
+        return handle[0];
+    }
+
+    private void holdDrag(int x,int y,int endX,int endY) {
+        long down=SystemClock.uptimeMillis();
+        pointer(down,android.view.MotionEvent.ACTION_DOWN,x,y);
+        SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout()+170);
+        for(int i=1;i<=12;i++){
+            pointer(down,android.view.MotionEvent.ACTION_MOVE,x+(endX-x)*i/12,y+(endY-y)*i/12);
+            SystemClock.sleep(25);
+        }
+        pointer(down,android.view.MotionEvent.ACTION_UP,endX,endY);
+        SystemClock.sleep(300);
+    }
+
+    private void pointer(long down,int action,int x,int y) {
+        android.view.MotionEvent event=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
+        event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        try{require(ui.injectInputEvent(event,true),"Could not inject test gesture");}finally{event.recycle();}
     }
 
     private void exerciseRowActions() {

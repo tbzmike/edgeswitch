@@ -74,7 +74,6 @@ public final class SidebarService extends Service {
     static final String OPEN_FROM_ARCHIVE = "za.co.edgeswitch.sidebar.OPEN_FROM_ARCHIVE";
     private static final String STOP = "za.co.edgeswitch.sidebar.STOP";
     private static final String CHANNEL = "sidebar";
-    private static final String HANDLE_Y = "handle_y";
     static volatile boolean running;
     private Context windowContext;
     private SharedPreferences prefs;
@@ -116,6 +115,8 @@ public final class SidebarService extends Service {
     private boolean splitLaunching, splitSaving, splitFromTray;
     private String previousSearch;
     private boolean savingHandlePosition;
+    private HandleDrag handleDrag;
+    private final Runnable refreshHandle=this::replaceHandle;
     private boolean screenRegistered, homeRegistered, watching, destroyed;
     private boolean initialRequested, searchOnly;
     private long launcherSearchId;
@@ -162,9 +163,12 @@ public final class SidebarService extends Service {
     private Map<String,List<String>> tagSnapshot=java.util.Collections.emptyMap();
     private List<ContactSearch.Result> contactMatches=java.util.Collections.emptyList();
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener=(p,key)->{
-        if (("left".equals(key)||HANDLE_Y.equals(key))&&running&&!savingHandlePosition
-                &&ManualData.interactive(this)) replaceHandle();
-        else if (Ui.COMPACT_PANEL.equals(key)&&panel!=null) {
+        if (HandleSettings.isHandleKey(key)) {
+            if(running&&!savingHandlePosition&&ManualData.interactive(this)) {
+                main.removeCallbacks(refreshHandle);
+                main.post(refreshHandle);
+            }
+        } else if (Ui.COMPACT_PANEL.equals(key)&&panel!=null) {
             WindowManager.LayoutParams lp=(WindowManager.LayoutParams)panel.getLayoutParams();
             if(lp!=null) panel.reflow(panel.wide,lp.width);
         } else if (ContactSearch.OPT_IN.equals(key)&&!ContactSearch.allowed(this)) {
@@ -339,7 +343,6 @@ public final class SidebarService extends Service {
 
     private void getMainExecutorCompat(Runnable r) { new android.os.Handler(getMainLooper()).post(r); }
     private void announce() { sendBroadcast(new Intent(STATE).setPackage(getPackageName())); }
-    private boolean left() { return prefs.getBoolean("left",false); }
     private int panelPosition() {
         return SidebarPlacement.normalize(prefs.getInt(SidebarPlacement.PREF,SidebarPlacement.DEFAULT));
     }
@@ -372,63 +375,106 @@ public final class SidebarService extends Service {
     private int dp(int pixels) { return Ui.dp(windowContext,pixels); }
 
     private WindowManager.LayoutParams params(int width,int height,boolean isPanel) {
-        int flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
-        if (isPanel) flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
-        else {
-            // The handle cannot accept typing. Place it below the IME in z-order so
-            // its fitted display frame receives the IME bounds even for another app.
-            flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                    | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
-        }
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(width,height,
+        int flags=WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+        if (isPanel) flags|=WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
+        else flags|=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+        WindowManager.LayoutParams p=new WindowManager.LayoutParams(width,height,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,flags,PixelFormat.TRANSLUCENT);
         int dock=panelPosition();
-        p.gravity = isPanel ? Gravity.CENTER_VERTICAL|panelGravity(dock)
-                : Gravity.TOP|(left()?Gravity.LEFT:Gravity.RIGHT);
-        p.x = isPanel && dock==SidebarPlacement.CENTER ? 0 : dp(9);
-        if (!isPanel) p.y = HandlePosition.top(prefs.getInt(HANDLE_Y,0),safeSize().y,height);
-        p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED;
+        p.gravity=isPanel?Gravity.CENTER_VERTICAL|panelGravity(dock):Gravity.TOP|Gravity.LEFT;
+        p.x=isPanel&&dock!=SidebarPlacement.CENTER?dp(9):0;
+        p.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                |WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED;
         if(Build.VERSION.SDK_INT>=30) {
-            // Give WindowManager the IME boundary for both windows, even when another
-            // app owns the keyboard. It fits their frames without rewriting saved sizes.
             p.setFitInsetsTypes(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()
                     |WindowInsets.Type.ime());
             p.setFitInsetsIgnoringVisibility(false);
         }
-        p.setTitle(isPanel ? "EdgeSwitch panel" : "EdgeSwitch handle");
+        p.setTitle(isPanel?"EdgeSwitch panel":"EdgeSwitch handle");
         return p;
     }
 
+    private Rect handleSafeFrame(boolean keyboard) {
+        if(Build.VERSION.SDK_INT>=30) {
+            android.view.WindowMetrics metrics=wm.getCurrentWindowMetrics();
+            WindowInsets wi=metrics.getWindowInsets();
+            android.graphics.Insets bars=wi.getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            Rect bounds=new Rect(metrics.getBounds());
+            bounds.left+=bars.left;bounds.right-=bars.right;bounds.top+=bars.top;
+            int bottom=bars.bottom;
+            if(keyboard) {
+                bottom=Math.max(bottom,wi.getInsets(WindowInsets.Type.ime()).bottom);
+                WindowInsets root=handle==null?null:handle.getRootWindowInsets();
+                if(root!=null)bottom=Math.max(bottom,root.getInsets(WindowInsets.Type.ime()).bottom);
+            }
+            bounds.bottom-=bottom;
+            return bounds;
+        }
+        Rect visible=new Rect();
+        if(handle!=null)handle.getWindowVisibleDisplayFrame(visible);
+        if(visible.isEmpty()) {
+            android.graphics.Point size=safeSize();
+            visible.set(0,0,size.x,size.y);
+        }
+        return visible;
+    }
+
+    private WindowManager.LayoutParams handleParams(HandleSettings options) {
+        Rect safe=handleSafeFrame(false), visible=handleSafeFrame(true);
+        int length=dp(Math.max(48,options.length+20)),thickness=dp(Math.max(32,options.thickness+16));
+        int w=Math.max(1,Math.min(safe.width(),options.horizontal?length:thickness));
+        int h=Math.max(1,Math.min(safe.height(),options.horizontal?thickness:length));
+        WindowManager.LayoutParams layout=params(w,h,false);
+        layout.x=options.placed&&!options.snap?HandlePosition.coordinate(options.x,safe.width(),w)
+                :HandlePosition.dockX(options.left(),safe.width(),w,dp(9));
+        int y=HandlePosition.coordinate(options.y,safe.height(),h);
+        layout.y=HandlePosition.fit(y,visible.height(),h);
+        return layout;
+    }
+
     private boolean addHandle() {
-        if (handle != null) return true;
-        if (!Settings.canDrawOverlays(this)) return false;
-        LinearLayout tap = new LinearLayout(windowContext);
-        tap.setGravity(Gravity.CENTER);
-        View stripe = new View(windowContext);
-        stripe.setBackground(Ui.bordered(windowContext,new Ui.Palette(windowContext).accent,6,0x55333333));
-        tap.addView(stripe,new LinearLayout.LayoutParams(dp(7),dp(52)));
-        tap.setContentDescription("Open EdgeSwitch sidebar");
+        if(handle!=null)return true;
+        if(!Settings.canDrawOverlays(this))return false;
+        HandleSettings options=new HandleSettings(prefs);
+        android.widget.FrameLayout tap=new android.widget.FrameLayout(windowContext);
+        tap.addView(new HandleSettings.Mark(windowContext,options),
+                new android.widget.FrameLayout.LayoutParams(-1,-1));
+        tap.setContentDescription(options.swipe==HandleSettings.SWIPE_ONLY
+                ?"Swipe to open EdgeSwitch sidebar":"Open EdgeSwitch sidebar");
         tap.setFocusable(true);
-        tap.setOnClickListener(v -> {
-            KeyguardManager locks = getSystemService(KeyguardManager.class);
-            if (locks != null && locks.isKeyguardLocked()) return;
-            if (panel == null) showPanel(false,true); else closePanel();
+        tap.setOnClickListener(v->{
+            KeyguardManager locks=getSystemService(KeyguardManager.class);
+            if(locks!=null&&locks.isKeyguardLocked())return;
+            if(panel==null)showPanel(false,true);else closePanel();
         });
-        WindowManager.LayoutParams layout=params(dp(32),dp(72),false);
-        tap.setOnTouchListener(new HandleDrag(tap,layout));
-        tap.setOnLongClickListener(v -> {
-            Toast.makeText(this,"Hold the handle, then drag it to either edge.",Toast.LENGTH_SHORT).show();
-            return true;
+        WindowManager.LayoutParams layout=handleParams(options);
+        HandleDrag drag=new HandleDrag(tap,layout,options);
+        tap.setOnTouchListener(drag);
+        if(Build.VERSION.SDK_INT>=30)tap.setOnApplyWindowInsetsListener((v,insets)->{
+            v.removeCallbacks(fitHandle);
+            v.post(fitHandle);
+            return insets;
         });
         try {
             wm.addView(tap,layout);
-            handle = tap;
+            handle=tap;handleDrag=drag;
             return true;
-        } catch (RuntimeException ex) {
+        } catch(RuntimeException ex) {
             Log.w("EdgeSwitch","Overlay handle rejected",ex);
             return false;
         }
+    }
+
+    private final Runnable fitHandle=this::fitCurrentHandle;
+    private void fitCurrentHandle() {
+        if(handle==null||handleDrag==null||handleDrag.active||!handle.isAttachedToWindow())return;
+        WindowManager.LayoutParams p=handleDrag.layout;
+        WindowManager.LayoutParams desired=handleParams(handleDrag.options);
+        if(p.x==desired.x&&p.y==desired.y&&p.width==desired.width&&p.height==desired.height)return;
+        p.copyFrom(desired);
+        try{wm.updateViewLayout(handle,p);}catch(IllegalArgumentException ignored){}
     }
 
     private android.graphics.Point safeSize() {
@@ -446,100 +492,103 @@ public final class SidebarService extends Service {
     private final class HandleDrag implements View.OnTouchListener,View.OnAttachStateChangeListener {
         private final View view;
         private final WindowManager.LayoutParams layout;
+        private final HandleSettings options;
         private final int slop;
         private float downX,downY;
-        private int width,travel,originalX,originalY,startY,currentX,currentY;
-        private boolean active,armed,moved,originalLeft;
-        private final Runnable hold = this::beginDrag;
-        private void beginDrag() {
-            if (!active || !view.isAttachedToWindow()) return;
-            KeyguardManager locks=getSystemService(KeyguardManager.class);
-            if(locks!=null && locks.isKeyguardLocked()) {active=false;return;}
-            armed=true;
-            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            if (panel!=null) closePanel();
-        }
+        private int originalX,originalY,startX,startY,currentX,currentY,width,height,visibleHeight;
+        private boolean active,armed,moved,swiped;
+        private final Runnable hold=this::beginDrag;
 
-        HandleDrag(View view,WindowManager.LayoutParams layout) {
-            this.view=view;this.layout=layout;
+        HandleDrag(View view,WindowManager.LayoutParams layout,HandleSettings options) {
+            this.view=view;this.layout=layout;this.options=options;
             slop=ViewConfiguration.get(windowContext).getScaledTouchSlop();
             view.addOnAttachStateChangeListener(this);
         }
+        private void beginDrag() {
+            if(!active||swiped||!view.isAttachedToWindow())return;
+            KeyguardManager locks=getSystemService(KeyguardManager.class);
+            if(locks!=null&&locks.isKeyguardLocked()){active=false;return;}
+            armed=true;
+            if(options.haptic)view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        }
         @Override public void onViewAttachedToWindow(View v) {}
-        @Override public void onViewDetachedFromWindow(View v) {active=armed=false;v.removeCallbacks(hold);}
+        @Override public void onViewDetachedFromWindow(View v) {
+            active=armed=false;
+            v.removeCallbacks(hold);v.removeCallbacks(fitHandle);
+        }
 
         @Override public boolean onTouch(View v,MotionEvent e) {
             switch(e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX=e.getRawX();downY=e.getRawY();
-                    android.graphics.Point size=safeSize();
-                    width=size.x;travel=HandlePosition.travel(size.y,layout.height);
-                    originalLeft=left();originalY=layout.y;
-                    originalX=originalLeft?dp(9):width-layout.width-dp(9);
-                    int[] onScreen=new int[2];
-                    view.getLocationOnScreen(onScreen);
-                    int safeTop=0;
-                    if(Build.VERSION.SDK_INT>=30) {
-                        android.view.WindowMetrics metrics=wm.getCurrentWindowMetrics();
-                        safeTop=metrics.getBounds().top+metrics.getWindowInsets().getInsets(
-                                WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()).top;
-                    } else {
-                        Rect visible=new Rect();
-                        view.getWindowVisibleDisplayFrame(visible);
-                        safeTop=visible.top;
-                    }
-                    startY=HandlePosition.bound(onScreen[1]-safeTop,0,2*travel);
-                    currentX=originalX;currentY=startY;
-                    active=true;armed=moved=false;
-                    view.postDelayed(hold,ViewConfiguration.getLongPressTimeout());
+                    Rect safe=handleSafeFrame(false);
+                    width=safe.width();height=safe.height();visibleHeight=handleSafeFrame(true).height();
+                    originalX=layout.x;originalY=layout.y;
+                    int[] location=new int[2];
+                    view.getLocationOnScreen(location);
+                    startX=HandlePosition.fit(location[0]-safe.left,width,layout.width);
+                    startY=HandlePosition.fit(location[1]-safe.top,visibleHeight,layout.height);
+                    active=true;armed=moved=swiped=false;
+                    if(!options.locked)view.postDelayed(hold,ViewConfiguration.getLongPressTimeout());
                     return true;
                 case MotionEvent.ACTION_MOVE:
-                    if (!active) return true;
+                    if(!active)return true;
                     int dx=Math.round(e.getRawX()-downX),dy=Math.round(e.getRawY()-downY);
-                    if (!armed) {
-                        if (Math.abs(dx)>slop||Math.abs(dy)>slop) {active=false;view.removeCallbacks(hold);}
-                    } else if (moved||Math.abs(dx)>slop||Math.abs(dy)>slop) {
+                    boolean beyond=Math.abs(dx)>slop||Math.abs(dy)>slop;
+                    if(!armed) {
+                        if(beyond) {swiped=true;view.removeCallbacks(hold);}
+                    } else if(moved||beyond) {
                         moved=true;
-                        currentX=HandlePosition.bound(originalX+dx,0,Math.max(0,width-layout.width));
-                        currentY=HandlePosition.bound(startY+dy,0,2*travel);
-                        move(Gravity.LEFT,currentX,currentY);
+                        currentX=HandlePosition.fit(startX+dx,width,layout.width);
+                        currentY=HandlePosition.fit(startY+dy,visibleHeight,layout.height);
+                        move(currentX,currentY);
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
                     view.removeCallbacks(hold);
-                    if (armed&&moved) {
-                        boolean dockLeft=HandlePosition.docksLeft(currentX,width,layout.width);
-                        if(Math.abs(e.getRawY()-downY)<=slop) currentY=originalY;
-                        move(dockLeft?Gravity.LEFT:Gravity.RIGHT,dp(9),currentY);
+                    if(active&&armed&&moved) {
+                        boolean preferLeft=HandlePosition.docksLeft(currentX,width,layout.width);
+                        if(options.snap)currentX=HandlePosition.dockX(preferLeft,width,layout.width,dp(9));
                         savingHandlePosition=true;
-                        try {prefs.edit().putBoolean("left",dockLeft).putInt(HANDLE_Y,HandlePosition.save(currentY-travel,travel)).apply();}
-                        finally {savingHandlePosition=false;}
-                    } else if (active&&!armed) view.performClick();
-                    active=armed=false;
+                        try{
+                            options.savePosition(prefs,HandlePosition.fraction(currentX,width,layout.width),
+                                    Math.abs(e.getRawY()-downY)<=slop?options.y
+                                    :HandlePosition.fraction(currentY,height,layout.height));
+                        } finally {savingHandlePosition=false;}
+                        active=armed=false;
+                        // Keep an already-delivered gesture synchronous but rebuild only once.
+                        main.removeCallbacks(refreshHandle);main.post(refreshHandle);
+                    } else {
+                        boolean click=active&&!armed&&(!swiped?options.swipe!=HandleSettings.SWIPE_ONLY
+                                :options.swipe!=HandleSettings.TAP_ONLY
+                                &&Math.max(Math.abs(e.getRawX()-downX),Math.abs(e.getRawY()-downY))>=dp(24));
+                        active=armed=false;
+                        if(click)view.performClick();else fitCurrentHandle();
+                    }
                     return true;
                 case MotionEvent.ACTION_POINTER_DOWN:
                 case MotionEvent.ACTION_CANCEL:
                     view.removeCallbacks(hold);
-                    if(armed)move(originalLeft?Gravity.LEFT:Gravity.RIGHT,dp(9),originalY);
+                    if(armed&&moved)move(originalX,originalY);
                     active=armed=false;
+                    fitCurrentHandle();
                     return true;
-                default: return true;
+                default:return true;
             }
         }
-        private void move(int side,int x,int y) {
-            if (!view.isAttachedToWindow()) return;
-            layout.gravity=side|Gravity.TOP;
+        private void move(int x,int y) {
+            if(!view.isAttachedToWindow())return;
             layout.x=x;layout.y=y;
-            try {wm.updateViewLayout(view,layout);}
-            catch (IllegalArgumentException removed) {active=armed=false;}
+            try{wm.updateViewLayout(view,layout);}
+            catch(IllegalArgumentException removed){active=armed=false;}
         }
     }
 
     private void replaceHandle() {
-        closePanel();
+        if(!running||destroyed)return;
         detach(handle);
-        handle = null;
-        if (ManualData.interactive(this)&&!addHandle()) stopSelf();
+        handle=null;handleDrag=null;
+        if(ManualData.interactive(this)&&!addHandle())stopSelf();
     }
 
     private void showPanel(boolean forceKeyboard) { showPanel(forceKeyboard,false); }
@@ -2274,13 +2323,7 @@ public final class SidebarService extends Service {
 
     private final Runnable resizeOverlays=()->{
         if((!running&&!searchOnly)||destroyed||!ManualData.interactive(this)) return;
-        if(handle!=null&&handle.isAttachedToWindow()) {
-            WindowManager.LayoutParams current=(WindowManager.LayoutParams)handle.getLayoutParams();
-            WindowManager.LayoutParams fresh=params(dp(32),dp(72),false);
-            current.copyFrom(fresh); // HandleDrag keeps a reference to this object.
-            try {wm.updateViewLayout(handle,current);}
-            catch(IllegalArgumentException ignored) { /* Overlay removed while rotation was applied. */ }
-        }
+        fitCurrentHandle();
         if(panel!=null&&panel.isAttachedToWindow()) {
             try {
                 panel.cancelResize(false);

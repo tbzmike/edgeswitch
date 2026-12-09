@@ -15,7 +15,18 @@ public final class HandlePositionTest {
                 || HandlePosition.top(1000,1600,120)!=1480
                 || HandlePosition.top(1000,80,120)!=0)
             throw new AssertionError("Top-gravity positions must preserve stored handle placement");
-        System.out.println("Handle positioning: edge snap, safe bounds and proportional restore passed.");
+        eq(HandlePosition.legacyY(-1000),0);
+        eq(HandlePosition.legacyY(0),500);
+        eq(HandlePosition.legacyY(1000),1000);
+        eq(HandlePosition.coordinate(0,900,72),0);
+        eq(HandlePosition.coordinate(1000,901,72),829);
+        eq(HandlePosition.coordinate(500,400,72),164);
+        eq(HandlePosition.fraction(164,400,72),500);
+        eq(HandlePosition.coordinate(700,20,72),0);
+        eq(HandlePosition.fit(829,570,72),498);
+        eq(HandlePosition.dockX(false,400,32,9),359);
+        eq(HandlePosition.dockX(true,40,44,9),0);
+        System.out.println("Handle positioning: free drag fractions, legacy migration, edge snap, bottom and IME bounds passed.");
     }
     private static void eq(int a,int b){if(a!=b)throw new AssertionError(a+" != "+b);}
 }
