@@ -41,7 +41,8 @@ final class AppDescriptions extends SQLiteOpenHelper {
         values.put("store",store);
         values.put("checked",System.currentTimeMillis());
         SQLiteDatabase db=getWritableDatabase();
-        db.insertWithOnConflict("descriptions",null,values,SQLiteDatabase.CONFLICT_REPLACE);
+        if(db.insertWithOnConflict("descriptions",null,values,SQLiteDatabase.CONFLICT_REPLACE)==-1L)
+            throw new android.database.SQLException("Description not saved");
         db.execSQL("DELETE FROM descriptions WHERE pkg IN (SELECT pkg FROM descriptions"
                 +" ORDER BY checked DESC,pkg LIMIT -1 OFFSET "+MAX+")");
         // Bound the replaceable cache even on devices with thousands of very long listings.

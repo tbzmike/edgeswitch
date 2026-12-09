@@ -1,7 +1,7 @@
 name: EdgeSwitch picker search candidate
 on:
   push:
-    branches: [stage/picker-search-064, stage/picker-descriptions-065]
+    branches: [stage/picker-search-064, stage/picker-descriptions-065, stage/description-report-066]
 permissions:
   contents: read
 jobs:

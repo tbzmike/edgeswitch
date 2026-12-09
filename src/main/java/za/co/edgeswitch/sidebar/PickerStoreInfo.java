@@ -84,6 +84,8 @@ final class PickerStoreInfo {
         NONE(""), NOT_LISTED("Listing not found"), NO_TEXT("No readable description"),
         DENIED("Store denied access"), RATE_LIMIT("Store rate limit"),
         TEMPORARY("Store temporarily unavailable"), CONNECTION("Connection failed"),
+        TIMEOUT("Store request timed out"), PAGE_LIMIT("Store page exceeded download limits"),
+        INVALID_REPLY("Store returned an unreadable response"),
         NO_ROUTE("No lookup route for this package"), WRONG_PACKAGE("Listing package could not be verified");
         final String label;
         Failure(String label){this.label=label;}
@@ -131,10 +133,10 @@ final class PickerStoreInfo {
                     connection.disconnect();connection=null;target=listing;
                     continue;
                 }
-                if(code!=200)return absent(Failure.NO_ROUTE);
+                if(code!=200)return absent(Failure.INVALID_REPLY);
                 String type=connection.getContentType();
                 if(type==null||!type.toLowerCase(java.util.Locale.ROOT)
-                        .startsWith(json?"application/json":"text/html"))return absent(Failure.NO_TEXT);
+                        .startsWith(json?"application/json":"text/html"))return absent(Failure.INVALID_REPLY);
                 try(InputStream in=connection.getInputStream(); ByteArrayOutputStream out=new ByteArrayOutputStream()) {
                     byte[] chunk=new byte[8192]; int n,inspectAt=16*1024;
                     int limit=store==DescriptionStores.PLAY?PLAY_LIMIT:LIMIT;
@@ -150,14 +152,24 @@ final class PickerStoreInfo {
                         }
                     }
                     String page=new String(out.toByteArray(),StandardCharsets.UTF_8);
-                    if(json)return found(aptoideListing(page,pkg));
+                    boolean incomplete=out.size()>=limit||android.os.SystemClock.elapsedRealtime()>=deadline;
+                    if(json){
+                        if(incomplete)return absent(Failure.PAGE_LIMIT);
+                        try{
+                            JSONObject data=new JSONObject(page).getJSONObject("nodes").getJSONObject("meta").getJSONObject("data");
+                            if(!pkg.equals(data.optString("package")))return absent(Failure.WRONG_PACKAGE);
+                            return found(aptoideListing(page,pkg));
+                        }catch(JSONException invalid){return absent(Failure.INVALID_REPLY);}
+                    }
                     if(store==DescriptionStores.UPTODOWN&&!DescriptionStores.uptodownPackage(page,pkg))
-                        return absent(Failure.WRONG_PACKAGE);
-                    return found(fullPage(page,pkg,store));
+                        return absent(incomplete?Failure.PAGE_LIMIT:Failure.WRONG_PACKAGE);
+                    Result result=found(fullPage(page,pkg,store));
+                    return incomplete&&result.listing==null?absent(Failure.PAGE_LIMIT):result;
                 }
             }
             return absent(Failure.NO_ROUTE);
-        }catch(java.io.IOException|RuntimeException unavailable){return absent(Failure.CONNECTION);}
+        }catch(java.net.SocketTimeoutException timeout){return absent(Failure.TIMEOUT);}
+        catch(java.io.IOException|RuntimeException unavailable){return absent(Failure.CONNECTION);}
         finally{if(connection!=null)connection.disconnect();}
     }
 
