@@ -1,7 +1,7 @@
 name: EdgeSwitch quick app actions candidate
 on:
   push:
-    branches: [stage/quick-actions-069, stage/quick-actions-069b]
+    branches: [stage/quick-actions-069, stage/quick-actions-069b, stage/split-icon-071]
 permissions:
   contents: read
 jobs:

@@ -171,7 +171,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         openSidebarHandle();
         tapVisible("Show keyboard");
         shell("input text Edge%sTest");
-        tapVisible("Hide keyboard");
+        boundsFor("Hide keyboard");
         Rect split=boundsFor("Split screen with "+label);
         Rect floating=boundsFor("Open "+label+" in floating window");
         Rect row=boundsFor(label);
@@ -179,7 +179,13 @@ public final class WindowEngineInstrumentation extends Instrumentation {
                 "Search row actions must be left of the app: "+split+" "+floating+" "+row);
         tap(split.centerX(),split.centerY());
         boundsFor("Choose second app");
+        boundsFor("Show keyboard");
         require(findBounds("Split screen with "+label)==null,"Split picker recursively shows quick actions");
+        tapVisible("Show keyboard");
+        boundsFor("Hide keyboard");
+        shell("input text com.android.settings");
+        boundsFor("Settings");
+        tapVisible("Hide keyboard");
         tapVisible("Back to EdgeSwitch");
         boundsFor("Split screen with "+label);
         Rect launch=boundsFor(label);

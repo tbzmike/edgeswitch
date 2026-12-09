@@ -1652,6 +1652,12 @@ public final class SidebarService extends Service {
                     Toast.LENGTH_SHORT).show();
             return;
         }
+        // The inline action bypasses showItemMenu's keyboard/focus handoff.
+        // Start the picker in the same state whichever control opened it.
+        panel.pendingEditor=null;
+        panel.removeCallbacks(panel.showLaunchKeyboard);
+        hideKeyboard();
+        panel.requestFocus();
         dismissItemMenu();
         previousSearch=search.getText().toString();
         splitFirst=first;
