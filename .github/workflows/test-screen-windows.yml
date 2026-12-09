@@ -1,7 +1,7 @@
 name: EdgeSwitch screen-off windows candidate
 on:
   push:
-    branches: [stage/screen-windows-067]
+    branches: [stage/miniature-wake-068]
 permissions:
   contents: read
 jobs:
@@ -45,5 +45,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: picker-search-diagnostics
+          name: screen-windows-diagnostics
           path: diagnostics/

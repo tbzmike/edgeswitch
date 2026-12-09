@@ -93,6 +93,7 @@ public final class FreeformOverlayService extends Service {
         FreeformOverlayService service = active.get();
         if (service == null || service.destroyed || service.stopping || !service.isScreenReady())
             return java.util.Collections.emptyList();
+        if (!service.screenReady) service.observeScreenState(false);
         java.util.List<HiddenMiniature> items = new ArrayList<>();
         for (NativeTaskClient.Task task : service.hiddenMiniatures.values())
             items.add(new HiddenMiniature(task, service.nativeLabel(task), service.nativeIcon(task)));
@@ -197,24 +198,31 @@ public final class FreeformOverlayService extends Service {
     private int dragging;
     private long lastOpen;
     private String signature = "";
+    // Some builds report screen-on before keyguard is dismissed, then do not
+    // deliver USER_PRESENT promptly. Follow only that wake, never poll asleep.
+    private static final long[] WAKE_CHECK_DELAYS = {150, 250, 500, 1000, 2000, 4000, 4000};
+    private int wakeCheck;
+    private boolean checkingWake;
+    private DisplayManager displayManager;
+    private final Runnable checkWake = () -> observeScreenState(false);
+    private final DisplayManager.DisplayListener displayEvents = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) {}
+        @Override public void onDisplayRemoved(int id) {}
+        @Override public void onDisplayChanged(int id) {
+            if (id != Display.DEFAULT_DISPLAY || destroyed || stopping) return;
+            Display display = displayManager == null ? null : displayManager.getDisplay(id);
+            if (display != null && display.getState() == Display.STATE_ON && !screenReady)
+                beginWakeCheck();
+        }
+    };
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(intent.getAction())) {
                 if ("homekey".equals(intent.getStringExtra("reason"))) onHomePressed(context);
                 return;
             }
-            updateScreenReady(!Intent.ACTION_SCREEN_OFF.equals(intent.getAction()) && isScreenReady());
-            if (!screenReady) {
-                homeUntil=0;
-                homeTarget=null;
-                main.removeCallbacks(poll);
-                main.removeCallbacks(periodicPoll);
-                suspendScreenOverlays();
-            } else {
-                LiveBubbleDisplays.windowScreenState(false,keepLiveScreenOff());
-                framesRequired=true;
-                requestRefresh();
-            }
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) observeScreenState(true);
+            else beginWakeCheck();
         }
     };
 
@@ -355,7 +363,10 @@ public final class FreeformOverlayService extends Service {
         FreeformOverlayService service = active.get();
         // Settings/launcher onResume can call this repeatedly. An existing service already
         // owns its journal; only real window actions, Home or screen state events wake it.
-        if (service != null && !service.destroyed) return;
+        if (service != null && !service.destroyed) {
+            if (!service.screenReady) service.main.post(() -> service.observeScreenState(false));
+            return;
+        }
         if (!FreeformSession.hasJournal(context)
                 || !EdgeWindowRoot.authorized()) return;
         try { context.startForegroundService(new Intent(context, FreeformOverlayService.class)); }
@@ -439,6 +450,8 @@ public final class FreeformOverlayService extends Service {
         filter.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
         registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED);
         receiverRegistered = true;
+        displayManager = getSystemService(DisplayManager.class);
+        if (displayManager != null) displayManager.registerDisplayListener(displayEvents, main);
         screenReady = isScreenReady();
         if(!screenReady)suspendScreenOverlays();
         else LiveBubbleDisplays.windowScreenState(false,keepLiveScreenOff());
@@ -470,15 +483,56 @@ public final class FreeformOverlayService extends Service {
         removeOverlays();
         LiveBubbleDisplays.releaseFamily("windows");
         if (receiverRegistered) unregisterReceiver(screen);
+        if (displayManager != null) displayManager.unregisterDisplayListener(displayEvents);
         worker.shutdown();
         if (active.get() == this) active.clear();
         super.onDestroy();
     }
 
-    private boolean isScreenReady() {
+    private boolean isInteractive() {
         PowerManager power = getSystemService(PowerManager.class);
+        return power != null && power.isInteractive();
+    }
+
+    private boolean isScreenReady() {
         KeyguardManager keyguard = getSystemService(KeyguardManager.class);
-        return power != null && power.isInteractive() && keyguard != null && !keyguard.isKeyguardLocked();
+        return isInteractive() && keyguard != null && !keyguard.isKeyguardLocked();
+    }
+
+    private void beginWakeCheck() {
+        if (!checkingWake) {
+            checkingWake = true;
+            wakeCheck = 0;
+        }
+        observeScreenState(false);
+    }
+
+    private void observeScreenState(boolean screenOff) {
+        main.removeCallbacks(checkWake);
+        if (destroyed || stopping) return;
+        boolean ready = !screenOff && isScreenReady();
+        boolean wasReady = screenReady;
+        updateScreenReady(ready);
+        if (ready) {
+            checkingWake = false;
+            if (!wasReady) {
+                LiveBubbleDisplays.windowScreenState(false, keepLiveScreenOff());
+                framesRequired = true;
+                requestRefresh();
+            }
+            return;
+        }
+        if (wasReady || screenOff) {
+            homeUntil=0;
+            homeTarget=null;
+            main.removeCallbacks(poll);
+            main.removeCallbacks(periodicPoll);
+            suspendScreenOverlays();
+        }
+        if (!screenOff && isInteractive() && checkingWake && wakeCheck < WAKE_CHECK_DELAYS.length
+                && FreeformSession.hasJournal(this)) {
+            main.postDelayed(checkWake, WAKE_CHECK_DELAYS[wakeCheck++]);
+        } else checkingWake = false;
     }
 
     private void updateScreenReady(boolean ready) {
@@ -515,8 +569,7 @@ public final class FreeformOverlayService extends Service {
     private void refresh() {
         if (destroyed || stopping) return;
         if (!screenReady) return;
-        updateScreenReady(isScreenReady());
-        if (!screenReady) { suspendScreenOverlays(); return; }
+        if (!isScreenReady()) { observeScreenState(false); return; }
         if (PENDING_OPEN.get() > 0 || busy || refreshing || dragging > 0) { later(650); return; }
         if (!EdgeWindowRoot.authorized()) {
             removeOverlays();
