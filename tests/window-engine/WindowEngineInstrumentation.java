@@ -194,13 +194,31 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         boundsFor("Choose second app");
         require(packageDisabled(FIXTURE),"Picking the first app thawed it before pair confirmation");
         tapVisible("Show keyboard");
+        boundsFor("Hide keyboard");
         shell("input text Fixture%sText%sReader");
+        boundsFor(second);
+        tapVisible("Hide keyboard");
+        boundsFor("Show keyboard");
+        waitFor("second app layout settled", new BooleanSupplier() {
+            private Rect previous;
+            @Override public boolean getAsBoolean() {
+                Rect now=findBounds(second);
+                boolean stable=now!=null&&now.equals(previous);
+                previous=now;
+                return stable;
+            }
+        });
         tapVisible(second);
         Class<?> transport=Class.forName("za.co.edgeswitch.sidebar.NativeSplitRequest");
         java.lang.reflect.Method recorded=transport.getDeclaredMethod("recorded");
         recorded.setAccessible(true);
         String expected=FIXTURE+"/.FixtureActivity + "+reader+"/.Launcher ready=true";
-        waitFor("exact enabled pair handed to native split",()->expected.equals(reflect(recorded)));
+        long end=SystemClock.elapsedRealtime()+140000;
+        String received;
+        while((received=(String)reflect(recorded)).isEmpty()&&SystemClock.elapsedRealtime()<end)
+            SystemClock.sleep(250);
+        require(expected.equals(received),"Split handoff: expected "+expected+"; got "+received
+                +"; first frozen="+packageDisabled(FIXTURE)+"; second frozen="+packageDisabled(reader));
         require(!packageDisabled(FIXTURE)&&!packageDisabled(reader),"Both fixtures must end enabled");
     }
 
