@@ -29,13 +29,7 @@ final class PickerStoreInfo {
 
     static void show(Activity activity,ComponentName component,String label,String support) {
         String pkg=component.getPackageName();
-        String local="";
-        try {
-            PackageManager manager=activity.getPackageManager();
-            ApplicationInfo app=manager.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
-            CharSequence loaded=app.loadDescription(manager);
-            if(loaded!=null)local=plain(loaded.toString());
-        }catch(PackageManager.NameNotFoundException|RuntimeException ignored){}
+        String local=installed(activity,pkg);
         String details=support+"\n"+pkg
                 +(local.isEmpty()?"":"\n\nInstalled app description: "+local)
                 +"\n\nStore lookup sends only this app’s package name to the store you choose."
@@ -53,8 +47,12 @@ final class PickerStoreInfo {
         if(cached!=null){display(activity,label,store,cached);return;}
         Toast.makeText(activity,"Looking up "+label+"…",Toast.LENGTH_SHORT).show();
         new Thread(()->{
-            String found=read(pkg,store);
-            if(found!=null)CACHE.put(key,found);
+            String found=download(pkg,store).text;
+            if(found!=null){
+                CACHE.put(key,found);
+                try{AppDescriptions.get(activity).save(pkg,found,store);}
+                catch(RuntimeException unavailable){}
+            }
             activity.runOnUiThread(()->display(activity,label,store,found));
         },"EdgeSwitch app description").start();
     }
@@ -66,7 +64,25 @@ final class PickerStoreInfo {
                 .setPositiveButton("Close",null).show();
     }
 
-    private static String read(String pkg,String store) {
+    static String installed(android.content.Context context,String pkg){
+        try {
+            PackageManager manager=context.getPackageManager();
+            ApplicationInfo app=manager.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
+            CharSequence loaded=app.loadDescription(manager);
+            return loaded==null?"":plain(loaded.toString());
+        }catch(PackageManager.NameNotFoundException|RuntimeException ignored){return "";}
+    }
+
+    static final class Result {
+        final String text;
+        final boolean throttled;
+        Result(String text,boolean throttled){this.text=text;this.throttled=throttled;}
+    }
+    private static final Result MISSING=new Result(null,false), LIMITED=new Result(null,true);
+
+    static Result download(String pkg,String store) {
+        if(pkg==null||pkg.length()>230||!PACKAGE.matcher(pkg).matches()
+                ||(!store.equals("Google Play")&&!store.equals("F-Droid")))return MISSING;
         HttpsURLConnection connection=null;
         try {
             URL url=new URL(store.equals("F-Droid")?"https://f-droid.org/en/packages/"+pkg+"/"
@@ -76,17 +92,19 @@ final class PickerStoreInfo {
             connection.setConnectTimeout(3500);
             connection.setReadTimeout(3000);
             connection.setRequestProperty("Accept","text/html");
-            if(connection.getResponseCode()!=200)return null;
+            int code=connection.getResponseCode();
+            if(code==403||code==429||code==503)return LIMITED;
+            if(code!=200)return MISSING;
             String type=connection.getContentType();
-            if(type==null||!type.toLowerCase(java.util.Locale.ROOT).startsWith("text/html"))return null;
+            if(type==null||!type.toLowerCase(java.util.Locale.ROOT).startsWith("text/html"))return MISSING;
             try(InputStream in=connection.getInputStream(); ByteArrayOutputStream out=new ByteArrayOutputStream()) {
                 byte[] chunk=new byte[8192]; int n;
                 long deadline=android.os.SystemClock.elapsedRealtime()+5000;
-                while(out.size()<LIMIT && android.os.SystemClock.elapsedRealtime()<deadline
+                while(!Thread.currentThread().isInterrupted() && out.size()<LIMIT && android.os.SystemClock.elapsedRealtime()<deadline
                         && (n=in.read(chunk,0,Math.min(chunk.length,LIMIT-out.size())))>0)out.write(chunk,0,n);
-                return extract(new String(out.toByteArray(),StandardCharsets.UTF_8));
+                return new Result(extract(new String(out.toByteArray(),StandardCharsets.UTF_8)),false);
             }
-        }catch(java.io.IOException|RuntimeException unavailable){return null;}
+        }catch(java.io.IOException|RuntimeException unavailable){return MISSING;}
         finally{if(connection!=null)connection.disconnect();}
     }
 
@@ -114,6 +132,6 @@ final class PickerStoreInfo {
 
     private static String plain(String text) {
         String out=text.replaceAll("[\\p{Cntrl}\\u202a-\\u202e\\u2066-\\u2069]"," ").replaceAll(" +"," ").trim();
-        return out.length()<=430?out:out.substring(0,429)+"…";
+        return out.length()<=1200?out:out.substring(0,1199)+"…";
     }
 }

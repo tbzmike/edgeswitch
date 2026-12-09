@@ -1,7 +1,7 @@
 name: EdgeSwitch picker search candidate
 on:
   push:
-    branches: [stage/picker-search-064]
+    branches: [stage/picker-search-064, stage/picker-descriptions-065]
 permissions:
   contents: read
 jobs:
@@ -32,7 +32,7 @@ jobs:
           bash tests/file-opener-host.sh
           bash tests/share-with-host.sh
           bash build.sh
-          TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
+          TEST_PICKER_DESCRIPTION=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
       - name: Search Open with and Share with on Android 16
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -41,7 +41,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/picker-search-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk
+          script: bash tests/picker-search-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk build/emulator-picker-description.apk
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

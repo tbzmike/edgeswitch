@@ -19,7 +19,13 @@ build_test() {
     shift 3
     rm -rf "$temp/classes" "$temp/dex"
     mkdir -p "$temp/classes" "$temp/dex"
-    "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$manifest" -o "$temp/resources.apk"
+    local fixture_res="$(dirname "$manifest")/res"
+    local resources=()
+    if [[ -d "$fixture_res" ]]; then
+        "$BUILD_TOOLS/aapt2" compile --dir "$fixture_res" -o "$temp/fixture-res.zip"
+        resources+=("$temp/fixture-res.zip")
+    fi
+    "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$manifest" -o "$temp/resources.apk" "${resources[@]}"
     java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options \
         -classpath "$classpath" -d "$temp/classes" "$@"
     mapfile -t classes < <(find "$temp/classes" -name '*.class' | sort)
@@ -54,4 +60,9 @@ fi
 if [[ "${TEST_DRAG_FREEZE:-0}" == 1 ]]; then
     build_test tests/auto-freeze/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-drag-fixture.apk \
         tests/auto-freeze/fixture/StubActivity.java
+fi
+
+if [[ "${TEST_PICKER_DESCRIPTION:-0}" == 1 ]]; then
+    build_test tests/picker-description/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-picker-description.apk \
+        tests/picker-description/PickerDescriptionInstrumentation.java
 fi

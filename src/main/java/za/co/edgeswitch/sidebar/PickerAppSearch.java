@@ -21,6 +21,7 @@ final class PickerAppSearch {
     private final TextView empty;
     private final String noCandidates;
     private final EditText editor;
+    private Thread descriptionReader;
 
     static final class Group {
         final View heading;
@@ -28,10 +29,11 @@ final class PickerAppSearch {
         Group(View heading){this.heading=heading;}
     }
     private static final class Item {
-        final String key;
+        final String key,pkg;
+        String searchable;
         final View row;
         final Group group;
-        Item(String key,View row,Group group){this.key=key;this.row=row;this.group=group;}
+        Item(String key,String pkg,View row,Group group){this.key=key;this.searchable=key;this.pkg=pkg;this.row=row;this.group=group;}
     }
 
     PickerAppSearch(LinearLayout parent,Ui.Palette colors,String query,Consumer<String> onQuery,
@@ -82,13 +84,49 @@ final class PickerAppSearch {
         return group;
     }
 
-    void add(View row,String label,ComponentName component,Group group){
+    void add(View row,String label,ComponentName component,String support,Group group){
         String pkg=component==null?"":component.getPackageName();
-        items.add(new Item(PickerAppFilter.key(label+" "+pkg),row,group));
+        items.add(new Item(PickerAppFilter.key(label+" "+pkg+" "+support),pkg,row,group));
     }
 
     void finish(){
         filter(editor.getText().toString());
+        if(items.stream().noneMatch(item->!item.pkg.isEmpty()))return;
+        editor.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            @Override public void onViewAttachedToWindow(View v){loadDescriptions();}
+            @Override public void onViewDetachedFromWindow(View v){
+                if(descriptionReader!=null)descriptionReader.interrupt();
+                descriptionReader=null;
+            }
+        });
+        if(editor.isAttachedToWindow())loadDescriptions();
+    }
+
+    private void loadDescriptions(){
+        if(descriptionReader!=null)return;
+        Context app=editor.getContext().getApplicationContext();
+        ArrayList<Item> snapshot=new ArrayList<>(items);
+        Thread worker=new Thread(()->{
+            Thread current=Thread.currentThread();
+            AppDescriptions catalogue=AppDescriptions.get(app);
+            java.util.HashMap<String,String> byPackage=new java.util.HashMap<>();
+            for(Item item:snapshot){
+                if(current.isInterrupted())return;
+                if(item.pkg.isEmpty()||byPackage.containsKey(item.pkg))continue;
+                String installed=PickerStoreInfo.installed(app,item.pkg);
+                String saved=catalogue.find(item.pkg);
+                byPackage.put(item.pkg,PickerAppFilter.key(installed+" "+saved));
+            }
+            if(!current.isInterrupted())editor.post(()->{
+                if(descriptionReader!=current||!editor.isAttachedToWindow())return;
+                descriptionReader=null;
+                for(Item item:items)item.searchable=item.key+" "+byPackage.getOrDefault(item.pkg,"");
+                String q=editor.getText().toString();
+                if(!q.isEmpty())filter(q);
+            });
+        },"EdgeSwitch picker descriptions");
+        descriptionReader=worker;
+        worker.start();
     }
 
     private void filter(String q){
@@ -96,7 +134,7 @@ final class PickerAppSearch {
         boolean any=false;
         for(Group g:groups)g.visible=false;
         for(Item item:items){
-            boolean show=PickerAppFilter.matches(item.key,terms);
+            boolean show=PickerAppFilter.matches(item.searchable,terms);
             visibility(item.row,show);
             if(show){
                 any=true;

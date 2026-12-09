@@ -646,7 +646,7 @@ final class FilePanel extends LinearLayout {
                         } else status.setText("That app isn’t available for this file.");
                     });
             Ui.place(ctx,detailContent,row,5);
-            appSearch.add(row,choice.label,choice.component,null);
+            appSearch.add(row,choice.label,choice.component,choice.explanation(),null);
         }
         appSearch.finish();
         option(backLabel(),this::browse);

@@ -130,7 +130,7 @@ public final class OpenWithActivity extends Activity {
                             error.setText("This viewer or file is no longer available.");
                     });
             Ui.place(this,rows,row,8);
-            appSearch.add(row,choice.label,choice.component,null);
+            appSearch.add(row,choice.label,choice.component,choice.explanation(),null);
         }
         appSearch.finish();
         action("Cancel",this::finish);

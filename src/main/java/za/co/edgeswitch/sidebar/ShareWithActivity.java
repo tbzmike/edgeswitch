@@ -139,7 +139,7 @@ public final class ShareWithActivity extends Activity {
             View row=PickerViews.appRow(this,palette,choice.component,choice.label,support,choice.disabled,
                     ()->{if(!route(choice,remember.isChecked()))status.setText("That app or share is no longer available.");});
             Ui.place(this,rows,row,6);
-            appSearch.add(row,choice.label,choice.component,null);
+            appSearch.add(row,choice.label,choice.component,support,null);
         }
         appSearch.finish();
         button("Cancel",this::finish,screen);
@@ -179,7 +179,7 @@ public final class ShareWithActivity extends Activity {
             View row=PickerViews.appRow(this,palette,choice.component,choice.label,support,
                     choice.frozen,()->{if(!openLink(active,choice))status.setText("That app no longer handles this link.");});
             Ui.place(this,screen,row,6);
-            appSearch.add(row,choice.label,choice.component,choice.website?site:browser);
+            appSearch.add(row,choice.label,choice.component,support,choice.website?site:browser);
         }
         appSearch.finish();
         button("Cancel",this::finish,screen);

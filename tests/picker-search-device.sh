@@ -53,6 +53,11 @@ a install -r --no-incremental "$1"
 a install -r --no-incremental "$2"
 a install -r --no-incremental "$3"
 a shell pm clear "$pkg"
+if [[ -n "${4:-}" ]]; then
+  a install -r --no-incremental "$4"
+  a shell am instrument -w za.co.edgeswitch.descriptiontest/za.co.edgeswitch.sidebar.PickerDescriptionInstrumentation \
+    | grep -F 'PASS: seeded verified offline store description'
+fi
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell pm disable-user --user 0 "$reader"
@@ -75,10 +80,16 @@ search zzq99
 waitfor 'No apps match your search.' >/dev/null
 assert_absent 'Fixture Text Reader, frozen'
 a shell input keyevent KEYCODE_MOVE_END KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL
-a shell input text 'TEXT%sREADER'
+a shell input text 'DOCUMENTPROOF'
 waitfor 'Fixture Text Reader, frozen' >/dev/null
+if [[ -n "${4:-}" ]]; then
+  a shell input keyevent KEYCODE_MOVE_END $(for _ in {1..13}; do printf 'KEYCODE_DEL '; done)
+  a shell input text ARCHIVEPROOF
+  waitfor 'Fixture Text Reader, frozen' >/dev/null
+  echo 'PASS: Share with finds a frozen app using the locally stored store description.'
+fi
 close_picker
-echo 'PASS: Share with filters frozen compatible apps by name.'
+echo 'PASS: Share with finds a frozen compatible app by its installed description.'
 
 a shell pm enable --user 0 "$reader"
 send Share jw-link
