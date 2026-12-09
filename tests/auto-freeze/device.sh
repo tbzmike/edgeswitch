@@ -44,10 +44,10 @@ settings
 tap 'Screen-off delay: Off'
 position '30 minutes' >/dev/null
 tap 'Cancel'
-tap 'Choose apps to freeze (0)'
+tap 'Choose user apps to freeze (0)'
 tap 'Edge Test App'
 tap 'Save'
-position 'Choose apps to freeze (1)' >/dev/null
+position 'Choose user apps to freeze (1)' >/dev/null
 tap 'Screen-off delay: Off'
 tap '30 minutes'
 position 'Enable Auto Freeze?' >/dev/null
@@ -55,7 +55,7 @@ tap 'Cancel'
 position 'Screen-off delay: Off' >/dev/null
 a shell am force-stop "$pkg"
 settings
-position 'Choose apps to freeze (1)' >/dev/null
+position 'Choose user apps to freeze (1)' >/dev/null
 position 'Screen-off delay: Off' >/dev/null
 a shell pm list packages -e | tr -d '\r' | grep -Fx "package:$fixture"
 echo 'PASS: selected app persisted, 30 minutes offered but not preset, declining root confirmation leaves Auto Freeze off and the selected app enabled.'

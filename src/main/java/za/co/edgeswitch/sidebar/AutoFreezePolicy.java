@@ -1,5 +1,8 @@
 package za.co.edgeswitch.sidebar;
 
+import java.util.Set;
+import java.util.TreeSet;
+
 /** Pure scheduling policy, shared by the picker and alarm callback. */
 final class AutoFreezePolicy {
     static final int[] MINUTES = {1, 5, 10, 15, 30, 45, 60};
@@ -7,6 +10,20 @@ final class AutoFreezePolicy {
     private AutoFreezePolicy() {}
     static boolean manualTarget(String id,String self,boolean installed) {
         return installed && id!=null && !id.equals(self);
+    }
+    static Set<String> scheduled(Set<String> user,Set<String> system) {
+        Set<String> result=new TreeSet<>(user);
+        result.addAll(system);
+        return result;
+    }
+    static boolean selectedForType(String pkg,boolean system,Set<String> user,Set<String> preinstalled) {
+        return (system?preinstalled:user).contains(pkg);
+    }
+    enum ExceptionRule { NONE, FOREGROUND, NOTIFICATIONS }
+    static ExceptionRule exceptionFor(String pkg, Set<String> foreground, Set<String> notifications) {
+        if(foreground.contains(pkg))return ExceptionRule.FOREGROUND;
+        if(notifications.contains(pkg))return ExceptionRule.NOTIFICATIONS;
+        return ExceptionRule.NONE;
     }
     static boolean validDelay(int delay) {
         for(int value:MINUTES) if(delay==value)return true;

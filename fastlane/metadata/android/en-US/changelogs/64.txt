@@ -1,0 +1,1 @@
+Auto Freeze now includes checked user apps and eligible system apps. Charging, notification and foreground exceptions still apply. Core components stay protected.

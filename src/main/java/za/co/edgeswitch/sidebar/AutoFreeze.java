@@ -32,6 +32,14 @@ public final class AutoFreeze extends BroadcastReceiver {
     static Set<String> selected(Context c,boolean system){
         return new TreeSet<>(prefs(c).getStringSet(system?SYSTEM_SELECTION:APPS,Collections.emptySet()));
     }
+    static Set<String> scheduled(Context c) {
+        return AutoFreezePolicy.scheduled(selected(c,false),selected(c,true));
+    }
+    private static boolean stillSelectedForTimer(Context c,ApplicationInfo info) {
+        SharedPreferences p=prefs(c);
+        return AutoFreezePolicy.selectedForType(info.packageName,system(info),
+                p.getStringSet(APPS,Collections.emptySet()),p.getStringSet(SYSTEM_SELECTION,Collections.emptySet()));
+    }
     static boolean isSelected(Context c,String pkg){
         return prefs(c).getStringSet(APPS,Collections.emptySet()).contains(pkg);
     }
@@ -44,7 +52,7 @@ public final class AutoFreeze extends BroadcastReceiver {
     static void arm(Context c) {
         cancel(c);
         int delay=prefs(c).getInt(DELAY,0);
-        if(!AutoFreezePolicy.validDelay(delay)||selected(c).isEmpty()||!SidebarService.running
+        if(!AutoFreezePolicy.validDelay(delay)||scheduled(c).isEmpty()||!SidebarService.running
                 ||ManualData.interactive(c))return;
         AlarmManager alarms=c.getSystemService(AlarmManager.class);
         if(alarms==null)return;
@@ -219,6 +227,7 @@ public final class AutoFreeze extends BroadcastReceiver {
         new Thread(()->{
             long deadline=SystemClock.elapsedRealtime()+6_000L;
             try (ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"auto"):null) {
+                final Set<String> candidates=scheduled(app);
                 if(!safeState(app)){status(app,"Skipped: charging, media, a call, or floating windows.");return;}
                 Set<String> foreground=prefs(app).getBoolean(KEEP_FOREGROUND,true)
                         ?recentForeground(app,offTime):Collections.emptySet();
@@ -226,7 +235,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                 if(!stillDue(app,token,delay))return;
                 if(RecentTaskSnapshot.enabled(app)&&prefs(app).getBoolean(KEEP_FOREGROUND,true)){
                     Set<String> recent=AppLaunch.recentPackages(app);
-                    if(!Collections.disjoint(recent,selected(app))){
+                    if(!Collections.disjoint(recent,candidates)){
                         Map<String,Integer> live=access==null?null:access.read(2000);
                         if(live==null&&RecentTaskSnapshot.rootAllowed(app))live=RecentTaskSnapshot.readRoot();
                         if(live==null){status(app,"Skipped: couldn’t verify live recent apps. Check Live Recents access.");return;}
@@ -249,17 +258,20 @@ public final class AutoFreeze extends BroadcastReceiver {
                 int count=0, failed=0, keptForeground=0, keptNotifications=0;
                 boolean expired=false;
                 PackageManager pm=app.getPackageManager();
-                for(String pkg:selected(app)) {
+                for(String pkg:candidates) {
                     if(SystemClock.elapsedRealtime()>=deadline){expired=true;break;}
                     if(!stillDue(app,token,delay)||!safeState(app))break;
-                    if(!prefs(app).getStringSet(APPS,Collections.emptySet()).contains(pkg))continue;
                     try {
                         ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
-                        if(AppLaunch.isDisabled(pm,info)||!eligible(app,info)||!stillDue(app,token,delay))continue;
-                        if(foreground.contains(pkg)) {keptForeground++;continue;}
-                        if(notifications.contains(pkg)) {keptNotifications++;continue;}
-                        change(app,access,pkg,true,()->SystemClock.elapsedRealtime()<deadline
-                                && stillDue(app,token,delay)&&safeState(app));
+                        if(AppLaunch.isDisabled(pm,info)||!manageable(app,info)||!stillSelectedForTimer(app,info))continue;
+                        AutoFreezePolicy.ExceptionRule exception=AutoFreezePolicy.exceptionFor(pkg,foreground,notifications);
+                        if(exception==AutoFreezePolicy.ExceptionRule.FOREGROUND){keptForeground++;continue;}
+                        if(exception==AutoFreezePolicy.ExceptionRule.NOTIFICATIONS){keptNotifications++;continue;}
+                        if(system(info)&&!FreezerSystemTargets.canAutoFreeze(app,pkg))continue;
+                        boolean changed=change(app,access,pkg,true,()->SystemClock.elapsedRealtime()<deadline
+                                && stillDue(app,token,delay)&&safeState(app)&&stillSelectedForTimer(app,info)
+                                && (!system(info)||FreezerSystemTargets.canAutoFreeze(app,pkg)));
+                        if(!changed&&(!stillDue(app,token,delay)||!safeState(app)))break;
                         if(AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE))){
                             count++;
                             rememberChanged(pkg);

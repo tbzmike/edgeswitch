@@ -1,4 +1,8 @@
-# EdgeSwitch 0.1.62
+# EdgeSwitch 0.1.63
+
+## New in 0.1.63
+
+- Screen-off Auto Freeze applies to checked user apps and checked eligible system apps. Charging, active-notification and foreground (including Live Recents when enabled) exceptions still apply. Core system components, the current home and keyboard, and active device admins stay protected from automatic system-app freezing.
 
 ## New in 0.1.62
 

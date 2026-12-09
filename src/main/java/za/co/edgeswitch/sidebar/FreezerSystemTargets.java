@@ -46,6 +46,17 @@ final class FreezerSystemTargets {
 
     static boolean apex(PackageInfo info) { return Build.VERSION.SDK_INT>=29 && info.isApex; }
 
+    static boolean canAutoFreeze(Context c,String pkg) {
+        try {
+            KeyguardManager lock=c.getSystemService(KeyguardManager.class);
+            if(lock==null||!lock.isDeviceSecure())return false;
+            PackageInfo p=c.getPackageManager().getPackageInfo(pkg,AppLaunch.MATCH_INACTIVE);
+            return p.applicationInfo!=null&&AutoFreeze.system(p.applicationInfo)
+                    &&AutoFreeze.manageable(c,p.applicationInfo)
+                    &&!protectedPackage(p.applicationInfo,apex(p),active(c));
+        } catch(PackageManager.NameNotFoundException|RuntimeException unavailable) { return false; }
+    }
+
     static boolean canChange(Context c,String pkg,boolean freeze) {
         try {
             if(!unlocked(c)) return false;

@@ -92,7 +92,7 @@ public final class AutoFreezeActivity extends Activity {
         }
         Ui.place(this,body,Ui.label(this,"Auto Freeze",26,colors.text),4);
         Ui.place(this,body,Ui.label(this,
-                "Freeze only the apps you choose, after the screen has been off for the selected delay. Uses Shizuku first and requires the EdgeSwitch sidebar. It stops when the screen wakes. Android may delay the run to save battery.",14,colors.sub),8);
+                "Freeze checked user and eligible system apps after the screen has been off for the selected delay. Uses Shizuku first and requires the EdgeSwitch sidebar. It stops when the screen wakes. Android may delay the run to save battery.",14,colors.sub),8);
         Ui.place(this,body,Ui.label(this,
                 "Frozen apps won’t receive notifications or run background work until enabled. Keep messaging, banking and sign-in apps out of this list if you rely on them.",14,colors.sub),8);
         TextView access=Ui.action(this,AutoFreeze.usageGranted(this)?"Usage Access granted":"Allow Usage Access",false,colors);
@@ -125,7 +125,7 @@ public final class AutoFreezeActivity extends Activity {
             }
         }));
         Ui.place(this,body,protect,8);
-        TextView apps=Ui.action(this,"Choose apps to freeze ("+AutoFreeze.selected(this).size()+")",false,colors);
+        TextView apps=Ui.action(this,"Choose user apps to freeze ("+AutoFreeze.selected(this).size()+")",false,colors);
         apps.setOnClickListener(v->chooseApps());
         Ui.place(this,body,apps,8);
         int selected=AutoFreeze.prefs(this).getInt(AutoFreeze.DELAY,0);
@@ -138,7 +138,7 @@ public final class AutoFreezeActivity extends Activity {
         exception(body,colors,"Apps with notifications",AutoFreeze.KEEP_NOTIFICATIONS,false);
         exception(body,colors,"Apps on foreground",AutoFreeze.KEEP_FOREGROUND,true);
         Ui.place(this,body,Ui.label(this,
-                "Notification exceptions use one active-notification check at freeze time. Foreground exceptions need Usage Access. If Live Recents is on, they also keep live apps in Recents.",
+                "Exceptions apply to user and system apps. Notification exceptions use one active-notification check at freeze time. Foreground exceptions need Usage Access. If Live Recents is on, they also keep live apps in Recents.",
                 13,colors.sub),4);
         Ui.place(this,body,Ui.label(this,AutoFreeze.prefs(this).getString(AutoFreeze.LAST,"No Auto Freeze run yet."),14,colors.sub),8);
         Ui.place(this,body,Ui.label(this,"To thaw a frozen app, tap it in EdgeSwitch’s Disabled tab. Turning Auto Freeze off cancels future runs but does not thaw apps already frozen.",14,colors.sub),10);
@@ -203,7 +203,7 @@ public final class AutoFreezeActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Screen-off delay").setSingleChoiceItems(rows,selected,(d,which)->{
             d.dismiss();
             if(which==0){commitDelay(0);return;}
-            if(AutoFreeze.selected(this).isEmpty()){toast("Choose apps before enabling Auto Freeze.");return;}
+            if(AutoFreeze.scheduled(this).isEmpty()){toast("Choose apps before enabling Auto Freeze.");return;}
             if(AutoFreeze.prefs(this).getBoolean(AutoFreeze.KEEP_FOREGROUND,true)&&!AutoFreeze.usageGranted(this)){toast("Allow Usage Access to protect foreground apps.");return;}
             int minutes=AutoFreezePolicy.MINUTES[which-1];
             new AlertDialog.Builder(this).setTitle("Enable Auto Freeze?")

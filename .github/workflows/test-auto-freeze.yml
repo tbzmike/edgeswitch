@@ -1,7 +1,7 @@
 name: EdgeSwitch Auto Freeze candidate
 on:
   push:
-    branches: [stage/auto-freeze-047, stage/freezer-taps-048, stage/freezer-policy-049, stage/freezer-lock-050, stage/freezer-exceptions-051]
+    branches: [stage/auto-freeze-047, stage/freezer-taps-048, stage/freezer-policy-049, stage/freezer-lock-050, stage/freezer-exceptions-051, stage/freezer-timer-063]
 permissions:
   contents: read
 jobs:
@@ -39,7 +39,9 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/auto-freeze/device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-drag-fixture.apk
+          script: |
+            bash tests/auto-freeze/device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-drag-fixture.apk
+            bash tests/freezer-system-device.sh build/emulator-app.apk
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

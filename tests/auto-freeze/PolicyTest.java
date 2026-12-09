@@ -1,5 +1,8 @@
 package za.co.edgeswitch.sidebar;
 
+import java.util.Collections;
+import java.util.Set;
+
 public final class PolicyTest {
     private static void check(boolean yes) {if(!yes)throw new AssertionError();}
     public static void main(String[] args) {
@@ -23,6 +26,23 @@ public final class PolicyTest {
         for(String pkg:new String[]{"za.co.edgeswitch.sidebar","x.y;id","",null}){
             try{EnableCommand.freezePackage(pkg,0);throw new AssertionError();}catch(IllegalArgumentException expected){}
         }
+        String user="test.user", system="test.preinstalled", other="test.other";
+        Set<String> users=Collections.singleton(user), systems=Collections.singleton(system), empty=Collections.emptySet();
+        check(AutoFreezePolicy.scheduled(users,systems).size()==2);
+        check(AutoFreezePolicy.scheduled(empty,systems).contains(system));
+        check(AutoFreezePolicy.scheduled(users,users).size()==1);
+        check(AutoFreezePolicy.selectedForType(user,false,users,systems));
+        check(AutoFreezePolicy.selectedForType(system,true,users,systems));
+        check(!AutoFreezePolicy.selectedForType(user,true,users,systems));
+        check(!AutoFreezePolicy.selectedForType(system,false,users,systems));
+        check(!AutoFreezePolicy.selectedForType(other,true,users,systems));
+        for(String pkg:AutoFreezePolicy.scheduled(users,systems)){
+            Set<String> match=Collections.singleton(pkg);
+            check(AutoFreezePolicy.exceptionFor(pkg,match,empty)==AutoFreezePolicy.ExceptionRule.FOREGROUND);
+            check(AutoFreezePolicy.exceptionFor(pkg,empty,match)==AutoFreezePolicy.ExceptionRule.NOTIFICATIONS);
+            check(AutoFreezePolicy.exceptionFor(pkg,empty,empty)==AutoFreezePolicy.ExceptionRule.NONE);
+        }
+        System.out.println("PASS: scheduled selections, system-only schedules, and per-app exceptions for both categories.");
         System.out.println("Auto Freeze delay, safety gates, current-user command and package validation passed.");
     }
 }

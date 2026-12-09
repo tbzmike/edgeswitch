@@ -67,8 +67,8 @@ tap '^PIN area$' 'class=android.widget.EditText'
 adb shell input text 4826
 sleep .5
 adb shell input keyevent KEYCODE_ENTER
-for _ in {1..6}; do pos 'Check apps for manual freezing' >/dev/null && break; done
-pos 'Check apps for manual freezing' >/dev/null
+for _ in {1..6}; do pos 'Checked system apps are included in Auto Freeze' >/dev/null && break; done
+pos 'Checked system apps are included in Auto Freeze' >/dev/null
 search com.android.systemui
 pos '^Protected: System UI$' 'class=android.widget.CheckBox' 'enabled=false' >/dev/null
 pos '^com\.android\.systemui  ·  Protected$' >/dev/null
@@ -76,8 +76,8 @@ echo 'PASS: exact System UI package was listed first and its checkbox was disabl
 candidate=$(adb shell pm list packages -s | tr -d '\r' | grep -Ei '^package:((com.google.android|com.android)\.(gm|calculator2?|deskclock|calendar)|com.google.android.apps.photos)$' | head -1 | cut -d: -f2)
 test -n "$candidate" || { echo "No eligible preinstalled test app found"; exit 1; }
 search "$candidate"
-tap '^Select for manual freezing:' 'class=android.widget.CheckBox' 'enabled=true' 'checked=false'
-pos '^Select for manual freezing:' 'class=android.widget.CheckBox' 'enabled=true' 'checked=true' >/dev/null
+tap '^Select for Auto Freeze:' 'class=android.widget.CheckBox' 'enabled=true' 'checked=false'
+pos '^Select for Auto Freeze:' 'class=android.widget.CheckBox' 'enabled=true' 'checked=true' >/dev/null
 tap '^Bulk actions$'
 tap '^Freeze all checked apps$'
 pos 'Untick any apps' >/dev/null
@@ -85,3 +85,14 @@ pos "$candidate" >/dev/null
 tap '^Cancel$'
 tap '^User apps$'
 echo "PASS: PIN gate, protected System UI, non-core system selection, and selected-only manual bulk review ($candidate)."
+
+# With just the authenticated system selection saved, the timer reaches
+# the normal consent screen. Do not enable root or freeze a real emulator app.
+adb shell input keyevent KEYCODE_BACK
+adb shell appops set "$pkg" GET_USAGE_STATS allow
+pos '^Choose user apps to freeze \(0\)$' >/dev/null
+tap '^Screen-off delay: Off$'
+tap '^30 minutes$'
+pos '^Enable Auto Freeze\?$' >/dev/null
+tap '^Cancel$'
+echo 'PASS: a system-only selection can configure the timer; core protection remains in place.'

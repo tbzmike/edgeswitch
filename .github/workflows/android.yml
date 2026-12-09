@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  SIGNER_SHA256: 6a3370403e0aae5912726609274da87c6d92150dd373e9d8ee6a2f7a2d7e6ae4
+  SIGNER_SHA256: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
 
 jobs:
   build:

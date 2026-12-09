@@ -100,7 +100,7 @@ public final class FreezeAppsActivity extends Activity {
             boolean selectable=selectable(row);
             cell.bindCheck(row,selectable&&selected.contains(row.app.packageName));
             cell.check.setEnabled(selectable);
-            cell.check.setContentDescription((row.protectedSystem?"Protected: ":system?"Select for manual freezing: ":"Auto Freeze ")+row.label);
+            cell.check.setContentDescription((row.protectedSystem?"Protected: ":system?"Select for Auto Freeze: ":"Auto Freeze ")+row.label);
             return cell;
         }
     };
@@ -251,7 +251,7 @@ public final class FreezeAppsActivity extends Activity {
         visible.sort(ordering.thenComparing(r->r.app.packageName));
         tabUser.setSelected(!system);tabSystem.setSelected(system);
         bulk.setEnabled(!system||mayUseSystem(tabEpoch));
-        empty.setText(visible.isEmpty()?"No matching apps.":system?"Check apps for manual freezing. Protected components can’t be selected."
+        empty.setText(visible.isEmpty()?"No matching apps.":system?"Checked system apps are included in Auto Freeze. Protected components can’t be selected."
                 :"Check an app to include it in Auto Freeze.");
         rows.notifyDataSetChanged();
     }
@@ -566,7 +566,7 @@ public final class FreezeAppsActivity extends Activity {
         if(AutoFreeze.manageable(this,row.app)&&(!row.protectedSystem||row.frozen))
             add(labels,actions,row.frozen?"Defrost":"Freeze",()->change(row,!row.frozen));
         if(selectable(row)){
-            String name=system?"manual freeze list":"Auto Freeze list";
+            String name="Auto Freeze list";
             if(selected.contains(row.app.packageName))add(labels,actions,"Remove from "+name,()->setSelected(row,false));
             else add(labels,actions,"Add to "+name,()->setSelected(row,true));
         }
