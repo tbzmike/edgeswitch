@@ -150,7 +150,9 @@ public final class SidebarService extends Service {
     };
     private TextView refreshButton;
     private ExecutorService worker;
-    private Future<?> query, iconTask;
+    private Future<?> query, iconTask, descriptionTask;
+    private java.util.Map<String,String> descriptionIndex;
+    private int descriptionEpoch;
     private CancellationSignal refreshSignal;
     private final Handler main = new Handler(android.os.Looper.getMainLooper());
     private Tags tags;
@@ -168,6 +170,9 @@ public final class SidebarService extends Service {
         } else if (ContactSearch.OPT_IN.equals(key)&&!ContactSearch.allowed(this)) {
             ManualData.clearContacts();
             if(panel!=null) {updateContactSearch();renderList();}
+        } else if(AppDescriptions.MAIN_SEARCH.equals(key)) {
+            clearDescriptionIndex();
+            if(panel!=null)renderList();
         } else if(RecentTaskSnapshot.ENABLED.equals(key)||RecentTaskSnapshot.ROOT_ALLOWED.equals(key)||RecentTaskSnapshot.SHIZUKU_ALLOWED.equals(key)){
             if(panel!=null)renderList();
         } else if (panel!=null&&("pins".equals(key)||("recent".equals(key)&&selected==1&&searchKey.isEmpty()))) {
@@ -1000,7 +1005,10 @@ public final class SidebarService extends Service {
                     return;
                 }
                 ManualData.commit(this,revision,result,full);
-                if(full) tagSnapshot=tags.snapshot();
+                if(full){
+                    tagSnapshot=tags.snapshot();
+                    clearDescriptionIndex();
+                }
                 adoptSnapshot();
                 updateContactSearch();
                 renderList();
@@ -1222,6 +1230,27 @@ public final class SidebarService extends Service {
         recentTasks=java.util.Collections.emptyMap();
     }
 
+    private void clearDescriptionIndex(){
+        ++descriptionEpoch;
+        if(descriptionTask!=null){descriptionTask.cancel(true);descriptionTask=null;}
+        descriptionIndex=null;
+    }
+
+    private void loadDescriptionIndex(){
+        if(descriptionIndex!=null||descriptionTask!=null||panel==null||!ManualData.interactive(this))return;
+        final int epoch=++descriptionEpoch;
+        final Panel owner=panel;
+        descriptionTask=foregroundWorker().submit(()->{
+            java.util.Map<String,String> entries=AppDescriptions.get(this).searchIndex();
+            main.post(()->{
+                if(epoch!=descriptionEpoch||owner!=panel||!ManualData.interactive(this))return;
+                descriptionTask=null;
+                descriptionIndex=entries;
+                if(!searchKey.isEmpty()&&!inSplitPicker())renderList();
+            });
+        });
+    }
+
     private void renderList() {
         if (panel == null) return;
         panel.pinUndo.setAvailable(!inSplitPicker()&&filesPanel==null&&!hasViewer());
@@ -1244,6 +1273,11 @@ public final class SidebarService extends Service {
         List<Entry> visible = new ArrayList<>();
         if (catalog != null || (!searchKey.isEmpty()&&!contactMatches.isEmpty())) {
             if (!searchKey.isEmpty()) {
+                boolean descriptions=searchKey.length()>=3&&!searchKey.startsWith("tag ")
+                        &&prefs.getBoolean(AppDescriptions.MAIN_SEARCH,false);
+                if(descriptions)loadDescriptionIndex();
+                String[] terms=descriptions&&descriptionIndex!=null?PickerAppFilter.terms(searchKey):null;
+                List<Entry> descriptionMatches=new ArrayList<>();
                 // Rank the app snapshot and the contacts returned for the current query.
                 List<List<Entry>> ranked = new ArrayList<>();
                 for (int i=0;i<SearchRank.RANK_COUNT;i++) ranked.add(new ArrayList<>());
@@ -1256,10 +1290,15 @@ public final class SidebarService extends Service {
                     int rank = Math.min(ordinary,TagRules.rank(searchKey,
                             tagSnapshot.getOrDefault(app.key,java.util.Collections.emptyList())));
                     if (rank != SearchRank.NO_MATCH) ranked.get(rank).add(app);
+                    else if(terms!=null&&app.name!=null){
+                        String description=descriptionIndex.get(app.name.getPackageName());
+                        if(description!=null&&PickerAppFilter.matches(description,terms))descriptionMatches.add(app);
+                    }
                 }
                 if(ContactSearch.allowed(this)) for(ContactSearch.Result match:contactMatches)
                     ranked.get(match.rank).add(new Entry(match.action));
                 for (List<Entry> matches : ranked) visible.addAll(matches);
+                visible.addAll(descriptionMatches);
             } else if (selected == 2) {
                 for (Entry app : catalog) if (app.name != null) visible.add(app);
             } else if (selected == 3) {
@@ -2127,6 +2166,7 @@ public final class SidebarService extends Service {
         clearSplitState();
         splitCaption=null;
         cancelRefresh();
+        clearDescriptionIndex();
         if(worker!=null) {worker.shutdownNow();worker=null;}
         contactMatches=java.util.Collections.emptyList();
         refreshButton=null;

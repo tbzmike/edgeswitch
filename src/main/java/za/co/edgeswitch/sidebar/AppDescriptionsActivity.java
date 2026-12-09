@@ -33,6 +33,15 @@ public final class AppDescriptionsActivity extends Activity {
         Ui.place(this,screen,Ui.label(this,
                 "Only package names are sent to the stores, one at a time. Your files, links and searches are never sent. Keep this screen open while downloading. Some apps have no public listing.",
                 14,colors.sub),8);
+        android.widget.Switch search=new android.widget.Switch(this);
+        search.setText("Search app descriptions in the main panel");
+        search.setTextColor(colors.text);
+        search.setMinHeight(Ui.dp(this,48));
+        search.setChecked(Ui.prefs(this).getBoolean(AppDescriptions.MAIN_SEARCH,false));
+        search.setOnCheckedChangeListener((button,checked)->Ui.prefs(this).edit()
+                .putBoolean(AppDescriptions.MAIN_SEARCH,checked).apply());
+        Ui.place(this,screen,search,8);
+        Ui.place(this,screen,Ui.label(this,"Optional. Saved descriptions rank below normal matches. Open with and Share with always search descriptions.",13,colors.sub),5);
         status=Ui.label(this,"Loading saved count…",15,colors.sub);
         status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         Ui.place(this,screen,status,8);

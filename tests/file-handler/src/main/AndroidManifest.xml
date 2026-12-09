@@ -11,6 +11,13 @@
         <data android:mimeType="application/vnd.edgeswitch.fixture.pdf"/>
       </intent-filter>
     </activity>
+    <activity-alias android:name=".Launcher" android:targetActivity=".ShareReceiverActivity"
+        android:exported="true" android:label="Fixture Text Reader">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity-alias>
     <activity-alias android:name=".MediaReceiver" android:targetActivity=".ShareReceiverActivity"
         android:exported="true" android:label="Fixture Video Receiver">
       <intent-filter>

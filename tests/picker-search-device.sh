@@ -100,3 +100,21 @@ assert_absent 'Fixture Facebook'
 assert_absent 'Web browsers'
 close_picker
 echo 'PASS: Link app search filters site and browser categories without showing unrelated apps.'
+
+if [[ -n "${4:-}" ]]; then
+  a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+  open_main(){
+    a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
+    tap 'Search apps & settings'
+    a shell input text ARCHIVEPROOF
+  }
+  open_main
+  waitfor 'No matches. Tap Refresh if data has changed.' >/dev/null
+  close_picker
+  a shell am instrument -w -e enableMain yes za.co.edgeswitch.descriptiontest/za.co.edgeswitch.sidebar.PickerDescriptionInstrumentation \
+    | grep -F 'PASS: seeded verified offline store description'
+  open_main
+  waitfor 'Fixture Text Reader' >/dev/null
+  close_picker
+  echo 'PASS: main search ignores stored descriptions by default and finds them when enabled.'
+fi

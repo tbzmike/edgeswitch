@@ -88,3 +88,4 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Settings → App descriptions offers a manual download of public Google Play and F-Droid descriptions for installed apps, including frozen apps. Saved descriptions are available offline.
 - Open with and Share with search the saved descriptions, built-in app descriptions, and capability labels as well as names and package names. Descriptions do not change which apps are eligible.
 - Downloads stop when the screen is left. Missing store listings do not prevent normal app search.
+- Optional main-panel description matches stay off by default and rank below normal search results.

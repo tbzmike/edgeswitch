@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 
 /** Local, replaceable store text; no files, queries, or routed URLs are recorded. */
 final class AppDescriptions extends SQLiteOpenHelper {
+    static final String MAIN_SEARCH="main_search_app_descriptions";
     private static final int MAX=5000;
     private static AppDescriptions instance;
     static synchronized AppDescriptions get(Context context){
@@ -42,6 +43,14 @@ final class AppDescriptions extends SQLiteOpenHelper {
         db.insertWithOnConflict("descriptions",null,values,SQLiteDatabase.CONFLICT_REPLACE);
         db.execSQL("DELETE FROM descriptions WHERE pkg IN (SELECT pkg FROM descriptions"
                 +" ORDER BY checked DESC,pkg LIMIT -1 OFFSET "+MAX+")");
+    }
+    java.util.Map<String,String> searchIndex(){
+        java.util.Map<String,String> index=new java.util.HashMap<>();
+        try(Cursor rows=getReadableDatabase().query("descriptions",new String[]{"pkg","body"},null,null,null,null,null)){
+            while(!Thread.currentThread().isInterrupted()&&rows.moveToNext())
+                index.put(rows.getString(0),PickerAppFilter.key(rows.getString(1)));
+        }catch(RuntimeException unavailable){}
+        return index;
     }
     void clear(){getWritableDatabase().delete("descriptions",null,null);}
 }
