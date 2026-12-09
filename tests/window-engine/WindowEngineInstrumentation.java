@@ -201,6 +201,16 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         java.lang.reflect.Field listField=sidebar.getClass().getDeclaredField("list");
         java.lang.reflect.Field searchField=sidebar.getClass().getDeclaredField("search");
         java.lang.reflect.Field firstField=sidebar.getClass().getDeclaredField("splitFirst");
+        java.lang.reflect.Field appsField=sidebar.getClass().getDeclaredField("splitApps");
+        appsField.setAccessible(true);
+        waitFor("asynchronous installed-app list loaded",()->{
+            boolean[] loaded={false};
+            runOnMainSync(()->{
+                try {loaded[0]=appsField.get(sidebar)!=null;}
+                catch(IllegalAccessException ex){throw new AssertionError(ex);}
+            });
+            return loaded[0];
+        });
         listField.setAccessible(true);
         searchField.setAccessible(true);
         firstField.setAccessible(true);
@@ -216,7 +226,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
                     selectionError[0]="Wrong first selection: "+exact.get(target);
                     return;
                 }
-                ((android.widget.EditText)searchField.get(sidebar)).setText("Fixture Text Reader");
+                ((android.widget.EditText)searchField.get(sidebar)).setText(reader);
                 android.widget.ListView list=(android.widget.ListView)listField.get(sidebar);
                 for(int pos=0;pos<list.getCount();pos++){
                     if(!readerComponent.equals(exact.get(list.getItemAtPosition(pos)))) continue;
@@ -224,7 +234,11 @@ public final class WindowEngineInstrumentation extends Instrumentation {
                         selectionError[0]="No registered row callback";
                     return;
                 }
-                selectionError[0]="No exact reader result; row count="+list.getCount();
+                List<?> all=(List<?>)appsField.get(sidebar);
+                boolean found=false;
+                for(Object entry:all) if(readerComponent.equals(exact.get(entry))) {found=true;break;}
+                selectionError[0]="No exact reader result; row count="+list.getCount()
+                        +"; indexed="+found+"; installed launcher count="+all.size();
             } catch (Throwable ex) {selectionError[0]=android.util.Log.getStackTraceString(ex);}
         });
         require(selectionError[0]==null,selectionError[0]);
