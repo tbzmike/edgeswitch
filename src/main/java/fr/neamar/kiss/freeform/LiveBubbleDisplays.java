@@ -18,6 +18,7 @@ final class LiveBubbleDisplays {
     private static final Map<Integer, Lease> active=new HashMap<>();
     private static HandlerThread buffers;
     private static int retiring;
+    private static boolean screenSuspended,keepOnScreenOff=true;
     // The display ID is deliberately reused across transfers. Use a distinct
     // generation to reject a snapshot that started before the most recent park.
     private static long nextGeneration;
@@ -47,6 +48,7 @@ final class LiveBubbleDisplays {
                     if (liveFamily(family) && !liveFamily(existing.family)
                             && !client.moveToBubble(t,destination,family)) return false;
                     existing.family=family; existing.parked=true; existing.missingReads=0;
+                    if(screenSuspended&&"live".equals(family))applyOutput(existing);
                     BubbleProcessPriority.hold(app,t); return true;
                 }
                 if (t.display != 0) return false;
@@ -62,6 +64,7 @@ final class LiveBubbleDisplays {
                 existing.configPinned=client.parkedConfigPinned();
                 existing.family=family;
                 existing.parked=true;
+                if(screenSuspended&&"live".equals(family))applyOutput(existing);
                 existing.missingReads=0;
                 BubbleProcessPriority.hold(app,t);
                 return true;
@@ -107,6 +110,7 @@ final class LiveBubbleDisplays {
             Lease lease=new Lease(display,surface,family,t.component,w,h);
             lease.configPinned=client.parkedConfigPinned();
             active.put(t.id,lease); display=null;surface=null;
+            if(screenSuspended&&"live".equals(family))applyOutput(lease);
             BubbleProcessPriority.hold(app, t);
             return true;
         } catch(RuntimeException unavailable){return false;}
@@ -123,21 +127,41 @@ final class LiveBubbleDisplays {
                 || task.display!=lease.display.getDisplay().getDisplayId()) return null;
         return new android.util.Size(lease.width,lease.height);
     }
+    // Keep the same display and task. The on-phone TextureView can stop consuming
+    // buffers under lock, so a draining, non-recording surface takes its place.
+    static synchronized void windowScreenState(boolean suspended,boolean keep){
+        if(screenSuspended==suspended&&keepOnScreenOff==keep)return;
+        screenSuspended=suspended;keepOnScreenOff=keep;
+        for(Lease lease:active.values()){
+            if(!"live".equals(lease.family)||!lease.parked)continue;
+            if(!suspended)lease.preview=null; // Reattach after a verified task read.
+            applyOutput(lease);
+        }
+    }
+    private static boolean applyOutput(Lease lease){
+        boolean suspended=screenSuspended&&"live".equals(lease.family);
+        android.view.Surface output=suspended
+                ?(keepOnScreenOff?lease.surface.getSurface():null)
+                :(lease.preview!=null&&lease.preview.isValid()?lease.preview:lease.surface.getSurface());
+        try { lease.display.setSurface(output); return true; }
+        catch (RuntimeException unavailable) {
+            android.util.Log.w("SmartMini","Display output unavailable",unavailable);
+            return false;
+        }
+    }
     static synchronized boolean attachPreview(NativeTaskClient.Task task, android.view.Surface surface) {
         Lease lease=active.get(task.id);
         if (previewSize(task)==null || lease==null || !surface.isValid()) return false;
-        try {
-            lease.display.setSurface(surface);
-            lease.preview=surface;
-            return true;
-        } catch (RuntimeException unavailable) { return false; }
+        lease.preview=surface;
+        if(applyOutput(lease))return true;
+        lease.preview=null;
+        return false;
     }
     static synchronized void detachPreview(int id, android.view.Surface surface) {
         Lease lease=active.get(id);
         if (lease==null || lease.preview!=surface) return;
-        try { lease.display.setSurface(lease.surface.getSurface()); }
-        catch (RuntimeException unavailable) { android.util.Log.w("SmartMini", "Display output unavailable", unavailable); }
-        finally { lease.preview=null; }
+        lease.preview=null;
+        applyOutput(lease);
     }
     static synchronized Map<Integer,Long> beforeRead(){
         Map<Integer,Long> ids=new HashMap<>();

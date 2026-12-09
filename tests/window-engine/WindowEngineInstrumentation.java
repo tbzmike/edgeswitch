@@ -32,12 +32,13 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private static final int FIRST_COLOR = 0xffbd24d6, FIRST_PULSE = 0xffd68f24, SECOND_COLOR = 0xff106f65;
     private Context app;
     private UiAutomation ui;
-    private boolean actionOnly, miniatureOnly;
+    private boolean actionOnly, miniatureOnly, screenOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         actionOnly=arguments!=null&&"true".equals(arguments.getString("actionOnly"));
         miniatureOnly=arguments!=null&&"true".equals(arguments.getString("miniatureOnly"));
+        screenOnly=arguments!=null&&"true".equals(arguments.getString("screenOnly"));
         start();
     }
 
@@ -52,10 +53,11 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         try {
             require("0".equals(shell("su 0 id -u").trim()), "A root-enabled emulator is required");
             installTransport();
-            if (miniatureOnly) exerciseHiddenMiniatures();
+            if(screenOnly) exerciseScreenSleep();
+            else if (miniatureOnly) exerciseHiddenMiniatures();
             else if (actionOnly) exerciseAction();
             else exerciseWindows();
-            result.putString("stream",miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
+            result.putString("stream",screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
                     actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -64,6 +66,113 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         } finally {
             FreeformTestTransport.install(null);
         }
+    }
+
+    private void exerciseScreenSleep(){
+        ComponentName first=new ComponentName(FIXTURE,FIXTURE+".FixtureActivity");
+        ComponentName second=new ComponentName(FIXTURE,FIXTURE+".SecondActivity");
+        android.content.SharedPreferences settings=app.getSharedPreferences("sidebar",Context.MODE_PRIVATE);
+        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        runOnMainSync(()->EdgeWindowRoot.saveConsent(app));
+        settings.edit().remove(FreeformOverlayService.KEEP_LIVE_SCREEN_OFF).commit();
+        shell("am start -W --display 0 -n "+first.flattenToString()+" --ez screen_off_audio true");
+        open(first,true);
+        NativeTaskClient.Task mini=waitTask(first,-1);
+        String miniInstance=instance(mini.id,mini.display,0);
+        Rect miniFrame=window(mini.id,true);
+        waitPixels(miniFrame,FIRST_COLOR);
+        sleepCycle(mini,miniInstance,true);
+        sameLiveTask(mini,first);
+        Rect restoredMini=window(mini.id,true);
+        require(miniFrame.equals(restoredMini),"Miniature moved after wake");
+        waitPixels(restoredMini,FIRST_COLOR);
+        require(miniInstance.equals(instance(mini.id,mini.display,0)),"Miniature recreated the app");
+        shell("am start -W --display 0 -n "+second.flattenToString());
+        open(second,false);
+        NativeTaskClient.Task floating=waitTask(second,-1);
+        String floatingInstance=instance(floating.id,floating.display,0);
+        Rect expanded=window(floating.id,false);
+        waitPixels(expanded,SECOND_COLOR);
+        sleepCycle(floating,miniInstance,true);
+        sameLiveTask(floating,second);
+        Rect restored=window(floating.id,false);
+        require(expanded.equals(restored),"Floating bounds changed after wake");
+        waitPixels(restored,SECOND_COLOR);
+        require(floatingInstance.equals(instance(floating.id,floating.display,0)),"Floating app recreated");
+        sameLiveTask(mini,first);
+        settings.edit().putBoolean(FreeformOverlayService.KEEP_LIVE_SCREEN_OFF,false).commit();
+        sleepCycle(floating,miniInstance,false);
+        sameLiveTask(floating,second);
+        sameLiveTask(mini,first);
+        waitPixels(window(floating.id,false),SECOND_COLOR);
+        runOnMainSync(()->FreeformOverlayService.restoreAndStop(app));
+        waitFor("cleanup clears the window journal",()->!FreeformOverlayService.hasManaged(app));
+    }
+
+    private void sleepCycle(NativeTaskClient.Task task,String audioInstance,boolean keep){
+        android.os.PowerManager power=app.getSystemService(android.os.PowerManager.class);
+        Object view=previewObject(task.id);
+        require(view!=null,"Expected a live preview before sleep");
+        shell("input keyevent KEYCODE_SLEEP");
+        try{
+            waitFor("screen off",()->!power.isInteractive());
+            // Check the actual virtual display output, not just a preference.
+            waitFor("locked preview retains its display with correct output",()->sleepOutput(task.id,keep));
+            require(previewObject(task.id)==view,"Screen-off replaced the live preview");
+            if(keep){
+                long from=SystemClock.elapsedRealtime();
+                long head=audioPosition(audioInstance,0);
+                waitFor("audio playback head advances while the screen is off",
+                        ()->!power.isInteractive()&&audioPosition(audioInstance,from+700)>head);
+            }
+        }finally{
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("wm dismiss-keyguard");
+        }
+        waitFor("screen interactive after wake",power::isInteractive);
+        waitFor("same preview after unlock",()->previewObject(task.id)==view);
+    }
+
+    private long audioPosition(String token,long after){
+        long result=-1;
+        Matcher m=Pattern.compile("audio "+Pattern.quote(token)+" ([0-9]+) ([0-9]+)")
+                .matcher(shell("logcat -d -s EdgeSwitchFixture:I"));
+        while(m.find())if(Long.parseLong(m.group(2))>=after)result=Long.parseLong(m.group(1));
+        return result;
+    }
+
+    private Object previewObject(int id){
+        Object[] result={null};
+        runOnMainSync(()->{
+            try{
+                java.lang.reflect.Field active=FreeformOverlayService.class.getDeclaredField("active");
+                active.setAccessible(true);
+                Object service=((java.lang.ref.Reference<?>)active.get(null)).get();
+                if(service==null)return;
+                java.lang.reflect.Field minis=service.getClass().getDeclaredField("miniatures");
+                minis.setAccessible(true);
+                result[0]=((java.util.Map<?,?>)minis.get(service)).get(id);
+            }catch(ReflectiveOperationException problem){throw new AssertionError(problem);}
+        });
+        return result[0];
+    }
+
+    private boolean sleepOutput(int id,boolean keep){
+        try{
+            synchronized(LiveBubbleDisplays.class){
+                java.lang.reflect.Field field=LiveBubbleDisplays.class.getDeclaredField("active");
+                field.setAccessible(true);
+                Object lease=((java.util.Map<?,?>)field.get(null)).get(id);
+                if(lease==null)return false;
+                java.lang.reflect.Field displayField=lease.getClass().getDeclaredField("display");
+                java.lang.reflect.Field fallbackField=lease.getClass().getDeclaredField("surface");
+                displayField.setAccessible(true);fallbackField.setAccessible(true);
+                android.hardware.display.VirtualDisplay display=
+                        (android.hardware.display.VirtualDisplay)displayField.get(lease);
+                android.media.ImageReader fallback=(android.media.ImageReader)fallbackField.get(lease);
+                return display.getSurface()==(keep?fallback.getSurface():null);
+            }
+        }catch(ReflectiveOperationException problem){throw new AssertionError(problem);}
     }
 
     private void exerciseAction() {

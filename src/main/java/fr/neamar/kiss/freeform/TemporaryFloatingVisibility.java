@@ -18,7 +18,7 @@ public final class TemporaryFloatingVisibility {
     private static final class Window {
         final WindowManager wm;
         WindowManager.LayoutParams desired, applied;
-        boolean miniature, liveMiniature, intentionallyHidden;String key;
+        boolean miniature, liveMiniature, intentionallyHidden, screenSuspended;String key;
         Window(WindowManager wm,WindowManager.LayoutParams p){this.wm=wm;desired=p;}
     }
     private TemporaryFloatingVisibility(){}
@@ -48,8 +48,15 @@ public final class TemporaryFloatingVisibility {
         Window window=windows.get(view);
         return window!=null && view.getParent()!=null && view.getVisibility()==View.VISIBLE && !invisible(window);
     }
+    static void suspendForScreen(View view,boolean suspended){
+        Window w=windows.get(view);
+        if(w==null||w.screenSuspended==suspended)return;
+        boolean before=invisible(w);
+        w.screenSuspended=suspended;
+        if(before!=invisible(w))try{apply(view,w);}catch(RuntimeException ignored){}
+    }
     private static boolean invisible(Window w){
-        return MiniatureVisibilityPolicy.invisible(w.liveMiniature,w.intentionallyHidden,hidden,
+        return w.screenSuspended || MiniatureVisibilityPolicy.invisible(w.liveMiniature,w.intentionallyHidden,hidden,
                 w.miniature&&(miniaturesHidden||hiddenKeys.contains(w.key)));
     }
     static void hide(){setHidden(true);}

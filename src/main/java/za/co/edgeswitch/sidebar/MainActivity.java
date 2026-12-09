@@ -284,6 +284,15 @@ public final class MainActivity extends Activity {
             refreshMotion();
         });
         Ui.place(this,controls,motion,8);
+        android.widget.Switch keepLive=new android.widget.Switch(this);
+        keepLive.setText("Keep live windows running with screen off");
+        keepLive.setTextColor(colors.text);
+        keepLive.setMinHeight(Ui.dp(this,48));
+        String liveKey=fr.neamar.kiss.freeform.FreeformOverlayService.KEEP_LIVE_SCREEN_OFF;
+        keepLive.setChecked(Ui.prefs(this).getBoolean(liveKey,true));
+        keepLive.setOnCheckedChangeListener((view,checked)->Ui.prefs(this).edit().putBoolean(liveKey,checked).apply());
+        Ui.place(this,controls,keepLive,6);
+        Ui.place(this,controls,Ui.label(this,"Windows stay where you left them either way. Turning this on keeps live previews active while locked and may use more battery. Audio depends on the app and Android.",13,colors.sub),5);
         windows = Ui.action(this,"Recover floating windows",false,colors);
         windows.setOnClickListener(v -> FloatActivity.recoverWindows(this));
         Ui.place(this,controls,windows,8);

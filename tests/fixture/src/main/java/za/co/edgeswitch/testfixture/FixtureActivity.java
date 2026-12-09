@@ -13,6 +13,7 @@ import android.widget.TextView;
 
 public class FixtureActivity extends Activity {
     private LinearLayout pane;
+    private android.media.AudioTrack tone;
     private final String token = java.util.UUID.randomUUID().toString();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable sample = new Runnable() {
@@ -23,6 +24,8 @@ public class FixtureActivity extends Activity {
             }
             if (getDisplay() != null) android.util.Log.i("EdgeSwitchFixture", "state "
                     + getTaskId() + " " + getDisplay().getDisplayId() + " " + token + " " + SystemClock.elapsedRealtime());
+            if(tone!=null)android.util.Log.i("EdgeSwitchFixture","audio "+token+" "
+                    +tone.getPlaybackHeadPosition()+" "+SystemClock.elapsedRealtime());
             main.postDelayed(this, 400);
         }
     };
@@ -58,11 +61,28 @@ public class FixtureActivity extends Activity {
         pane.addView(label);
         setContentView(pane);
         pane.requestFocus();
+        if(getIntent().getBooleanExtra("screen_off_audio",false)){
+            int rate=48000;
+            short[] waveform=new short[rate/10];
+            for(int i=0;i<waveform.length;i++)waveform[i]=(short)(500*Math.sin(i*2*Math.PI*440/rate));
+            tone=new android.media.AudioTrack.Builder()
+                    .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                             .setUsage(android.media.AudioAttributes.USAGE_MEDIA).build())
+                    .setAudioFormat(new android.media.AudioFormat.Builder().setSampleRate(rate)
+                             .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO)
+                             .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).build())
+                    .setBufferSizeInBytes(waveform.length*2)
+                    .setTransferMode(android.media.AudioTrack.MODE_STATIC).build();
+            tone.write(waveform,0,waveform.length);
+            tone.setLoopPoints(0,waveform.length,-1);
+            tone.play();
+        }
         main.post(sample);
     }
 
     @Override protected void onDestroy() {
         main.removeCallbacks(sample);
+        if(tone!=null){tone.release();tone=null;}
         super.onDestroy();
     }
 }

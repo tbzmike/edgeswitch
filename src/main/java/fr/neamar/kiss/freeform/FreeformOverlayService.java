@@ -190,6 +190,10 @@ public final class FreeformOverlayService extends Service {
     private boolean destroyed, busy, refreshing, stopping, receiverRegistered;
     private volatile boolean screenReady;
     private volatile long screenEpoch;
+    public static final String KEEP_LIVE_SCREEN_OFF="keep_live_windows_screen_off";
+    private boolean keepLiveScreenOff(){
+        return getSharedPreferences("sidebar",Context.MODE_PRIVATE).getBoolean(KEEP_LIVE_SCREEN_OFF,true);
+    }
     private int dragging;
     private long lastOpen;
     private String signature = "";
@@ -205,8 +209,9 @@ public final class FreeformOverlayService extends Service {
                 homeTarget=null;
                 main.removeCallbacks(poll);
                 main.removeCallbacks(periodicPoll);
-                removeOverlays();
+                suspendScreenOverlays();
             } else {
+                LiveBubbleDisplays.windowScreenState(false,keepLiveScreenOff());
                 framesRequired=true;
                 requestRefresh();
             }
@@ -435,6 +440,8 @@ public final class FreeformOverlayService extends Service {
         registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED);
         receiverRegistered = true;
         screenReady = isScreenReady();
+        if(!screenReady)suspendScreenOverlays();
+        else LiveBubbleDisplays.windowScreenState(false,keepLiveScreenOff());
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -509,7 +516,7 @@ public final class FreeformOverlayService extends Service {
         if (destroyed || stopping) return;
         if (!screenReady) return;
         updateScreenReady(isScreenReady());
-        if (!screenReady) { removeOverlays(); return; }
+        if (!screenReady) { suspendScreenOverlays(); return; }
         if (PENDING_OPEN.get() > 0 || busy || refreshing || dragging > 0) { later(650); return; }
         if (!EdgeWindowRoot.authorized()) {
             removeOverlays();
@@ -678,6 +685,17 @@ public final class FreeformOverlayService extends Service {
     private int dp(float value) {
         Context context = windowContext == null ? this : windowContext;
         return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
+    private void suspendScreenOverlays(){
+        LiveBubbleDisplays.windowScreenState(true,keepLiveScreenOff());
+        for(LiveMiniWindow mini:miniatures.values()){
+            mini.input.cancel();
+            mini.screenSuspended=true;
+            TemporaryFloatingVisibility.suspendForScreen(mini.view,true);
+        }
+        if(folder!=null)folder.clear();
+        removeWindowControls();
     }
 
     private void removeOverlays() {
@@ -1009,7 +1027,7 @@ public final class FreeformOverlayService extends Service {
         final LiveWindowInput input;
         final Rect screen=new Rect(), bounds=new Rect();
         android.view.Surface surface;
-        boolean miniature, initialized, dead;
+        boolean miniature, initialized, dead, screenSuspended;
          LiveMiniWindow(NativeTaskClient.Task task,android.util.Size size){
             this.task=task;this.size=size;
             input=new LiveWindowInput(FreeformOverlayService.this,task,size);
@@ -1039,7 +1057,7 @@ public final class FreeformOverlayService extends Service {
                     if(dead)return;
                     t.setDefaultBufferSize(size.getWidth(),size.getHeight());
                     surface=new android.view.Surface(t);
-                    if(!LiveBubbleDisplays.attachPreview(task,surface)){
+                    if(!screenSuspended&&!LiveBubbleDisplays.attachPreview(task,surface)){
                         surface.release();surface=null;
                         Toast.makeText(FreeformOverlayService.this,R.string.freeform_live_unavailable,Toast.LENGTH_LONG).show();
                     }
@@ -1123,6 +1141,11 @@ public final class FreeformOverlayService extends Service {
             miniature=small;
             TemporaryFloatingVisibility.markLiveMiniature(view,small,entry.miniatureHidden,
                     TemporaryFloatingVisibility.taskKey(task));
+            if(screenSuspended && screenReady){
+                if(surface!=null&&!LiveBubbleDisplays.attachPreview(task,surface))return;
+                screenSuspended=false;
+                TemporaryFloatingVisibility.suspendForScreen(view,false);
+            }
             bar.setVisibility(small?View.GONE:View.VISIBLE);
             grip.setVisibility(small?View.GONE:View.VISIBLE);
             Rect target;
