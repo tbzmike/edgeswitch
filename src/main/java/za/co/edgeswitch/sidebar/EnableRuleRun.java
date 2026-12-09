@@ -16,6 +16,7 @@ final class EnableRuleRun {
     private final Result done;
     private final String gamesFor;
     private final long timeoutMs;
+    private final boolean splitPair;
     private final Runnable timeout=this::expire;
     private boolean closed;
     private int index,failures;
@@ -34,14 +35,19 @@ final class EnableRuleRun {
         this(c,pending,null,done);
     }
     EnableRuleRun(Context c,List<String> pending,String gamesFor,Result done){
-        this(c,pending,gamesFor,gamesFor==null?30000L:90000L,done);
+        this(c,pending,gamesFor,false,done);
     }
-    EnableRuleRun(Context c,List<String> pending,String gamesFor,long timeoutMs,Result done){
+    static EnableRuleRun forSplit(Context c,List<String> pending,Result done){
+        return new EnableRuleRun(c,pending,null,true,done);
+    }
+    private EnableRuleRun(Context c,List<String> pending,String gamesFor,boolean splitPair,Result done){
         context=c.getApplicationContext();this.pending=new ArrayList<>(pending);this.gamesFor=gamesFor;this.done=done;
-        this.timeoutMs=timeoutMs;
+        this.timeoutMs=splitPair?150000L:gamesFor==null?30000L:90000L;
+        this.splitPair=splitPair;
     }
     void start(){
         main.postDelayed(timeout,timeoutMs);
+        if(splitPair){main.post(this::startSplit);return;}
         if(gamesFor==null){main.post(this::next);return;}
         discovery=new Thread(()->{
             List<String> found;
@@ -64,13 +70,31 @@ final class EnableRuleRun {
         },"EdgeSwitch detected games");
         discovery.start();
     }
+    private void startSplit(){
+        if(closed)return;
+        pending.removeIf(pkg->EnableRules.enabled(context,pkg));
+        if(!pending.isEmpty()&&shizukuAllowed()){
+            // Restarting the same UserService immediately can lose its second connection.
+            // Use one binding for the pair, then let next() retry only unresolved apps with root.
+            shizuku=new ShizukuEnable(context,pending,ignored->{
+                shizuku=null;
+                if(!closed)next();
+            });
+            shizuku.start();
+        } else next();
+    }
+
+    private boolean shizukuAllowed(){
+        return Ui.prefs(context).getBoolean(ShizukuEnable.OPT_IN,false)&&ShizukuEnable.allowed();
+    }
+
     private void next(){
         if(closed)return;
         if(index>=pending.size()){finish();return;}
         String pkg=pending.get(index);
         if(EnableRules.enabled(context,pkg)){resume(true);return;}
         if(!EnableRules.installed(context,pkg)){resume(false);return;}
-        if(Ui.prefs(context).getBoolean(ShizukuEnable.OPT_IN,false)&&ShizukuEnable.allowed()){
+        if(!splitPair&&shizukuAllowed()){
             shizuku=new ShizukuEnable(context,pkg,ignored->{
                 shizuku=null;
                 if(closed)return;

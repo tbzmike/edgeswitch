@@ -1895,7 +1895,7 @@ public final class SidebarService extends Service {
             sendSplitPair(first,second,fromSaved,owner,ticket,menu);
             return;
         }
-        splitEnableRun=new EnableRuleRun(this,frozen,null,150000L,failures->{
+        splitEnableRun=EnableRuleRun.forSplit(this,frozen,failures->{
             if(panel!=owner||ticket!=splitTicket||!splitLaunching) return;
             splitEnableRun=null;
             if(fromSaved&&menu!=menuGeneration) {splitLaunching=false;return;}

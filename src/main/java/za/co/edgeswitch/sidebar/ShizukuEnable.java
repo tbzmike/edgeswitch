@@ -15,7 +15,7 @@ final class ShizukuEnable implements ServiceConnection {
     private final Shizuku.UserServiceArgs args;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Result result;
-    private final String pkg;
+    private final java.util.List<String> packages;
     // Shizuku holds its startup token for 30 seconds. Keep the bind alive
     // through that window on slower devices; the operation gets its own limit.
     private static final long BIND_TIMEOUT_MS = 35000;
@@ -25,7 +25,12 @@ final class ShizukuEnable implements ServiceConnection {
     private Thread worker;
 
     ShizukuEnable(Context app, String pkg, Result result) {
-        this.pkg = pkg;
+        this(app,java.util.Collections.singletonList(pkg),result);
+    }
+
+    ShizukuEnable(Context app, java.util.List<String> packages, Result result) {
+        if(packages.isEmpty()||packages.size()>2) throw new IllegalArgumentException("One or two apps required");
+        this.packages = new java.util.ArrayList<>(packages);
         this.result = result;
         args = new Shizuku.UserServiceArgs(new ComponentName(app, ShizukuEnableService.class))
                 .processNameSuffix("shizuku_enable").version(16).daemon(false);
@@ -58,11 +63,14 @@ final class ShizukuEnable implements ServiceConnection {
         if (closed || started) return;
         started = true;
         main.removeCallbacks(timeout);
-        main.postDelayed(timeout, ENABLE_TIMEOUT_MS);
+        main.postDelayed(timeout, ENABLE_TIMEOUT_MS * packages.size());
         worker = new Thread(() -> {
-            boolean success = false;
-            try { success = ShizukuEnableService.enable(service, pkg); }
-            catch (android.os.RemoteException | RuntimeException ignored) {}
+            boolean success = true;
+            for(String pkg:packages) {
+                if(Thread.currentThread().isInterrupted()) return;
+                try { if(!ShizukuEnableService.enable(service,pkg)) success=false; }
+                catch (android.os.RemoteException | RuntimeException ignored) {success=false;break;}
+            }
             final boolean enabled = success;
             main.post(() -> finish(enabled));
         }, "EdgeSwitch Shizuku enable");
