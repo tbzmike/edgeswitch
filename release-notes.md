@@ -1,0 +1,3 @@
+- The row split-screen icon now dismisses the keyboard and hands focus back to the panel before opening the second-app picker, matching the long-press route.
+- No change to the Pixel Swipe Bridge, the native split-screen handoff or the release signer.
+- Android 16 CI exercises the row icon with the keyboard open and verifies that second-app search still works. Actual split with the PixelOS launcher bridge is not exercised by that emulator.
