@@ -197,19 +197,59 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         boundsFor("Hide keyboard");
         shell("input text Fixture%sText%sReader");
         boundsFor(second);
-        // Submit in the actual picker, without relying on overlay coordinates during IME reflow.
-        shell("input keyevent KEYCODE_ENTER");
+        // Deliver the same adapter callback as a touch, using its actual visible result.
+        // The emulator repositions the overlay while the IME animates.
+        runOnMainSync(()->{
+            boolean clicked=false;
+            for(android.view.View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                android.widget.ListView list=splitResultList(root,second);
+                if(list==null) continue;
+                for(int i=0;i<list.getChildCount();i++) {
+                    android.view.View row=list.getChildAt(i);
+                    if(!containsLabel(row,second)) continue;
+                    int position=list.getFirstVisiblePosition()+i;
+                    clicked=list.performItemClick(row,position,list.getItemIdAtPosition(position));
+                    break;
+                }
+                if(clicked)break;
+            }
+            require(clicked,"Could not dispatch the live split-picker row callback for "+second);
+        });
         Class<?> transport=Class.forName("za.co.edgeswitch.sidebar.NativeSplitRequest");
         java.lang.reflect.Method recorded=transport.getDeclaredMethod("recorded");
         recorded.setAccessible(true);
         String expected=FIXTURE+"/.FixtureActivity + "+reader+"/.Launcher ready=true";
-        long end=SystemClock.elapsedRealtime()+120000;
+        long end=SystemClock.elapsedRealtime()+90000;
         String received;
         while((received=(String)reflect(recorded)).isEmpty()&&SystemClock.elapsedRealtime()<end)
             SystemClock.sleep(250);
         require(expected.equals(received),"Split handoff: expected "+expected+"; got "+received
                 +"; first frozen="+packageDisabled(FIXTURE)+"; second frozen="+packageDisabled(reader));
         require(!packageDisabled(FIXTURE)&&!packageDisabled(reader),"Both fixtures must end enabled");
+    }
+
+    private static boolean containsLabel(android.view.View v,String label) {
+        if(v instanceof android.widget.TextView
+                && label.contentEquals(((android.widget.TextView)v).getText())) return true;
+        if(v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g=(android.view.ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++)
+                if(containsLabel(g.getChildAt(i),label)) return true;
+        }
+        return false;
+    }
+
+    private static android.widget.ListView splitResultList(android.view.View v,String label) {
+        if(v instanceof android.widget.ListView&&v.isShown()&&containsLabel(v,label))
+            return (android.widget.ListView)v;
+        if(v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g=(android.view.ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++){
+                android.widget.ListView list=splitResultList(g.getChildAt(i),label);
+                if(list!=null)return list;
+            }
+        }
+        return null;
     }
 
     private boolean packageDisabled(String pkg) {
