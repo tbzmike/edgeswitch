@@ -1,0 +1,8 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="fixture-search" android:enabled="true"
+        android:shortcutShortLabel="@string/row_test_quick_search">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="za.co.edgeswitch.testfixture"
+            android:targetClass="za.co.edgeswitch.testfixture.FixtureActivity" />
+    </shortcut>
+</shortcuts>

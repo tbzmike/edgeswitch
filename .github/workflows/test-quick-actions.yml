@@ -1,7 +1,7 @@
 name: EdgeSwitch quick app actions candidate
 on:
   push:
-    branches: [stage/quick-actions-069]
+    branches: [stage/quick-actions-069, stage/quick-actions-069b]
 permissions:
   contents: read
 jobs:
@@ -41,7 +41,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: ROW_ACTIONS_ONLY=1 bash tests/window-engine/device.sh && SCREEN_ONLY=1 bash tests/window-engine/device.sh
+          script: bash -c 'mkdir -p diagnostics; ROW_ACTIONS_ONLY=1 bash tests/window-engine/device.sh && SCREEN_ONLY=1 bash tests/window-engine/device.sh || { adb logcat -d > diagnostics/quick-actions-log.txt; exit 1; }'
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

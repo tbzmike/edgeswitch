@@ -73,6 +73,10 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private void exerciseRowActions() {
         ComponentName target=new ComponentName(FIXTURE,FIXTURE+".FixtureActivity");
         String label="Edge Test App";
+        // Simulate an old shortcut ID whose published replacement has the same label.
+        app.getSharedPreferences("sidebar",Context.MODE_PRIVATE).edit().putString("user_captured_shortcuts",
+                "[{\"pkg\":\"za.co.edgeswitch.testfixture\",\"id\":\"old-fixture-search\","
+                +"\"label\":\"Fixture quick search\",\"type\":\"shortcut\"}]").commit();
         app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         runOnMainSync(()->EdgeWindowRoot.saveConsent(app));
         tapVisible("Start sidebar");
@@ -100,8 +104,11 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         Rect recentLabel=boundsFor(label);
         int x=recentLabel.centerX(),y=recentLabel.centerY();
         shell("input swipe "+x+" "+y+" "+x+" "+y+" 750");
-        boundsFor("Open in floating window");
-        tapVisible("Cancel");
+        boundsFor("App shortcuts");
+        waitFor("only one visible shortcut alias",()->countVisible("Fixture quick search · "+label+" shortcut")==1);
+        tapVisible("Close EdgeSwitch panel");
+        waitFor("item menu closed",()->findBounds("App shortcuts")==null);
+        openSidebarHandle();
         tapVisible("Open "+label+" in floating window");
         NativeTaskClient.Task floated=waitTask(target,-1);
         waitPixels(window(floated.id,false),FIRST_COLOR);
@@ -132,6 +139,21 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             if(match!=null)return match;
         }
         return null;
+    }
+
+    private int countVisible(String description) {
+        int count=0;
+        for(android.view.accessibility.AccessibilityWindowInfo window:ui.getWindows())
+            count+=countVisible(window.getRoot(),description);
+        return count;
+    }
+
+    private static int countVisible(android.view.accessibility.AccessibilityNodeInfo node,String description) {
+        if(node==null)return 0;
+        int count=node.isVisibleToUser()&&description.contentEquals(node.getContentDescription()==null
+                ?"":node.getContentDescription())?1:0;
+        for(int i=0;i<node.getChildCount();i++)count+=countVisible(node.getChild(i),description);
+        return count;
     }
 
     private static Rect findBounds(android.view.accessibility.AccessibilityNodeInfo node,String name) {
