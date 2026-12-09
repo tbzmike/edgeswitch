@@ -21,7 +21,8 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Optional, user-initiated lookup only. Never takes a file, URI, link, or installed-app list. */
 final class PickerStoreInfo {
-    private static final int LIMIT=384*1024;
+    private static final int LIMIT=1024*1024;
+    private static final int PLAY_LIMIT=2*LIMIT;
     private static final LruCache<String,String> CACHE=new LruCache<>(24);
     private static final Pattern META=Pattern.compile("<meta\\b[^>]{0,3500}>",Pattern.CASE_INSENSITIVE);
     private static final Pattern ATTR=Pattern.compile("([A-Za-z_:][A-Za-z0-9_:-]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')",Pattern.CASE_INSENSITIVE);
@@ -79,21 +80,38 @@ final class PickerStoreInfo {
         }catch(PackageManager.NameNotFoundException|RuntimeException ignored){return "";}
     }
 
+    enum Failure {
+        NONE(""), NOT_LISTED("Listing not found"), NO_TEXT("No readable description"),
+        DENIED("Store denied access"), RATE_LIMIT("Store rate limit"),
+        TEMPORARY("Store temporarily unavailable"), CONNECTION("Connection failed"),
+        NO_ROUTE("No lookup route for this package"), WRONG_PACKAGE("Listing package could not be verified");
+        final String label;
+        Failure(String label){this.label=label;}
+    }
     static final class Result {
+        final StoreListingText listing;
         final String text;
         final boolean throttled;
-        Result(String text,boolean throttled){this.text=text;this.throttled=throttled;}
+        final Failure failure;
+        Result(StoreListingText listing,Failure failure){
+            this.listing=listing;this.failure=failure;
+            text=listing==null?null:listing.searchable();
+            throttled=failure==Failure.DENIED||failure==Failure.RATE_LIMIT;
+        }
     }
-    private static final Result MISSING=new Result(null,false), LIMITED=new Result(null,true);
+    private static Result absent(Failure failure){return new Result(null,failure);}
+    private static Result found(StoreListingText text){
+        return text==null||text.description.isEmpty()?absent(Failure.NO_TEXT):new Result(text,Failure.NONE);
+    }
 
     static Result download(String pkg,String label,DescriptionStores store) {
         URI endpoint=store.endpoint(pkg,label);
-        if(endpoint==null)return MISSING;
+        if(endpoint==null)return absent(Failure.NO_ROUTE);
         HttpsURLConnection connection=null;
         try {
             URI target=endpoint;
             for(int attempt=0;attempt<2;attempt++){
-                if(Thread.currentThread().isInterrupted())return MISSING;
+                if(Thread.currentThread().isInterrupted())return absent(Failure.CONNECTION);
                 connection=(HttpsURLConnection)target.toURL().openConnection();
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(3500);
@@ -101,38 +119,45 @@ final class PickerStoreInfo {
                 boolean json=store==DescriptionStores.APTOIDE;
                 connection.setRequestProperty("Accept",json?"application/json":"text/html");
                 int code=connection.getResponseCode();
-                if(code==403||code==429||code==503)return LIMITED;
+                if(code==403||code==401)return absent(Failure.DENIED);
+                if(code==429)return absent(Failure.RATE_LIMIT);
+                if(code>=500)return absent(Failure.TEMPORARY);
+                if(code==404||code==410)return absent(Failure.NOT_LISTED);
                 if(code>=300&&code<400&&attempt==0&&store==DescriptionStores.APKPURE){
                     String location=connection.getHeaderField("Location");
-                    if(location==null)return MISSING;
+                    if(location==null)return absent(Failure.NO_ROUTE);
                     URI listing=target.resolve(location);
-                    if(!store.safeApkPureListing(listing,pkg))return MISSING;
+                    if(!store.safeApkPureListing(listing,pkg))return absent(Failure.WRONG_PACKAGE);
                     connection.disconnect();connection=null;target=listing;
                     continue;
                 }
-                if(code!=200)return MISSING;
+                if(code!=200)return absent(Failure.NO_ROUTE);
                 String type=connection.getContentType();
                 if(type==null||!type.toLowerCase(java.util.Locale.ROOT)
-                        .startsWith(json?"application/json":"text/html"))return MISSING;
+                        .startsWith(json?"application/json":"text/html"))return absent(Failure.NO_TEXT);
                 try(InputStream in=connection.getInputStream(); ByteArrayOutputStream out=new ByteArrayOutputStream()) {
                     byte[] chunk=new byte[8192]; int n,inspectAt=16*1024;
-                    long deadline=android.os.SystemClock.elapsedRealtime()+5000;
-                    while(!Thread.currentThread().isInterrupted() && out.size()<LIMIT
+                    int limit=store==DescriptionStores.PLAY?PLAY_LIMIT:LIMIT;
+                    long deadline=android.os.SystemClock.elapsedRealtime()+8000;
+                    while(!Thread.currentThread().isInterrupted() && out.size()<limit
                             && android.os.SystemClock.elapsedRealtime()<deadline
-                            && (n=in.read(chunk,0,Math.min(chunk.length,LIMIT-out.size())))>0){
+                            && (n=in.read(chunk,0,Math.min(chunk.length,limit-out.size())))>0){
                         out.write(chunk,0,n);
                         if(!json&&out.size()>=inspectAt){
-                            String text=descriptionForPage(out.toString("UTF-8"),pkg,store);
-                            if(text!=null)return new Result(text,false);
+                            StoreListingText text=fullPage(out.toString("UTF-8"),pkg,store);
+                            if(text!=null&&!text.summaryOnly&&!text.notes.isEmpty())return found(text);
                             inspectAt*=2;
                         }
                     }
                     String page=new String(out.toByteArray(),StandardCharsets.UTF_8);
-                    return new Result(json?aptoideDescription(page,pkg):descriptionForPage(page,pkg,store),false);
+                    if(json)return found(aptoideListing(page,pkg));
+                    if(store==DescriptionStores.UPTODOWN&&!DescriptionStores.uptodownPackage(page,pkg))
+                        return absent(Failure.WRONG_PACKAGE);
+                    return found(fullPage(page,pkg,store));
                 }
             }
-            return MISSING;
-        }catch(java.io.IOException|RuntimeException unavailable){return MISSING;}
+            return absent(Failure.NO_ROUTE);
+        }catch(java.io.IOException|RuntimeException unavailable){return absent(Failure.CONNECTION);}
         finally{if(connection!=null)connection.disconnect();}
     }
 
@@ -141,13 +166,23 @@ final class PickerStoreInfo {
         return extract(page);
     }
 
+    static StoreListingText fullPage(String page,String pkg,DescriptionStores store){
+        if(store==DescriptionStores.UPTODOWN&&!DescriptionStores.uptodownPackage(page,pkg))return null;
+        return StoreListingText.fromPage(page,extract(page));
+    }
     static String aptoideDescription(String json,String pkg){
+        StoreListingText listing=aptoideListing(json,pkg);
+        return listing==null?null:listing.description;
+    }
+    static StoreListingText aptoideListing(String json,String pkg){
         try{
             JSONObject data=new JSONObject(json).getJSONObject("nodes").getJSONObject("meta").getJSONObject("data");
             if(!pkg.equals(data.optString("package")))return null;
-            String value=plain(Html.fromHtml(data.getJSONObject("media").optString("description",""),
-                    Html.FROM_HTML_MODE_LEGACY).toString());
-            return value.isEmpty()?null:value;
+            JSONObject media=data.getJSONObject("media");
+            String value=StoreListingText.plain(media.optString("description",""));
+            String notes=StoreListingText.plain(media.optString("releaseNotes",
+                    media.optString("whatsnew",media.optString("news",""))));
+            return value.isEmpty()?null:new StoreListingText(value,notes,false);
         }catch(JSONException unavailable){return null;}
     }
 
@@ -175,6 +210,6 @@ final class PickerStoreInfo {
 
     private static String plain(String text) {
         String out=text.replaceAll("[\\p{Cntrl}\\u202a-\\u202e\\u2066-\\u2069]"," ").replaceAll(" +"," ").trim();
-        return out.length()<=1200?out:out.substring(0,1199)+"…";
+        return out.length()<=3500?out:out.substring(0,3499)+"…";
     }
 }

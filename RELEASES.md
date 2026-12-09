@@ -89,3 +89,4 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Open with and Share with search the saved descriptions, built-in app descriptions, and capability labels as well as names and package names. Descriptions do not change which apps are eligible.
 - Downloads stop when the screen is left. Missing store listings do not prevent normal app search.
 - Optional main-panel description matches stay off by default and rank below normal search results.
+- Saves full public descriptions and What’s New when readable. The download report distinguishes full, partial, failed and unchecked apps, with per-app reasons.

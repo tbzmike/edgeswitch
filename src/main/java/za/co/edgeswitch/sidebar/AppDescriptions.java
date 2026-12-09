@@ -10,6 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 final class AppDescriptions extends SQLiteOpenHelper {
     static final String MAIN_SEARCH="main_search_app_descriptions";
     private static final int MAX=5000;
+    private static final int BYTE_BUDGET=16*1024*1024;
     private static AppDescriptions instance;
     static synchronized AppDescriptions get(Context context){
         if(instance==null)instance=new AppDescriptions(context.getApplicationContext());
@@ -43,6 +44,13 @@ final class AppDescriptions extends SQLiteOpenHelper {
         db.insertWithOnConflict("descriptions",null,values,SQLiteDatabase.CONFLICT_REPLACE);
         db.execSQL("DELETE FROM descriptions WHERE pkg IN (SELECT pkg FROM descriptions"
                 +" ORDER BY checked DESC,pkg LIMIT -1 OFFSET "+MAX+")");
+        // Bound the replaceable cache even on devices with thousands of very long listings.
+        boolean trim;
+        try(Cursor sizes=db.rawQuery("SELECT COALESCE(SUM(length(CAST(body AS BLOB))),0) FROM descriptions",null)){
+            trim=sizes.moveToFirst()&&sizes.getLong(0)>BYTE_BUDGET;
+        }
+        if(trim)db.execSQL("DELETE FROM descriptions WHERE pkg IN (SELECT pkg FROM descriptions"
+                +" ORDER BY checked,pkg LIMIT 32)");
     }
     java.util.Map<String,String> searchIndex(){
         java.util.Map<String,String> index=new java.util.HashMap<>();

@@ -32,6 +32,20 @@ public final class PickerDescriptionInstrumentation extends Instrumentation {
             if(PickerStoreInfo.aptoideDescription(json,"org.wrong.vlc")!=null
                     ||!"Play videos from your device.".equals(PickerStoreInfo.aptoideDescription(json,"org.videolan.vlc")))
                 throw new AssertionError("Aptoide exact package verification failed");
+            String play="<div class='bARER' data-g-id='description'>Full player description.<br>Still part of the description.</div>"
+                    +"<section><header><div><h2>What’s new</h2></div></header>"
+                    +"<div class='SfzRHd'><div itemprop='description'>Fixed a playback issue.</div></div></section>";
+            StoreListingText google=PickerStoreInfo.fullPage(play,"org.videolan.vlc",DescriptionStores.PLAY);
+            if(google.summaryOnly||!google.description.contains("Still part")||!google.notes.contains("Fixed a playback")
+                    ||google.description.contains("Fixed a playback"))throw new AssertionError("Google Play full listing parsing failed");
+            String fdroid="<div class='package-whats-new' id='whats_new'>Improved document previews.</div>"
+                    +"<div class='package-description' dir='auto'>Longer app description.</div>";
+            StoreListingText fd=PickerStoreInfo.fullPage(fdroid,"org.videolan.vlc",DescriptionStores.FDROID);
+            if(fd.summaryOnly||!fd.notes.contains("Improved")||!fd.description.contains("Longer"))
+                throw new AssertionError("F-Droid full listing parsing failed");
+            StoreListingText summary=PickerStoreInfo.fullPage(example,"org.videolan.vlc",DescriptionStores.PLAY);
+            if(!summary.summaryOnly||!summary.notes.isEmpty())
+                throw new AssertionError("Short metadata must be reported as a summary, not a full listing");
             AppDescriptions db=AppDescriptions.get(getTargetContext());
             db.save("za.co.edgeswitch.filehandler",body,"F-Droid");
             if(!body.equals(db.find("za.co.edgeswitch.filehandler")))

@@ -11,7 +11,8 @@ import android.widget.TextView;
 import java.util.List;
 
 public final class AppDescriptionsActivity extends Activity {
-    private TextView status,download,stop,clear;
+    private static final String REPORT="last_download";
+    private TextView status,download,stop,clear,report;
     private volatile Thread job;
 
     @Override protected void onCreate(Bundle state){
@@ -31,7 +32,7 @@ public final class AppDescriptionsActivity extends Activity {
                 "Download public Google Play, F-Droid, Aptoide, Uptodown and APKPure descriptions for your installed apps, including frozen apps. Open with and Share with can then search those descriptions offline.",
                 15,colors.text),10);
         Ui.place(this,screen,Ui.label(this,
-                "Only app identifiers are sent to the stores, one app at a time. Uptodown uses the app name to find a listing. Your files, links and searches are never sent. Keep this screen open while downloading. Some apps have no public listing.",
+                "Only app identifiers are sent to the stores, one app at a time. Uptodown uses the app name to find a listing. Your files, links and searches are never sent. Keep this screen open while downloading. Some apps have no public listing. Wi-Fi is recommended.",
                 14,colors.sub),8);
         android.widget.Switch search=new android.widget.Switch(this);
         search.setText("Search app descriptions in the main panel");
@@ -48,6 +49,10 @@ public final class AppDescriptionsActivity extends Activity {
         download=Ui.action(this,"Download or refresh descriptions",true,colors);
         stop=Ui.action(this,"Stop download",false,colors);
         clear=Ui.action(this,"Clear downloaded descriptions",false,colors);
+        report=Ui.action(this,"View last download report",false,colors);
+        report.setEnabled(!reportText().isEmpty());
+        report.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("App description download report")
+                .setMessage(reportText()).setPositiveButton("Close",null).show());
         download.setOnClickListener(v->new AlertDialog.Builder(this)
                 .setTitle("Download store descriptions?")
                 .setMessage("Store lookups use package names or, for Uptodown, app names. Nothing you open or share is sent.")
@@ -60,6 +65,7 @@ public final class AppDescriptionsActivity extends Activity {
                 .setPositiveButton("Clear",(d,w)->clearDescriptions()).show());
         Ui.place(this,screen,download,6);
         Ui.place(this,screen,stop,6);
+        Ui.place(this,screen,report,6);
         Ui.place(this,screen,clear,6);
         buttons(false);
         new Thread(()->{
@@ -68,10 +74,17 @@ public final class AppDescriptionsActivity extends Activity {
         },"EdgeSwitch description count").start();
     }
 
+    private String reportText(){
+        return getSharedPreferences("description_download",MODE_PRIVATE).getString(REPORT,"");
+    }
+    private void saveReport(String value){
+        getSharedPreferences("description_download",MODE_PRIVATE).edit().putString(REPORT,value).apply();
+    }
     private void buttons(boolean busy){
         download.setEnabled(!busy);
         clear.setEnabled(!busy);
         stop.setEnabled(busy);
+        report.setEnabled(!busy&&!reportText().isEmpty());
     }
 
     private void startDownload(){
@@ -87,42 +100,87 @@ public final class AppDescriptionsActivity extends Activity {
         Thread thisJob=Thread.currentThread();
         AppDescriptions cache=AppDescriptions.get(this);
         PackageManager pm=getPackageManager();
-        int found=0,unavailable=0,index=0,total=0;
+        int full=0,partial=0,failed=0,withNotes=0,checked=0,total=0;
+        boolean interrupted=false;
+        String error="";
+        StringBuilder lines=new StringBuilder();
+        java.util.EnumMap<DescriptionStores,PickerStoreInfo.Failure> blocked=
+                new java.util.EnumMap<>(DescriptionStores.class);
         try{
             List<ApplicationInfo> apps=pm.getInstalledApplications(AppLaunch.MATCH_INACTIVE);
             total=apps.size();
-            java.util.EnumSet<DescriptionStores> blocked=java.util.EnumSet.noneOf(DescriptionStores.class);
             for(ApplicationInfo app:apps){
                 if(thisJob.isInterrupted()||blocked.size()==DescriptionStores.values().length)break;
-                index++;
                 String pkg=app.packageName;
-                String name=null;
+                PickerStoreInfo.Result best=null;
+                DescriptionStores winner=null;
+                StringBuilder reasons=new StringBuilder();
                 for(DescriptionStores store:DescriptionStores.values()){
                     if(thisJob.isInterrupted())break;
-                    if(blocked.contains(store))continue;
+                    PickerStoreInfo.Failure skip=blocked.get(store);
+                    if(skip!=null){
+                        reason(reasons,store,skip.label+" earlier in this download");
+                        continue;
+                    }
                     CharSequence label=store==DescriptionStores.UPTODOWN?app.loadLabel(pm):null;
                     PickerStoreInfo.Result result=PickerStoreInfo.download(pkg,label==null?null:label.toString(),store);
-                    if(result.throttled)blocked.add(store);
+                    if(result.throttled)blocked.put(store,result.failure);
                     if(thisJob.isInterrupted())break;
-                    if(result.text!=null){cache.save(pkg,result.text,store.title);name=result.text;}
-                    // Keep a single polite request stream and stop when cancelled.
+                    if(result.listing!=null){
+                        if(best==null||(!result.listing.summaryOnly&&best.listing.summaryOnly)){
+                            best=result;
+                            winner=store;
+                        }
+                        if(!result.listing.summaryOnly)break;
+                        reason(reasons,store,"Only a short store summary was readable");
+                    }else reason(reasons,store,result.failure.label);
                     Thread.sleep(250);
-                    if(name!=null)break;
                 }
                 if(thisJob.isInterrupted())break;
-                if(name==null)unavailable++;else found++;
-                final String note="Checked "+index+" / "+total+" apps · "+found+" descriptions downloaded";
+                checked++;
+                lines.append(pkg).append(" · ");
+                if(best==null){
+                    failed++;
+                    lines.append("Failed: ").append(reasons);
+                }else{
+                    try{cache.save(pkg,best.text,winner.title);}
+                    catch(RuntimeException storage){
+                        failed++;
+                        lines.append("Failed: could not save text on this phone.\n");
+                        error="Local storage could not save a result. Earlier results are kept.";
+                        break;
+                    }
+                    boolean incomplete=best.listing.summaryOnly||best.listing.limited;
+                    if(incomplete)partial++;else full++;
+                    if(!best.listing.notes.isEmpty())withNotes++;
+                    lines.append(incomplete?"Partial description":"Description saved").append(" (")
+                            .append(winner.title).append(")");
+                    if(best.listing.limited)lines.append("; text exceeded the safety size limit");
+                    if(best.listing.summaryOnly)lines.append("; full text unavailable");
+                    lines.append(best.listing.notes.isEmpty()?"; What’s New unavailable":"; What’s New saved");
+                    if(incomplete&&reasons.length()>0)lines.append(". ").append(reasons);
+                }
+                lines.append('\n');
+                final String note="Checked "+checked+" / "+total+" · "+full+" full · "+partial+" partial · "+failed+" failed";
                 runOnUiThread(()->{if(job==thisJob)status.setText(note);});
             }
-            String note="Downloaded "+found+" descriptions. "+unavailable+" checked apps returned no description."
-                    +(index<total?" Stopped after "+index+" of "+total+" apps because the stores denied or limited requests.":"")
-                    +" "+cache.count()+" saved in total.";
-            finishJob(thisJob,note);
-        }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
-        catch(RuntimeException failure){finishJob(thisJob,"Could not finish. Descriptions already saved are kept.");}
-        finally{
-            if(thisJob.isInterrupted())finishJob(thisJob,"Download stopped. Descriptions already saved are kept.");
-        }
+            if(checked<total&&blocked.size()==DescriptionStores.values().length)
+                error="Remaining apps weren’t checked because every store denied or limited requests.";
+        }catch(InterruptedException stopped){interrupted=true;}
+        catch(RuntimeException failure){error="The lookup or local save couldn’t continue. Earlier results are kept.";}
+        interrupted|=thisJob.isInterrupted();
+        String note=full+" full · "+partial+" partial · "+failed+" failed · "+withNotes+" with What’s New.";
+        if(interrupted)error="Download stopped. Earlier results are kept.";
+        String header=note+"\n"+checked+" of "+total+" installed apps checked; "+Math.max(0,total-checked)
+                +" not checked.\n"+cache.count()+" descriptions saved on this phone in total."
+                +(error.isEmpty()?"":"\n"+error);
+        saveReport(header+"\n\n"+lines);
+        finishJob(thisJob,note+(error.isEmpty()?"":" "+error));
+    }
+
+    private static void reason(StringBuilder builder,DescriptionStores store,String message){
+        if(builder.length()!=0)builder.append("; ");
+        builder.append(store.title).append(": ").append(message);
     }
 
     private void finishJob(Thread completed,String note){
