@@ -88,6 +88,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             waitFor("physical screen off",()->!power.isInteractive());
             waitFor("virtual display retained with non-recording output",()->sleepOutput(mini.id,true));
             long since=SystemClock.elapsedRealtime();
+            android.util.Log.i("EdgeSwitchFixture","confirmed physical screen off at "+since);
             waitFor("a decoded frame and audio after physical screen off",()->!power.isInteractive()
                     &&mediaPosition("video",token,since)>=0&&mediaPosition("audio",token,since)>=0);
             // Establish a new baseline after sleep, so a queued pre-sleep
@@ -97,6 +98,16 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             waitFor("newly rendered video frames and audio advance together while off",()->!power.isInteractive()
                     &&mediaPosition("video",token,later)>=frames+3
                     &&mediaPosition("audio",token,later)>audio);
+        }catch(AssertionError missing){
+            String wm=shell("dumpsys window windows");
+            int k=wm.indexOf(FIXTURE);
+            if(k>=0)android.util.Log.i("EdgeSwitchFixture","window evidence after off: "
+                    +wm.substring(Math.max(0,k-80),Math.min(wm.length(),k+2100)));
+            String tasks=shell("dumpsys activity activities");
+            for(String line:tasks.split("\\n")){
+                if(line.contains(FIXTURE)||line.contains("mDisplayId="))android.util.Log.i("EdgeSwitchFixture",line.trim());
+            }
+            throw missing;
         }finally{
             shell("input keyevent KEYCODE_WAKEUP");
             shell("wm dismiss-keyguard");

@@ -30,6 +30,9 @@ public class FixtureActivity extends Activity {
                     + getTaskId() + " " + getDisplay().getDisplayId() + " " + token + " " + SystemClock.elapsedRealtime());
             if(tone!=null)android.util.Log.i("EdgeSwitchFixture","audio "+token+" "
                     +tone.getPlaybackHeadPosition()+" "+SystemClock.elapsedRealtime());
+            if(video!=null)android.util.Log.i("EdgeSwitchFixture","video-clock "+token+" "
+                    +video.getCurrentPosition()+" "+video.isPlaying()+" "+hasWindowFocus()+" "
+                    +pane.getWindowVisibility()+" "+getDisplay().getState()+" "+SystemClock.elapsedRealtime());
             main.postDelayed(this, 400);
         }
     };
