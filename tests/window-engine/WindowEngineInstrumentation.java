@@ -32,13 +32,14 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private static final int FIRST_COLOR = 0xffbd24d6, FIRST_PULSE = 0xffd68f24, SECOND_COLOR = 0xff106f65;
     private Context app;
     private UiAutomation ui;
-    private boolean actionOnly, miniatureOnly, screenOnly;
+    private boolean actionOnly, miniatureOnly, screenOnly, rowActionsOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         actionOnly=arguments!=null&&"true".equals(arguments.getString("actionOnly"));
         miniatureOnly=arguments!=null&&"true".equals(arguments.getString("miniatureOnly"));
         screenOnly=arguments!=null&&"true".equals(arguments.getString("screenOnly"));
+        rowActionsOnly=arguments!=null&&"true".equals(arguments.getString("rowActionsOnly"));
         start();
     }
 
@@ -53,11 +54,12 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         try {
             require("0".equals(shell("su 0 id -u").trim()), "A root-enabled emulator is required");
             installTransport();
-            if(screenOnly) exerciseScreenSleep();
+            if(rowActionsOnly) exerciseRowActions();
+            else if(screenOnly) exerciseScreenSleep();
             else if (miniatureOnly) exerciseHiddenMiniatures();
             else if (actionOnly) exerciseAction();
             else exerciseWindows();
-            result.putString("stream",screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
+            result.putString("stream",rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
                     actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -66,6 +68,84 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         } finally {
             FreeformTestTransport.install(null);
         }
+    }
+
+    private void exerciseRowActions() {
+        ComponentName target=new ComponentName(FIXTURE,FIXTURE+".FixtureActivity");
+        String label="Edge Test App";
+        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        runOnMainSync(()->EdgeWindowRoot.saveConsent(app));
+        tapVisible("Start sidebar");
+        openSidebarHandle();
+        tapVisible("Show keyboard");
+        shell("input text Edge%sTest");
+        tapVisible("Hide keyboard");
+        Rect split=boundsFor("Split screen with "+label);
+        Rect floating=boundsFor("Open "+label+" in floating window");
+        Rect row=boundsFor(label);
+        require(split.right<=floating.left && floating.right<=row.left,
+                "Search row actions must be left of the app: "+split+" "+floating+" "+row);
+        tap(split.centerX(),split.centerY());
+        boundsFor("Choose second app");
+        require(findBounds("Split screen with "+label)==null,"Split picker recursively shows quick actions");
+        tapVisible("Back to EdgeSwitch");
+        boundsFor("Split screen with "+label);
+        Rect launch=boundsFor(label);
+        tap(launch.centerX(),launch.centerY());
+        NativeTaskClient.Task full=waitTask(target,0);
+        require(full.mode==1,"Normal app tap did not launch fullscreen");
+        openSidebarHandle();
+        tapVisible("Recent");
+        boundsFor("Split screen with "+label);
+        Rect recentLabel=boundsFor(label);
+        int x=recentLabel.centerX(),y=recentLabel.centerY();
+        shell("input swipe "+x+" "+y+" "+x+" "+y+" 750");
+        boundsFor("Open in floating window");
+        tapVisible("Cancel");
+        tapVisible("Open "+label+" in floating window");
+        NativeTaskClient.Task floated=waitTask(target,-1);
+        waitPixels(window(floated.id,false),FIRST_COLOR);
+        runOnMainSync(()->FreeformOverlayService.restoreAndStop(app));
+        waitFor("row test window cleanup",()->!FreeformOverlayService.hasManaged(app));
+    }
+
+    private void openSidebarHandle() {
+        Rect[] handle={null};
+        waitFor("sidebar handle",()->(handle[0]=frame("EdgeSwitch handle"))!=null);
+        tap(handle[0].centerX(),handle[0].centerY());
+    }
+
+    private void tapVisible(String name) {
+        Rect rect=boundsFor(name);
+        tap(rect.centerX(),rect.centerY());
+    }
+
+    private Rect boundsFor(String name) {
+        Rect[] bounds={null};
+        waitFor(name,()->(bounds[0]=findBounds(name))!=null);
+        return bounds[0];
+    }
+
+    private Rect findBounds(String name) {
+        for(android.view.accessibility.AccessibilityWindowInfo window:ui.getWindows()) {
+            Rect match=findBounds(window.getRoot(),name);
+            if(match!=null)return match;
+        }
+        return null;
+    }
+
+    private static Rect findBounds(android.view.accessibility.AccessibilityNodeInfo node,String name) {
+        if(node==null)return null;
+        if(node.isVisibleToUser()&&(name.contentEquals(node.getText()==null?"":node.getText())
+                ||name.contentEquals(node.getContentDescription()==null?"":node.getContentDescription()))) {
+            Rect bounds=new Rect();node.getBoundsInScreen(bounds);
+            if(!bounds.isEmpty())return bounds;
+        }
+        for(int i=0;i<node.getChildCount();i++){
+            Rect bounds=findBounds(node.getChild(i),name);
+            if(bounds!=null)return bounds;
+        }
+        return null;
     }
 
     private void exerciseScreenSleep(){

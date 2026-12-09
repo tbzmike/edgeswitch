@@ -28,7 +28,10 @@ a shell wm dismiss-keyguard
 a shell logcat -c
 results=$(mktemp)
 trap 'rm -f "$results"' EXIT
-if [[ "${SCREEN_ONLY:-0}" == 1 ]]; then
+if [[ "${ROW_ACTIONS_ONLY:-0}" == 1 ]]; then
+    a shell am instrument -w -r -e rowActionsOnly true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
+    grep -F 'EdgeSwitch row quick actions passed.' "$results"
+elif [[ "${SCREEN_ONLY:-0}" == 1 ]]; then
     a shell am instrument -w -r -e screenOnly true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
     grep -F 'Screen-off miniature, floating and playback checks passed.' "$results"
 elif [[ "${MINIATURE_ONLY:-0}" == 1 ]]; then

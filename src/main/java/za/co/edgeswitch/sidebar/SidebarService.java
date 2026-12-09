@@ -1459,6 +1459,7 @@ public final class SidebarService extends Service {
         Ui.place(windowContext,itemMenu,section,3);
         final Map<String,SearchAction> local=new java.util.LinkedHashMap<>();
         final Map<String,String> published=new java.util.LinkedHashMap<>();
+        final Map<String,SearchAction> fresh=new java.util.LinkedHashMap<>();
         if(catalog!=null) for(Entry row:catalog) {
             SearchAction action=row.action;
             if(action!=null && !action.contact && pkg.equals(action.packageName) && action.shortcutId()!=null)
@@ -1467,14 +1468,14 @@ public final class SidebarService extends Service {
         final Runnable paint=()->{
             if(panel!=owner || menuGeneration!=generation) return;
             section.removeAllViews();
-            java.util.Set<String> items=ShortcutMenuPolicy.merge(published.keySet(),local.keySet());
+            java.util.Set<String> items=ShortcutMenuPolicy.merge(published,shortcutLabels(fresh),shortcutLabels(local));
             section.setVisibility(items.isEmpty()?View.GONE:View.VISIBLE);
             if(items.isEmpty()) return;
             TextView heading=Ui.label(windowContext,"App shortcuts",13,colors.sub);
             heading.setAccessibilityHeading(true);
             Ui.place(windowContext,section,heading,4);
             for(String id:items) {
-                SearchAction action=local.get(id);
+                SearchAction action=fresh.containsKey(id)?fresh.get(id):local.get(id);
                 boolean fromLauncher=published.containsKey(id);
                 String label=fromLauncher?published.get(id):action.label;
                 TextView shortcut=Ui.action(windowContext,label,false,colors);
@@ -1499,7 +1500,7 @@ public final class SidebarService extends Service {
             main.post(()->{
                 if(panel!=owner || menuGeneration!=generation) return;
                 menuLoad=null;
-                for(SearchAction row:loaded) local.put(row.shortcutId(),row);
+                for(SearchAction row:loaded) fresh.put(row.shortcutId(),row);
                 paint.run();
             });
         });
@@ -1510,6 +1511,13 @@ public final class SidebarService extends Service {
                 published.putAll(ShortcutMenuPolicy.published(ids,labels));
                 paint.run();
             });
+    }
+
+    private static Map<String,String> shortcutLabels(Map<String,SearchAction> actions) {
+        Map<String,String> labels=new java.util.LinkedHashMap<>();
+        for(Map.Entry<String,SearchAction> row:actions.entrySet())
+            labels.put(row.getKey(),row.getValue().label);
+        return labels;
     }
 
     private void openPublisherShortcut(Panel owner,int generation,String pkg,String id,String label,String appLabel) {
@@ -2875,8 +2883,14 @@ public final class SidebarService extends Service {
         @Override public int getCount() { return entries.size(); }
         @Override public Entry getItem(int index) { return entries.get(index); }
         @Override public long getItemId(int index) { return index; }
+        @Override public int getViewTypeCount() { return 2; }
+        @Override public int getItemViewType(int index) {
+            return !pickingSplit && getItem(index).name!=null ? 1 : 0;
+        }
         @Override public View getView(int index,View recycled,ViewGroup parent) {
-            Row row = recycled instanceof Row ? (Row)recycled : new Row();
+            boolean quick=getItemViewType(index)==1;
+            Row row = recycled instanceof Row && ((Row)recycled).quick==quick
+                    ? (Row)recycled : new Row(quick);
             Entry e = getItem(index);
             row.label.setText(e.label);
             String kind = e.action!=null ? e.action.detail+(e.disabled?" · App frozen":"") : e.disabled ? "Disabled app" : e.page != null
@@ -2895,6 +2909,20 @@ public final class SidebarService extends Service {
             row.detail.setText(pin ? kind.isEmpty() ? "Pinned" : kind + " · Pinned" : kind);
             row.detail.setVisibility(!pin && kind.isEmpty() ? View.GONE : View.VISIBLE);
             row.mark.setText(pin ? "●" : "");
+            if(quick) {
+                row.mark.setVisibility(pin?View.VISIBLE:View.GONE);
+                row.split.setContentDescription("Split screen with "+e.label);
+                row.split.setOnClickListener(v->{
+                    if(e.disabled) {
+                        Toast.makeText(SidebarService.this,"Enable this app before using split screen.",Toast.LENGTH_SHORT).show();
+                    } else beginSplit(e,false);
+                });
+                row.floating.setContentDescription("Open "+e.label+" in floating window");
+                row.floating.setOnClickListener(v->{
+                    if(FloatActivity.supported(SidebarService.this))open(e,FloatActivity.FLOATING);
+                    else Toast.makeText(SidebarService.this,"Floating windows are not supported on this device.",Toast.LENGTH_SHORT).show();
+                });
+            }
             boolean editTags=!pickingSplit && !searchKey.isEmpty();
             row.tagButton.setVisibility(editTags ? View.VISIBLE : View.GONE);
             row.tagButton.setContentDescription(editTags ? "Tags for "+e.label : null);
@@ -2937,14 +2965,22 @@ public final class SidebarService extends Service {
     }
     private final class Row extends LinearLayout {
         final TextView label,detail,mark,tagButton,running;
-        final ImageView icon;
-        Row() {
+        final ImageView icon,split,floating;
+        final boolean quick;
+        Row(boolean quick) {
             super(windowContext);
+            this.quick=quick;
             setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(dp(12),dp(6),dp(12),dp(6));
+            setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            setPadding(dp(quick?8:12),dp(6),dp(quick?8:12),dp(6));
             setMinimumHeight(dp(56));
             icon = new ImageView(windowContext);
-            addView(icon,new LayoutParams(dp(34),dp(34)));
+            split=quick?rowWindowAction(R.drawable.ic_row_split):null;
+            floating=quick?rowWindowAction(R.drawable.ic_row_floating):null;
+            if(quick) {
+                addView(split,new LayoutParams(dp(48),dp(48)));
+                addView(floating,new LayoutParams(dp(48),dp(48)));
+            } else addView(icon,new LayoutParams(dp(34),dp(34)));
             LinearLayout copy = new LinearLayout(windowContext);
             copy.setOrientation(LinearLayout.VERTICAL);
             label = Ui.label(windowContext,"",15,colors.text);
@@ -2956,7 +2992,14 @@ public final class SidebarService extends Service {
             copy.addView(label);
             detail = Ui.label(windowContext,"",12,colors.sub);
             copy.addView(detail);
-            addView(copy,text);
+            if(quick) {
+                copy.setGravity(Gravity.RIGHT);
+                label.setGravity(Gravity.RIGHT);
+                detail.setGravity(Gravity.RIGHT);
+                detail.setMaxLines(2);
+                detail.setEllipsize(TextUtils.TruncateAt.END);
+                text.rightMargin=dp(8);
+            } else addView(copy,text);
             running=Ui.label(windowContext,"●",16,Ui.dark(windowContext)?0xff55ef91:0xff138341);
             running.setGravity(Gravity.CENTER);
             running.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -2969,6 +3012,21 @@ public final class SidebarService extends Service {
             tagButton.setPadding(dp(6),0,dp(6),0);
             tagButton.setFocusable(false);
             addView(tagButton,new LayoutParams(dp(48),dp(48)));
+            if(quick) {
+                addView(copy,text);
+                addView(icon,new LayoutParams(dp(34),dp(34)));
+            }
+        }
+        private ImageView rowWindowAction(int drawable) {
+            ImageView button=new ImageView(windowContext);
+            button.setImageResource(drawable);
+            button.setImageTintList(android.content.res.ColorStateList.valueOf(colors.text));
+            button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            button.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf((colors.text&0x00ffffff)|0x25000000),
+                    new android.graphics.drawable.InsetDrawable(Ui.shape(windowContext,colors.container,12),dp(3)),null));
+            button.setFocusable(false);
+            return button;
         }
     }
 }
