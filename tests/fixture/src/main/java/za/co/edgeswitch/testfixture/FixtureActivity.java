@@ -14,6 +14,10 @@ import android.widget.TextView;
 public class FixtureActivity extends Activity {
     private LinearLayout pane;
     private android.media.AudioTrack tone;
+    private android.media.MediaPlayer video;
+    private android.view.Surface videoSurface;
+    private long videoTimestamp=-1;
+    private int videoFrames;
     private final String token = java.util.UUID.randomUUID().toString();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable sample = new Runnable() {
@@ -59,6 +63,7 @@ public class FixtureActivity extends Activity {
         TextView label = new TextView(this);
         label.setText("Edge Test App opened");
         pane.addView(label);
+        if(getIntent().getBooleanExtra("screen_off_video",false))addVideo();
         setContentView(pane);
         pane.requestFocus();
         if(getIntent().getBooleanExtra("screen_off_audio",false)){
@@ -80,9 +85,44 @@ public class FixtureActivity extends Activity {
         main.post(sample);
     }
 
+    private void addVideo(){
+        int raw=getResources().getIdentifier("screen_off_fixture","raw",getPackageName());
+        if(raw==0)throw new IllegalStateException("No compiled video fixture");
+        android.view.TextureView picture=new android.view.TextureView(this);
+        pane.addView(picture,new LinearLayout.LayoutParams(-1,0,1f));
+        picture.setSurfaceTextureListener(new android.view.TextureView.SurfaceTextureListener(){
+            @Override public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture texture,int w,int h){
+                videoSurface=new android.view.Surface(texture);
+                if(video==null){
+                    video=android.media.MediaPlayer.create(FixtureActivity.this,raw);
+                    if(video==null)throw new IllegalStateException("Could not decode fixture MP4");
+                    video.setLooping(true);
+                    video.setSurface(videoSurface);
+                    video.start();
+                }else video.setSurface(videoSurface);
+            }
+            @Override public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture t,int w,int h){}
+            @Override public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture t){
+                if(video!=null)video.setSurface(null);
+                if(videoSurface!=null){videoSurface.release();videoSurface=null;}
+                return true;
+            }
+            @Override public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture t){
+                long at=t.getTimestamp();
+                if(at<=0||at==videoTimestamp)return;
+                videoTimestamp=at;
+                videoFrames++;
+                if(videoFrames%3==0)android.util.Log.i("EdgeSwitchFixture","video "+token+" "
+                        +videoFrames+" "+SystemClock.elapsedRealtime());
+            }
+        });
+    }
+
     @Override protected void onDestroy() {
         main.removeCallbacks(sample);
         if(tone!=null){tone.release();tone=null;}
+        if(video!=null){video.release();video=null;}
+        if(videoSurface!=null){videoSurface.release();videoSurface=null;}
         super.onDestroy();
     }
 }

@@ -25,6 +25,12 @@ build_test() {
         "$BUILD_TOOLS/aapt2" compile --dir "$fixture_res" -o "$temp/fixture-res.zip"
         resources+=("$temp/fixture-res.zip")
     fi
+    if [[ "${TEST_SCREEN_VIDEO:-0}" == 1 && "$manifest" == tests/fixture/src/main/AndroidManifest.xml ]]; then
+        mkdir -p "$temp/video-res/raw"
+        base64 -d tests/video/edgeswitch-test-clip.mp4.base64 > "$temp/video-res/raw/screen_off_fixture.mp4"
+        "$BUILD_TOOLS/aapt2" compile --dir "$temp/video-res" -o "$temp/video-res.zip"
+        resources+=("$temp/video-res.zip")
+    fi
     "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$manifest" -o "$temp/resources.apk" "${resources[@]}"
     java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options \
         -classpath "$classpath" -d "$temp/classes" "$@"

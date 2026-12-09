@@ -32,13 +32,14 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private static final int FIRST_COLOR = 0xffbd24d6, FIRST_PULSE = 0xffd68f24, SECOND_COLOR = 0xff106f65;
     private Context app;
     private UiAutomation ui;
-    private boolean actionOnly, miniatureOnly, screenOnly;
+    private boolean actionOnly, miniatureOnly, screenOnly, videoOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         actionOnly=arguments!=null&&"true".equals(arguments.getString("actionOnly"));
         miniatureOnly=arguments!=null&&"true".equals(arguments.getString("miniatureOnly"));
         screenOnly=arguments!=null&&"true".equals(arguments.getString("screenOnly"));
+        videoOnly=arguments!=null&&"true".equals(arguments.getString("videoOnly"));
         start();
     }
 
@@ -53,11 +54,12 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         try {
             require("0".equals(shell("su 0 id -u").trim()), "A root-enabled emulator is required");
             installTransport();
-            if(screenOnly) exerciseScreenSleep();
+            if(videoOnly) exerciseScreenVideo();
+            else if(screenOnly) exerciseScreenSleep();
             else if (miniatureOnly) exerciseHiddenMiniatures();
             else if (actionOnly) exerciseAction();
             else exerciseWindows();
-            result.putString("stream",screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
+            result.putString("stream",videoOnly?"\nScreen-off miniature video frames and audio both advanced.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
                     actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -66,6 +68,44 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         } finally {
             FreeformTestTransport.install(null);
         }
+    }
+
+    private void exerciseScreenVideo(){
+        ComponentName first=new ComponentName(FIXTURE,FIXTURE+".FixtureActivity");
+        android.content.SharedPreferences settings=app.getSharedPreferences("sidebar",Context.MODE_PRIVATE);
+        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        runOnMainSync(()->EdgeWindowRoot.saveConsent(app));
+        settings.edit().putBoolean(FreeformOverlayService.KEEP_LIVE_SCREEN_OFF,true).commit();
+        shell("am start -W --display 0 -n "+first.flattenToString()+" --ez screen_off_audio true --ez screen_off_video true");
+        open(first,true);
+        NativeTaskClient.Task mini=waitTask(first,-1);
+        String token=instance(mini.id,mini.display,0);
+        Rect initial=window(mini.id,true);
+        waitFor("decoded video frames in miniature while awake",()->mediaPosition("video",token,0)>=6);
+        android.os.PowerManager power=app.getSystemService(android.os.PowerManager.class);
+        shell("input keyevent KEYCODE_SLEEP");
+        try{
+            waitFor("physical screen off",()->!power.isInteractive());
+            waitFor("virtual display retained with non-recording output",()->sleepOutput(mini.id,true));
+            long since=SystemClock.elapsedRealtime();
+            waitFor("a decoded frame and audio after physical screen off",()->!power.isInteractive()
+                    &&mediaPosition("video",token,since)>=0&&mediaPosition("audio",token,since)>=0);
+            // Establish a new baseline after sleep, so a queued pre-sleep
+            // frame, or advancing media time without rendered images, cannot pass.
+            long frames=mediaPosition("video",token,since),audio=mediaPosition("audio",token,since);
+            long later=SystemClock.elapsedRealtime()+1000;
+            waitFor("newly rendered video frames and audio advance together while off",()->!power.isInteractive()
+                    &&mediaPosition("video",token,later)>=frames+3
+                    &&mediaPosition("audio",token,later)>audio);
+        }finally{
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("wm dismiss-keyguard");
+        }
+        sameLiveTask(mini,first);
+        require(initial.equals(window(mini.id,true)),"Miniature changed position after wake");
+        require(token.equals(instance(mini.id,mini.display,0)),"Screen-off playback recreated the app");
+        runOnMainSync(()->FreeformOverlayService.restoreAndStop(app));
+        waitFor("cleanup clears the window journal",()->!FreeformOverlayService.hasManaged(app));
     }
 
     private void exerciseScreenSleep(){
@@ -133,9 +173,10 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         waitFor("same preview after unlock",()->previewObject(task.id)==view);
     }
 
-    private long audioPosition(String token,long after){
+    private long audioPosition(String token,long after){return mediaPosition("audio",token,after);}
+    private long mediaPosition(String type,String token,long after){
         long result=-1;
-        Matcher m=Pattern.compile("audio "+Pattern.quote(token)+" ([0-9]+) ([0-9]+)")
+        Matcher m=Pattern.compile(type+" "+Pattern.quote(token)+" ([0-9]+) ([0-9]+)")
                 .matcher(shell("logcat -d -s EdgeSwitchFixture:I"));
         while(m.find())if(Long.parseLong(m.group(2))>=after)result=Long.parseLong(m.group(1));
         return result;

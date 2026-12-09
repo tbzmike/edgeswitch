@@ -28,7 +28,10 @@ a shell wm dismiss-keyguard
 a shell logcat -c
 results=$(mktemp)
 trap 'rm -f "$results"' EXIT
-if [[ "${SCREEN_ONLY:-0}" == 1 ]]; then
+if [[ "${SCREEN_VIDEO_ONLY:-0}" == 1 ]]; then
+    a shell am instrument -w -r -e videoOnly true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
+    grep -F 'Screen-off miniature video frames and audio both advanced.' "$results"
+elif [[ "${SCREEN_ONLY:-0}" == 1 ]]; then
     a shell am instrument -w -r -e screenOnly true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
     grep -F 'Screen-off miniature, floating and playback checks passed.' "$results"
 elif [[ "${MINIATURE_ONLY:-0}" == 1 ]]; then

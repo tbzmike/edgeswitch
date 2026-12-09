@@ -1,7 +1,7 @@
 name: EdgeSwitch screen-off windows candidate
 on:
   push:
-    branches: [stage/screen-windows-067]
+    branches: [stage/screen-windows-067, stage/video-screen-off-068]
 permissions:
   contents: read
 jobs:
@@ -32,7 +32,7 @@ jobs:
           bash tests/file-opener-host.sh
           bash tests/share-with-host.sh
           TEST_WINDOW_ENGINE=1 bash build.sh
-          TEST_WINDOW_ENGINE=1 bash tests/build-test-apks.sh
+          TEST_WINDOW_ENGINE=1 TEST_SCREEN_VIDEO=1 bash tests/build-test-apks.sh
       - name: Test screen-off windows and playback on Android 16
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -41,9 +41,9 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: SCREEN_ONLY=1 bash tests/window-engine/device.sh
+          script: bash -c 'mkdir -p diagnostics; SCREEN_ONLY=1 bash tests/window-engine/device.sh && SCREEN_VIDEO_ONLY=1 bash tests/window-engine/device.sh || { adb logcat -d -s EdgeSwitchFixture:I AndroidRuntime:E > diagnostics/screen-video-log.txt; exit 1; }' 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: picker-search-diagnostics
+          name: screen-windows-diagnostics
           path: diagnostics/
