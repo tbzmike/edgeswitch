@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="77" android:versionName="0.1.76">
+    package="za.co.edgeswitch.sidebar" android:versionCode="84" android:versionName="0.1.83">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -116,18 +116,18 @@
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="com.tsf.shell.themes" /></intent>
     </queries>
     <application android:label="EdgeSwitch" android:icon="@drawable/ic_sidebar"
-        android:theme="@style/AppTheme" android:allowBackup="false" android:supportsRtl="true">
+        android:theme="@style/AppTheme" android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:supportsRtl="true">
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".MainActivity" android:enableOnBackInvokedCallback="false" android:exported="true">
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/freezer_shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".AppDescriptionsActivity" android:exported="false" />
-        <activity android:name=".EnableRulesActivity" android:exported="false" />
-        <activity android:name=".OpenWithActivity" android:exported="true"
+        <activity android:name=".AppDescriptionsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <activity android:name=".EnableRulesActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <activity android:name=".OpenWithActivity" android:enableOnBackInvokedCallback="false" android:exported="true"
             android:theme="@style/FilePickerTheme"
             android:label="EdgeSwitch" android:excludeFromRecents="true" android:taskAffinity="">
             <intent-filter>
@@ -137,7 +137,7 @@
                 <data android:scheme="content" android:mimeType="*/*" />
             </intent-filter>
         </activity>
-        <activity android:name=".ShareWithActivity" android:exported="true"
+        <activity android:name=".ShareWithActivity" android:enableOnBackInvokedCallback="false" android:exported="true"
             android:theme="@style/FilePickerTheme"
             android:label="EdgeSwitch" android:excludeFromRecents="true" android:taskAffinity="">
             <intent-filter>
@@ -147,7 +147,7 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
-        <activity android:name=".OpenSearchActivity" android:exported="true"
+        <activity android:name=".OpenSearchActivity" android:enableOnBackInvokedCallback="false" android:exported="true"
             android:excludeFromRecents="true" android:taskAffinity=""
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
@@ -157,8 +157,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-        <activity android:name=".ShortcutCaptureActivity" android:exported="false" />
-        <activity android:name=".SavedShortcutLaunchActivity" android:exported="false"
+        <activity android:name=".ShortcutCaptureActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <activity android:name=".SavedShortcutLaunchActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:theme="@style/ShortcutLaunchTheme" android:excludeFromRecents="true" />
         <activity-alias android:name=".ShortcutCaptureHome" android:targetActivity=".ShortcutCaptureActivity"
             android:enabled="false" android:exported="true" android:label="EdgeSwitch Shortcut Capture">
@@ -168,21 +168,21 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>
-        <activity android:name=".PinShortcutActivity" android:exported="true"
+        <activity android:name=".PinShortcutActivity" android:enableOnBackInvokedCallback="false" android:exported="true"
             android:theme="@android:style/Theme.Material.Dialog.Alert" android:excludeFromRecents="true">
             <intent-filter>
                 <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-        <activity android:name=".FilesFolderPickerActivity" android:exported="false"
+        <activity android:name=".FilesFolderPickerActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity=""
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity android:name=".FilesActivity" android:exported="false" android:taskAffinity=""
             android:excludeFromRecents="true" android:enableOnBackInvokedCallback="true"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
             android:theme="@android:style/Theme.Material.NoActionBar" />
-        <activity android:name=".UsageAccessHandoffActivity" android:exported="false"
+        <activity android:name=".UsageAccessHandoffActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity=""
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity android:name=".AppUsageActivity" android:exported="false"
@@ -194,8 +194,8 @@
             android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
         <service android:name=".NotificationArchiveJob" android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
-        <activity android:name=".BackupActivity" android:exported="false" />
-        <activity android:name=".TagSettingsActivity" android:exported="false" />
+        <activity android:name=".BackupActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <activity android:name=".TagSettingsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
         <provider android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="za.co.edgeswitch.sidebar.shizuku"
             android:exported="true" android:multiprocess="false"
@@ -207,10 +207,10 @@
             android:exported="false" android:grantUriPermissions="true" />
         <provider android:name=".ApkShareProvider" android:authorities="za.co.edgeswitch.sidebar.apkshare"
             android:exported="false" android:grantUriPermissions="true" />
-        <activity android:name=".FloatActivity" android:exported="false"
+        <activity android:name=".FloatActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:theme="@style/FloatingLaunchTheme"
             android:excludeFromRecents="true" android:taskAffinity="" />
-        <activity android:name=".EnableActivity" android:exported="false"
+        <activity android:name=".EnableActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity=""
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <service android:name="fr.neamar.kiss.freeform.FreeformOverlayService"
@@ -219,15 +219,15 @@
                 android:value="User-controlled live previews and controls for existing Android tasks." />
         </service>
         <receiver android:name=".AutoFreeze" android:exported="false" />
-        <activity android:name=".AutoFreezeActivity" android:exported="false" />
-        <activity android:name=".FreezerQuickActivity" android:exported="false"
+        <activity android:name=".AutoFreezeActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <activity android:name=".FreezerQuickActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:theme="@style/SearchSessionTheme" android:taskAffinity=""
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
-        <activity android:name=".FreezerShortcutEntryActivity" android:exported="true"
+        <activity android:name=".FreezerShortcutEntryActivity" android:enableOnBackInvokedCallback="false" android:exported="true"
             android:excludeFromRecents="true" />
-        <activity android:name=".FreezeAppsActivity" android:exported="false" />
-        <activity android:name=".FreezerShortcutActivity" android:exported="false"
+        <activity android:name=".FreezeAppsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <activity android:name=".FreezerShortcutActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:excludeFromRecents="true" android:noHistory="true" />
         <receiver android:name=".SidebarStartupReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>

@@ -160,11 +160,16 @@ public final class SidebarService extends Service {
     private Tags tags;
     private EditText tagEditor;
     private boolean editingResultTags;
+    private Entry tagChoicesParent, renameParent;
+    private Bundle filesBeforeViewer;
+    private Map<String,String> appNames=java.util.Collections.emptyMap();
     private IconPacks.Pack iconPack;
     private Map<String,List<String>> tagSnapshot=java.util.Collections.emptyMap();
     private List<ContactSearch.Result> contactMatches=java.util.Collections.emptyList();
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener=(p,key)->{
-        if (HandleSettings.isHandleKey(key)) {
+        if (PanelPreferences.isAppName(key)) {
+            if(panel!=null) { appNames=PanelPreferences.names(p); renderList(); }
+        } else if (HandleSettings.isHandleKey(key)) {
             if(running&&!savingHandlePosition&&ManualData.interactive(this)) {
                 main.removeCallbacks(refreshHandle);
                 main.post(refreshHandle);
@@ -834,7 +839,7 @@ public final class SidebarService extends Service {
         TextView dismiss=footerAction(getString(R.string.sidebar_close),R.drawable.ic_sidebar_back,false);
         dismiss.setContentDescription(getString(R.string.sidebar_close_panel));
         keyboard.setOnClickListener(v -> frame.toggleKeyboard());
-        dismiss.setOnClickListener(v -> { if(inSplitPicker()) cancelSplit(); else closePanel(); });
+        dismiss.setOnClickListener(v -> { if(hasPanelSubpage()) backInPanel(); else closePanel(); });
         LinearLayout.LayoutParams keyboardLp=new LinearLayout.LayoutParams(0,dp(48),1);
         keyboardLp.rightMargin=dp(4);
         LinearLayout.LayoutParams dismissLp=new LinearLayout.LayoutParams(0,dp(48),1);
@@ -864,6 +869,7 @@ public final class SidebarService extends Service {
         selected = AppOrder.safeTab(prefs.getInt("tab",2));
         tabs.showTab(new TextView[]{pinnedTab,recentTab,allTab,disabledTab,settingsTab}[selected]);
         tagSnapshot=tags.snapshot();
+        appNames=PanelPreferences.names(prefs);
         adoptSnapshot();
         updateContactSearch();
         renderList();
@@ -1303,6 +1309,7 @@ public final class SidebarService extends Service {
 
     private void renderList() {
         if (panel == null) return;
+        updatePanelBackButton();
         panel.pinUndo.setAvailable(!inSplitPicker()&&filesPanel==null&&!hasViewer());
         if (inSplitPicker()) { stopRecentTasks();renderSplit(); return; }
         TextView[] tabs = {pinnedTab,recentTab,allTab,disabledTab,settingsTab,filesTab,pairsTab};
@@ -1337,6 +1344,10 @@ public final class SidebarService extends Service {
                 if(catalog!=null) for (Entry app : catalog) {
                     int ordinary = searchKey.startsWith("tag ") ? SearchRank.NO_MATCH
                             : app.match(searchKey,app.appPage==null?"":appQueries.get(app.appPage));
+                    if(!searchKey.startsWith("tag ")) {
+                        String custom=customName(app);
+                        if(custom!=null) ordinary=Math.min(ordinary,SearchRank.score(searchKey,SearchRank.key(custom),""));
+                    }
                     int rank = Math.min(ordinary,TagRules.rank(searchKey,
                             tagSnapshot.getOrDefault(app.key,java.util.Collections.emptyList())));
                     if (rank != SearchRank.NO_MATCH) ranked.get(rank).add(app);
@@ -1372,6 +1383,10 @@ public final class SidebarService extends Service {
         empty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
         empty.setText(catalog==null ? (query!=null?"Loading apps…":"Tap Refresh to load data.") : !searchKey.isEmpty() ? "No matches. Tap Refresh if data has changed." : selected == 0 ? "Open All apps and hold an app to pin it."
                 : selected == 1 ? "Apps, settings, shortcuts and contacts you open here appear in Recent." : selected == 3 ? "No disabled apps with a launcher screen." : selected == 4 ? "No supported Android Settings shortcuts found." : "No launchable apps found.");
+        if(searchKey.isEmpty() && (selected==2||selected==3) && !appNames.isEmpty()) {
+            Collator names=Collator.getInstance();
+            visible.sort((a,b)->names.compare(displayName(a),displayName(b)));
+        }
         list.setAdapter(new Rows(visible,pins));
         syncRecentTasks();
     }
@@ -1381,11 +1396,14 @@ public final class SidebarService extends Service {
         if(tagEditor!=null) hideKeyboard();
         tagEditor=null;
         editingResultTags=false;
+        tagChoicesParent=null;
+        renameParent=null;
         ++menuGeneration;
         menuLaunching=false;
         if(menuLoad!=null) {menuLoad.cancel(true);menuLoad=null;}
         if(itemMenu!=null) itemMenu.removeAllViews();
         if(panel!=null&&panel.actions!=null) panel.actions.setVisibility(View.GONE);
+        updatePanelBackButton();
     }
 
     private void showItemMenu(Entry app){
@@ -1397,9 +1415,11 @@ public final class SidebarService extends Service {
             panel.actions.scrollTo(0,0);
             panel.actions.setVisibility(View.VISIBLE);
         }
-        TextView title=Ui.label(windowContext,app.label,15,colors.text);
+        updatePanelBackButton();
+        TextView title=Ui.label(windowContext,displayName(app),15,colors.text);
         Ui.emphasize(title);
         Ui.place(windowContext,itemMenu,title,3);
+        if(app.name!=null) menuButton("Rename app",()->editAppName(app),true);
         if(app.name!=null) menuButton("Create app pair",()->beginSplit(app,true),true);
         if(app.name!=null) addAppShortcutSection(app);
         if(app.name!=null||(app.action!=null&&app.action.bulkAction()==null)||app.page!=null||app.appPage!=null){
@@ -1419,6 +1439,62 @@ public final class SidebarService extends Service {
         menuButton("Cancel",this::dismissItemMenu,true);
     }
 
+    private String customName(Entry app) {
+        return app.name==null?null:appNames.get(app.name.getPackageName());
+    }
+
+    private String displayName(Entry app) {
+        String custom=customName(app);
+        return custom==null?app.label:custom;
+    }
+
+    private void editAppName(Entry app) {
+        if(panel==null || app.name==null) return;
+        dismissItemMenu();
+        panel.actions.setVisibility(View.VISIBLE);
+        panel.actions.scrollTo(0,0);
+        updatePanelBackButton();
+        renameParent=app;
+        String key=PanelPreferences.appNameKey(app.name.getPackageName());
+        TextView title=Ui.label(windowContext,"Rename "+app.label,15,colors.text);
+        Ui.place(windowContext,itemMenu,title,3);
+        EditText editor=new EditText(windowContext);
+        tagEditor=editor;
+        editor.setSingleLine(true);
+        editor.setTextColor(colors.text);
+        editor.setContentDescription("App name");
+        editor.setInputType(InputType.TYPE_CLASS_TEXT);
+        editor.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                |EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        editor.setFilters(new InputFilter[]{new InputFilter.LengthFilter(PanelPreferences.NAME_LIMIT)});
+        editor.setText(displayName(app));
+        editor.selectAll();
+        Ui.place(windowContext,itemMenu,editor,3);
+        Runnable save=()->{
+            if(tagEditor!=editor)return;
+            String value=editor.getText().toString().trim();
+            if(!PanelPreferences.validName(value)) {
+                editor.setError("Enter a name on one line");
+                return;
+            }
+            if(value.equals(app.label))prefs.edit().remove(key).apply();
+            else prefs.edit().putString(key,value).apply();
+            dismissItemMenu();
+            if(panel!=null) panel.requestFocus();
+        };
+        editor.setOnEditorActionListener((v,id,event)->{
+            if(id!=EditorInfo.IME_ACTION_DONE && (event==null||event.getKeyCode()!=KeyEvent.KEYCODE_ENTER))return false;
+            if(event==null||(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled()))save.run();
+            return true;
+        });
+        menuButton("Save name",save,true);
+        if(customName(app)!=null) menuButton("Restore original name",()->{
+            prefs.edit().remove(key).apply();
+            dismissItemMenu();
+        },true);
+        panel.openKeyboardOnce(editor);
+    }
+
     private void showResultTagChoices(Entry app) {
         if(panel==null || itemMenu==null || searchKey.isEmpty() || inSplitPicker()) return;
         hideKeyboard();
@@ -1427,6 +1503,7 @@ public final class SidebarService extends Service {
         editingResultTags=true;
         panel.actions.setVisibility(View.VISIBLE);
         panel.actions.scrollTo(0,0);
+        updatePanelBackButton();
         menuButton("Add tag",()->editResultTags(app,false),true);
         if(!tags.get(app.key).isEmpty())
             menuButton("Remove tag",()->editResultTags(app,true),true);
@@ -1439,6 +1516,8 @@ public final class SidebarService extends Service {
         editingResultTags=true;
         panel.actions.setVisibility(View.VISIBLE);
         panel.actions.scrollTo(0,0);
+        tagChoicesParent=app;
+        updatePanelBackButton();
         if(remove) {
             for(String tag:tags.get(app.key)) {
                 menuButton(tag,()->{
@@ -1770,6 +1849,8 @@ public final class SidebarService extends Service {
             for(int i=0;i<SearchRank.RANK_COUNT;i++) ranked.add(new ArrayList<>());
             for(Entry app:splitApps) {
                 int score=SplitPickerPolicy.rank(searchKey,app.searchLabel,app.searchPackage);
+                String custom=customName(app);
+                if(custom!=null)score=Math.min(score,SplitPickerPolicy.rank(searchKey,SearchRank.key(custom),""));
                 if(score!=SearchRank.NO_MATCH) ranked.get(score).add(app);
             }
             for(List<Entry> group:ranked) results.addAll(group);
@@ -2096,7 +2177,7 @@ public final class SidebarService extends Service {
         panel.requestFocus();
         dismissItemMenu();
         panel.searchBar.setVisibility(View.GONE);
-        panel.footer.setVisibility(View.GONE);
+        panel.footer.setVisibility(View.VISIBLE);
         if(panel.hiddenPanel!=null) {
             previousHiddenVisibility=panel.hiddenPanel.getVisibility();
             panel.hiddenPanel.setVisibility(View.GONE);
@@ -2105,6 +2186,7 @@ public final class SidebarService extends Service {
         empty.setVisibility(View.GONE);
         refreshButton.setContentDescription("Refresh files");
         refreshButton.setTooltipText("Refresh files");
+        panel.tabs.showTab(filesTab);
         filesPanel=new FilePanel(windowContext,colors,new FilePanel.Host() {
             @Override public void pickFolder(){ launchFileWindow(FilesFolderPickerActivity.launch(SidebarService.this)); }
             @Override public void storagePermission(){ launchFileWindow(FilesFolderPickerActivity.storage(SidebarService.this)); }
@@ -2142,6 +2224,7 @@ public final class SidebarService extends Service {
     private boolean prepareViewer() {
         if(panel==null||inSplitPicker())return false;
         if(hasViewer())leaveViewer();
+        filesBeforeViewer=filesPanel==null?null:filesPanel.state();
         if(filesPanel!=null)leaveFiles();
         hideKeyboard();
         panel.pendingEditor=null;
@@ -2152,7 +2235,10 @@ public final class SidebarService extends Service {
         current.flags|=WindowManager.LayoutParams.FLAG_SECURE;
         try {wm.updateViewLayout(panel,current);}
         catch (RuntimeException unavailable) {
+            Bundle restore=filesBeforeViewer;
+            filesBeforeViewer=null;
             if(!viewerSecureWasSet)current.flags&=~WindowManager.LayoutParams.FLAG_SECURE;
+            if(restore!=null) showFiles(restore);
             Toast.makeText(this,"Couldn’t secure the floating viewer.",Toast.LENGTH_SHORT).show();
             return false;
         }
@@ -2239,7 +2325,52 @@ public final class SidebarService extends Service {
         panel.footer.setVisibility(View.VISIBLE);
         if(panel.hiddenPanel!=null)panel.hiddenPanel.setVisibility(viewerHiddenMiniatures);
         list.setVisibility(View.VISIBLE);
-        renderList();
+        Bundle restore=filesBeforeViewer;
+        filesBeforeViewer=null;
+        if(restore!=null) showFiles(restore);
+        else renderList();
+    }
+
+    private boolean hasPanelSubpage() {
+        return panel!=null&&(filesPanel!=null||inSplitPicker()||hasViewer()
+                ||panel.actions!=null&&panel.actions.getVisibility()==View.VISIBLE);
+    }
+
+    private void updatePanelBackButton() {
+        if(panel==null||panel.dismissButton==null)return;
+        boolean files=filesPanel!=null;
+        boolean back=hasPanelSubpage();
+        panel.keyboardButton.setVisibility(files?View.GONE:View.VISIBLE);
+        panel.dismissButton.setText(back?"Back":getString(R.string.sidebar_close));
+        panel.dismissButton.setContentDescription(back?"Back":getString(R.string.sidebar_close_panel));
+    }
+
+    private void backInPanel() {
+        if(panel==null)return;
+        if(usageViewer!=null) {if(!usageViewer.back())leaveViewer();}
+        else if(archiveViewer!=null) {if(!archiveViewer.consumeBack())leaveViewer();}
+        else if(filesPanel!=null) {if(!filesPanel.back())leaveFiles();}
+        else if(tagChoicesParent!=null) showResultTagChoices(tagChoicesParent);
+        else if(renameParent!=null) showItemMenu(renameParent);
+        else if(panel.actions.getVisibility()==View.VISIBLE) dismissItemMenu();
+        else if(inSplitPicker()) {
+            if(splitFromTray&&splitFirst!=null&&!splitLaunching) {
+                splitFirst=null;
+                updateSplitSearch();
+                search.setText("");
+                renderSplit();
+            } else cancelSplit();
+        } else if(search!=null && search.length()!=0) {
+            hideKeyboard();
+            panel.requestFocus();
+            search.setText("");
+        } else closePanel();
+    }
+
+    private void systemBack(Panel origin) {
+        if(panel!=origin)return;
+        if(prefs.getBoolean(PanelPreferences.BACK_NAVIGATION,true)) backInPanel();
+        else closePanel();
     }
 
     private void closePanel() {
@@ -2259,6 +2390,8 @@ public final class SidebarService extends Service {
     }
 
     private void closePanelWithoutStopping() {
+        filesBeforeViewer=null;
+        appNames=java.util.Collections.emptyMap();
         stopRecentTasks();
         cancelEnableRule();
         if (homeRegistered) {
@@ -2493,6 +2626,8 @@ public final class SidebarService extends Service {
         private boolean entryTop, entryPrepared;
         private EditText pendingEditor;
         private TextView keyboardButton,dismissButton,archiveTimestamp,clearSearch;
+        private android.window.OnBackInvokedDispatcher backDispatcher;
+        private android.window.OnBackInvokedCallback backCallback;
         private int normalHeight;
         private boolean refreshedForKeyboard;
         private final Runnable refreshForKeyboard = () -> {
@@ -2746,6 +2881,14 @@ public final class SidebarService extends Service {
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
+            if(Build.VERSION.SDK_INT>=33) {
+                backDispatcher=findOnBackInvokedDispatcher();
+                if(backDispatcher!=null) {
+                    backCallback=()->post(()->systemBack(this));
+                    backDispatcher.registerOnBackInvokedCallback(
+                            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
+                }
+            }
             if(Build.VERSION.SDK_INT<30) getViewTreeObserver().addOnGlobalLayoutListener(legacyLayout);
             else {
                 setWindowInsetsAnimationCallback(new android.view.WindowInsetsAnimation.Callback(
@@ -2767,6 +2910,11 @@ public final class SidebarService extends Service {
         }
 
         @Override protected void onDetachedFromWindow() {
+            if(Build.VERSION.SDK_INT>=33 && backDispatcher!=null && backCallback!=null) {
+                backDispatcher.unregisterOnBackInvokedCallback(backCallback);
+                backDispatcher=null;
+                backCallback=null;
+            }
             cancelResize(false);
             finishEntrance(false);
             pendingEditor = null;
@@ -2881,23 +3029,18 @@ public final class SidebarService extends Service {
         @Override public boolean onTouchEvent(MotionEvent e) {
             if(resizeStart!=null) return resizeTouch(e);
             if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
-                // Let WindowManager finish dispatch before removing its input window.
-                post(SidebarService.this::closePanel);
+                // An edge Back gesture can start outside this overlay. Do not dismiss the
+                // whole panel on that initial down event before Android delivers Back.
+                if(!prefs.getBoolean(PanelPreferences.BACK_NAVIGATION,true) || !hasPanelSubpage())
+                    post(()->{if(panel==this)closePanel();});
                 return true;
             }
             return super.onTouchEvent(e);
         }
         @Override public boolean dispatchKeyEvent(KeyEvent e) {
             if (e.getKeyCode() == KeyEvent.KEYCODE_BACK || e.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
-                if (e.getAction() == KeyEvent.ACTION_UP)
-                    post(() -> {
-                        if(usageViewer!=null) {if(!usageViewer.back())leaveViewer();}
-                        else if(archiveViewer!=null) {if(!archiveViewer.consumeBack())leaveViewer();}
-                        else if(filesPanel!=null) { if(!filesPanel.back())leaveFiles(); }
-                        else if(editingResultTags) dismissItemMenu();
-                        else if(inSplitPicker()) cancelSplit();
-                        else closePanel();
-                    });
+                if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled())
+                    post(() -> systemBack(this));
                 return true;
             }
             return super.dispatchKeyEvent(e);
@@ -2984,7 +3127,12 @@ public final class SidebarService extends Service {
             Row row = recycled instanceof Row && ((Row)recycled).quick==quick
                     ? (Row)recycled : new Row(quick);
             Entry e = getItem(index);
-            row.label.setText(e.label);
+            String label=displayName(e);
+            row.label.setText(label);
+            List<String> resultTags=searchKey.isEmpty()||pickingSplit?java.util.Collections.emptyList()
+                    :tagSnapshot.getOrDefault(e.key,java.util.Collections.emptyList());
+            row.tags.setVisibility(resultTags.isEmpty()?View.GONE:View.VISIBLE);
+            row.tags.setText(resultTags.isEmpty()?"":"Tags: "+TextUtils.join(" · ",resultTags));
             String kind = e.action!=null ? e.action.detail+(e.disabled?" · App frozen":"") : e.disabled ? "Disabled app" : e.page != null
                     ? SystemPages.detail(e.page) : e.infoPackage != null ? "Android Settings" : "";
             if(kind==null)kind="Android Settings";
@@ -3003,9 +3151,9 @@ public final class SidebarService extends Service {
             row.mark.setText(pin ? "●" : "");
             if(quick) {
                 row.mark.setVisibility(pin?View.VISIBLE:View.GONE);
-                row.split.setContentDescription("Split screen with "+e.label);
+                row.split.setContentDescription("Split screen with "+label);
                 row.split.setOnClickListener(v->beginSplit(e,false));
-                row.floating.setContentDescription("Open "+e.label+" in floating window");
+                row.floating.setContentDescription("Open "+label+" in floating window");
                 row.floating.setOnClickListener(v->{
                     if(FloatActivity.supported(SidebarService.this))open(e,FloatActivity.FLOATING);
                     else Toast.makeText(SidebarService.this,"Floating windows are not supported on this device.",Toast.LENGTH_SHORT).show();
@@ -3013,7 +3161,7 @@ public final class SidebarService extends Service {
             }
             boolean editTags=!pickingSplit && !searchKey.isEmpty();
             row.tagButton.setVisibility(editTags ? View.VISIBLE : View.GONE);
-            row.tagButton.setContentDescription(editTags ? "Tags for "+e.label : null);
+            row.tagButton.setContentDescription(editTags ? "Tags for "+label : null);
             row.tagButton.setOnClickListener(editTags ? v->showResultTagChoices(e) : null);
             boolean first = index == 0, last = index == getCount()-1;
             int position = (first ? 1 : 0) | (last ? 2 : 0);
@@ -3030,20 +3178,10 @@ public final class SidebarService extends Service {
                 else if (e.action != null)
                     d=iconPack.resolve(e.action.packageName,null);
             }
-            if (d == null) try {
-                if (e.name != null) d = getPackageManager().getActivityIcon(e.name);
-                else if (e.infoPackage != null) d = getPackageManager().getApplicationIcon(e.infoPackage);
-                else if (e.action != null && e.action.packageName != null)
-                    d = getPackageManager().getApplicationIcon(e.action.packageName);
-                else {
-                    d = windowContext.getDrawable(R.drawable.ic_tune).mutate();
-                    d.setTint(colors.onContainer);
-                }
-            }
-            catch (PackageManager.NameNotFoundException | RuntimeException ex) {
-                d = getPackageManager().getDefaultActivityIcon();
-            }
+            if(d==null) d=nativeIcon(e);
             row.icon.setImageDrawable(d);
+            if(e.disabled) row.icon.setColorFilter(PanelPreferences.FROZEN_FILTER);
+            else row.icon.clearColorFilter();
             boolean setting = e.page != null;
             row.icon.setBackground(setting ? Ui.shape(windowContext,colors.container,13) : null);
             int inset = setting ? dp(8) : 0;
@@ -3051,8 +3189,39 @@ public final class SidebarService extends Service {
             return row;
         }
     }
+    private Drawable nativeIcon(Entry entry) {
+        PackageManager pm=getPackageManager();
+        String pkg=entry.name!=null?entry.name.getPackageName()
+                :entry.infoPackage!=null?entry.infoPackage
+                :entry.action!=null?entry.action.packageName:null;
+        if(pkg==null) {
+            Drawable glyph=windowContext.getDrawable(R.drawable.ic_tune).mutate();
+            glyph.setTint(colors.onContainer);
+            return glyph;
+        }
+        if(!entry.disabled&&entry.name!=null) try {
+            return pm.getActivityIcon(entry.name);
+        } catch(PackageManager.NameNotFoundException|RuntimeException unavailable) {}
+        if(entry.name!=null) try {
+            android.content.pm.ActivityInfo info=pm.getActivityInfo(entry.name,AppLaunch.MATCH_INACTIVE);
+            // Read the declared resource even when the launcher component is disabled.
+            int icon=info.getIconResource();
+            if(icon!=0) {
+                Drawable original=pm.getDrawable(pkg,icon,info.applicationInfo);
+                if(original!=null)return original;
+            }
+            return info.loadIcon(pm);
+        } catch(PackageManager.NameNotFoundException|RuntimeException unavailable) {}
+        try {
+            android.content.pm.ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
+            return info.loadIcon(pm);
+        } catch(PackageManager.NameNotFoundException|RuntimeException unavailable) {
+            return pm.getDefaultActivityIcon();
+        }
+    }
+
     private final class Row extends LinearLayout {
-        final TextView label,detail,mark,tagButton,running;
+        final TextView label,detail,tags,mark,tagButton,running;
         final ImageView icon,split,floating;
         final boolean quick;
         Row(boolean quick) {
@@ -3080,10 +3249,15 @@ public final class SidebarService extends Service {
             copy.addView(label);
             detail = Ui.label(windowContext,"",12,colors.sub);
             copy.addView(detail);
+            tags=Ui.label(windowContext,"",11,colors.accent);
+            tags.setMaxLines(2);
+            tags.setEllipsize(TextUtils.TruncateAt.END);
+            copy.addView(tags);
             if(quick) {
                 copy.setGravity(Gravity.RIGHT);
                 label.setGravity(Gravity.RIGHT);
                 detail.setGravity(Gravity.RIGHT);
+                tags.setGravity(Gravity.RIGHT);
                 detail.setMaxLines(2);
                 detail.setEllipsize(TextUtils.TruncateAt.END);
                 text.rightMargin=dp(8);

@@ -54,6 +54,7 @@ open_panel
 tap 'Search apps & settings'
 a shell input text 'tag%stagzebrafixture'
 wait_xy 'Edge Test App' >/dev/null
+wait_xy 'Tags: tagzebrafixture' >/dev/null
 tap 'Tags for Edge Test App'
 tap 'Remove tag'
 tap 'tagzebrafixture'

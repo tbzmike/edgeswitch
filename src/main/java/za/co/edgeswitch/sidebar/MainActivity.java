@@ -37,7 +37,7 @@ public final class MainActivity extends Activity {
             else recentAccessResult("Shizuku access wasn’t granted. You can still use regular Recents.");
         });
     };
-    private Switch keyboardOnLaunch, contactSearch, pixelSwipe, compactPanel;
+    private Switch keyboardOnLaunch, contactSearch, pixelSwipe, compactPanel, panelBack;
     private boolean updatingContactSwitch;
     private final BroadcastReceiver state = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { refresh(); }
@@ -183,6 +183,16 @@ public final class MainActivity extends Activity {
         Ui.place(this,controls,keyboardOnLaunch,8);
         Ui.place(this,controls,Ui.label(this,
                 "Focus search and show the keyboard when you open the sidebar.",13,colors.sub),0);
+        panelBack = new Switch(this);
+        panelBack.setText("Back returns to previous panel page");
+        panelBack.setTextColor(colors.text);
+        panelBack.setMinHeight(Ui.dp(this,48));
+        panelBack.setChecked(Ui.prefs(this).getBoolean(PanelPreferences.BACK_NAVIGATION,true));
+        panelBack.setOnCheckedChangeListener((button,checked) ->
+                Ui.prefs(this).edit().putBoolean(PanelPreferences.BACK_NAVIGATION,checked).apply());
+        Ui.place(this,controls,panelBack,8);
+        Ui.place(this,controls,Ui.label(this,
+                "Turn off to close EdgeSwitch with Android Back. On-screen Back buttons still work.",13,colors.sub),0);
         pixelSwipe = new Switch(this);
         pixelSwipe.setText("Swipe up to search in EdgeSwitch");
         pixelSwipe.setTextColor(colors.text);
@@ -451,6 +461,7 @@ public final class MainActivity extends Activity {
         compactPanel.setChecked(Ui.prefs(this).getBoolean(Ui.COMPACT_PANEL,false));
         // A denied or revoked Android permission is independent of the in-app switch.
         keyboardOnLaunch.setChecked(Ui.prefs(this).getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
+        panelBack.setChecked(Ui.prefs(this).getBoolean(PanelPreferences.BACK_NAVIGATION,true));
         pixelSwipe.setChecked(Ui.prefs(this).getBoolean(PixelSwipePolicy.PREF,true));
         updatingContactSwitch=true;
         contactSearch.setChecked(ContactSearch.allowed(this));

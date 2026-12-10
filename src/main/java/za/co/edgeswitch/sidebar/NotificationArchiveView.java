@@ -108,7 +108,7 @@ final class NotificationArchiveView extends LinearLayout {
         heading.setTypeface(null,Typeface.BOLD);
         heading.setTextSize(floating?18:22);
         if(floating){
-            TextView back=action("‹",host::closeArchive);
+            TextView back=action("‹",()->{if(!consumeBack())host.closeArchive();});
             back.setContentDescription("Back to EdgeSwitch panel");
             back.setMinWidth(Ui.dp(context,48));
             header.addView(back);
