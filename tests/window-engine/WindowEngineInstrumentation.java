@@ -32,10 +32,11 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private static final int FIRST_COLOR = 0xffbd24d6, FIRST_PULSE = 0xffd68f24, SECOND_COLOR = 0xff106f65;
     private Context app;
     private UiAutomation ui;
-    private boolean chromeChildProbe, actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly, splitThawOnly;
+    private boolean chromeChildProbe, fixtureChildProbe, actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly, splitThawOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        fixtureChildProbe=arguments!=null&&"true".equals(arguments.getString("fixtureChildProbe"));
         chromeChildProbe=arguments!=null&&"true".equals(arguments.getString("chromeChildProbe"));
         actionOnly=arguments!=null&&"true".equals(arguments.getString("actionOnly"));
         miniatureOnly=arguments!=null&&"true".equals(arguments.getString("miniatureOnly"));
@@ -57,7 +58,8 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         try {
             require("0".equals(shell("su 0 id -u").trim()), "A root-enabled emulator is required");
             installTransport();
-            if(chromeChildProbe) probeChromeChild();
+            if(fixtureChildProbe) probeFixtureChild();
+            else if(chromeChildProbe) probeChromeChild();
             else if(splitThawOnly) exerciseSplitThaw();
             else if(handleOnly) exerciseHandle();
             else if(rowActionsOnly) exerciseRowActions();
@@ -65,7 +67,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             else if (miniatureOnly) exerciseHiddenMiniatures();
             else if (actionOnly) exerciseAction();
             else exerciseWindows();
-            result.putString("stream",chromeChildProbe?"\nChrome Settings remained floating.\n":splitThawOnly?"\nEdgeSwitch split picker enabled both frozen apps via Shizuku before handoff.\n":handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
+            result.putString("stream",fixtureChildProbe?"\nSeparate fixture child remained floating.\n":chromeChildProbe?"\nChrome Settings remained floating.\n":splitThawOnly?"\nEdgeSwitch split picker enabled both frozen apps via Shizuku before handoff.\n":handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
                     actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -74,6 +76,25 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         } finally {
             FreeformTestTransport.install(null);
         }
+    }
+
+    private void probeFixtureChild() {
+        ComponentName parent = new ComponentName(FIXTURE,FIXTURE+".FixtureActivity");
+        ComponentName target = new ComponentName(FIXTURE,FIXTURE+".SecondActivity");
+        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        runOnMainSync(()->EdgeWindowRoot.saveConsent(app));
+        shell("am start -W --display 0 -n "+parent.flattenToString()+" --ez child_display_probe true");
+        Rect fullButton=boundsFor("Open separate child");
+        open(parent,false);
+        NativeTaskClient.Task floating=waitTask(parent,-1);
+        window(floating.id,false);
+        android.util.Size size=LiveBubbleDisplays.previewSize(floating);
+        require(size!=null,"Fixture is not in a live window");
+        tapInsideDisplay(floating,size,"Open separate child",fullButton);
+        int[] observed={-1};
+        waitFor("separate fixture activity",()->(observed[0]=topActivityDisplay(target.flattenToString()))>=0);
+        require(observed[0]==floating.display,
+                "App context NEW_TASK launched on display "+observed[0]+" rather than "+floating.display);
     }
 
     private void probeChromeChild() {
@@ -120,21 +141,21 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         tapInsideDisplay(parent, displaySize, "Settings",fullSettings);
         int[] destination = {-1};
         waitFor("Chrome Settings actually opens", () ->
-                (destination[0] = chromeSettingsDisplay()) >= 0);
+                (destination[0] = topActivityDisplay("com.android.chrome/org.chromium.chrome.browser.settings.SettingsActivity")) >= 0);
         require(destination[0]==parent.display,
                 "Chrome Settings left the floating display: phone display="+destination[0]
                         +", expected floating display="+parent.display);
     }
 
-    private int chromeSettingsDisplay() {
+    private int topActivityDisplay(String component) {
         int display = -1;
         for(String line : shell("dumpsys activity activities").split("\\n")){
             Matcher header=Pattern.compile("^Display #(\\d+) .*").matcher(line);
             if(header.matches()) display=Integer.parseInt(header.group(1));
             if(display>=0 && line.stripLeading().startsWith("* Hist  #0:")
-                    && line.contains("com.android.chrome/org.chromium.chrome.browser.settings.SettingsActivity"))
+                    && line.contains(component))
                 return display;
-            if(line.startsWith("  ResumedActivity:") && line.contains("SettingsActivity")) return display;
+            if(line.startsWith("  ResumedActivity:") && line.contains(component)) return display;
         }
         return -1;
     }

@@ -59,6 +59,16 @@ public class FixtureActivity extends Activity {
         TextView label = new TextView(this);
         label.setText("Edge Test App opened");
         pane.addView(label);
+        if (getIntent().getBooleanExtra("child_display_probe",false)) {
+            android.widget.Button child = new android.widget.Button(this);
+            child.setText("Open separate child");
+            child.setAllCaps(false);
+            child.setOnClickListener(v -> getApplicationContext().startActivity(
+                    new android.content.Intent(this, SecondActivity.class)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                                    |android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)));
+            pane.addView(child,new LinearLayout.LayoutParams(-1,-2));
+        }
         setContentView(pane);
         pane.requestFocus();
         if(getIntent().getBooleanExtra("screen_off_audio",false)){

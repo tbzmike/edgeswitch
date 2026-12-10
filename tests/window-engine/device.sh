@@ -28,7 +28,17 @@ a shell wm dismiss-keyguard
 a shell logcat -c
 results=$(mktemp)
 trap 'rm -f "$results"' EXIT
-if [[ "${CHROME_CHILD_PROBE:-0}" == 1 ]]; then
+if [[ "${FIXTURE_CHILD_PROBE:-0}" == 1 ]]; then
+    mkdir -p diagnostics
+    set +e
+    a shell am instrument -w -r -e fixtureChildProbe true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
+    a shell dumpsys activity activities > diagnostics/fixture-activities.txt
+    a shell dumpsys window displays > diagnostics/fixture-displays.txt
+    a shell logcat -d -s ActivityTaskManager WindowManager SmartMini EdgeSwitchFixture > diagnostics/fixture-launch.txt
+    a exec-out screencap -p > diagnostics/fixture-phone.png
+    set -e
+    grep -F 'Separate fixture child remained floating.' "$results"
+elif [[ "${CHROME_CHILD_PROBE:-0}" == 1 ]]; then
     mkdir -p diagnostics
     set +e
     a shell am instrument -w -r -e chromeChildProbe true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
