@@ -1,0 +1,4 @@
+- Show tags under matching search results.
+- Keep app icons when frozen and show them in greyscale.
+- Rename apps inside EdgeSwitch and search by either name.
+- Add Back for panel pages and a setting for Android Back navigation.

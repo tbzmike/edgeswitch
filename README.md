@@ -252,3 +252,11 @@ For additional on-device search tests, run `tests/search-device/build.sh` and `t
 ## License
 
 The combined EdgeSwitch application includes the GPL-3.0 Smart S Launcher window engine. See [engine provenance and licensing](porting/smart-s-window-engine/PORTING.md) and the [GPL text](porting/smart-s-window-engine/LICENSE). Original EdgeSwitch code carries its [Apache-2.0 license](LICENSES/Apache-2.0.txt).
+
+### Panel personalisation
+
+Search results show the tags saved to each result. Hold an app in the panel and tap
+**Rename app** to set a local display name; both names remain searchable. Use **Restore
+original name** to undo it. Frozen rows use the selected icon pack or original Android
+icon in greyscale. The panel Back button returns from subpages. Android Back does the same
+unless **Back returns to previous panel page** is turned off in EdgeSwitch settings.

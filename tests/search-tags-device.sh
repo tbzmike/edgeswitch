@@ -48,12 +48,16 @@ tap 'Add tag'
 tap 'Tag name'
 a shell input text 'tagzebrafixture'
 tap 'Save tag'
+wait_xy 'Tags: tagzebrafixture' >/dev/null
+wait_xy 'Close EdgeSwitch panel' >/dev/null
+tap 'Close EdgeSwitch panel'
 # Reopen from a fresh app process to confirm this was saved rather than just painted.
 a shell am force-stop "$pkg"
 open_panel
 tap 'Search apps & settings'
 a shell input text 'tag%stagzebrafixture'
 wait_xy 'Edge Test App' >/dev/null
+wait_xy 'Tags: tagzebrafixture' >/dev/null
 tap 'Tags for Edge Test App'
 tap 'Remove tag'
 tap 'tagzebrafixture'
