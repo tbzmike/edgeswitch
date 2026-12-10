@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="picker_search_apps">Search apps or descriptions</string>
-    <string name="picker_no_app_matches">No apps match your search.</string>
-</resources>

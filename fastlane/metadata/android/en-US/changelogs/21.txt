@@ -1,3 +1,0 @@
-Index and save published shortcuts from enabled and disabled apps using manual Refresh.
-Optionally save dynamic and launcher-only actions through Shortcut Capture, without leaving EdgeSwitch as your home app.
-Keep indexed shortcuts, pinned actions and tags when apps are frozen. No background scans.

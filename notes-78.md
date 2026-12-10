@@ -1,0 +1,3 @@
+The corrected release based on 0.1.76. Includes all 0.1.77 panel changes and adds last-launch times to Recent rows: relative minutes for the first hour, then local clock time and date when needed. Existing entries with no recorded time stay blank. No new permissions or background tracking.
+
+This APK uses the existing release signer and internal Android build number 87, newer than 0.1.84 (85). If the 0.1.83 or 0.1.84 updater does not offer this lower display version, install this APK directly over the previous one. The floating-window engine and Pixel Swipe Bridge are unchanged.

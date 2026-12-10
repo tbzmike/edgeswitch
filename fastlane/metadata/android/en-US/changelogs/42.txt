@@ -1,2 +1,0 @@
-Swipe sideways through the floating panel's tabs; labels stay on one line.
-Files now browses shared internal storage and mounted volumes after optional Android storage authorization. Folder-only access is still available. Browsing stays read-only and on demand.

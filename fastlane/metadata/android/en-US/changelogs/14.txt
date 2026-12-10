@@ -1,1 +1,0 @@
-Added fixed bottom buttons to show or hide the search keyboard and close the sidebar panel without stopping the edge handle.

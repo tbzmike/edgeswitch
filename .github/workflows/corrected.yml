@@ -1,0 +1,120 @@
+name: Verify and release corrected EdgeSwitch versions
+on:
+  push:
+    branches: [release/corrected-0.1.77-0.1.78]
+permissions:
+  contents: read
+concurrency:
+  group: edgeswitch-corrected-077-078
+  cancel-in-progress: false
+env:
+  SOURCE77: f9ebf7638d30e22ff881b04c952e8d888deef207
+  SOURCE78: 1bde2178798cf266e4ea15b9e5d4393e8b4c8af0
+  TREE77: c9de926b6571825bec919cfcb678550cae3c2883
+  TREE78: b263b08f49af0880587da02396c4a355b24454e9
+  MAIN_BASE: d026d540a407aaa9ef34564c536adaf3e78e234a
+  MAIN_NEXT: f3b99dc7f9a8beba2028c2ce0f1ff8b3c9411ec0
+  SHA77: c6184196cf06558ed844f9f51bae8c364a0b07ca7f7a3859b9853b5a5e059f09
+  SHA78: 8936234c5e51a2b17b6c5f504a7286d0720c6957a301b9ab805737c1e1699d03
+  SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 27
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '77'
+            source: f9ebf7638d30e22ff881b04c952e8d888deef207
+          - version: '78'
+            source: 1bde2178798cf266e4ea15b9e5d4393e8b4c8af0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: payload
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.source }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Verify signed APKs and compile test fixtures
+        working-directory: app
+        env:
+          VER: ${{ matrix.version }}
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p release-inputs
+          for v in 77 78; do
+            cat ../payload/apk/"$v"-* > release-inputs/"$v".apk
+            key=SHA$v
+            printf '%s  %s\n' "${!key}" "release-inputs/$v.apk" | sha256sum -c
+            "$BUILD_TOOLS/apksigner" verify --print-certs "release-inputs/$v.apk" | grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER"
+            "$BUILD_TOOLS/aapt2" dump badging "release-inputs/$v.apk" > release-inputs/"$v".txt
+            grep -F "package: name='za.co.edgeswitch.sidebar' versionCode='$((v+9))' versionName='0.1.$v'" release-inputs/"$v".txt
+          done
+          tree=TREE$VER
+          test "$(git rev-parse HEAD^{tree})" = "${!tree}"
+          bash tests/host-checks.sh
+          bash tests/backup/host-check.sh
+          bash tests/icon-pack/test-host.sh
+          bash tests/notification-archive-navigation-host.sh
+          bash build.sh
+          bash tests/build-test-apks.sh
+      - name: Enable runner KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          VER: ${{ matrix.version }}
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash payload/device-checks.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: EdgeSwitch-0.1.${{ matrix.version }}-diagnostics
+          path: app/diagnostics/
+  publish:
+    if: github.repository == 'tbzmike/edgeswitch'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: payload
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f9ebf7638d30e22ff881b04c952e8d888deef207
+          path: app77
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1bde2178798cf266e4ea15b9e5d4393e8b4c8af0
+          path: app78
+          persist-credentials: false
+      - name: Publish 0.1.77, then 0.1.78 as Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash payload/publish.sh

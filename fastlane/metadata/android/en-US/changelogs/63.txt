@@ -1,1 +1,0 @@
-Select preinstalled apps such as Gmail in the authenticated System apps tab. Core Android components stay protected. System selections are for manual freeze and unfreeze only.
