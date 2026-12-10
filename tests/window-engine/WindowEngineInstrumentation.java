@@ -87,10 +87,11 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         waitFor("Chrome browser after first-run prompts", () -> {
             if (findBounds("More options") != null) return true;
             for (String label : new String[]{"Use without an account", "Continue without an account",
-                    "Accept & continue", "No thanks", "Not now", "Got it", "Continue"}) {
+                    "Accept & continue", "No thanks", "Not now", "Got it", "Continue", "More", "OK", "Settings"}) {
                 Rect rect = findBounds(label);
                 if (rect != null) { tap(rect.centerX(),rect.centerY()); break; }
             }
+            SystemClock.sleep(500);
             return false;
         });
         open(component,false);

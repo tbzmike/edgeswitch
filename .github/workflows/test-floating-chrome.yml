@@ -1,7 +1,7 @@
 name: EdgeSwitch Chrome Settings floating baseline
 on:
   push:
-    branches: [stage/floating-child-probe]
+    branches: [stage/floating-child-probe-b]
 permissions:
   contents: read
 jobs:
@@ -43,7 +43,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
           script: CHROME_CHILD_PROBE=1 bash tests/window-engine/device.sh
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
           name: chrome-child-task-diagnostics
           path: diagnostics/
