@@ -1,1 +1,0 @@
-Add independent charging, active notification, and foreground app exceptions to Auto Freeze. No notification listener or polling.

@@ -1,1 +1,0 @@
-Ports Smart S Launcher's live window engine. Open multiple live miniatures, hold and drag to reposition them, and tap to return to the existing floating task. The expanded floating window can switch to native keyboard input. The sidebar works independently.

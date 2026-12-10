@@ -1,1 +1,0 @@
-Live miniatures have no title bar or resize grip. Hold and drag to move, or tap to expand. Minimize now enters the live miniature; Park as icon is separate.

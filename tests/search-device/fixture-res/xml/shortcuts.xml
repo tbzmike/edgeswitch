@@ -1,8 +1,0 @@
-<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
-    <shortcut android:shortcutId="public" android:shortcutShortLabel="@string/public_shortcut" android:enabled="true">
-        <intent android:action="za.co.edgeswitch.searchfixture.CONVERSATION" android:targetPackage="za.co.edgeswitch.searchfixture" android:targetClass="za.co.edgeswitch.searchfixture.PublicActivity" />
-    </shortcut>
-    <shortcut android:shortcutId="private" android:shortcutShortLabel="@string/private_shortcut" android:enabled="true">
-        <intent android:action="za.co.edgeswitch.searchfixture.PRIVATE" android:targetPackage="za.co.edgeswitch.searchfixture" android:targetClass="za.co.edgeswitch.searchfixture.PrivateActivity" />
-    </shortcut>
-</shortcuts>

@@ -1,5 +1,0 @@
-<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
- <shortcut android:shortcutId="downloads" android:enabled="true" android:shortcutShortLabel="@string/downloads">
-  <intent android:action="android.intent.action.VIEW" android:targetPackage="za.co.edgeswitch.recoveryfixture" android:targetClass="za.co.edgeswitch.recoveryfixture.Downloads" android:data="fixture://folder/Downloads"/>
- </shortcut>
-</shortcuts>

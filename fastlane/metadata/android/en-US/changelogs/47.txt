@@ -1,1 +1,0 @@
-Any enable rule can now include Every detected game. Games are enabled on demand and never launched by the rule.

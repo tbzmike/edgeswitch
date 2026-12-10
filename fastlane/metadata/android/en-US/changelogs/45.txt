@@ -1,3 +1,0 @@
-Share files and text through EdgeSwitch to a compatible app.
-Open and Share choices float by default, with app icons and a snowflake for frozen apps.
-Clear remembered app choices from the picker or EdgeSwitch settings.
