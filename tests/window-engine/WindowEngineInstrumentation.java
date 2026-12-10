@@ -87,33 +87,81 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         waitFor("Chrome browser after first-run prompts", () -> {
             if (findBounds("More options") != null) return true;
             for (String label : new String[]{"Use without an account", "Continue without an account",
-                    "Accept & continue", "No thanks", "Not now", "Got it", "Continue", "More", "OK", "Settings"}) {
+                    "Accept & continue", "No thanks", "Not now", "Got it", "Continue", "More", "OK", "Turn off ad privacy"}) {
                 Rect rect = findBounds(label);
                 if (rect != null) { tap(rect.centerX(),rect.centerY()); break; }
             }
             SystemClock.sleep(500);
             return false;
         });
+        Rect fullMenu = boundsFor("More options");
+        tap(fullMenu.centerX(),fullMenu.centerY());
+        Rect fullSettings = boundsFor("Settings");
+        shell("input keyevent KEYCODE_BACK");
         open(component,false);
-        NativeTaskClient.Task parent = waitTask(component,-1);
-        Rect outer = window(parent.id,false);
+        NativeTaskClient.Task[] selected = {null};
+        waitFor("the managed Chrome live display", () -> {
+            java.util.List<NativeTaskClient.Task> tasks = new NativeTaskClient(app).list(false);
+            if (tasks != null) for (NativeTaskClient.Task task : tasks) {
+                if (chrome.equals(task.pkg) && task.display > 0
+                        && LiveBubbleDisplays.previewSize(task) != null) {
+                    selected[0] = task;
+                    return true;
+                }
+            }
+            return false;
+        });
+        NativeTaskClient.Task parent = selected[0];
+        window(parent.id,false);
         android.util.Size displaySize = LiveBubbleDisplays.previewSize(parent);
         require(displaySize != null, "Chrome did not acquire an EdgeSwitch live display");
-        tapInsideDisplay(parent.display, outer, displaySize, "More options");
-        tapInsideDisplay(parent.display, outer, displaySize, "Settings");
-        waitFor("Chrome Settings on the EdgeSwitch live display", () ->
-                windowBoundsOnDisplay(parent.display,"Privacy and security") != null
-                || windowBoundsOnDisplay(parent.display,"Search engine") != null
-                || windowBoundsOnDisplay(parent.display,"Passwords and autofill") != null);
-        require(findBounds("Privacy and security")==null,
-                "Chrome Settings appeared on the phone display");
+        tapInsideDisplay(parent, displaySize, "More options",fullMenu);
+        SystemClock.sleep(500);
+        tapInsideDisplay(parent, displaySize, "Settings",fullSettings);
+        int[] destination = {-1};
+        waitFor("Chrome Settings actually opens", () ->
+                (destination[0] = chromeSettingsDisplay()) >= 0);
+        require(destination[0]==parent.display,
+                "Chrome Settings left the floating display: phone display="+destination[0]
+                        +", expected floating display="+parent.display);
     }
 
-    private void tapInsideDisplay(int display, Rect outer, android.util.Size size, String label) {
-        Rect[] node = {null};
-        waitFor(label+" on live display",()->(node[0]=windowBoundsOnDisplay(display,label))!=null);
-        tap(outer.left + Math.round(node[0].exactCenterX()*outer.width()/size.getWidth()),
-                outer.top + Math.round(node[0].exactCenterY()*outer.height()/size.getHeight()));
+    private int chromeSettingsDisplay() {
+        int display = -1;
+        for(String line : shell("dumpsys activity activities").split("\\n")){
+            Matcher header=Pattern.compile("^Display #(\\d+) .*").matcher(line);
+            if(header.matches()) display=Integer.parseInt(header.group(1));
+            if(display>=0 && line.stripLeading().startsWith("* Hist  #0:")
+                    && line.contains("com.android.chrome/org.chromium.chrome.browser.settings.SettingsActivity"))
+                return display;
+            if(line.startsWith("  ResumedActivity:") && line.contains("SettingsActivity")) return display;
+        }
+        return -1;
+    }
+
+    private void tapInsideDisplay(NativeTaskClient.Task task, android.util.Size size, String label, Rect fallback) {
+        Rect[] texture={null};
+        waitFor("laid-out Chrome texture",()->{
+            Object window=previewObject(task.id);
+            if(window==null)return false;
+            runOnMainSync(()->{
+                try {
+                    java.lang.reflect.Field f=window.getClass().getDeclaredField("texture");
+                    f.setAccessible(true);
+                    android.view.TextureView view=(android.view.TextureView)f.get(window);
+                    if (!view.isAvailable() || view.getWidth()==0 || view.getHeight()==0) return;
+                    int[] coordinates=new int[2];view.getLocationOnScreen(coordinates);
+                    texture[0]=new Rect(coordinates[0],coordinates[1],coordinates[0]+view.getWidth(),
+                            coordinates[1]+view.getHeight());
+                } catch(ReflectiveOperationException failure) {throw new AssertionError(failure);}
+            });
+            return texture[0]!=null;
+        });
+        Rect node=windowBoundsOnDisplay(task.display,label);
+        if(node==null)node=fallback;
+        Rect outer=texture[0];
+        tap(outer.left + Math.round(node.exactCenterX()*outer.width()/size.getWidth()),
+                outer.top + Math.round(node.exactCenterY()*outer.height()/size.getHeight()));
     }
 
     private Rect windowBoundsOnDisplay(int display,String label) {
