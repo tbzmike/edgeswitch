@@ -28,7 +28,18 @@ a shell wm dismiss-keyguard
 a shell logcat -c
 results=$(mktemp)
 trap 'rm -f "$results"' EXIT
-if [[ "${HANDLE_ONLY:-0}" == 1 ]]; then
+if [[ "${CHROME_CHILD_PROBE:-0}" == 1 ]]; then
+    mkdir -p diagnostics
+    set +e
+    a shell am instrument -w -r -e chromeChildProbe true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
+    a shell dumpsys activity activities > diagnostics/activities.txt
+    a shell dumpsys window displays > diagnostics/displays.txt
+    a shell dumpsys package com.android.chrome > diagnostics/chrome-package.txt
+    a shell logcat -d -s ActivityTaskManager WindowManager SmartMini > diagnostics/launch.txt
+    a exec-out screencap -p > diagnostics/phone.png
+    set -e
+    grep -F 'Chrome Settings remained floating.' "$results"
+elif [[ "${HANDLE_ONLY:-0}" == 1 ]]; then
     a shell am instrument -w -r -e handleOnly true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
     grep -F 'EdgeSwitch free handle and keyboard clearance passed.' "$results"
 elif [[ "${ROW_ACTIONS_ONLY:-0}" == 1 ]]; then

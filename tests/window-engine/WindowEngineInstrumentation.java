@@ -32,10 +32,11 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private static final int FIRST_COLOR = 0xffbd24d6, FIRST_PULSE = 0xffd68f24, SECOND_COLOR = 0xff106f65;
     private Context app;
     private UiAutomation ui;
-    private boolean actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly, splitThawOnly;
+    private boolean chromeChildProbe, actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly, splitThawOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        chromeChildProbe=arguments!=null&&"true".equals(arguments.getString("chromeChildProbe"));
         actionOnly=arguments!=null&&"true".equals(arguments.getString("actionOnly"));
         miniatureOnly=arguments!=null&&"true".equals(arguments.getString("miniatureOnly"));
         screenOnly=arguments!=null&&"true".equals(arguments.getString("screenOnly"));
@@ -56,14 +57,15 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         try {
             require("0".equals(shell("su 0 id -u").trim()), "A root-enabled emulator is required");
             installTransport();
-            if(splitThawOnly) exerciseSplitThaw();
+            if(chromeChildProbe) probeChromeChild();
+            else if(splitThawOnly) exerciseSplitThaw();
             else if(handleOnly) exerciseHandle();
             else if(rowActionsOnly) exerciseRowActions();
             else if(screenOnly) exerciseScreenSleep();
             else if (miniatureOnly) exerciseHiddenMiniatures();
             else if (actionOnly) exerciseAction();
             else exerciseWindows();
-            result.putString("stream",splitThawOnly?"\nEdgeSwitch split picker enabled both frozen apps via Shizuku before handoff.\n":handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
+            result.putString("stream",chromeChildProbe?"\nChrome Settings remained floating.\n":splitThawOnly?"\nEdgeSwitch split picker enabled both frozen apps via Shizuku before handoff.\n":handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
                     actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -72,6 +74,55 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         } finally {
             FreeformTestTransport.install(null);
         }
+    }
+
+    private void probeChromeChild() {
+        final String chrome = "com.android.chrome";
+        ComponentName component = app.getPackageManager().getLaunchIntentForPackage(chrome) == null
+                ? null : app.getPackageManager().getLaunchIntentForPackage(chrome).getComponent();
+        require(component != null, "Chrome is missing from this emulator");
+        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        runOnMainSync(()->EdgeWindowRoot.saveConsent(app));
+        shell("am start -W --display 0 -n "+component.flattenToString());
+        waitFor("Chrome browser after first-run prompts", () -> {
+            if (findBounds("More options") != null) return true;
+            for (String label : new String[]{"Use without an account", "Continue without an account",
+                    "Accept & continue", "No thanks", "Not now", "Got it", "Continue"}) {
+                Rect rect = findBounds(label);
+                if (rect != null) { tap(rect.centerX(),rect.centerY()); break; }
+            }
+            return false;
+        });
+        open(component,false);
+        NativeTaskClient.Task parent = waitTask(component,-1);
+        Rect outer = window(parent.id,false);
+        android.util.Size displaySize = LiveBubbleDisplays.previewSize(parent);
+        require(displaySize != null, "Chrome did not acquire an EdgeSwitch live display");
+        tapInsideDisplay(parent.display, outer, displaySize, "More options");
+        tapInsideDisplay(parent.display, outer, displaySize, "Settings");
+        waitFor("Chrome Settings on the EdgeSwitch live display", () ->
+                windowBoundsOnDisplay(parent.display,"Privacy and security") != null
+                || windowBoundsOnDisplay(parent.display,"Search engine") != null
+                || windowBoundsOnDisplay(parent.display,"Passwords and autofill") != null);
+        require(findBounds("Privacy and security")==null,
+                "Chrome Settings appeared on the phone display");
+    }
+
+    private void tapInsideDisplay(int display, Rect outer, android.util.Size size, String label) {
+        Rect[] node = {null};
+        waitFor(label+" on live display",()->(node[0]=windowBoundsOnDisplay(display,label))!=null);
+        tap(outer.left + Math.round(node[0].exactCenterX()*outer.width()/size.getWidth()),
+                outer.top + Math.round(node[0].exactCenterY()*outer.height()/size.getHeight()));
+    }
+
+    private Rect windowBoundsOnDisplay(int display,String label) {
+        java.util.List<android.view.accessibility.AccessibilityWindowInfo> windows =
+                ui.getWindowsOnAllDisplays().get(display);
+        if (windows != null) for (android.view.accessibility.AccessibilityWindowInfo w : windows) {
+            Rect bounds=findBounds(w.getRoot(),label);
+            if(bounds!=null)return bounds;
+        }
+        return null;
     }
 
     private void exerciseHandle() {
