@@ -1,7 +1,7 @@
 name: EdgeSwitch 0.1.73 child recovery runtime gate
 on:
   push:
-    branches: [stage/floating-child-recovery-i]
+    branches: [stage/floating-child-recovery-j]
 permissions:
   contents: read
 jobs:

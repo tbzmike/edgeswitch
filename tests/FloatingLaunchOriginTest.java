@@ -5,13 +5,14 @@ import java.io.StringReader;
 
 public final class FloatingLaunchOriginTest {
     private static final String SETTINGS =
-            "    * Hist #0: ActivityRecord{a7b1 u0 com.android.chrome/.Settings t43}\n"
+            "    * Hist  #0: ActivityRecord{a7b1 u0 com.android.chrome/.Settings t43}\n"
             + "      launchedFromUid=10132 launchedFromPackage=com.android.chrome launchedFromFeature=null userId=0\n";
     private static final String RECENT = "      launchFailed=false launchCount=1 lastLaunchTime=-1s27ms\n";
 
     public static void main(String[] args) throws Exception {
         FloatingLaunchOrigin origin = read(SETTINGS + RECENT);
         check(origin != null && origin.matches(42, 10132, "com.android.chrome"), "recent in-app launch");
+        check(read(SETTINGS.replace("Hist  #", "Hist #") + RECENT) != null, "single-space variant");
         check(!origin.matches(42, 10132, "za.co.edgeswitch.sidebar"), "different package");
         check(!origin.matches(42, 10142, "com.android.chrome"), "different UID");
         check(read(SETTINGS.replace("t43}", "t44}") + RECENT) == null, "different task");
@@ -19,7 +20,7 @@ public final class FloatingLaunchOriginTest {
         check(read(SETTINGS.replace(".Settings", ".Bookmarks") + RECENT) == null, "different activity");
         check(read(SETTINGS + RECENT.replace("-1s27ms", "-2s1ms")) == null, "stale launch");
         check(read(SETTINGS + RECENT.replace("-1s27ms", "0")) == null, "missing launch time");
-        check(read(SETTINGS + "    * Hist #0: ActivityRecord{dead u0 com.android.chrome/.Main t44}\n"
+        check(read(SETTINGS + "    * Hist  #0: ActivityRecord{dead u0 com.android.chrome/.Main t44}\n"
                 + RECENT) == null, "ignore the next activity record");
         String result = "      resultTo=ActivityRecord{111 u0 com.android.chrome/.Main t42} resultWho=null resultCode=1\n";
         origin = read(SETTINGS + result + RECENT);
