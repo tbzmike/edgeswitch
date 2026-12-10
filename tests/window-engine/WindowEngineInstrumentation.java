@@ -34,8 +34,12 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private UiAutomation ui;
     private boolean chromeChildProbe, fixtureChildProbe, fixtureExplicitDisplay, actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly, splitThawOnly;
 
+    private boolean nativeChild, childActivityContext;
+
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        nativeChild=arguments!=null&&"true".equals(arguments.getString("nativeChild"));
+        childActivityContext=arguments!=null&&"true".equals(arguments.getString("childActivityContext"));
         fixtureExplicitDisplay=arguments!=null&&"true".equals(arguments.getString("fixtureExplicitDisplay"));
         fixtureChildProbe=arguments!=null&&"true".equals(arguments.getString("fixtureChildProbe"));
         chromeChildProbe=arguments!=null&&"true".equals(arguments.getString("chromeChildProbe"));
@@ -86,11 +90,29 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         runOnMainSync(()->EdgeWindowRoot.saveConsent(app));
         shell("am start -W --display 0 -n "+parent.flattenToString()+" --ez child_display_probe true --ez child_explicit_display "
-                +fixtureExplicitDisplay);
+                +fixtureExplicitDisplay+" --ez child_activity_context "+childActivityContext);
         Rect fullButton=boundsFor("Open separate child");
         open(parent,false);
         NativeTaskClient.Task floating=waitTask(parent,-1);
         window(floating.id,false);
+        if (nativeChild) {
+            Rect keyboard=control(floating.id,R.string.freeform_keyboard);
+            tap(keyboard.centerX(),keyboard.centerY());
+            waitFor("original task in native freeform",()->{
+                List<NativeTaskClient.Task> tasks = new NativeTaskClient(app).list(false);
+                if (tasks != null) for (NativeTaskClient.Task t : tasks)
+                    if(t.id==floating.id && t.display==0 && t.mode==5 && t.visible && t.focused) return true;
+                return false;
+            });
+            tapVisible("Open separate child");
+            waitFor("child visible",()->topActivityDisplay(target.flattenToShortString())==0);
+            String parentMode=visibleTaskMode(parent.flattenToShortString());
+            String childMode=visibleTaskMode(target.flattenToShortString());
+            android.util.Log.i("EdgeSwitchFixture","Visible task modes: parent="+parentMode+" child="+childMode);
+            require("freeform".equals(childMode)&&"freeform".equals(parentMode),
+                    "Native child or parent left freeform: "+parentMode+" / "+childMode);
+            return;
+        }
         android.util.Size size=LiveBubbleDisplays.previewSize(floating);
         require(size!=null,"Fixture is not in a live window");
         tapInsideDisplay(floating,size,"Open separate child",fullButton);
@@ -166,6 +188,18 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             if(match!=null) return match;
         }
         return null;
+    }
+
+    private String visibleTaskMode(String component) {
+        String mode = "";
+        for (String line : shell("dumpsys activity activities").split("\n")) {
+            if (line.stripLeading().startsWith("* Task{")) {
+                Matcher task=Pattern.compile("\\bvisible=true\\b.*\\bmode=([^\\s}]+)").matcher(line);
+                mode=task.find()?task.group(1):"";
+            }
+            if (line.stripLeading().startsWith("* Hist  #0:") && line.contains(component)) return mode;
+        }
+        return "";
     }
 
     private int topActivityDisplay(String component) {

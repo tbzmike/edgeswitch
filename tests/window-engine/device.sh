@@ -32,11 +32,12 @@ if [[ "${FIXTURE_CHILD_PROBE:-0}" == 1 ]]; then
     mkdir -p diagnostics
     set +e
     explicit="${FIXTURE_EXPLICIT_DISPLAY:-false}"
-    a shell am instrument -w -r -e fixtureChildProbe true -e fixtureExplicitDisplay "$explicit" "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
-    a shell dumpsys activity activities > "diagnostics/fixture-$explicit-activities.txt"
-    a shell dumpsys window displays > "diagnostics/fixture-$explicit-displays.txt"
-    a shell logcat -d -s ActivityTaskManager WindowManager SmartMini EdgeSwitchFixture > "diagnostics/fixture-$explicit-launch.txt"
-    a exec-out screencap -p > "diagnostics/fixture-$explicit-phone.png"
+    variant="$explicit-${NATIVE_CHILD:-false}-${CHILD_ACTIVITY_CONTEXT:-false}"
+    a shell am instrument -w -r -e nativeChild "${NATIVE_CHILD:-false}" -e childActivityContext "${CHILD_ACTIVITY_CONTEXT:-false}" -e fixtureChildProbe true -e fixtureExplicitDisplay "$explicit" "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
+    a shell dumpsys activity activities > "diagnostics/fixture-$variant-activities.txt"
+    a shell dumpsys window displays > "diagnostics/fixture-$variant-displays.txt"
+    a shell logcat -d -s ActivityTaskManager WindowManager SmartMini EdgeSwitchFixture > "diagnostics/fixture-$variant-launch.txt"
+    a exec-out screencap -p > "diagnostics/fixture-$variant-phone.png"
     set -e
     if [[ "$explicit" == true ]]; then
         grep -F 'Explicit display child remained floating.' "$results"
