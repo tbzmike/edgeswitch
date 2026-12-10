@@ -49,10 +49,12 @@ launch
 query 'Zebra%sReader'
 waitxy 'Zebra Reader' >/dev/null
 waitxy 'Disabled app' >/dev/null
+echo 'PASS: rename persists through restart and freezing and is searchable.'
 tap 'Hide keyboard'
 tap 'Notification archive'
-waitxy 'Search notification text' >/dev/null
+waitxy 'Back to EdgeSwitch panel' >/dev/null
 a shell input keyevent KEYCODE_BACK
+echo 'Android Back key sent to the archive.'
 waitxy 'Zebra Reader' >/dev/null
 panel
 tap 'Notification archive'
@@ -62,10 +64,11 @@ waitxy 'Zebra Reader' >/dev/null
 a shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
 sleep 1
 tap 'Notification archive'
-waitxy 'Search notification text' >/dev/null
+waitxy 'Back to EdgeSwitch panel' >/dev/null
 screen=$(a shell wm size | tr -d '\r' | tail -1 | grep -oE '[0-9]+x[0-9]+')
 w=${screen%x*}; h=${screen#*x}
 a shell input swipe 0 "$((h/2))" "$((w/3))" "$((h/2))" 300
+echo 'Android left-edge Back swipe sent to the archive.'
 waitxy 'Zebra Reader' >/dev/null
 panel
 read -r x y <<<"$(waitxy 'Zebra Reader')"
