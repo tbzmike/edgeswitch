@@ -53,7 +53,8 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         app = getTargetContext().getApplicationContext();
         ui = getUiAutomation();
         android.accessibilityservice.AccessibilityServiceInfo accessibility = ui.getServiceInfo();
-        accessibility.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        accessibility.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                | android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
         ui.setServiceInfo(accessibility);
         try {
             require("0".equals(shell("su 0 id -u").trim()), "A root-enabled emulator is required");
@@ -92,7 +93,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         require(size!=null,"Fixture is not in a live window");
         tapInsideDisplay(floating,size,"Open separate child",fullButton);
         int[] observed={-1};
-        waitFor("separate fixture activity",()->(observed[0]=topActivityDisplay(target.flattenToString()))>=0);
+        waitFor("separate fixture activity",()->(observed[0]=topActivityDisplay(target.flattenToShortString()))>=0);
         require(observed[0]==floating.display,
                 "App context NEW_TASK launched on display "+observed[0]+" rather than "+floating.display);
     }
@@ -106,7 +107,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         runOnMainSync(()->EdgeWindowRoot.saveConsent(app));
         shell("am start -W --display 0 -n "+component.flattenToString());
         waitFor("Chrome browser after first-run prompts", () -> {
-            if (findBounds("More options") != null) return true;
+            if (chromeMenuBounds() != null) return true;
             for (String label : new String[]{"Use without an account", "Continue without an account",
                     "Accept & continue", "No thanks", "Not now", "Got it", "Continue", "More", "OK", "Turn off ad privacy"}) {
                 Rect rect = findBounds(label);
@@ -115,7 +116,9 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             SystemClock.sleep(500);
             return false;
         });
-        Rect fullMenu = boundsFor("More options");
+        Rect[] menu = {null};
+        waitFor("Chrome menu toolbar button", () -> (menu[0]=chromeMenuBounds())!=null);
+        Rect fullMenu = menu[0];
         tap(fullMenu.centerX(),fullMenu.centerY());
         Rect fullSettings = boundsFor("Settings");
         shell("input keyevent KEYCODE_BACK");
@@ -136,7 +139,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         window(parent.id,false);
         android.util.Size displaySize = LiveBubbleDisplays.previewSize(parent);
         require(displaySize != null, "Chrome did not acquire an EdgeSwitch live display");
-        tapInsideDisplay(parent, displaySize, "More options",fullMenu);
+        tapInsideDisplay(parent, displaySize, "com.android.chrome:id/menu_button",fullMenu);
         SystemClock.sleep(500);
         tapInsideDisplay(parent, displaySize, "Settings",fullSettings);
         int[] destination = {-1};
@@ -145,6 +148,15 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         require(destination[0]==parent.display,
                 "Chrome Settings left the floating display: phone display="+destination[0]
                         +", expected floating display="+parent.display);
+    }
+
+    private Rect chromeMenuBounds() {
+        for (String label : new String[]{"com.android.chrome:id/menu_button",
+                "Customize and control Google Chrome","More options","Chrome menu"}) {
+            Rect match=findBounds(label);
+            if(match!=null) return match;
+        }
+        return null;
     }
 
     private int topActivityDisplay(String component) {
@@ -480,7 +492,8 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private static Rect findBounds(android.view.accessibility.AccessibilityNodeInfo node,String name) {
         if(node==null)return null;
         if(node.isVisibleToUser()&&(name.contentEquals(node.getText()==null?"":node.getText())
-                ||name.contentEquals(node.getContentDescription()==null?"":node.getContentDescription()))) {
+                ||name.contentEquals(node.getContentDescription()==null?"":node.getContentDescription())
+                ||name.equals(node.getViewIdResourceName()))) {
             Rect bounds=new Rect();node.getBoundsInScreen(bounds);
             if(!bounds.isEmpty())return bounds;
         }
