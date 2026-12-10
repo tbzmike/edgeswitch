@@ -8,8 +8,8 @@ concurrency:
   group: edgeswitch-panel-083
   cancel-in-progress: false
 env:
-  SOURCE: 317040dc8d69707ac597361ff6a61213de990ca0
-  SOURCE_TREE: 92e38d06fad7cd238e0214ffaa52aca0342f2138
+  SOURCE: 013ae2517b8ae44ca30ee221fc0a83bad3a969b8
+  SOURCE_TREE: 237fa7807646c28fb7ab6561dbb5a821fddca9d2
   APK_SHA256: d5b61fa4dd38cac86e457b4c51618b5e37a434b1303ee02b98c67f9f3a22a28f
   BASELINE: 98aefb7c0c793456c30ae63d4a0cee52cc33544f
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
@@ -53,9 +53,11 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: |
-            bash tests/search-tags-device.sh build/emulator-app.apk build/emulator-fixture.apk
-            bash tests/panel-personalization-device.sh build/emulator-app.apk build/emulator-fixture.apk
+          script: >-
+            bash -c 'status=0;
+            bash tests/search-tags-device.sh build/emulator-app.apk build/emulator-fixture.apk || status=1;
+            bash tests/panel-personalization-device.sh build/emulator-app.apk build/emulator-fixture.apk || status=1;
+            exit "$status"'
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
