@@ -60,7 +60,9 @@ final class AppLaunch {
         java.util.List<String> old=AppOrder.decode(p.getString("recent",""));
         java.util.List<String> next=AppOrder.remember(old,key,RECENT_LIMIT);
         android.content.SharedPreferences.Editor editor=p.edit().putString("recent",AppOrder.encode(next));
-        for(String removed:old)if(!next.contains(removed))editor.remove(RECENT_TARGET+removed);
+        for(String removed:old)if(!next.contains(removed))
+            editor.remove(RECENT_TARGET+removed).remove(RecentLaunchTime.key(removed));
+        if(next.contains(key))editor.putString(RecentLaunchTime.key(key),Long.toString(System.currentTimeMillis()));
         if(target!=null&&target.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*"))
             editor.putString(RECENT_TARGET+key,target);
         editor.apply();
@@ -92,7 +94,8 @@ final class AppLaunch {
         String sanitized=AppOrder.encode(AppOrder.withoutContactActions(AppOrder.decode(old)));
         if(!old.equals(sanitized)){
             android.content.SharedPreferences.Editor edit=prefs.edit().putString("recent",sanitized);
-            for(String key:AppOrder.decode(old))if(AppOrder.isContact(key))edit.remove(RECENT_TARGET+key);
+            for(String key:AppOrder.decode(old))if(AppOrder.isContact(key))
+                edit.remove(RECENT_TARGET+key).remove(RecentLaunchTime.key(key));
             edit.apply();
         }
     }

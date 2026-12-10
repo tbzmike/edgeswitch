@@ -1,0 +1,3 @@
+- Recent rows show when EdgeSwitch last launched an app or action.
+- Recent launches show minutes ago; older launches show the local time and date when needed.
+- No background tracking. Older history without a recorded time appears unchanged.
