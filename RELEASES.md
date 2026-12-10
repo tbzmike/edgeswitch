@@ -90,3 +90,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Downloads stop when the screen is left. Missing store listings do not prevent normal app search.
 - Optional main-panel description matches stay off by default and rank below normal search results.
 - Saves full public descriptions and What’s New when readable. The download report distinguishes full, partial, failed and unchecked apps, with per-app reasons.
+
+## 0.1.73
+
+- Return new fullscreen activities to floating windows when Android identifies their caller as an EdgeSwitch floating window. Give separate tasks their own floating controls.

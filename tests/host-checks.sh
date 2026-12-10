@@ -41,6 +41,8 @@ java -cp "$out" za.co.edgeswitch.sidebar.LaunchFlagsTest
 native=src/main/java/fr/neamar/kiss/freeform
 compile "$native/FreeformTaskPolicy.java" "$native/ActionTaskPolicy.java" tests/ActionTaskPolicyTest.java
 java -cp "$out" fr.neamar.kiss.freeform.ActionTaskPolicyTest
+compile "$native/FloatingLaunchOrigin.java" tests/FloatingLaunchOriginTest.java
+java -cp "$out" fr.neamar.kiss.freeform.FloatingLaunchOriginTest
 
 bash tests/contact-index/host.sh
 if [[ -f tests/FreeformRefreshPolicyTest.java ]]; then

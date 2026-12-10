@@ -59,6 +59,7 @@ final class FreeformSession {
     static final class Snapshot {
         final List<NativeTaskClient.Task> tasks;
         final Map<Integer, Entry> entries;
+        final long observedAt = SystemClock.uptimeMillis();
         int imeTop = -1;
         Snapshot(List<NativeTaskClient.Task> tasks, Map<Integer, Entry> entries) {
             this.tasks = tasks; this.entries = entries;
@@ -571,6 +572,82 @@ final class FreeformSession {
         Snapshot snapshot = new Snapshot(tasks, entries);
         snapshot.imeTop = client.imeTop;
         return snapshot;
+    }
+
+    static synchronized boolean keepChildFloating(Context context, Rect area, Snapshot before, Snapshot now) {
+        if (before == null || now == null || area.isEmpty() || TemporaryFloatingVisibility.hidden()) return false;
+        long elapsed = SystemClock.uptimeMillis() - before.observedAt;
+        if (elapsed > 5500) return false;
+
+        NativeTaskClient.Task child = null;
+        for (NativeTaskClient.Task task : now.tasks) {
+            if (task.display != 0 || task.mode != 1 || !task.visible || !task.focused || task.type != 1
+                    || task.top.isEmpty() || context.getPackageName().equals(task.pkg)) continue;
+            NativeTaskClient.Task prior = find(before.tasks, task.id);
+            if (prior != null && task.top.equals(prior.top)) continue;
+            if (child != null) return false;
+            child = task;
+        }
+        if (child == null) return false;
+
+        boolean hasFloatingSource = false;
+        for (NativeTaskClient.Task task : before.tasks) {
+            if (canLaunchFloating(before, task)) {
+                hasFloatingSource = true;
+                break;
+            }
+        }
+        if (!hasFloatingSource) return false;
+
+        NativeTaskClient client = new NativeTaskClient(context);
+        FloatingLaunchOrigin origin = client.floatingLaunchOrigin(child, Math.min(5500, elapsed + 600));
+        if (origin == null) return false;
+
+        NativeTaskClient.Task source = null;
+        for (NativeTaskClient.Task task : before.tasks) {
+            ComponentName top = ComponentName.unflattenFromString(task.top);
+            if (top == null || !origin.matches(task.id, task.topUid, top.getPackageName())) continue;
+            // A package-level origin is ambiguous if another task also hosted that caller.
+            if (source != null) return false;
+            source = task;
+        }
+        if (source == null || !canLaunchFloating(before, source)) return false;
+        Map<Integer, Entry> entries = load(context);
+        if (entries == null) return false;
+        Entry parent = entries.get(source.id);
+        NativeTaskClient.Task currentSource = parent == null ? null : exact(now.tasks, parent);
+        if (currentSource == null || parent.minimized || parent.temporarilyHidden
+                || (source.id != child.id && (currentSource.display != source.display || currentSource.mode != source.mode)))
+            return false;
+        Entry existing = entries.get(child.id);
+        if (existing != null && (existing.minimized || existing.temporarilyHidden
+                || !existing.component.equals(child.component))) return false;
+
+        Rect popup = new Rect(parent.popup);
+        if (source.id != child.id) {
+            int offset = Math.round(28 * context.getResources().getDisplayMetrics().density);
+            popup.offset(offset, offset);
+        }
+        popup = fit(popup, popupArea(context, area), 1);
+        if (popup.isEmpty()) return false;
+        NativeTaskClient.Task restored = client.restoreFloatingChild(child, popup);
+        if (restored == null || restored.mode != 5 || restored.display != 0 || !restored.visible) return false;
+        Entry floating = existing != null ? existing : new Entry(child.id, child.component, popup);
+        floating.popup.set(restored.bounds.isEmpty() ? popup : restored.bounds);
+        if (floating.liveWindow) LiveBubbleDisplays.release(child.id);
+        floating.liveWindow = false;
+        floating.miniatureHidden = false;
+        if (existing == null) restoreBubble(context, floating);
+        entries.put(child.id, floating);
+        return save(context, entries);
+    }
+
+    private static boolean canLaunchFloating(Snapshot state, NativeTaskClient.Task task) {
+        Entry entry = state.entries.get(task.id);
+        return entry != null && entry.component.equals(task.component) && !entry.minimized
+                && !entry.temporarilyHidden && task.type == 1 && task.visible
+                && (task.display == 0 ? task.mode == 5 && task.focused
+                        : task.mode == 1 && entry.liveWindow);
     }
 
     static boolean homeFocused(Snapshot snapshot){

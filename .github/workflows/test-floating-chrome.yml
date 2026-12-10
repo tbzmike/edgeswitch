@@ -1,7 +1,7 @@
-name: EdgeSwitch Chrome Settings floating baseline
+name: EdgeSwitch 0.1.73 child recovery runtime gate
 on:
   push:
-    branches: [stage/floating-child-probe-f]
+    branches: [stage/floating-child-recovery-i]
 permissions:
   contents: read
 jobs:
@@ -33,7 +33,7 @@ jobs:
           bash tests/share-with-host.sh
           TEST_WINDOW_ENGINE=1 bash build.sh
           TEST_WINDOW_ENGINE=1 bash tests/build-test-apks.sh
-      - name: Test Chrome Settings from the EdgeSwitch floating window
+      - name: Test recovery of separate child tasks from live floating windows
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -42,7 +42,7 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
           script: |
-            set +e; FIXTURE_CHILD_PROBE=1 bash tests/window-engine/device.sh; fixture=$?; FIXTURE_CHILD_PROBE=1 FIXTURE_EXPLICIT_DISPLAY=true bash tests/window-engine/device.sh; explicit=$?; CHROME_CHILD_PROBE=1 bash tests/window-engine/device.sh; chrome=$?; test "$fixture" -eq 0 && test "$explicit" -eq 0 && test "$chrome" -eq 0
+            rc=0; for activity in true false; do FIXTURE_CHILD_PROBE=1 CHILD_ACTIVITY_CONTEXT="$activity" bash tests/window-engine/device.sh || rc=1; done; test "$rc" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:

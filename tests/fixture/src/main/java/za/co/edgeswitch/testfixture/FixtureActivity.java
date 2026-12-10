@@ -67,7 +67,9 @@ public class FixtureActivity extends Activity {
                 android.content.Intent next=new android.content.Intent(this, SecondActivity.class)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
                                 |android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-                if (getIntent().getBooleanExtra("child_explicit_display",false)) {
+                if (getIntent().getBooleanExtra("child_activity_context",false)) {
+                    startActivity(next);
+                } else if (getIntent().getBooleanExtra("child_explicit_display",false)) {
                     android.app.ActivityOptions options=android.app.ActivityOptions.makeBasic();
                     options.setLaunchDisplayId(getDisplay().getDisplayId());
                     getApplicationContext().startActivity(next,options.toBundle());

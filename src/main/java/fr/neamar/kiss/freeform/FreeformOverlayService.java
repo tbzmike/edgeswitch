@@ -176,11 +176,14 @@ public final class FreeformOverlayService extends Service {
         }
     }
     private final Runnable poll = this::refresh;
+    private FreeformSession.Snapshot previousWindowState;
+    private long liveLaunchWatchUntil;
     private long periodicDeadline;
     private final Runnable periodicPoll=this::periodicRefresh;
     private void periodicRefresh(){
         if (!screenReady || destroyed || stopping) return;
-        if(LiveWindowInput.recentInput() && android.os.SystemClock.elapsedRealtime()<periodicDeadline){
+        if(LiveWindowInput.recentInput() && SystemClock.elapsedRealtime() >= liveLaunchWatchUntil
+                && SystemClock.elapsedRealtime()<periodicDeadline){
             main.postDelayed(periodicPoll,250);return;
         }
         refresh();
@@ -540,6 +543,8 @@ public final class FreeformOverlayService extends Service {
             // Never publish a result from an earlier screen session after relock/unlock.
             ++screenEpoch;
             screenReady = ready;
+            previousWindowState = null;
+            liveLaunchWatchUntil = 0;
         }
     }
 
@@ -590,6 +595,7 @@ public final class FreeformOverlayService extends Service {
         normalizeOnRefresh = false;
         final boolean includeFrames = framesRequired || keyboardPlacement != null;
         final long generation=OPEN_GENERATION.get();
+        final FreeformSession.Snapshot previous = previousWindowState;
         final long epoch=screenEpoch;
         final boolean visibilityChange=visibilityPending;
         final boolean hide=TemporaryFloatingVisibility.hidden();
@@ -605,6 +611,10 @@ public final class FreeformOverlayService extends Service {
                     if(visibilityChange)FreeformSession.temporaryVisibility(this,area,hide);
                     if (screenReady && screenEpoch == epoch) {
                         snapshot = FreeformSession.snapshot(this, area, normalize, includeFrames);
+                        if (!visibilityChange && !home && screenReady && screenEpoch == epoch
+                                && generation == OPEN_GENERATION.get()
+                                && FreeformSession.keepChildFloating(this, area, previous, snapshot))
+                            snapshot = FreeformSession.snapshot(this, area, false, true);
                         if (screenReady && screenEpoch == epoch && fitKeyboardWindow(snapshot, area)
                                 && screenReady && screenEpoch == epoch)
                             snapshot = FreeformSession.snapshot(this,area,false,true);
@@ -649,6 +659,7 @@ public final class FreeformOverlayService extends Service {
                     return;
                 }
                 if (state.entries.isEmpty()) {
+                    previousWindowState = null;
                     // An empty read started before a new launch must never stop
                     // the service or remove its newly registered decorations.
                     if(FreeformSession.hasJournal(this)){requestRefresh();return;}
@@ -656,6 +667,7 @@ public final class FreeformOverlayService extends Service {
                     stopWhenUnmanaged();
                     return;
                 }
+                previousWindowState = state;
                 if(home&&homeUntil==homeRequest){
                     FreeformSession.Entry pending=target==null?null:state.entries.get(target.id);
                     if((target!=null&&(pending==null||pending.minimized))
@@ -704,7 +716,8 @@ public final class FreeformOverlayService extends Service {
                 boolean confirmMissing=state.entries.values().stream().anyMatch(entry -> entry.missingReads > 0);
                 long interval=FreeformRefreshPolicy.next(screenReady,framesRequired,livePreview,confirmMissing,
                         keyboardPlacement!=null,hasOverlappingNativeWindows);
-                if (interval > 0) later(interval);
+                if (SystemClock.elapsedRealtime() < liveLaunchWatchUntil) later(280);
+                else if (interval > 0) later(interval);
             });
         });
     }
@@ -1154,7 +1167,11 @@ public final class FreeformOverlayService extends Service {
                 if(miniature)return miniatureGesture.onTouch(v,e);
                 if(busy&&e.getActionMasked()==MotionEvent.ACTION_DOWN)return true;
                 input.offer(e,texture.getWidth(),texture.getHeight());
-                if (e.getActionMasked() == MotionEvent.ACTION_UP) main.post(this::bringForward);
+                if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                    main.post(this::bringForward);
+                    liveLaunchWatchUntil = SystemClock.elapsedRealtime() + 1250;
+                    later(180);
+                }
                 return true;
             });
         }
@@ -1709,6 +1726,7 @@ public final class FreeformOverlayService extends Service {
         catch (RuntimeException unavailable) { return; }
         if (area.isEmpty()) return;
         busy = true;
+        previousWindowState = null;
         if ("maximize".equals(action)) maximizing = task;
         LiveMiniWindow live=miniatures.get(task.id);
         if(live!=null)live.input.cancel();
