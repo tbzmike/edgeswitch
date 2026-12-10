@@ -1,7 +1,7 @@
 name: EdgeSwitch Chrome Settings floating baseline
 on:
   push:
-    branches: [stage/floating-child-probe-e]
+    branches: [stage/floating-child-probe-f]
 permissions:
   contents: read
 jobs:
@@ -42,7 +42,7 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
           script: |
-            set +e; FIXTURE_CHILD_PROBE=1 bash tests/window-engine/device.sh; fixture=$?; CHROME_CHILD_PROBE=1 bash tests/window-engine/device.sh; chrome=$?; test "$fixture" -eq 0 && test "$chrome" -eq 0
+            set +e; FIXTURE_CHILD_PROBE=1 bash tests/window-engine/device.sh; fixture=$?; FIXTURE_CHILD_PROBE=1 FIXTURE_EXPLICIT_DISPLAY=true bash tests/window-engine/device.sh; explicit=$?; CHROME_CHILD_PROBE=1 bash tests/window-engine/device.sh; chrome=$?; test "$fixture" -eq 0 && test "$explicit" -eq 0 && test "$chrome" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:

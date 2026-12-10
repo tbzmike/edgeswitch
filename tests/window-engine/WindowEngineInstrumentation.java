@@ -32,10 +32,11 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private static final int FIRST_COLOR = 0xffbd24d6, FIRST_PULSE = 0xffd68f24, SECOND_COLOR = 0xff106f65;
     private Context app;
     private UiAutomation ui;
-    private boolean chromeChildProbe, fixtureChildProbe, actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly, splitThawOnly;
+    private boolean chromeChildProbe, fixtureChildProbe, fixtureExplicitDisplay, actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly, splitThawOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        fixtureExplicitDisplay=arguments!=null&&"true".equals(arguments.getString("fixtureExplicitDisplay"));
         fixtureChildProbe=arguments!=null&&"true".equals(arguments.getString("fixtureChildProbe"));
         chromeChildProbe=arguments!=null&&"true".equals(arguments.getString("chromeChildProbe"));
         actionOnly=arguments!=null&&"true".equals(arguments.getString("actionOnly"));
@@ -68,7 +69,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             else if (miniatureOnly) exerciseHiddenMiniatures();
             else if (actionOnly) exerciseAction();
             else exerciseWindows();
-            result.putString("stream",fixtureChildProbe?"\nSeparate fixture child remained floating.\n":chromeChildProbe?"\nChrome Settings remained floating.\n":splitThawOnly?"\nEdgeSwitch split picker enabled both frozen apps via Shizuku before handoff.\n":handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
+            result.putString("stream",fixtureChildProbe?(fixtureExplicitDisplay?"\nExplicit display child remained floating.\n":"\nSeparate fixture child remained floating.\n"):chromeChildProbe?"\nChrome Settings remained floating.\n":splitThawOnly?"\nEdgeSwitch split picker enabled both frozen apps via Shizuku before handoff.\n":handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
                     actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -84,7 +85,8 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         ComponentName target = new ComponentName(FIXTURE,FIXTURE+".SecondActivity");
         app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         runOnMainSync(()->EdgeWindowRoot.saveConsent(app));
-        shell("am start -W --display 0 -n "+parent.flattenToString()+" --ez child_display_probe true");
+        shell("am start -W --display 0 -n "+parent.flattenToString()+" --ez child_display_probe true --ez child_explicit_display "
+                +fixtureExplicitDisplay);
         Rect fullButton=boundsFor("Open separate child");
         open(parent,false);
         NativeTaskClient.Task floating=waitTask(parent,-1);
@@ -121,6 +123,13 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         Rect fullMenu = menu[0];
         tap(fullMenu.centerX(),fullMenu.centerY());
         Rect fullSettings = boundsFor("Settings");
+        // This live display has no phone status bar. The popup menu is anchored
+        // to its top, so convert the fallback's absolute phone coordinate.
+        android.view.WindowMetrics fullMetrics=app.getSystemService(android.view.WindowManager.class)
+                .getMaximumWindowMetrics();
+        int statusBar=fullMetrics.getWindowInsets().getInsetsIgnoringVisibility(
+                android.view.WindowInsets.Type.statusBars()).top;
+        fullSettings.offset(0,-statusBar);
         shell("input keyevent KEYCODE_BACK");
         open(component,false);
         NativeTaskClient.Task[] selected = {null};

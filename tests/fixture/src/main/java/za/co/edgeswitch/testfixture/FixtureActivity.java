@@ -63,10 +63,16 @@ public class FixtureActivity extends Activity {
             android.widget.Button child = new android.widget.Button(this);
             child.setText("Open separate child");
             child.setAllCaps(false);
-            child.setOnClickListener(v -> getApplicationContext().startActivity(
-                    new android.content.Intent(this, SecondActivity.class)
-                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                                    |android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)));
+            child.setOnClickListener(v -> {
+                android.content.Intent next=new android.content.Intent(this, SecondActivity.class)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                                |android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+                if (getIntent().getBooleanExtra("child_explicit_display",false)) {
+                    android.app.ActivityOptions options=android.app.ActivityOptions.makeBasic();
+                    options.setLaunchDisplayId(getDisplay().getDisplayId());
+                    getApplicationContext().startActivity(next,options.toBundle());
+                } else getApplicationContext().startActivity(next);
+            });
             pane.addView(child,new LinearLayout.LayoutParams(-1,-2));
         }
         setContentView(pane);
