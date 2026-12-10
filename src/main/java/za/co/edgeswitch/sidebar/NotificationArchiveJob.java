@@ -9,7 +9,7 @@ public final class NotificationArchiveJob extends JobService {
     private JobParameters running;
     @Override public boolean onStartJob(JobParameters params) {
         if(!NotificationArchiveImport.supported() ||
-                !NotificationArchiveStore.prefs(this).getBoolean(NotificationArchiveStore.AUTO,false))
+                !NotificationArchiveStore.timedEnabled(this))
             return false;
         running=params;
         work=NotificationArchiveStore.WORK.submit(()->{

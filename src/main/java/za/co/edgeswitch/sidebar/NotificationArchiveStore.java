@@ -31,7 +31,39 @@ final class NotificationArchiveStore {
     static final String AUTO="auto", POWER="import_on_power", LAST="last_nonempty_read", STATUS="status";
     private static final int MANUAL=0, TIMER=1, CONNECT=2;
     private static final Object LOCK=new Object();
-    private static int generation;
+    static final String PAUSED="auto_import_paused";
+    private static int generation, backgroundGeneration;
+
+    static boolean timedEnabled(Context c) {
+        return !prefs(c).getBoolean(PAUSED,false)&&prefs(c).getBoolean(AUTO,false);
+    }
+
+    static boolean powerEnabled(Context c) {
+        return !prefs(c).getBoolean(PAUSED,false)&&prefs(c).getBoolean(POWER,false);
+    }
+
+    static boolean automaticEnabled(Context c) {
+        return timedEnabled(c)||powerEnabled(c);
+    }
+
+    static boolean setAutomaticEnabled(Context c,boolean enabled) {
+        synchronized(LOCK) {
+            SharedPreferences p=prefs(c);
+            if(!enabled) {
+                if(!p.edit().putBoolean(PAUSED,true).commit())return false;
+                backgroundGeneration++;
+                NotificationArchiveSchedule.update(c,false);
+                return true;
+            }
+            if(!NotificationArchiveImport.supported()||last(c)==0)return false;
+            boolean timer=p.getBoolean(AUTO,false);
+            boolean needsTimer=timer||!p.getBoolean(POWER,false);
+            if(needsTimer&&!NotificationArchiveSchedule.update(c,true))return false;
+            if(p.edit().putBoolean(PAUSED,false).putBoolean(AUTO,needsTimer).commit())return true;
+            NotificationArchiveSchedule.update(c,timedEnabled(c));
+            return false;
+        }
+    }
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("notification_archive_local",Context.MODE_PRIVATE);
@@ -43,7 +75,7 @@ final class NotificationArchiveStore {
             if(on && (!NotificationArchiveImport.supported()||prefs(c).getLong(LAST,0)==0))
                 return false;
             if(!prefs(c).edit().putBoolean(AUTO,on).commit()) return false;
-            if(NotificationArchiveSchedule.update(c,on)) return true;
+            if(NotificationArchiveSchedule.update(c,timedEnabled(c))) return true;
             prefs(c).edit().putBoolean(AUTO,false).commit();
             return false;
         }
@@ -60,7 +92,7 @@ final class NotificationArchiveStore {
             SharedPreferences p=prefs(c);
             int before=intervalHours(c);
             if(!p.edit().putInt(NotificationArchiveInterval.PREF,hours).commit())return false;
-            if(!p.getBoolean(AUTO,false)||NotificationArchiveSchedule.update(c,true))return true;
+            if(!timedEnabled(c)||NotificationArchiveSchedule.update(c,true))return true;
             // A failed replacement should leave the old cadence, rather than claim a new one.
             p.edit().putInt(NotificationArchiveInterval.PREF,before).commit();
             NotificationArchiveSchedule.update(c,true);
@@ -82,22 +114,24 @@ final class NotificationArchiveStore {
 
     private static boolean allowed(Context c,int trigger) {
         if(trigger==MANUAL)return true;
-        if(trigger==TIMER)return prefs(c).getBoolean(AUTO,false);
-        return prefs(c).getBoolean(POWER,false);
+        if(trigger==TIMER)return timedEnabled(c);
+        return powerEnabled(c);
     }
 
     private static void read(Context c,int trigger) {
-        final int start;
+        final int start, backgroundStart;
         synchronized(LOCK) {
             if(!allowed(c,trigger))return;
             start=generation;
+            backgroundStart=backgroundGeneration;
         }
         List<NotificationArchiveWire.Row> rows=null;
         try {rows=NotificationArchiveImport.read(c);}
         catch(InterruptedException e){Thread.currentThread().interrupt();return;}
         catch(Exception | LinkageError e){/* no private diagnostics */}
         synchronized(LOCK) {
-            if(start!=generation||Thread.currentThread().isInterrupted()||
+            if(start!=generation||(trigger!=MANUAL&&backgroundStart!=backgroundGeneration)||
+                    Thread.currentThread().isInterrupted()||
                     !allowed(c,trigger))return;
             if(rows==null){
                 SharedPreferences.Editor status=prefs(c).edit().putString(STATUS,
@@ -204,7 +238,7 @@ final class NotificationArchiveStore {
             setAutomatic(c,false);
             setPower(c,false);
             try(SQLiteDatabase db=open(c)){db.execSQL("DELETE FROM history");}
-            prefs(c).edit().remove(LAST).remove(STATUS).putBoolean(AUTO,false).commit();
+            prefs(c).edit().remove(LAST).remove(STATUS).remove(PAUSED).putBoolean(AUTO,false).commit();
         }
     }
 

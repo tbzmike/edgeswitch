@@ -62,7 +62,7 @@ final class NotificationArchiveView extends LinearLayout {
     private final Handler main=new Handler();
     private final LruCache<String,Brand> brands=new LruCache<>(80);
     private Ui.Palette palette;
-    private TextView status,importButton,options,previous,next,pageText,empty;
+    private TextView status,importButton,autoImport,options,previous,next,pageText,empty;
     private EditText search;
     private ListView list;
     private CardAdapter adapter;
@@ -120,6 +120,8 @@ final class NotificationArchiveView extends LinearLayout {
         importButton=action("Import",this::askImport);
         importButton.setContentDescription("Import saved Android notifications");
         controls.addView(importButton,weight());
+        autoImport=action("Auto-import: Off",this::toggleAutomaticImport);
+        controls.addView(autoImport,weight());
         options=action("⋮",this::openOptions);
         options.setContentDescription("Archive options");
         controls.addView(options);
@@ -305,12 +307,37 @@ final class NotificationArchiveView extends LinearLayout {
         else archiveWork(false);
     }
 
+    private void toggleAutomaticImport(){
+        if(working)return;
+        Context context=getContext();
+        if(NotificationArchiveStore.automaticEnabled(context)){
+            if(!NotificationArchiveStore.setAutomaticEnabled(context,false))
+                toast("Couldn’t turn off automatic imports.");
+            showStatus();
+            return;
+        }
+        if(!NotificationArchiveImport.supported()||NotificationArchiveStore.last(context)==0){
+            toast("Use Import once successfully before turning on auto-import.");
+            return;
+        }
+        confirm("Turn on auto-import?",
+                "This resumes your selected timer or power schedule using read-only root access. "
+                +"If neither was selected, it uses the saved timer interval. Your archive is kept either way.",
+                "Turn on",()->{
+                    if(!NotificationArchiveStore.setAutomaticEnabled(context,true))
+                        toast("Couldn’t turn on automatic imports.");
+                    showStatus();
+                });
+    }
+
     private void openOptions(){
         boolean on=NotificationArchiveStore.prefs(getContext()).getBoolean(NotificationArchiveStore.AUTO,false);
         boolean power=NotificationArchiveStore.prefs(getContext()).getBoolean(NotificationArchiveStore.POWER,false);
         boolean ready=NotificationArchiveImport.supported()&&NotificationArchiveStore.last(getContext())>0;
+        boolean paused=NotificationArchiveStore.prefs(getContext()).getBoolean(NotificationArchiveStore.PAUSED,false);
         LinearLayout choices=vertical();
-        TextView automatic=action(on?"Turn off automatic imports":"Turn on automatic imports",()->{
+        if(paused) choices.addView(label("Auto-import is off. These choices are saved for when you turn it back on.",14,palette.sub));
+        TextView automatic=action(on?"Turn off timed imports":"Turn on timed imports",()->{
             if(on){NotificationArchiveStore.setAutomatic(getContext(),false);closeInline();showStatus();}
             else confirm("Enable automatic imports?",
                     "EdgeSwitch checks about every "+NotificationArchiveInterval.label(NotificationArchiveStore.intervalHours(getContext()))
@@ -424,14 +451,16 @@ final class NotificationArchiveView extends LinearLayout {
     private void showStatus(){
         boolean capable=NotificationArchiveImport.supported();
         long stamp=NotificationArchiveStore.last(getContext());
-        boolean on=NotificationArchiveStore.prefs(getContext()).getBoolean(NotificationArchiveStore.AUTO,false);
+        boolean on=NotificationArchiveStore.timedEnabled(getContext());
         String message=NotificationArchiveStore.prefs(getContext()).getString(NotificationArchiveStore.STATUS,"No imports yet");
         if(!capable)message="Import needs rooted Android 16 in the phone owner’s profile";
         else if(stamp>0&&NotificationArchivePolicy.mayHaveGap(stamp,System.currentTimeMillis()))
             message+=" • Some entries may have expired before import";
-        boolean power=NotificationArchiveStore.prefs(getContext()).getBoolean(NotificationArchiveStore.POWER,false);
+        boolean power=NotificationArchiveStore.powerEnabled(getContext());
+        autoImport.setText(on||power?"Auto-import: On":"Auto-import: Off");
+        autoImport.setEnabled(capable&&!working);
         status.setText(working?"Working…":message+(on?" • Auto: every "+NotificationArchiveInterval.label(
-                NotificationArchiveStore.intervalHours(getContext())):" • Auto off")+(power?" • Power on":""));
+                NotificationArchiveStore.intervalHours(getContext())):(power?"":" • Auto off"))+(power?" • Power on":""));
         importButton.setEnabled(capable&&!working);
     }
 

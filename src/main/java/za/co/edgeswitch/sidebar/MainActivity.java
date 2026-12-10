@@ -244,7 +244,7 @@ public final class MainActivity extends Activity {
         iconPacks.setOnClickListener(v->IconPacks.choose(this));
         Ui.pressMotion(iconPacks);
         Ui.place(this,controls,iconPacks,8);
-        TextView archive=Ui.action(this,"Notification archive (root test)",false,colors);
+        TextView archive=Ui.action(this,"Notification import & archive",false,colors);
         archive.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_FROM_ARCHIVE));
         Ui.pressMotion(archive);
         Ui.place(this,controls,archive,8);

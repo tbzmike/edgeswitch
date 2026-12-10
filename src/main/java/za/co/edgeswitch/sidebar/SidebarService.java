@@ -126,7 +126,10 @@ public final class SidebarService extends Service {
     private long archivePowerAttempt=-1;
     private final SharedPreferences.OnSharedPreferenceChangeListener archivePrefs=(p,key)->{
         if(destroyed)return;
-        if(NotificationArchiveStore.POWER.equals(key))listenForArchivePower();
+        if(NotificationArchiveStore.POWER.equals(key)||NotificationArchiveStore.PAUSED.equals(key)) {
+            if(!NotificationArchiveStore.powerEnabled(this))archivePowerAttempt=-1;
+            listenForArchivePower();
+        }
         if(NotificationArchiveStore.LAST.equals(key)&&panel!=null) {
             showArchiveTimestamp(panel.archiveTimestamp);
             panel.updateArchiveTimestampVisibility();
@@ -140,7 +143,7 @@ public final class SidebarService extends Service {
             Intent battery=app.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             int plugged=battery==null?0:battery.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED,0);
             if(!NotificationArchivePowerPolicy.mayRead(
-                    NotificationArchiveStore.prefs(app).getBoolean(NotificationArchiveStore.POWER,false),
+                    NotificationArchiveStore.powerEnabled(app),
                     plugged,archivePowerAttempt,elapsed))return;
             archivePowerAttempt=elapsed;
             NotificationArchiveStore.WORK.execute(()->{
@@ -325,7 +328,7 @@ public final class SidebarService extends Service {
     }
     private void listenForArchivePower(){
         boolean want=!destroyed&&NotificationArchiveImport.supported()&&
-                NotificationArchiveStore.prefs(this).getBoolean(NotificationArchiveStore.POWER,false);
+                NotificationArchiveStore.powerEnabled(this);
         if(want==archivePowerRegistered)return;
         if(want){
             try{
