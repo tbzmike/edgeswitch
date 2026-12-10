@@ -9,6 +9,8 @@ compile() {
  else java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$ANDROID_JAR" -d "$out" "$@"; fi
 }
 src=src/main/java/za/co/edgeswitch/sidebar
+compile "$src/RecentLaunchTime.java" tests/RecentLaunchTimeTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.RecentLaunchTimeTest
 compile "$src"/{AutoFreezePolicy,EnableCommand}.java tests/auto-freeze/PolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.PolicyTest
 compile "$src/FreezeSelectionGesture.java" tests/auto-freeze/GestureTest.java
@@ -36,7 +38,7 @@ assert actions <= manifest, f'Missing package visibility actions: {actions-manif
 print(f'All {len(actions)} Settings routes have package-visibility declarations.')
 PY2
 out="$out/flags"; mkdir "$out"
-compile tests/router-host/android/content/pm/{PackageManager,ActivityInfo,ApplicationInfo,ResolveInfo}.java $(find tests/host -name '*.java') "$src/AppLaunch.java" "$src/AppOrder.java" tests/LaunchFlagsTest.java
+compile tests/router-host/android/content/pm/{PackageManager,ActivityInfo,ApplicationInfo,ResolveInfo}.java $(find tests/host -name '*.java') "$src/AppLaunch.java" "$src/AppOrder.java" "$src/RecentLaunchTime.java" tests/LaunchFlagsTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.LaunchFlagsTest
 native=src/main/java/fr/neamar/kiss/freeform
 compile "$native/FreeformTaskPolicy.java" "$native/ActionTaskPolicy.java" tests/ActionTaskPolicyTest.java

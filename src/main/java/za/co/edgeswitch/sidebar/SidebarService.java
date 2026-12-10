@@ -185,7 +185,7 @@ public final class SidebarService extends Service {
             if(panel!=null)renderList();
         } else if(RecentTaskSnapshot.ENABLED.equals(key)||RecentTaskSnapshot.ROOT_ALLOWED.equals(key)||RecentTaskSnapshot.SHIZUKU_ALLOWED.equals(key)){
             if(panel!=null)renderList();
-        } else if (panel!=null&&("pins".equals(key)||("recent".equals(key)&&selected==1&&searchKey.isEmpty()))) {
+        } else if (panel!=null&&("pins".equals(key)||(("recent".equals(key)||RecentLaunchTime.isKey(key))&&selected==1&&searchKey.isEmpty()))) {
             updateContactSearch();
             renderList();
         }
@@ -3129,6 +3129,13 @@ public final class SidebarService extends Service {
             Entry e = getItem(index);
             String label=displayName(e);
             row.label.setText(label);
+            long launched=selected==1&&!pickingSplit&&searchKey.isEmpty()
+                    ?RecentLaunchTime.parse(prefs.getString(RecentLaunchTime.key(e.key),null)):0;
+            String launchTime=formatRecentLaunch(launched);
+            row.launchTime.setText(launchTime);
+            row.launchTime.setContentDescription(launchTime.isEmpty()?null
+                    :getString(R.string.recent_launch_description,launchTime.replace('\n',' ')));
+            row.launchTime.setVisibility(launchTime.isEmpty()?View.GONE:View.VISIBLE);
             List<String> resultTags=searchKey.isEmpty()||pickingSplit?java.util.Collections.emptyList()
                     :tagSnapshot.getOrDefault(e.key,java.util.Collections.emptyList());
             row.tags.setVisibility(resultTags.isEmpty()?View.GONE:View.VISIBLE);
@@ -3138,7 +3145,8 @@ public final class SidebarService extends Service {
             if(kind==null)kind="Android Settings";
             int live=runningAt(index);
             String runningText=live==RecentTaskState.FOREGROUND?"In foreground":live==RecentTaskState.IN_MEMORY?"Running in background":"";
-            row.running.setVisibility(runningText.isEmpty()?View.GONE:View.VISIBLE);
+            row.running.setVisibility(runningText.isEmpty()
+                    ?(quick&&!launchTime.isEmpty()?View.INVISIBLE:View.GONE):View.VISIBLE);
             if(!runningText.isEmpty())kind=runningText;
             if(pickingSplit && inSplitPicker()) {
                 String blocked=splitBlock(e);
@@ -3189,6 +3197,23 @@ public final class SidebarService extends Service {
             return row;
         }
     }
+    private String formatRecentLaunch(long launched) {
+        long now=System.currentTimeMillis();
+        int minutes=RecentLaunchTime.minutes(launched,now);
+        if(minutes==RecentLaunchTime.UNKNOWN)return "";
+        if(minutes==0)return getString(R.string.recent_launch_now);
+        if(minutes>0)return getResources().getQuantityString(R.plurals.recent_launch_minutes,minutes,minutes);
+        String time=android.text.format.DateFormat.getTimeFormat(windowContext).format(new java.util.Date(launched));
+        java.time.ZoneId zone=java.time.ZoneId.systemDefault();
+        java.time.LocalDate day=RecentLaunchTime.day(launched,zone);
+        java.time.LocalDate today=RecentLaunchTime.day(now,zone);
+        if(day.equals(today))return time;
+        int fields=android.text.format.DateUtils.FORMAT_SHOW_DATE|android.text.format.DateUtils.FORMAT_ABBREV_MONTH
+                |(day.getYear()==today.getYear()?android.text.format.DateUtils.FORMAT_NO_YEAR
+                :android.text.format.DateUtils.FORMAT_SHOW_YEAR);
+        return android.text.format.DateUtils.formatDateTime(windowContext,launched,fields)+"\n"+time;
+    }
+
     private Drawable nativeIcon(Entry entry) {
         PackageManager pm=getPackageManager();
         String pkg=entry.name!=null?entry.name.getPackageName()
@@ -3221,7 +3246,7 @@ public final class SidebarService extends Service {
     }
 
     private final class Row extends LinearLayout {
-        final TextView label,detail,tags,mark,tagButton,running;
+        final TextView label,detail,tags,mark,tagButton,running,launchTime;
         final ImageView icon,split,floating;
         final boolean quick;
         Row(boolean quick) {
@@ -3274,6 +3299,16 @@ public final class SidebarService extends Service {
             tagButton.setPadding(dp(6),0,dp(6),0);
             tagButton.setFocusable(false);
             addView(tagButton,new LayoutParams(dp(48),dp(48)));
+            launchTime=Ui.label(windowContext,"",11,colors.sub);
+            launchTime.setMaxLines(2);
+            launchTime.setEllipsize(TextUtils.TruncateAt.END);
+            launchTime.setGravity(Gravity.START);
+            LayoutParams timeSize=new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+            timeSize.gravity=Gravity.TOP;
+            timeSize.topMargin=dp(2);
+            timeSize.setMarginStart(dp(4));
+            launchTime.setMaxWidth(dp(72));
+            addView(launchTime,timeSize);
             if(quick) {
                 addView(copy,text);
                 addView(icon,new LayoutParams(dp(34),dp(34)));

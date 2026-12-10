@@ -260,3 +260,7 @@ Search results show the tags saved to each result. Hold an app in the panel and 
 original name** to undo it. Frozen rows use the selected icon pack or original Android
 icon in greyscale. The panel Back button returns from subpages. Android Back does the same
 unless **Back returns to previous panel page** is turned off in EdgeSwitch settings.
+
+Recent rows show the recorded launch time for apps and actions opened with EdgeSwitch.
+You’ll see minutes ago for the first hour, then the local time (and date for earlier days).
+No background tracker or polling is required; rows without recorded times are left blank.

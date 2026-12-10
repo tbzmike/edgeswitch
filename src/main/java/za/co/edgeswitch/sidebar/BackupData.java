@@ -66,7 +66,7 @@ final class BackupData {
                         return Kind.INTEGER;
                     case "pins": case "recent": case SavedShortcuts.PREF: case "icon_pack":
                         return Kind.STRING;
-                    default: return PanelPreferences.isAppName(key)?Kind.STRING:null;
+                    default: return PanelPreferences.isAppName(key)||RecentLaunchTime.isKey(key)?Kind.STRING:null;
                 }
             case TAGS: return key.isEmpty() ? null : Kind.STRING;
             case FOLDERS:
@@ -153,6 +153,7 @@ final class BackupData {
                 String s=(String)value;
                 if (s.indexOf('\u0000')>=0 || s.length()>MAX_BYTES) return false;
                 if (group.equals(SIDEBAR) && PanelPreferences.isAppName(key)) return PanelPreferences.validName(s);
+                if (group.equals(SIDEBAR) && RecentLaunchTime.isKey(key)) return RecentLaunchTime.parse(s)>0;
                 if (group.equals(TAGS)) return s.length()<=16*49 && validOrder(s,48,16);
                 if (key.equals(SavedShortcuts.PREF)) return validShortcuts(s);
                 if (key.equals("pins")||key.equals("recent")) return validOrder(s,MAX_KEY_LENGTH,MAX_TOTAL_KEYS);

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recent_launch_now">Just now</string>
+    <string name="recent_launch_description">Last launched %1$s</string>
+    <plurals name="recent_launch_minutes">
+        <item quantity="one">%d min ago</item>
+        <item quantity="other">%d min ago</item>
+    </plurals>
+</resources>
