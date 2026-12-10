@@ -14,7 +14,7 @@ xy(){
  dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
- if sys.argv[1] in (n.get("text"),n.get("content-desc")):
+ if sys.argv[1]==n.get("content-desc") or (sys.argv[1]==n.get("text") and n.get("class")!="android.widget.EditText"):
   x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
   if r>x and b>y:
    print((x+r)//2,(y+b)//2);break
@@ -35,6 +35,7 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 launch
 query 'Edge%sTest%sApp'
+tap 'Hide keyboard'
 read -r x y <<<"$(waitxy 'Edge Test App')"
 a shell input swipe "$x" "$y" "$x" "$y" 780
 tap 'Rename app'
