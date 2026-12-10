@@ -84,8 +84,22 @@ public final class NativeTaskBridge {
                         if(event.getPointerCount()>10)break;
                         if(action==android.view.MotionEvent.ACTION_DOWN){
                             if(last!=null || !liveDisplay(display,id))break;
-                            Object selected=exactTask(atm,service,id,args[3],user);
+                            List<?> running = tasks(atm, service);
+                            Object selected = exactTask(running, id, args[3], user);
                             if(selected==null || selected.getClass().getField("displayId").getInt(selected)!=display)break;
+                            // A child can already be floating inside this owned display.
+                            // Route input to its UID while it is in front of the original task.
+                            for (Object row : running) {
+                                Class<?> type = row.getClass();
+                                if (type.getField("displayId").getInt(row) == display
+                                        && type.getField("userId").getInt(row) == user
+                                        && (Integer) type.getMethod("getActivityType").invoke(row) == 1
+                                        && type.getField("isVisible").getBoolean(row)
+                                        && type.getField("isFocused").getBoolean(row)) {
+                                    selected = row;
+                                    break;
+                                }
+                            }
                             android.content.pm.ActivityInfo info=(android.content.pm.ActivityInfo)
                                     selected.getClass().getField("topActivityInfo").get(selected);
                             if(info==null || info.applicationInfo==null)break;
@@ -132,6 +146,10 @@ public final class NativeTaskBridge {
             int user = Integer.parseInt(args[1]);
             if (user < 0) throw new IllegalArgumentException("Invalid user");
             String action = args[0];
+            if ("launchPopup".equals(action)) {
+                launchPopup(atm, service, user, args);
+                return;
+            }
             List<?> tasks = tasks(atm, service);
             if ("identities".equals(action)||"actionIdentities".equals(action)) {
                 JSONArray rows = new JSONArray();
@@ -186,7 +204,11 @@ public final class NativeTaskBridge {
                         .put("decorations", decorations));
                 return;
             }
-            if (!FullscreenConfigRetention.validOperationArguments(args)) throw new IllegalArgumentException("Malformed task operation");
+            boolean floatingChild = "restoreFloatingChild".equals(action);
+            boolean launchOrigin = "floatingLaunchOrigin".equals(action);
+            if (floatingChild ? args.length != 9 : launchOrigin ? args.length != 6
+                    : !FullscreenConfigRetention.validOperationArguments(args))
+                throw new IllegalArgumentException("Malformed task operation");
             int id = Integer.parseInt(args[2]);
             String component = args[3];
             Object selected = null;
@@ -205,6 +227,23 @@ public final class NativeTaskBridge {
             int mode = info.getInt("mode");
             if (mode != 1 && mode != 5) throw new IllegalStateException("Task is not fullscreen/freeform");
             int display = info.getInt("display");
+            if (floatingChild || launchOrigin) {
+                ComponentName top = (ComponentName) selected.getClass().getField("topActivity").get(selected);
+                String expected = args[floatingChild ? 8 : 4];
+                if (display != 0 || mode != 1 || !info.getBoolean("focused") || !info.getBoolean("visible")
+                        || top == null || !top.flattenToString().equals(expected))
+                    throw new IllegalStateException("The launched activity is no longer in front");
+                if (launchOrigin) {
+                    FloatingLaunchOrigin origin = launchOrigin(top, id, user, Math.min(5500, Long.parseLong(args[5])));
+                    JSONObject result = new JSONObject().put("ok", origin != null);
+                    if (origin != null) result.put("uid", origin.uid).put("caller", origin.packageName)
+                            .put("sourceTask", origin.sourceTask);
+                    emit(result);
+                    return;
+                }
+                action = "restorePinned";
+                args = java.util.Arrays.copyOf(args, 8);
+            }
             if ("clearLiveConfig".equals(action)) {
                 if(display!=0)throw new IllegalStateException("Task is still parked");
                 applyRetainedConfiguration(atm,service,selected,null);
@@ -516,6 +555,8 @@ public final class NativeTaskBridge {
                     if (bounds.isEmpty()) throw new IllegalArgumentException("Missing restore bounds");
                     hidden.invoke(transaction, token, false);
                     windowMode.invoke(transaction, token, 5);
+                    if (floatingChild) transactionType.getMethod("setActivityWindowingMode", tokenType, int.class)
+                            .invoke(transaction, token, 0);
                     setBounds.invoke(transaction, token, bounds);
                     reorder.invoke(transaction, token, true);
                     focus = true;
@@ -600,6 +641,34 @@ public final class NativeTaskBridge {
         }
     }
 
+    private static void launchPopup(Class<?> atm, Object service, int user, String[] args) throws Exception {
+        if (args.length != 7) throw new IllegalArgumentException("Malformed popup launch");
+        ComponentName component = ComponentName.unflattenFromString(args[2]);
+        Rect bounds = new Rect(Integer.parseInt(args[3]), Integer.parseInt(args[4]),
+                Integer.parseInt(args[5]), Integer.parseInt(args[6]));
+        if (component == null || bounds.isEmpty()) throw new IllegalArgumentException("Invalid popup launch");
+        android.app.ActivityOptions options = android.app.ActivityOptions.makeBasic().setLaunchBounds(bounds);
+        options.setLaunchDisplayId(0);
+        Method start;
+        try {
+            android.app.ActivityOptions.class.getMethod("setLaunchWindowingMode", int.class).invoke(options, 5);
+            start = atm.getMethod("startActivityAsUser", Class.forName("android.app.IApplicationThread"),
+                    String.class, String.class, android.content.Intent.class, String.class, IBinder.class,
+                    String.class, int.class, int.class, Class.forName("android.app.ProfilerInfo"),
+                    android.os.Bundle.class, int.class);
+        } catch (NoSuchMethodException unavailable) {
+            // No request has been sent. The caller can use the existing shell route.
+            emit(new JSONObject().put("ok", false).put("unsupported", true));
+            return;
+        }
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_LAUNCHER).setComponent(component)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        int result = (Integer) start.invoke(service, null, "com.android.shell", null, intent, null,
+                null, null, 0, 0, null, options.toBundle(), user);
+        emit(new JSONObject().put("ok", result >= 0));
+    }
+
     private static void organizerApply(Class<?> atm, Object service, Class<?> txClass, Object tx) throws Exception {
         Object organizer = atm.getMethod("getWindowOrganizerController").invoke(service);
         Class.forName("android.window.IWindowOrganizerController").getMethod("applyTransaction", txClass)
@@ -607,7 +676,11 @@ public final class NativeTaskBridge {
     }
 
     private static Object exactTask(Class<?> atm,Object service,int id,String component,int user) throws Exception {
-        for(Object item:tasks(atm,service)){
+        return exactTask(tasks(atm,service), id, component, user);
+    }
+
+    private static Object exactTask(List<?> running, int id, String component, int user) throws Exception {
+        for(Object item:running){
             // Avoid constructing JSON and querying unrelated virtual displays for each candidate.
             if(item.getClass().getField("taskId").getInt(item)!=id)continue;
             JSONObject row=describe(item);
@@ -727,7 +800,11 @@ public final class NativeTaskBridge {
         Rect bounds = (Rect) wc.getClass().getMethod("getBounds").invoke(wc);
         int mode = (Integer) cls.getMethod("getWindowingMode").invoke(task);
         int type = (Integer) cls.getMethod("getActivityType").invoke(task);
-        return new JSONObject().put("display",display).put("id", cls.getField("taskId").getInt(task))
+        ComponentName top = (ComponentName) cls.getField("topActivity").get(task);
+        android.content.pm.ActivityInfo topInfo = (android.content.pm.ActivityInfo) cls.getField("topActivityInfo").get(task);
+        int topUid = topInfo == null || topInfo.applicationInfo == null ? -1 : topInfo.applicationInfo.uid;
+        return new JSONObject().put("top", top == null ? "" : top.flattenToString()).put("topUid", topUid)
+                .put("display",display).put("id", cls.getField("taskId").getInt(task))
                 .put("user", cls.getField("userId").getInt(task))
                 .put("component", component.flattenToString()).put("pkg", component.getPackageName())
                 .put("mode", mode).put("type", type)
@@ -738,10 +815,20 @@ public final class NativeTaskBridge {
 
     private static void addActionIdentity(JSONObject row,Object task) throws Exception {
         Class<?> cls=task.getClass();
-        ComponentName top=(ComponentName)cls.getField("topActivity").get(task);
         long active=-1;
         try { active=cls.getField("lastActiveTime").getLong(task); } catch(ReflectiveOperationException ignored) {}
-        row.put("top",top==null?"":top.flattenToString()).put("active",active);
+        row.put("active",active);
+    }
+
+    private static FloatingLaunchOrigin launchOrigin(ComponentName top, int task, int user, long maxAge) throws Exception {
+        java.lang.Process dump = new ProcessBuilder("/system/bin/dumpsys", "-t", "2", "activity",
+                "-a", "activities", top.getPackageName()).start();
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+                dump.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+            return FloatingLaunchOrigin.read(reader, task, user, top.flattenToShortString(), maxAge);
+        } finally {
+            dump.destroy();
+        }
     }
 
     private static JSONObject observe(Class<?> atm, Object service, int id, String component,

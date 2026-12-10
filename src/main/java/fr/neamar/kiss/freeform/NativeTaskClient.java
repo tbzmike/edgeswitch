@@ -20,7 +20,7 @@ final class NativeTaskClient {
     NativeTaskClient(Context context) { app = context.getApplicationContext(); }
 
     static final class Task {
-        final int id, user, mode, type, display, layerOrder;
+        final int id, user, mode, type, display, layerOrder, topUid;
         final String component, pkg, top;
         final long active;
         final boolean visible, focused;
@@ -31,6 +31,7 @@ final class NativeTaskClient {
             type = row.getInt("type"); component = row.getString("component");
             pkg = row.getString("pkg"); visible = row.getBoolean("visible");
             top=row.optString("top","");active=row.optLong("active",-1);
+            topUid = row.optInt("topUid", -1);
             focused = row.getBoolean("focused");
             bounds = new Rect(row.getInt("l"), row.getInt("t"), row.getInt("r"), row.getInt("b"));
             frame = row.has("vl") ? new Rect(row.getInt("vl"), row.getInt("vt"),
@@ -119,6 +120,36 @@ final class NativeTaskClient {
                 + FullscreenConfigRetention.restoreConfigSuffix(clear));
         if(clear&&result!=null&&result.optBoolean("ok"))LiveBubbleDisplays.configCleared(task,retention);
         return result;
+    }
+
+    boolean launchPopup(android.content.ComponentName component, Rect bounds) {
+        JSONObject result = invoke("launchPopup", " " + quote(component.flattenToString())
+                + " " + bounds.left + " " + bounds.top + " " + bounds.right + " " + bounds.bottom);
+        if (result == null) return false;
+        if (result.optBoolean("unsupported")) {
+            return EdgeWindowRoot.launchFreeform(app.getCacheDir(), component.getPackageName(),
+                    component.getClassName(), USER);
+        }
+        return result.optBoolean("ok");
+    }
+
+    FloatingLaunchOrigin floatingLaunchOrigin(Task task, long maxAge) {
+        JSONObject reply = invoke("floatingLaunchOrigin", " " + task.id + " " + quote(task.component)
+                + " " + quote(task.top) + " " + maxAge);
+        if (reply == null || !reply.optBoolean("ok")) return null;
+        int uid = reply.optInt("uid", -1);
+        String caller = reply.optString("caller");
+        return uid < 0 || caller.isEmpty() ? null
+                : new FloatingLaunchOrigin(uid, caller, reply.optInt("sourceTask", -1));
+    }
+
+    Task restoreFloatingChild(Task task, Rect bounds) {
+        JSONObject reply = invoke("restoreFloatingChild", " " + task.id + " " + quote(task.component)
+                + " " + bounds.left + " " + bounds.top + " " + bounds.right + " " + bounds.bottom
+                + " " + quote(task.top));
+        if (reply == null || !reply.optBoolean("ok")) return null;
+        try { return new Task(reply.getJSONObject("task")); }
+        catch (org.json.JSONException failure) { return null; }
     }
 
     /** Private transport abstraction; only the debug source set permits instrumentation injection. */

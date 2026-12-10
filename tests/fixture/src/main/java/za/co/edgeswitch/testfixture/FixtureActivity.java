@@ -59,6 +59,18 @@ public class FixtureActivity extends Activity {
         TextView label = new TextView(this);
         label.setText("Edge Test App opened");
         pane.addView(label);
+        if (getClass() == FixtureActivity.class) {
+            android.widget.Button child = new android.widget.Button(this);
+            child.setText("Open child window");
+            child.setOnClickListener(view -> {
+                android.content.Intent next = new android.content.Intent(this, SecondActivity.class)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                Bundle options = android.app.ActivityOptions.makeBasic().toBundle();
+                options.putInt("android.activity.windowingMode", 1);
+                startActivity(next, options);
+            });
+            pane.addView(child);
+        }
         setContentView(pane);
         pane.requestFocus();
         if(getIntent().getBooleanExtra("screen_off_audio",false)){

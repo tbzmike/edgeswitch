@@ -59,6 +59,7 @@ final class FreeformSession {
     static final class Snapshot {
         final List<NativeTaskClient.Task> tasks;
         final Map<Integer, Entry> entries;
+        final long observedAt = SystemClock.uptimeMillis();
         int imeTop = -1;
         Snapshot(List<NativeTaskClient.Task> tasks, Map<Integer, Entry> entries) {
             this.tasks = tasks; this.entries = entries;
@@ -196,8 +197,8 @@ final class FreeformSession {
         int id = select(tasks, component);
         if (id == FreeformTaskPolicy.AMBIGUOUS) return OpenResult.AMBIGUOUS;
         if (id == FreeformTaskPolicy.NONE) {
-            if (!EdgeWindowRoot.launchFreeform(context.getCacheDir(), 
-                    component.getPackageName(), component.getClassName(), NativeTaskClient.USER)) return OpenResult.FAILED;
+            Rect wanted = defaultPopup(context, component.flattenToString(), popupArea(context, area));
+            if (!client.launchPopup(component, wanted)) return OpenResult.FAILED;
             // One start request only. Observe asynchronous publication, never retry the launch.
             for (int attempt = 0; attempt < 8; attempt++) {
                 if (attempt != 0) SystemClock.sleep(220L * attempt / 2);
@@ -209,13 +210,16 @@ final class FreeformSession {
                 if (candidate != null && candidate.display == 0 && candidate.mode == 5
                         && !candidate.bounds.isEmpty()) {
                     if (!register) return OpenResult.VERIFIED;
-                    Rect wanted = defaultPopup(context,candidate.component,popupArea(context, area));
                     Entry initial=new Entry(candidate.id,candidate.component,candidate.bounds);
                     restoreBubble(context,initial);entries.put(candidate.id,initial);
                     if(!save(context,entries))return OpenResult.REQUESTED_UNVERIFIED;
-                    if (FreeformMinimizeStyle.live(context))
-                        return startLive(context, client, candidate, entries, wanted);
+                    if (miniature && FreeformMinimizeStyle.live(context))
+                        return startMiniature(context, client, candidate, entries, wanted);
                     NativeTaskClient.Task placed = null;
+                    if (FreeformGeometry.near(candidate.bounds, wanted, tolerance(context))
+                            && client.action("focusPinned", candidate, null))
+                        placed = awaitGeometry(client, candidate.id, candidate.component,
+                                5, wanted, tolerance(context), false);
                     for (int placementAttempt = 0; placementAttempt < 2 && placed == null; placementAttempt++) {
                         if (client.action("resizePinned", candidate, wanted))
                             placed = awaitGeometry(client, candidate.id, candidate.component,
@@ -243,15 +247,10 @@ final class FreeformSession {
         if(register&&entry==null&&task.mode==5&&task.visible&&!task.bounds.isEmpty()){
             Entry initial=new Entry(id,task.component,task.bounds);restoreBubble(context,initial);
             entries.put(id,initial);if(!save(context,entries))return OpenResult.REQUESTED_UNVERIFIED;
+            entry = initial;
         }
-        if (register && entry != null && entry.liveWindow && LiveBubbleDisplays.previewSize(task) != null) {
-            entry.minimized = false;
-            entry.miniatureHidden = false;
-            return save(context, entries) ? OpenResult.VERIFIED : OpenResult.REQUESTED_UNVERIFIED;
-        }
-        if (register && (FreeformMinimizeStyle.live(context)
-                || (entry != null && entry.liveWindow && task.display == 0)))
-            return startLive(context, client, task, entries, popup);
+        if (register && miniature && FreeformMinimizeStyle.live(context))
+            return startMiniature(context, client, task, entries, popup);
         boolean restoring = task.mode != 5 || (entry != null && entry.minimized) || !task.visible
                 || (register && (entry == null || !safe.contains(task.bounds)));
         if (!restoring) {
@@ -287,7 +286,8 @@ final class FreeformSession {
         if (entry != null) { updated.bubbleX = entry.bubbleX; updated.bubbleY = entry.bubbleY; } else restoreBubble(context,updated);
         if (!register && entry == null) return exactBounds ? OpenResult.VERIFIED : OpenResult.REQUESTED_UNVERIFIED;
         entries.put(id, updated);
-        return save(context, entries) && exactBounds ? OpenResult.VERIFIED : OpenResult.REQUESTED_UNVERIFIED;
+        if (!save(context, entries)) return OpenResult.REQUESTED_UNVERIFIED;
+        return exactBounds ? OpenResult.VERIFIED : OpenResult.REQUESTED_UNVERIFIED;
     }
 
     private static List<ActionTaskPolicy.Row> actionRows(List<NativeTaskClient.Task> tasks) {
@@ -320,8 +320,7 @@ final class FreeformSession {
             if(prior!=null&&!prior.component.equals(task.component))return OpenResult.REQUESTED_UNVERIFIED;
             Rect safe=popupArea(c,area);
             Rect popup=prior==null?defaultPopup(c,task.component,safe):fit(prior.popup,safe,1);
-            if(miniature||FreeformMinimizeStyle.live(c))
-                return startLive(c,client,task,entries,popup,miniature);
+            if (miniature) return startMiniature(c, client, task, entries, popup);
             if(prior==null) {
                 if(task.mode==1) {
                     if(!floatExact(c,task,area))return OpenResult.REQUESTED_UNVERIFIED;
@@ -332,26 +331,21 @@ final class FreeformSession {
                     if(!save(c,entries)||!client.action("focusPinned",task,null))return OpenResult.REQUESTED_UNVERIFIED;
                 }
             } else if(task.mode!=5||prior.minimized||prior.liveWindow||prior.temporarilyHidden) {
-                if(!operate(c,id,task.component,"restore",null,area))return OpenResult.REQUESTED_UNVERIFIED;
+                if (!restoreNativePopup(c, client, task, prior, entries, popup)) return OpenResult.REQUESTED_UNVERIFIED;
             }
             return OpenResult.VERIFIED;
         }
         return OpenResult.REQUESTED_UNVERIFIED;
     }
 
-    private static OpenResult startLive(Context context, NativeTaskClient client, NativeTaskClient.Task task,
+    private static OpenResult startMiniature(Context context, NativeTaskClient client, NativeTaskClient.Task task,
                                         Map<Integer, Entry> entries, Rect popup) {
-        return startLive(context,client,task,entries,popup,false);
-    }
-
-    private static OpenResult startLive(Context context, NativeTaskClient client, NativeTaskClient.Task task,
-                                        Map<Integer, Entry> entries, Rect popup, boolean minimized) {
         Entry prior = entries.get(task.id);
         Entry entry = new Entry(task.id, task.component, popup);
         if(prior!=null){entry.bubbleX=prior.bubbleX;entry.bubbleY=prior.bubbleY;}else restoreBubble(context,entry);
         entry.liveWindow = true;
-        entry.minimized = minimized;
-        if (minimized) placeLiveMiniature(context, entry, entries, FreeformOverlayService.displayArea(context));
+        entry.minimized = true;
+        placeLiveMiniature(context, entry, entries, FreeformOverlayService.displayArea(context));
         entries.put(task.id, entry);
         if (!save(context, entries)) return OpenResult.FAILED;
         // The task is transferred only when entering this presentation mode, not
@@ -440,9 +434,9 @@ final class FreeformSession {
         if (!entry.minimized || !entry.liveWindow || area.isEmpty()) return false;
         if (LiveBubbleDisplays.previewSize(task) == null) {
             // Reattach the same Android task if its preview producer was retired.
-            // startLive journals recovery and never invokes an app launch.
-            return startLive(context, client, task, entries,
-                    fit(entry.popup, popupArea(context, area), 1), true) == OpenResult.VERIFIED;
+            // startMiniature journals recovery and never invokes an app launch.
+            return startMiniature(context, client, task, entries,
+                    fit(entry.popup, popupArea(context, area), 1)) == OpenResult.VERIFIED;
         }
         boolean moved = entry.miniatureHidden;
         entry.miniatureHidden = false;
@@ -560,8 +554,13 @@ final class FreeformSession {
                 changed = true;
             } else {
                 if (entry.missingReads != 0) { entry.missingReads = 0; changed = true; }
-                if (entry.liveWindow && task.display == 0 && entry.minimized) {
-                    entry.minimized = false; entry.miniatureHidden = false; changed = true;
+                if (entry.liveWindow && task.display == 0 && task.visible && !task.frame.isEmpty()) {
+                    // A transfer can finish after its command times out. Reconcile the exact
+                    // task once the real surface is visible.
+                    entry.liveWindow = false;
+                    entry.minimized = false;
+                    entry.miniatureHidden = false;
+                    changed = true;
                 }
                 // Keep the user's saved geometry. Native IME animations and temporary
                 // layout changes must not become a new permanent popup size.
@@ -571,6 +570,76 @@ final class FreeformSession {
         Snapshot snapshot = new Snapshot(tasks, entries);
         snapshot.imeTop = client.imeTop;
         return snapshot;
+    }
+
+    static synchronized boolean keepChildFloating(Context context, Rect area, Snapshot before, Snapshot now) {
+        if (before == null || now == null || area.isEmpty() || TemporaryFloatingVisibility.hidden()) return false;
+        long elapsed = SystemClock.uptimeMillis() - before.observedAt;
+        if (elapsed > 5500) return false;
+
+        NativeTaskClient.Task child = null;
+        for (NativeTaskClient.Task task : now.tasks) {
+            if (task.display != 0 || task.mode != 1 || !task.visible || !task.focused || task.type != 1
+                    || task.top.isEmpty() || context.getPackageName().equals(task.pkg)) continue;
+            NativeTaskClient.Task prior = find(before.tasks, task.id);
+            if (prior != null && task.top.equals(prior.top) && prior.display == task.display) continue;
+            if (child != null) return false;
+            child = task;
+        }
+        if (child == null) return false;
+
+        NativeTaskClient client = new NativeTaskClient(context);
+        NativeTaskClient.Task source = find(before.tasks, child.id);
+        if (source == null || !FreeformTaskPolicy.same(source.id, source.component, child.id, child.component)
+                || !canLaunchFloating(before, source)) {
+            if (before.tasks.stream().noneMatch(task -> canLaunchFloating(before, task))) return false;
+            FloatingLaunchOrigin origin = client.floatingLaunchOrigin(child, Math.min(5500, elapsed + 1200));
+            if (origin == null) return false;
+            source = null;
+            for (NativeTaskClient.Task task : before.tasks) {
+                ComponentName top = ComponentName.unflattenFromString(task.top);
+                if (top == null || !origin.matches(task.id, task.topUid, top.getPackageName())) continue;
+                if (!task.visible && origin.sourceTask < 0) continue;
+                if (source != null) return false;
+                source = task;
+            }
+        }
+        if (source == null || !canLaunchFloating(before, source)) return false;
+        Map<Integer, Entry> entries = load(context);
+        if (entries == null) return false;
+        Entry parent = entries.get(source.id);
+        NativeTaskClient.Task currentSource = parent == null ? null : exact(now.tasks, parent);
+        if (currentSource == null || parent.minimized || parent.temporarilyHidden
+                || (source.id != child.id && (currentSource.display != source.display || currentSource.mode != source.mode)))
+            return false;
+        Entry existing = entries.get(child.id);
+        if (existing != null && (existing.minimized || existing.temporarilyHidden
+                || !existing.component.equals(child.component))) return false;
+
+        Rect popup = new Rect(parent.popup);
+        if (source.id != child.id) {
+            int offset = Math.round(28 * context.getResources().getDisplayMetrics().density);
+            popup.offset(offset, offset);
+        }
+        popup = fit(popup, popupArea(context, area), 1);
+        if (popup.isEmpty()) return false;
+        NativeTaskClient.Task restored = client.restoreFloatingChild(child, popup);
+        if (restored == null || restored.mode != 5 || restored.display != 0 || !restored.visible) return false;
+        Entry floating = existing != null ? existing : new Entry(child.id, child.component, popup);
+        floating.popup.set(restored.bounds.isEmpty() ? popup : restored.bounds);
+        floating.liveWindow = false;
+        floating.miniatureHidden = false;
+        if (existing == null) restoreBubble(context, floating);
+        entries.put(child.id, floating);
+        return save(context, entries);
+    }
+
+    private static boolean canLaunchFloating(Snapshot state, NativeTaskClient.Task task) {
+        Entry entry = state.entries.get(task.id);
+        return entry != null && entry.component.equals(task.component) && !entry.minimized
+                && !entry.temporarilyHidden && task.type == 1 && task.visible
+                && (task.display == 0 ? task.mode == 5
+                        : task.mode == 1 && entry.liveWindow);
     }
 
     static boolean homeFocused(Snapshot snapshot){
@@ -605,7 +674,6 @@ final class FreeformSession {
         NativeTaskClient.Task t=find(client.list(false),original.id);
         if(t==null || !original.component.equals(t.component) || (t.display==0 && t.mode!=1))return false;
         Rect popup=defaultPopup(c,t.component,popupArea(c,area));
-        if (FreeformMinimizeStyle.live(c)) return startLive(c,client,t,entries,popup)==OpenResult.VERIFIED;
         Entry initial=new Entry(t.id,t.component,popup);restoreBubble(c,initial);entries.put(t.id,initial);
         if(!save(c,entries))return false;
         if(client.action("restorePinned",t,popup) && awaitGeometry(client,t.id,t.component,5,popup,tolerance(c),false)!=null)return true;
@@ -640,24 +708,17 @@ final class FreeformSession {
             entry.miniatureHidden = true;
             return save(context, entries);
         }
-        if("nativeInput".equals(action)){
-            if(!entry.liveWindow||entry.minimized||task.display<=0)return false;
-            Rect popup=fit(entry.popup,popupArea(context,area),1);
-            NativeTaskClient.Task after=client.restoreObserved(task,popup);
-            if(after==null)after=awaitGeometry(client,id,component,5,popup,tolerance(context),false);
-            if(after==null||after.id!=id||!component.equals(after.component)||after.display!=0||after.mode!=5||!after.visible)return false;
-            // A task transferred from a virtual display can be visible before
-            // the real display grants input focus. Focus the exact existing task.
-            entry.liveWindow=false;entry.minimized=false;
-            if (!save(context,entries)) return false;
-            return after.focused || client.action("focusPinned",after,null);
+        if ("restore".equals(action) || "nativeInput".equals(action)) {
+            if ("nativeInput".equals(action) && (!entry.liveWindow || entry.minimized || task.display <= 0))
+                return false;
+            return restoreNativePopup(context, client, task, entry, entries, fit(entry.popup, popupArea(context, area), 1));
         }
         if("homeMinimize".equals(action)||"explicitHomeMinimize".equals(action)){
             boolean explicit="explicitHomeMinimize".equals(action);
             if(task.display!=0||task.mode!=1||entry.minimized
                     ||(!explicit&&(!homeFocused(new Snapshot(tasks,entries))||task.focused)))return false;
             if(FreeformMinimizeStyle.live(context))
-                return startLive(context,client,task,entries,fit(entry.popup,popupArea(context,area),1),true)==OpenResult.VERIFIED;
+                return startMiniature(context,client,task,entries,fit(entry.popup,popupArea(context,area),1))==OpenResult.VERIFIED;
             boolean oldLive=entry.liveWindow;
             entry.liveWindow=false;entry.minimized=true;
             placeBubble(context,entry,entries,area);
@@ -667,27 +728,10 @@ final class FreeformSession {
             if(current!=null&&current.display==0){entry.liveWindow=oldLive;entry.minimized=false;save(context,entries);}
             return false;
         }
-        if(entry.temporarilyHidden&&"restore".equals(action)){
-            NativeTaskClient.Task restored=client.restoreObserved(task,fit(entry.popup,popupArea(context,area),1));
-            if(restored==null)return false;
-            entry.temporarilyHidden=false;
-            return save(context,entries);
-        }
-        // Resolve the menu selection at the next minimize or restore, not only
-        // when a task ID is first registered. Existing playback is never restarted.
-        if (!entry.liveWindow && FreeformMinimizeStyle.live(context)
-                && ("minimize".equals(action) || "restore".equals(action))) {
-            Rect saved = !entry.popup.isEmpty()?entry.popup:task.bounds;
-            return startLive(context,client,task,entries,fit(saved,popupArea(context,area),1),
-                    "minimize".equals(action))==OpenResult.VERIFIED;
-        }
-        if (entry.liveWindow && task.display > 0 && LiveBubbleDisplays.previewSize(task)==null
-                && "restore".equals(action)) {
-            return startLive(context,client,task,entries,fit(entry.popup,popupArea(context,area),1))
-                    ==OpenResult.VERIFIED;
-        }
-        if (entry.liveWindow && task.display == 0 && "restore".equals(action)) {
-            return startLive(context,client,task,entries,fit(entry.popup,popupArea(context,area),1))==OpenResult.VERIFIED;
+        if (!entry.liveWindow && FreeformMinimizeStyle.live(context) && "minimize".equals(action)) {
+            Rect saved = !entry.popup.isEmpty() ? entry.popup : task.bounds;
+            return startMiniature(context, client, task, entries, fit(saved, popupArea(context, area), 1))
+                    == OpenResult.VERIFIED;
         }
         if (entry.liveWindow && task.display > 0 && !"close".equals(action)) {
             if ("minimize".equals(action)) {
@@ -695,12 +739,6 @@ final class FreeformSession {
                 entry.minimized = true;
                 entry.miniatureHidden = false;
                 placeLiveMiniature(context, entry, entries, area);
-                return save(context, entries);
-            }
-            if ("restore".equals(action)) {
-                if (!entry.minimized) return true;
-                entry.minimized = false;
-                entry.miniatureHidden = false;
                 return save(context, entries);
             }
             if ("resize".equals(action) && requested != null && !entry.minimized) {
@@ -712,8 +750,6 @@ final class FreeformSession {
                 if (!client.action("maximize", task, null)) return false;
                 NativeTaskClient.Task restored = await(client, id, component, 1, true);
                 if (restored == null) return false;
-                // Keep the chosen presentation style after maximizing. The native
-                // fullscreen restore control can return this same task to live mode.
                 entry.minimized=false;
                 return save(context,entries);
             }
@@ -750,24 +786,6 @@ final class FreeformSession {
                 save(context, entries);
             }
             return false;
-        }
-        if ("restore".equals(action)) {
-            Rect popup = fit(entry.popup, popupArea(context, area), 1);
-            NativeTaskClient.Task after = client.restoreObserved(task, popup);
-            // The bridge already observes the exact task after its transition. Reuse that
-            // result instead of issuing another root command and speculative resize.
-            if (after == null || after.id != id || !component.equals(after.component)
-                    || after.display != 0 || after.mode != 5 || !after.visible
-                    || !popup.equals(after.bounds)
-                    || !FreeformGeometry.near(after.frame, popup, tolerance(context))) {
-                after = awaitGeometry(client, id, component, 5, popup, tolerance(context), false);
-            }
-            if (after == null) return false;
-            // A fresh service snapshot confirms the visible frame before retiring
-            // the previous display producer. Keep the lease through the reparent.
-            entry.minimized = false;
-            entry.popup.set(popup);
-            return save(context, entries);
         }
         if ("maximize".equals(action)) {
             if(entry.minimized&&task.display>0){
@@ -849,6 +867,28 @@ final class FreeformSession {
             if(!save(context,entries))return false;rememberPopup(context,entry);return true;
         }
         return "focus".equals(action) && !entry.minimized && client.action("focusPinned", task, null);
+    }
+
+    private static boolean restoreNativePopup(Context context, NativeTaskClient client, NativeTaskClient.Task task,
+                                              Entry entry, Map<Integer, Entry> entries, Rect popup) {
+        if (popup.isEmpty()) return false;
+        NativeTaskClient.Task after = client.restoreObserved(task, popup);
+        int tolerance = tolerance(context);
+        if (after == null || after.id != task.id || !task.component.equals(after.component)
+                || after.display != 0 || after.mode != 5 || !after.visible
+                || !popup.equals(after.bounds) || !FreeformGeometry.near(after.frame, popup, tolerance)) {
+            after = awaitGeometry(client, task.id, task.component, 5, popup, tolerance, false);
+        }
+        if (after == null) return false;
+        entry.liveWindow = false;
+        entry.minimized = false;
+        entry.temporarilyHidden = false;
+        entry.miniatureHidden = false;
+        entry.popup.set(popup);
+        // Keep the display lease for the next minimize. Destroying it during a
+        // Shell transition can detach the restored task's surface on Android 16.
+        if (!save(context, entries)) return false;
+        return task.display == 0 || after.focused || client.action("focusPinned", after, null);
     }
 
     static synchronized boolean moveBubble(Context context, int id, String component, int x, int y) {

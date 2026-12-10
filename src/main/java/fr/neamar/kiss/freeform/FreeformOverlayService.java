@@ -176,11 +176,15 @@ public final class FreeformOverlayService extends Service {
         }
     }
     private final Runnable poll = this::refresh;
+    private FreeformSession.Snapshot previousWindowState;
+    private long previousWindowGeneration;
+    private long liveLaunchWatchUntil;
     private long periodicDeadline;
     private final Runnable periodicPoll=this::periodicRefresh;
     private void periodicRefresh(){
         if (!screenReady || destroyed || stopping) return;
-        if(LiveWindowInput.recentInput() && android.os.SystemClock.elapsedRealtime()<periodicDeadline){
+        if(LiveWindowInput.recentInput() && SystemClock.elapsedRealtime() >= liveLaunchWatchUntil
+                && SystemClock.elapsedRealtime()<periodicDeadline){
             main.postDelayed(periodicPoll,250);return;
         }
         refresh();
@@ -342,6 +346,7 @@ public final class FreeformOverlayService extends Service {
     public static boolean hasManaged(Context context){return FreeformSession.hasJournal(context);}
     public static boolean manages(ComponentName component) { return FreeformSession.manages(component); }
     public static int launcherSelected(Context context,ComponentName component){
+        OPEN_GENERATION.incrementAndGet();
         try{return FreeformSession.launcherSelected(context,component,displayArea(context));}
         finally {
             FreeformOverlayService service=active.get();
@@ -540,6 +545,8 @@ public final class FreeformOverlayService extends Service {
             // Never publish a result from an earlier screen session after relock/unlock.
             ++screenEpoch;
             screenReady = ready;
+            previousWindowState = null;
+            liveLaunchWatchUntil = 0;
         }
     }
 
@@ -590,6 +597,8 @@ public final class FreeformOverlayService extends Service {
         normalizeOnRefresh = false;
         final boolean includeFrames = framesRequired || keyboardPlacement != null;
         final long generation=OPEN_GENERATION.get();
+        final FreeformSession.Snapshot previous =
+                previousWindowGeneration == generation ? previousWindowState : null;
         final long epoch=screenEpoch;
         final boolean visibilityChange=visibilityPending;
         final boolean hide=TemporaryFloatingVisibility.hidden();
@@ -605,6 +614,10 @@ public final class FreeformOverlayService extends Service {
                     if(visibilityChange)FreeformSession.temporaryVisibility(this,area,hide);
                     if (screenReady && screenEpoch == epoch) {
                         snapshot = FreeformSession.snapshot(this, area, normalize, includeFrames);
+                        if (!visibilityChange && !home && screenReady && screenEpoch == epoch
+                                && generation == OPEN_GENERATION.get()
+                                && FreeformSession.keepChildFloating(this, area, previous, snapshot))
+                            snapshot = FreeformSession.snapshot(this, area, false, true);
                         if (screenReady && screenEpoch == epoch && fitKeyboardWindow(snapshot, area)
                                 && screenReady && screenEpoch == epoch)
                             snapshot = FreeformSession.snapshot(this,area,false,true);
@@ -649,6 +662,7 @@ public final class FreeformOverlayService extends Service {
                     return;
                 }
                 if (state.entries.isEmpty()) {
+                    previousWindowState = null;
                     // An empty read started before a new launch must never stop
                     // the service or remove its newly registered decorations.
                     if(FreeformSession.hasJournal(this)){requestRefresh();return;}
@@ -656,6 +670,8 @@ public final class FreeformOverlayService extends Service {
                     stopWhenUnmanaged();
                     return;
                 }
+                previousWindowState = state;
+                previousWindowGeneration = generation;
                 if(home&&homeUntil==homeRequest){
                     FreeformSession.Entry pending=target==null?null:state.entries.get(target.id);
                     if((target!=null&&(pending==null||pending.minimized))
@@ -704,7 +720,8 @@ public final class FreeformOverlayService extends Service {
                 boolean confirmMissing=state.entries.values().stream().anyMatch(entry -> entry.missingReads > 0);
                 long interval=FreeformRefreshPolicy.next(screenReady,framesRequired,livePreview,confirmMissing,
                         keyboardPlacement!=null,hasOverlappingNativeWindows);
-                if (interval > 0) later(interval);
+                if (SystemClock.elapsedRealtime() < liveLaunchWatchUntil) later(280);
+                else if (interval > 0) later(interval);
             });
         });
     }
@@ -1031,6 +1048,17 @@ public final class FreeformOverlayService extends Service {
     }
 
     private void syncMiniatures(FreeformSession.Snapshot state,Rect area) {
+        if (miniatures.isEmpty() && state.entries.values().stream().noneMatch(entry -> entry.liveWindow)) return;
+        List<Rect> occupied = new ArrayList<>();
+        for (NativeTaskClient.Task task : state.tasks) {
+            if (task.display != 0 || task.mode != 5 || !task.visible) continue;
+            Rect frame = new Rect(task.frame.isEmpty() ? task.bounds : task.frame);
+            if (!frame.intersect(area)) continue;
+            FreeformSession.Entry owner = state.entries.get(task.id);
+            if (owner != null && !owner.minimized && owner.component.equals(task.component))
+                frame.union(FreeformGeometry.caption(frame, area, dp(40)));
+            occupied.add(frame);
+        }
         java.util.Set<Integer> wanted=new java.util.HashSet<>();
         for(NativeTaskClient.Task task:state.tasks){
             FreeformSession.Entry entry=state.entries.get(task.id);
@@ -1051,7 +1079,8 @@ public final class FreeformOverlayService extends Service {
                     continue;
                 }
             }
-            mini.update(entry,area);
+            mini.update(entry, area, occupied);
+            if (TemporaryFloatingVisibility.isShown(mini.view)) occupied.add(new Rect(mini.bounds));
         }
         for (int id : new ArrayList<>(miniatures.keySet())) {
             if (wanted.contains(id)) continue;
@@ -1062,7 +1091,8 @@ public final class FreeformOverlayService extends Service {
             if (present != null && entry != null && entry.liveWindow && entry.minimized
                     && entry.missingReads > 0 && entry.component.equals(present.task.component)
                     && LiveBubbleDisplays.previewSize(present.task) != null) {
-                present.update(entry,area);
+                present.update(entry, area, occupied);
+                if (TemporaryFloatingVisibility.isShown(present.view)) occupied.add(new Rect(present.bounds));
             } else removeMiniature(id);
         }
     }
@@ -1075,6 +1105,7 @@ public final class FreeformOverlayService extends Service {
         final LinearLayout view, bar;
         final android.widget.FrameLayout content;
         final android.view.TextureView texture;
+        final ImageView previewPlaceholder;
         final TextView grip;
         final WindowManager.LayoutParams lp;
         final LiveWindowInput input;
@@ -1104,10 +1135,14 @@ public final class FreeformOverlayService extends Service {
                 bar.addView(button,new LinearLayout.LayoutParams(dp(34),dp(36)));
             view.addView(bar,new LinearLayout.LayoutParams(-1,dp(36)));
             content=new FrameLayout(windowContext);content.setBackgroundColor(Color.BLACK);
+            previewPlaceholder = new ImageView(windowContext);
+            previewPlaceholder.setImageDrawable(nativeIcon(task));
+            previewPlaceholder.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             texture=new android.view.TextureView(windowContext);texture.setOpaque(true);
             texture.setSurfaceTextureListener(new android.view.TextureView.SurfaceTextureListener(){
                 public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture t,int w,int h){
                     if(dead)return;
+                    previewPlaceholder.setVisibility(View.VISIBLE);
                     t.setDefaultBufferSize(size.getWidth(),size.getHeight());
                     surface=new android.view.Surface(t);
                     if(!screenSuspended&&!LiveBubbleDisplays.attachPreview(task,surface)){
@@ -1119,9 +1154,12 @@ public final class FreeformOverlayService extends Service {
                     t.setDefaultBufferSize(size.getWidth(),size.getHeight());
                 }
                 public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture t){detach();return true;}
-                public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture t){}
+                public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture t) {
+                    if (!dead && surface != null && !screenSuspended) previewPlaceholder.setVisibility(View.GONE);
+                }
             });
             content.addView(texture,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+            content.addView(previewPlaceholder, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
             content.addOnLayoutChangeListener((v,left,top,right,bottom,ol,ot,or,ob)->{
                 int w=right-left,h=bottom-top;if(w<=0||h<=0)return;
                 float ratio=Math.min((float)w/size.getWidth(),(float)h/size.getHeight());
@@ -1148,13 +1186,19 @@ public final class FreeformOverlayService extends Service {
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     new BubbleMenu.Actions(()->operate(task,"restore",null),()->operate(task,"maximize",null),
                             ()->operate(task,"hideMiniature",null),()->operate(task,"close",null)),miniTouch);
+            content.setOnClickListener(v -> { if (miniature) texture.performClick(); });
+            content.setOnTouchListener((v, e) -> miniature && miniatureGesture.onTouch(texture, e));
             texture.setOnTouchListener((v,e)->{
                 if(dead||stopping||(!miniature&&TemporaryFloatingVisibility.hidden())){input.cancel();return true;}
                 // A miniature tap can queue a restore while the drag position is saved.
                 if(miniature)return miniatureGesture.onTouch(v,e);
                 if(busy&&e.getActionMasked()==MotionEvent.ACTION_DOWN)return true;
                 input.offer(e,texture.getWidth(),texture.getHeight());
-                if (e.getActionMasked() == MotionEvent.ACTION_UP) main.post(this::bringForward);
+                if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                    main.post(this::bringForward);
+                    liveLaunchWatchUntil = SystemClock.elapsedRealtime() + 1250;
+                    later(180);
+                }
                 return true;
             });
         }
@@ -1184,7 +1228,7 @@ public final class FreeformOverlayService extends Service {
         }
 
         private final View.OnTouchListener miniTouch=localGesture(false,true);
-        void update(FreeformSession.Entry entry,Rect area){
+        void update(FreeformSession.Entry entry, Rect area, List<Rect> occupied) {
             if(dead)return;
             // Never rescale a live surface in response to transient phone IME insets.
             screen.set(area);
@@ -1208,7 +1252,7 @@ public final class FreeformOverlayService extends Service {
                 if(h>area.height()/3){h=Math.max(1,area.height()/3);w=Math.max(1,Math.round(h*(float)size.getWidth()/size.getHeight()));}
                 int x=entry.bubbleX<0?area.right-w-dp(4):entry.bubbleX;
                 int y=entry.bubbleY<0?area.top+dp(4):entry.bubbleY;
-                target=FreeformGeometry.fit(new Rect(x,y,x+w,y+h),area,1);
+                target = FreeformGeometry.miniaturePosition(new Rect(x, y, x + w, y + h), area, occupied, dp(48));
             }else{
                 target=FreeformGeometry.fit(new Rect(entry.popup.left,entry.popup.top-dp(36),
                         entry.popup.right,entry.popup.bottom),area,1);
@@ -1482,8 +1526,8 @@ public final class FreeformOverlayService extends Service {
         lp.setTitle("EdgeSwitch freeform title " + task.id);
         bar.addView(control("‹", R.string.freeform_back, () -> operate(task, "back", null)),
                 new LinearLayout.LayoutParams(buttonWidth, title.height()));
-        bar.addView(control("−", R.string.freeform_minimize,
-                () -> operate(task, "minimize", null)), new LinearLayout.LayoutParams(buttonWidth, title.height()));
+        int minimizeLabel = FreeformMinimizeStyle.live(this) ? R.string.freeform_miniaturize : R.string.freeform_minimize;
+        bar.addView(control("−", minimizeLabel, () -> operate(task, "minimize", null)), new LinearLayout.LayoutParams(buttonWidth, title.height()));
         if (task.mode == 5) {
             label.setOnClickListener(v -> operate(task, "focus", null));
             drag(label, bar, lp, task, area, 0);
@@ -1709,6 +1753,7 @@ public final class FreeformOverlayService extends Service {
         catch (RuntimeException unavailable) { return; }
         if (area.isEmpty()) return;
         busy = true;
+        previousWindowState = null;
         if ("maximize".equals(action)) maximizing = task;
         LiveMiniWindow live=miniatures.get(task.id);
         if(live!=null)live.input.cancel();

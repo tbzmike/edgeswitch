@@ -227,7 +227,7 @@ Android may hide the handle on lock or security-sensitive screens. In **Disabled
 
 Single tap and Enter open apps fullscreen. Hold an app in the sidebar to open a floating window or live miniature. These modes require Android 15 or 16, ROM support for freeform windows, overlay permission, and root authorization in your root manager. The sidebar can run independently without root.
 
-A live miniature shows the existing app on its own Android virtual display. Tap the miniature to expand it or hold and drag to move it. An expanded live window has drag, resize, minimize, maximize and close controls. Use its keyboard button to bring the same task into a native freeform window, then tap the app’s text field. Multiple miniatures can remain live at once. Android can still reclaim tasks under memory pressure.
+A live miniature shows the existing app on its own Android virtual display. Tap the miniature to restore the same task in a native floating window, or hold and drag to move the miniature. The restored window supports the Android keyboard and has drag, resize, minimize, maximize and close controls. Multiple miniatures can remain live at once. Android can still reclaim tasks under memory pressure.
 
 Use **Recover floating windows** in EdgeSwitch or **Restore all and stop** in the window controls notification to return managed tasks to the phone display. The window service pauses reconciliation when the screen is locked or off and uses lightweight task reads while previews stay on virtual displays.
 

@@ -90,3 +90,21 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Downloads stop when the screen is left. Missing store listings do not prevent normal app search.
 - Optional main-panel description matches stay off by default and rank below normal search results.
 - Saves full public descriptions and What’s New when readable. The download report distinguishes full, partial, failed and unchecked apps, with per-app reasons.
+
+## 0.1.73
+
+- Return new fullscreen activities to floating windows when Android identifies their caller as an EdgeSwitch floating window. Give separate tasks their own floating controls.
+
+## 0.1.74
+
+- Open regular floating windows directly in Android freeform at the requested bounds. Keep the virtual display for live miniatures.
+- Recover the exact floating task if a new activity sends it fullscreen. Check Android’s caller record for a separate fullscreen task.
+
+## 0.1.75
+
+- Expand live miniatures into native floating windows using the existing Android task.
+- Show the app icon until the miniature preview draws and keep the launcher background undimmed during startup.
+
+## 0.1.76
+
+- Move live miniatures away from visible floating windows and their controls when space allows. Use a compact preview in narrow spaces and restore the saved placement when clear.

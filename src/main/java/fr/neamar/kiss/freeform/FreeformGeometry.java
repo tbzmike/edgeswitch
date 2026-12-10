@@ -1,6 +1,8 @@
 package fr.neamar.kiss.freeform;
 
 import android.graphics.Rect;
+import java.util.LinkedHashSet;
+import java.util.List;
 
 /** A single display-space geometry contract for app content and its decoration. */
 final class FreeformGeometry {
@@ -17,6 +19,64 @@ final class FreeformGeometry {
         int y = FreeformTaskPolicy.clamp(source.top, area.top, area.bottom - height);
         return new Rect(x, y, x + width, y + height);
     }
+    static Rect miniaturePosition(Rect saved, Rect area, List<Rect> occupied, int compactSize) {
+        Rect preferred = fit(saved, area, 1);
+        if (clear(preferred, occupied)) return preferred;
+        Rect fullSize = nearestClearPosition(preferred, area, occupied);
+        if (fullSize != null) return fullSize;
+
+        // A large popup can leave only a narrow strip. Keep a tappable preview there.
+        int side = Math.max(1, Math.min(compactSize, Math.min(area.width(), area.height())));
+        int left = preferred.centerX() - side / 2;
+        int top = preferred.centerY() - side / 2;
+        Rect compact = fit(new Rect(left, top, left + side, top + side), area, 1);
+        if (clear(compact, occupied)) return compact;
+        Rect clear = nearestClearPosition(compact, area, occupied);
+        return clear != null ? clear : compact;
+    }
+
+    private static Rect nearestClearPosition(Rect preferred, Rect area, List<Rect> occupied) {
+        int width = preferred.width();
+        int height = preferred.height();
+        LinkedHashSet<Integer> xs = new LinkedHashSet<>();
+        LinkedHashSet<Integer> ys = new LinkedHashSet<>();
+        xs.add(preferred.left);
+        ys.add(preferred.top);
+        xs.add(area.left);
+        xs.add(area.right - width);
+        ys.add(area.top);
+        ys.add(area.bottom - height);
+        for (Rect obstacle : occupied) {
+            xs.add(FreeformTaskPolicy.clamp(obstacle.left - width, area.left, area.right - width));
+            xs.add(FreeformTaskPolicy.clamp(obstacle.right, area.left, area.right - width));
+            ys.add(FreeformTaskPolicy.clamp(obstacle.top - height, area.top, area.bottom - height));
+            ys.add(FreeformTaskPolicy.clamp(obstacle.bottom, area.top, area.bottom - height));
+        }
+        Rect candidate = new Rect();
+        Rect closest = null;
+        long bestDistance = Long.MAX_VALUE;
+        for (int x : xs) {
+            for (int y : ys) {
+                long dx = (long) x - preferred.left;
+                long dy = (long) y - preferred.top;
+                long distance = dx * dx + dy * dy;
+                if (distance >= bestDistance) continue;
+                candidate.set(x, y, x + width, y + height);
+                if (!clear(candidate, occupied)) continue;
+                closest = new Rect(candidate);
+                bestDistance = distance;
+            }
+        }
+        return closest;
+    }
+
+    private static boolean clear(Rect bounds, List<Rect> occupied) {
+        for (Rect obstacle : occupied) {
+            if (Rect.intersects(bounds, obstacle)) return false;
+        }
+        return true;
+    }
+
     static Rect center(Rect area) {
         int w = Math.max(1, area.width() * 3 / 4), h = Math.max(1, area.height() * 3 / 4);
         int x = area.left + (area.width() - w) / 2, y = area.top + (area.height() - h) / 2;

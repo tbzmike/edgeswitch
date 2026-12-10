@@ -62,7 +62,11 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             else if(screenOnly) exerciseScreenSleep();
             else if (miniatureOnly) exerciseHiddenMiniatures();
             else if (actionOnly) exerciseAction();
-            else exerciseWindows();
+            else {
+                exerciseMiniaturePlacement();
+                exerciseNativeChildLaunch();
+                exerciseWindows();
+            }
             result.putString("stream",splitThawOnly?"\nEdgeSwitch split picker enabled both frozen apps via Shizuku before handoff.\n":handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
                     actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
             finish(Activity.RESULT_OK, result);
@@ -310,8 +314,15 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         waitFor("item menu closed",()->findBounds("App shortcuts")==null);
         openSidebarHandle();
         tapVisible("Open "+label+" in floating window");
-        NativeTaskClient.Task floated=waitTask(target,-1);
-        waitPixels(window(floated.id,false),FIRST_COLOR);
+        NativeTaskClient.Task floated = waitTask(target, 0);
+        waitFor("native popup after row launch", () -> {
+            List<NativeTaskClient.Task> rows = new NativeTaskClient(app).list();
+            if (rows == null) return false;
+            for (NativeTaskClient.Task task : rows) {
+                if (task.id == floated.id && task.mode == 5 && !task.frame.isEmpty()) return true;
+            }
+            return false;
+        });
         runOnMainSync(()->FreeformOverlayService.restoreAndStop(app));
         waitFor("row test window cleanup",()->!FreeformOverlayService.hasManaged(app));
     }
@@ -391,23 +402,24 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         waitPixels(restoredMini,FIRST_COLOR);
         require(miniInstance.equals(instance(mini.id,mini.display,0)),"Miniature recreated the app");
         shell("am start -W --display 0 -n "+second.flattenToString());
-        open(second,false);
-        NativeTaskClient.Task floating=waitTask(second,-1);
-        String floatingInstance=instance(floating.id,floating.display,0);
-        Rect expanded=window(floating.id,false);
-        waitPixels(expanded,SECOND_COLOR);
-        sleepCycle(floating,miniInstance,true,false);
-        sameLiveTask(floating,second);
-        Rect restored=window(floating.id,false);
-        require(expanded.equals(restored),"Floating bounds changed after wake");
-        waitPixels(restored,SECOND_COLOR);
-        require(floatingInstance.equals(instance(floating.id,floating.display,0)),"Floating app recreated");
-        sameLiveTask(mini,first);
+        open(second, false);
+        NativeTaskClient.Task floating = waitTask(second, 0);
+        Rect expanded = nativeWindow(floating.id);
+        waitPixels(expanded, SECOND_COLOR);
+        Rect screenArea = FreeformOverlayService.displayArea(app);
+        Rect protectedArea = new Rect(expanded);
+        protectedArea.union(FreeformGeometry.caption(expanded, screenArea, dp(40)));
+        waitFor("miniature clears native app content and title bar", () -> {
+            Rect preview = frame("EdgeSwitch live window " + mini.id);
+            return preview != null && !Rect.intersects(protectedArea, preview);
+        });
+        sleepCycle(mini, miniInstance, true, false);
+        require(expanded.equals(nativeWindow(floating.id)), "Floating bounds changed after wake");
+        sameLiveTask(mini, first);
         settings.edit().putBoolean(FreeformOverlayService.KEEP_LIVE_SCREEN_OFF,false).commit();
-        sleepCycle(floating,miniInstance,false,false);
-        sameLiveTask(floating,second);
-        sameLiveTask(mini,first);
-        waitPixels(window(floating.id,false),SECOND_COLOR);
+        sleepCycle(mini, miniInstance, false, false);
+        sameLiveTask(mini, first);
+        waitPixels(nativeWindow(floating.id), SECOND_COLOR);
         runOnMainSync(()->FreeformOverlayService.restoreAndStop(app));
         waitFor("cleanup clears the window journal",()->!FreeformOverlayService.hasManaged(app));
     }
@@ -653,6 +665,55 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         return null;
     }
 
+    private void exerciseMiniaturePlacement() {
+        Rect screen = new Rect(0, 0, 400, 800);
+        Rect saved = new Rect(260, 24, 380, 324);
+        Rect narrowPopup = new Rect(300, 0, 400, 550);
+        Rect moved = FreeformGeometry.miniaturePosition(saved, screen,
+                java.util.Collections.singletonList(narrowPopup), 48);
+        require(moved.equals(new Rect(180, 24, 300, 324)), "Miniature should move to the nearest full-size slot");
+        Rect widePopup = new Rect(28, 130, 360, 760);
+        Rect compact = FreeformGeometry.miniaturePosition(saved, screen,
+                java.util.Collections.singletonList(widePopup), 48);
+        require(compact.width() == 48 && compact.height() == 48 && !Rect.intersects(compact, widePopup),
+                "Compact preview should fit without covering the popup");
+        require(saved.equals(FreeformGeometry.miniaturePosition(saved, screen, java.util.Collections.emptyList(), 48)),
+                "The miniature should return to its saved position");
+    }
+
+    private void exerciseNativeChildLaunch() {
+        ComponentName parent = new ComponentName(FIXTURE, FIXTURE + ".FixtureActivity");
+        ComponentName child = new ComponentName(FIXTURE, FIXTURE + ".SecondActivity");
+        app.startActivity(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        runOnMainSync(() -> EdgeWindowRoot.saveConsent(app));
+        shell("am force-stop " + FIXTURE);
+        open(parent, false);
+        NativeTaskClient.Task original = waitTask(parent, 0);
+        require(original.mode == 5, "The cold launch did not open directly in native freeform");
+        Rect minimize = control(original.id, R.string.freeform_miniaturize);
+        tap(minimize.centerX(), minimize.centerY());
+        NativeTaskClient.Task parked = waitTask(parent, -1);
+        require(parked.id == original.id, "Minimize replaced the original task");
+        Rect miniature = window(parked.id, true);
+        tap(miniature.centerX(), miniature.centerY());
+        nativeWindow(original.id);
+        waitFor("miniature overlay removed after native restore", () -> previewObject(original.id) == null);
+        tapVisible("Open child window");
+        waitFor("child opened as a separate floating task", () -> {
+            List<NativeTaskClient.Task> rows = new NativeTaskClient(app).list(false);
+            if (rows == null) return false;
+            for (NativeTaskClient.Task row : rows) {
+                if (row.id != original.id && child.flattenToString().equals(row.component)
+                        && row.display == 0 && row.mode == 5 && row.visible) return true;
+            }
+            return false;
+        });
+        require(waitTask(parent, 0).id == original.id, "The child launch replaced the parent task");
+        runOnMainSync(() -> FreeformOverlayService.restoreAndStop(app));
+        waitFor("native launch test cleanup", () -> !FreeformOverlayService.hasManaged(app));
+        shell("am force-stop " + FIXTURE);
+    }
+
     private void exerciseWindows() {
         ComponentName first = new ComponentName(FIXTURE, FIXTURE + ".FixtureActivity");
         ComponentName second = new ComponentName(FIXTURE, FIXTURE + ".SecondActivity");
@@ -661,30 +722,30 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         runOnMainSync(() -> EdgeWindowRoot.saveConsent(app));
         shell("am start -W --display 0 -n " + first.flattenToString());
         NativeTaskClient.Task start = waitTask(first, 0);
-        String instance = instance(start.id, 0, 0);
-        long beforeFloat = SystemClock.elapsedRealtime();
         open(first, false);
-        NativeTaskClient.Task live = waitTask(first, -1);
-        require(start.id == live.id, "Floating changed the Android task");
-        require(instance.equals(instance(start.id, live.display, beforeFloat)), "Floating recreated the fixture activity");
-        Rect expanded = window(live.id, false);
+        Rect expanded = nativeWindow(start.id);
         waitPixels(expanded, FIRST_COLOR);
 
-        Rect move = control(live.id, R.string.freeform_move);
-        swipe(move.centerX(), move.centerY(), -dp(31), dp(60));
-        waitFor("expanded window moved", () -> {
-            Rect moved = frame("EdgeSwitch live window " + live.id);
+        Rect[] title = {null};
+        waitFor("native title bar", () -> (title[0] = frame("EdgeSwitch freeform title " + start.id)) != null);
+        swipe(title[0].left + dp(12), title[0].centerY(), -dp(31), dp(60));
+        waitFor("native window moved", () -> {
+            Rect moved = sampleNativeWindow(start.id);
             return moved != null && Math.abs(moved.top - expanded.top) > dp(20);
         });
-        Rect moved = window(live.id, false);
-        Rect grip = control(live.id, R.string.freeform_resize);
-        swipe(grip.centerX(), grip.centerY(), -dp(48), -dp(48));
-        waitFor("expanded window resized", () -> {
-            Rect resized = frame("EdgeSwitch live window " + live.id);
+        Rect moved = nativeWindow(start.id);
+        Rect[] grip = {null};
+        waitFor("native resize handle", () -> (grip[0] = frame("EdgeSwitch freeform corner " + start.id)) != null);
+        swipe(grip[0].centerX(), grip[0].centerY(), -dp(48), -dp(48));
+        waitFor("native window resized", () -> {
+            Rect resized = sampleNativeWindow(start.id);
             return resized != null && resized.height() < moved.height() - dp(10);
         });
-        Rect minimize = control(live.id, R.string.freeform_miniaturize);
+        Rect resized = nativeWindow(start.id);
+        Rect minimize = control(start.id, R.string.freeform_miniaturize);
         tap(minimize.centerX(), minimize.centerY());
+        NativeTaskClient.Task live = waitTask(first, -1);
+        require(live.id == start.id, "Minimize replaced the Android task");
         Rect miniature = window(live.id, true);
         require(controlFrame(live.id, R.string.freeform_miniaturize) == null, "Miniature kept a minimize button");
         require(controlFrame(live.id, R.string.freeform_close) == null, "Miniature kept a close button");
@@ -712,34 +773,26 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         });
         Rect dragged = window(live.id, true);
         tap(dragged.centerX(), dragged.centerY());
-        Rect restored = window(live.id, false);
-        require(live.display == waitTask(first, -1).display, "Restore moved the task off its existing live display");
+        Rect restored = nativeWindow(live.id);
+        require(waitTask(first, 0).id == live.id, "Restore replaced the Android task");
+        require(FreeformGeometry.near(restored, resized, dp(10)), "Restore changed the saved popup bounds");
         waitPixels(restored, FIRST_COLOR);
 
         secondMiniature = window(secondLive.id, true);
         tap(secondMiniature.centerX(), secondMiniature.centerY());
-        Rect maximize = control(secondLive.id, R.string.freeform_maximize);
+        nativeWindow(secondId);
+        Rect maximize = control(secondId, R.string.freeform_maximize);
         tap(maximize.centerX(), maximize.centerY());
-        NativeTaskClient.Task fullscreen = waitTask(second, 0);
-        require(fullscreen.id == secondId && fullscreen.mode == 1, "Maximize changed task or did not reach fullscreen");
-
-        // The keyboard button returns the exact task to native freeform input.
-        Rect keyboard = control(live.id, R.string.freeform_keyboard);
-        tap(keyboard.centerX(), keyboard.centerY());
-        require(waitTask(first, 0).id == live.id, "Keyboard handoff replaced the task");
-        Rect[] nativeFrame = {null};
-        waitFor("native floating app frame", () -> {
-            List<NativeTaskClient.Task> rows = new NativeTaskClient(app).list();
+        waitFor("the same second task reached fullscreen", () -> {
+            List<NativeTaskClient.Task> rows = new NativeTaskClient(app).list(false);
             if (rows == null) return false;
             for (NativeTaskClient.Task row : rows) {
-                if (row.id == live.id && row.mode == 5 && row.display == 0 && !row.frame.isEmpty()) {
-                    nativeFrame[0] = row.frame;
-                    return true;
-                }
+                if (row.id == secondId && row.display == 0 && row.mode == 1 && row.visible) return true;
             }
             return false;
         });
-        Rect target = nativeFrame[0];
+
+        Rect target = nativeWindow(live.id);
         Rect[] input = {null};
         waitFor("fixture text field in its native window", () -> {
             for (android.view.accessibility.AccessibilityWindowInfo window : ui.getWindows()) {
@@ -759,9 +812,24 @@ public final class WindowEngineInstrumentation extends Instrumentation {
                 shell("logcat -d -s EdgeSwitchFixture:I").contains("typed EdgeSwitchKeyboard"));
         shell("input keyevent KEYCODE_BACK");
 
-        require(instance.equals(instance(start.id, 0, beforeFloat)), "Native input handoff recreated the fixture activity");
         runOnMainSync(() -> FreeformOverlayService.restoreAndStop(app));
         waitFor("recovery cleared the journal", () -> !FreeformOverlayService.hasManaged(app));
+    }
+
+    private Rect sampleNativeWindow(int id) {
+        List<NativeTaskClient.Task> rows = new NativeTaskClient(app).list();
+        if (rows == null) return null;
+        for (NativeTaskClient.Task task : rows) {
+            if (task.id == id && task.mode == 5 && task.display == 0 && task.visible && !task.frame.isEmpty())
+                return task.frame;
+        }
+        return null;
+    }
+
+    private Rect nativeWindow(int id) {
+        Rect[] found = {null};
+        waitFor("native popup frame for task " + id, () -> (found[0] = sampleNativeWindow(id)) != null);
+        return found[0];
     }
 
     private void open(ComponentName component, boolean miniature) {
@@ -880,10 +948,21 @@ public final class WindowEngineInstrumentation extends Instrumentation {
                 busy.setAccessible(true);
                 if (busy.getBoolean(service)) return;
                 Object window = ((java.util.Map<?, ?>) displayWindows.get(service)).get(task);
-                if (window == null) return;
-                java.lang.reflect.Field content = window.getClass().getDeclaredField("view");
-                content.setAccessible(true);
-                android.view.View view = (android.view.View) content.get(window);
+                android.view.View view;
+                if (window == null) {
+                    java.lang.reflect.Field decorations = service.getClass().getDeclaredField("decorations");
+                    decorations.setAccessible(true);
+                    Object decor = ((java.util.Map<?, ?>) decorations.get(service)).get(task);
+                    if (decor == null) return;
+                    java.lang.reflect.Field title = decor.getClass().getDeclaredField("title");
+                    title.setAccessible(true);
+                    view = (android.view.View) title.get(decor);
+                } else {
+                    java.lang.reflect.Field content = window.getClass().getDeclaredField("view");
+                    content.setAccessible(true);
+                    view = (android.view.View) content.get(window);
+                }
+                if (view == null) return;
                 java.util.ArrayList<android.view.View> children = new java.util.ArrayList<>();
                 view.findViewsWithText(children, app.getText(resource),
                         android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);

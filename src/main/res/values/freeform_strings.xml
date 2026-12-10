@@ -22,7 +22,7 @@
     <string name="floating_minimize_style">Floating window style</string>
     <string name="floating_style_icon">App-icon bubbles (native floating windows)</string>
     <string name="floating_style_live">Live miniature windows</string>
-    <string name="floating_style_next">Live miniature mode also applies when you next minimize or reopen an existing native floating window. Existing live windows keep their display until closed.</string>
+    <string name="floating_style_next">Live miniature mode applies when you minimize a floating window. Open in floating window uses a native floating window.</string>
     <string name="floating_controls_accessibility_label">EdgeSwitch floating controls</string>
     <string name="freeform_keyboard">Use native keyboard input in this floating app</string>
     <string name="freeform_miniaturize">Minimize to live miniature</string>
