@@ -42,12 +42,7 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
           script: |
-            set +e
-            native=0
-            for activity in true false; do
-              FIXTURE_CHILD_PROBE=1 NATIVE_CHILD=true CHILD_ACTIVITY_CONTEXT="$activity" bash tests/window-engine/device.sh || native=1
-            done
-            test "$native" -eq 0
+            rc=0; for activity in true false; do FIXTURE_CHILD_PROBE=1 NATIVE_CHILD=true CHILD_ACTIVITY_CONTEXT="$activity" bash tests/window-engine/device.sh || rc=1; done; test "$rc" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
