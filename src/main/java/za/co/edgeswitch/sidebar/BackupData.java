@@ -58,7 +58,7 @@ final class BackupData {
                     case PanelPreferences.BACK_NAVIGATION:
                     case SidebarStartupReceiver.OPT_IN: case PixelSwipePolicy.PREF: case PanelEntrance.FROM_TOP: case Ui.COMPACT_PANEL:
                         return Kind.BOOLEAN;
-                    case "handle_y": case SidebarPlacement.PREF: case "tab":
+                    case "handle_y": case SidebarPlacement.PREF: case "tab": case RecentLimit.PREF:
                     case "panel_portrait_width": case "panel_portrait_height": case "panel_portrait_dock":
                     case "panel_portrait_x": case "panel_portrait_y":
                     case "panel_landscape_width": case "panel_landscape_height": case "panel_landscape_dock":
@@ -174,6 +174,7 @@ final class BackupData {
                     return n>=1&&n<=65536;
                 }
                 if (key.equals("tab")) return n>=0&&n<=4;
+                if (key.equals(RecentLimit.PREF)) return RecentLimit.valid(n);
                 if (key.equals(FloatingHoldTimes.MENU_KEY)) return n>=1&&n<=9;
                 if (key.equals(FloatingHoldTimes.HIDE_KEY)) return n>=2&&n<=10;
                 return n>=-65536&&n<=65536;

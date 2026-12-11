@@ -113,3 +113,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 - Add Settings → Appearance with independent system/light/dark modes, five color palettes, wallpaper colors and custom hex colors.
 - Preview Soft, Arc and Outline before applying; keep appearance settings in backups.
+
+## 0.1.82
+- Compact panel opens to Recents and gives the list the full panel width. Show keyboard opens search without restoring the standard toolbar.
+- Settings → Recents limit accepts 1–100 entries; 20 is still the default.

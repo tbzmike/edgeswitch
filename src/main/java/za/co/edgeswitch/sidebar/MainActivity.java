@@ -24,7 +24,7 @@ import rikka.shizuku.Shizuku;
 public final class MainActivity extends Activity {
     private static final int EXPORT_APP_LIST=6159;
     private TextView summary, enable, edge, notifications, rootOff, shizukuOff, windows;
-    private TextView motion, iconPacks, panelDock, panelOpening, recentRoot, recentShizuku;
+    private TextView motion, iconPacks, panelDock, panelOpening, recentRoot, recentShizuku, recentLimit;
     private static final int REQUEST_RECENTS_SHIZUKU=671;
     private boolean requestingRecentShizuku;
     private Thread recentAccessWork;
@@ -139,7 +139,10 @@ public final class MainActivity extends Activity {
                 Ui.prefs(this).edit().putBoolean(Ui.COMPACT_PANEL,checked).apply());
         Ui.place(this,controls,compactPanel,8);
         Ui.place(this,controls,Ui.label(this,
-                "Make more room for results. Hold a header icon to see its label.",13,colors.sub),0);
+                "Open to Recents. Show the keyboard to search in the same panel.",13,colors.sub),0);
+        recentLimit=Ui.action(this,"",false,colors);
+        recentLimit.setOnClickListener(v->showRecentLimit());
+        Ui.place(this,controls,recentLimit,8);
         TextView clearFileChoices=Ui.action(this,"Clear Open and Share defaults",false,colors);
         clearFileChoices.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Clear remembered apps?")
@@ -455,7 +458,25 @@ public final class MainActivity extends Activity {
         return SidebarPlacement.normalize(Ui.prefs(this).getInt(SidebarPlacement.PREF,SidebarPlacement.DEFAULT));
     }
 
+    private void showRecentLimit() {
+        android.widget.NumberPicker picker=new android.widget.NumberPicker(this);
+        picker.setMinValue(RecentLimit.MIN);
+        picker.setMaxValue(RecentLimit.MAX);
+        picker.setValue(AppLaunch.recentLimit(Ui.prefs(this)));
+        picker.setWrapSelectorWheel(false);
+        picker.setContentDescription("Number of recent items");
+        android.widget.FrameLayout body=new android.widget.FrameLayout(this);
+        body.addView(picker,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER));
+        new android.app.AlertDialog.Builder(this).setTitle("Recents limit").setView(body)
+                .setNegativeButton("Cancel",null).setPositiveButton("Save",(dialog,which)->{
+                    picker.clearFocus();
+                    Ui.prefs(this).edit().putInt(RecentLimit.PREF,picker.getValue()).apply();
+                    refreshPanelSettings();
+                }).show();
+    }
+
     private void refreshPanelSettings() {
+        recentLimit.setText("Recents limit: "+AppLaunch.recentLimit(Ui.prefs(this)));
         String[] placements={"Left","Centre","Right"};
         panelDock.setText("Panel position: "+placements[readPanelDock()]);
         panelOpening.setText(Ui.prefs(this).getBoolean(PanelEntrance.FROM_TOP,false)

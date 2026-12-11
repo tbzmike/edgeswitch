@@ -1,86 +1,123 @@
 #!/usr/bin/env bash
-# Disposable emulator only: tests the settings switch and the floating overlay.
+# Dedicated Android emulator: exercise an in-place upgrade and the real settings/overlay.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
+ADB=${ADB:-adb}
+a(){ timeout 25 "$ADB" -s "${EV:-emulator-5554}" "$@"; }
+[[ $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ||
+   $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
 pkg=za.co.edgeswitch.sidebar
-a(){ timeout 32 "${ADB:-adb}" -s "${EV:-emulator-5554}" "$@"; }
-[[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
-tmp=$(mktemp)
 mkdir -p diagnostics
-trap 'rm -f "$tmp"' EXIT
-trap 'cp "$tmp" diagnostics/compact-panel-ui.xml; a shell dumpsys window windows >diagnostics/compact-panel-windows.txt || true' ERR
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
 dump(){
-    a shell rm -f /sdcard/es-compact-ui.xml
-    a shell uiautomator dump /sdcard/es-compact-ui.xml >/dev/null 2>&1
-    a exec-out cat /sdcard/es-compact-ui.xml >"$tmp"
+ a shell uiautomator dump /sdcard/compact.xml >/dev/null &&
+ a exec-out cat /sdcard/compact.xml
 }
-node(){
-    python3 - "$tmp" "$1" "${2:-center}" <<'PY'
-import sys,re,xml.etree.ElementTree as ET
-for n in ET.parse(sys.argv[1]).iter("node"):
-    if sys.argv[2] in (n.get("text"), n.get("content-desc")):
-        x,y,X,Y=map(int,re.findall(r"\d+", n.get("bounds","")))
-        if X>x and Y>y:
-            print(y if sys.argv[3]=="top" else f"{(x+X)//2} {(y+Y)//2}")
-            sys.exit(0)
-sys.exit(1)
-PY
+trap 'dump >diagnostics/compact.xml || true; a shell logcat -d -s AndroidRuntime:E >diagnostics/compact-crash.txt || true' ERR
+xy(){
+ dump | python3 -c '
+import re,sys,xml.etree.ElementTree as E
+for n in E.parse(sys.stdin).iter("node"):
+ if n.get("text") in (sys.argv[1], "✓ "+sys.argv[1]) or n.get("content-desc")==sys.argv[1]:
+  l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+  if l<r and t<b:
+   print((l+r)//2,(t+b)//2);break
+else:sys.exit(1)
+' "$1" 2>/dev/null
 }
-tap(){ local xy; xy=$(node "$1"); a shell input tap $xy; }
-open_panel(){
-    a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
-    for _ in {1..8}; do
-        if dump && node 'Refresh EdgeSwitch data' >/dev/null; then return; fi
-        sleep .4
-    done
-    return 1
+waitxy(){ for _ in {1..6};do if xy "$1";then return;fi; sleep .45;done;echo "Missing: $1" >&2;return 1; }
+tap(){ local p;p=$(waitxy "$1");a shell input tap $p; }
+scroll(){
+ local dims w h dims2
+ dims=$(a shell wm size | tr -d '\r' | tail -1 | grep -oE '[0-9]+x[0-9]+')
+ w=${dims%x*};h=${dims#*x}
+ a shell input swipe "$((w/2))" "$((h*4/5))" "$((w/2))" "$((h/3))" 420
 }
+scrolltap(){
+ local p
+ for _ in {1..5};do
+   if p=$(xy "$1"); then a shell input tap $p; return; fi
+   scroll
+ done
+ echo "Missing after scrolling: $1" >&2;return 1
+}
+handle(){
+ local pos
+ pos=$(a shell dumpsys window windows | python3 -c '
+import re,sys
+for window in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
+ if "EdgeSwitch handle}" not in window.splitlines()[0]: continue
+ match=re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",window)
+ if match:
+  l,t,r,b=map(int,match.groups())
+  print((l+r)//2,(t+b)//2)
+  break
+else: sys.exit("Missing sidebar handle")
+')
+ a shell input tap $pos
+}
+
 settings(){
-    a shell am start -W -n "$pkg/.MainActivity"
-    for _ in {1..8}; do
-        dump
-        if node 'Compact panel' >/dev/null; then return; fi
-        a shell input swipe 330 1280 330 620 350
-    done
-    return 1
+ a shell am start -W -n "$pkg/.MainActivity" >/dev/null
 }
-a install -r --no-incremental "$1"
+absent(){
+ local label=$1
+ if xy "$label" >/dev/null; then echo "Unexpected control: $label" >&2; return 1; fi
+}
+open_from_handle(){
+ a shell input keyevent KEYCODE_HOME
+ for _ in {1..8}; do if handle; then return; fi; sleep .4; done
+ return 1
+}
+a install --no-incremental -r "$2"
 a shell pm clear "$pkg"
+a install --no-incremental -r "$1"
+a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
-a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
-open_panel
-node 'Notifications last imported: Never'
-normal=$(( $(node 'Pinned' top) - $(node 'Refresh EdgeSwitch data' top) ))
-a shell input keyevent KEYCODE_HOME
+a shell wm size 1080x2400
 settings
-tap 'Compact panel'
-open_panel
-if node 'Notifications last imported: Never'; then echo 'Compact header still shows timestamp row'; exit 1; fi
-node '↻'
-node 'Notification archive'
-node 'App usage'
-node 'Search apps & settings'
-compact=$(( $(node 'Pinned' top) - $(node 'Refresh EdgeSwitch data' top) ))
-(( compact < normal ))
-# Holding an icon must not open the viewer; short tap still opens it.
-read -r x y <<<"$(node 'Notification archive')"
-a shell input swipe "$x" "$y" "$x" "$y" 850
-dump
-node 'Search apps & settings'
-tap 'Notification archive'
-dump
-node 'Search notification text'
-tap 'Back to EdgeSwitch panel'
-dump
-node '↻'
-tap 'Pinned'
-dump
-node 'Pinned'
-a shell input keyevent KEYCODE_HOME
+tap 'Start sidebar'
+open_from_handle
+waitxy 'Refresh EdgeSwitch data' >/dev/null
+waitxy 'Search apps & settings' >/dev/null
+tap Close
 settings
-tap 'Compact panel'
-open_panel
-node 'Notifications last imported: Never'
-node 'Refresh'
-echo 'PASS: compact toggle shrinks the floating header, keeps accessible actions and navigation, and restores the normal header when disabled.'
+scrolltap 'Recents limit: 20'
+tap '20'
+a shell input keyevent KEYCODE_MOVE_END
+a shell input keyevent KEYCODE_DEL
+a shell input keyevent KEYCODE_DEL
+a shell input text 100
+tap Save
+waitxy 'Recents limit: 100' >/dev/null
+scrolltap 'Compact panel'
+open_from_handle
+waitxy Recents >/dev/null
+absent 'Refresh EdgeSwitch data'
+absent 'Search apps & settings'
+absent 'Pinned'
+a exec-out screencap -p > diagnostics/compact-recents.png
+tap 'Show keyboard'
+waitxy 'Search apps & settings' >/dev/null
+waitxy 'Hide keyboard' >/dev/null
+a shell input text 'settings'
+waitxy 'Search results' >/dev/null
+waitxy 'Settings' >/dev/null
+absent 'Refresh EdgeSwitch data'
+a exec-out screencap -p > diagnostics/compact-search.png
+tap 'Clear search'
+tap 'Hide keyboard'
+waitxy Recents >/dev/null
+waitxy 'Show keyboard' >/dev/null
+absent 'Search apps & settings'
+tap Close
+a shell am force-stop "$pkg"
+settings
+scrolltap 'Compact panel'
+waitxy 'Recents limit: 100' >/dev/null
+a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity" >/dev/null
+waitxy 'Refresh EdgeSwitch data' >/dev/null
+waitxy 'Pinned' >/dev/null
+echo 'PASS: in-place upgrade; configurable Recents limit persists; Compact opens directly to Recents, search works with keyboard, and Normal restores its controls.'

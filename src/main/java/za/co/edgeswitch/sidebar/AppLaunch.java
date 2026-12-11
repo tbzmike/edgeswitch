@@ -9,7 +9,9 @@ import android.content.pm.PackageManager;
 
 final class AppLaunch {
     static final String ROOT_OPT_IN = "root_app_enable";
-    static final int RECENT_LIMIT=20;
+    static int recentLimit(android.content.SharedPreferences prefs) {
+        return RecentLimit.normalized(prefs.getInt(RecentLimit.PREF,RecentLimit.DEFAULT));
+    }
     private static final String RECENT_TARGET="recent_target:";
     static final int MATCH_INACTIVE = PackageManager.MATCH_DISABLED_COMPONENTS
             | PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
@@ -58,7 +60,7 @@ final class AppLaunch {
         if (AppOrder.isContact(key) && !ContactSearch.allowed(context)) return;
         android.content.SharedPreferences p=Ui.prefs(context);
         java.util.List<String> old=AppOrder.decode(p.getString("recent",""));
-        java.util.List<String> next=AppOrder.remember(old,key,RECENT_LIMIT);
+        java.util.List<String> next=AppOrder.remember(old,key,recentLimit(p));
         android.content.SharedPreferences.Editor editor=p.edit().putString("recent",AppOrder.encode(next));
         for(String removed:old)if(!next.contains(removed))
             editor.remove(RECENT_TARGET+removed).remove(RecentLaunchTime.key(removed));
@@ -80,7 +82,9 @@ final class AppLaunch {
     static java.util.Set<String> recentPackages(Context context) {
         android.content.SharedPreferences prefs=Ui.prefs(context);
         java.util.Set<String> result=new java.util.HashSet<>();
+        int remaining=recentLimit(prefs);
         for(String key:AppOrder.decode(prefs.getString("recent",""))){
+            if(remaining--<=0)break;
             if(AppOrder.isContact(key)&&!ContactSearch.allowed(context))continue;
             String target=recentTarget(prefs,key);
             if(target!=null)result.add(target);
