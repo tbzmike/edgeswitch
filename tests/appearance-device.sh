@@ -74,7 +74,7 @@ waitxy "#2787B5" >/dev/null
 a shell input keyevent KEYCODE_MOVE_END
 for _ in {1..7}; do a shell input keyevent KEYCODE_DEL; done
 a shell input text CF5728
-tap Preview
+tap PREVIEW
 scrolltap Outline
 scrolltap 'Apply appearance'
 panel dark true
