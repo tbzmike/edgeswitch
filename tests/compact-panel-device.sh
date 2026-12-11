@@ -14,7 +14,7 @@ dump(){
  a shell uiautomator dump /sdcard/compact.xml >/dev/null &&
  a exec-out cat /sdcard/compact.xml
 }
-trap 'dump >diagnostics/compact.xml || true; a shell logcat -d -s AndroidRuntime:E >diagnostics/compact-crash.txt || true' ERR
+trap 'dump >diagnostics/compact.xml || true; a shell logcat -d -s AndroidRuntime:E EdgeSwitch:V >diagnostics/compact-crash.txt || true; a shell dumpsys window windows >diagnostics/compact-windows.txt || true' ERR
 xy(){
  dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
@@ -54,8 +54,9 @@ for window in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
   print((l+r)//2,(t+b)//2)
   break
 else: sys.exit("Missing sidebar handle")
-')
- a shell input tap $pos
+') || return 1
+ read -r hx hy <<<"$pos"
+ a shell input tap "$hx" "$hy"
 }
 
 settings(){
@@ -66,7 +67,6 @@ absent(){
  if xy "$label" >/dev/null; then echo "Unexpected control: $label" >&2; return 1; fi
 }
 open_from_handle(){
- a shell input keyevent KEYCODE_HOME
  for _ in {1..8}; do if handle; then return; fi; sleep .4; done
  return 1
 }
@@ -74,11 +74,13 @@ a install --no-incremental -r "$2"
 a shell pm clear "$pkg"
 a install --no-incremental -r "$1"
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+a shell svc power stayon true
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell wm size 1080x2400
 settings
 tap 'Start sidebar'
+waitxy 'Stop sidebar' >/dev/null
 open_from_handle
 waitxy 'Refresh EdgeSwitch data' >/dev/null
 waitxy 'Search apps & settings' >/dev/null
