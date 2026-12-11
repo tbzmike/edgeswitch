@@ -44,19 +44,31 @@ scrolltap(){
 }
 settings(){
  a shell am start -W -n "$pkg/.MainActivity"
+ if [[ "${1:-}" == handle ]]; then tap "Start sidebar"; fi
  tap 'Appearance · themes, colors & styles'
  waitxy 'EdgeSwitch preview' >/dev/null
 }
-panel(){
+rendered(){
  local label=$1 dark=$2
- a shell am force-stop "$pkg"
- a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
- waitxy 'Recent' >/dev/null
  a shell dumpsys window windows > "$out/windows"
  grep -F 'EdgeSwitch panel}' "$out/windows" >/dev/null
  a exec-out screencap -p > "diagnostics/appearance-$label.png"
  java -cp "$out" za.co.edgeswitch.sidebar.AppearancePixels "diagnostics/appearance-$label.png" "$dark"
- a shell am force-stop "$pkg"
+}
+handle(){
+ local pos
+ pos=$(a shell dumpsys window windows | python3 -c '
+import re,sys
+for window in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
+ if "EdgeSwitch handle}" not in window.splitlines()[0]: continue
+ match=re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",window)
+ if match:
+  l,t,r,b=map(int,match.groups())
+  print((l+r)//2,(t+b)//2)
+  break
+else: sys.exit("Missing sidebar handle")
+')
+ a shell input tap $pos
 }
 javac -d "$out" src/main/java/za/co/edgeswitch/sidebar/{AppearanceSpec,PanelTones}.java tests/AppearancePixels.java
 a install --no-incremental -r "$2"
@@ -66,21 +78,43 @@ a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell cmd uimode night no
+a shell wm size 1080x2400
 settings
+waitxy 'Apply appearance' >/dev/null # Visible without scrolling.
 scrolltap Dark
+scrolltap Outline
 scrolltap Custom
 waitxy "#2787B5" >/dev/null
-# Replace the existing color, regardless of keyboard selection behavior.
 a shell input keyevent KEYCODE_MOVE_END
 for _ in {1..7}; do a shell input keyevent KEYCODE_DEL; done
 a shell input text CF5728
 tap PREVIEW
-scrolltap Outline
-scrolltap 'Apply appearance'
-panel dark true
-settings
-# A restart retained custom color and style; switch only the mode.
+tap 'Apply appearance'
+a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
+waitxy 'Recent' >/dev/null
+rendered dark true
+a shell am force-stop "$pkg"
+
+# Apply while the regular sidebar (not an activity-owned search session) is open.
+settings handle
 scrolltap Light
-scrolltap 'Apply appearance'
-panel light false
-echo 'PASS: upgraded 0.1.79 in place, edited settings through the phone UI, and changed mode without losing custom color or style.'
+apply=$(waitxy 'Apply appearance')
+handle
+waitxy 'Search apps & settings' >/dev/null
+tap 'Search apps & settings'
+a shell input text chrome
+waitxy 'chrome' >/dev/null
+tap 'Hide keyboard'
+waitxy 'Show keyboard' >/dev/null
+rendered before-live-apply true
+before=$(a shell pidof "$pkg" | tr -d '\r')
+a shell input tap $apply
+sleep 2
+waitxy 'chrome' >/dev/null
+rendered after-live-apply false
+[[ "$(a shell pidof "$pkg" | tr -d '\r')" == "$before" ]]
+tap Close
+handle
+waitxy 'Recent' >/dev/null
+rendered reopened false
+echo 'PASS: Apply stays visible, recolors the running panel without losing its search or restarting, and persists on reopen.'

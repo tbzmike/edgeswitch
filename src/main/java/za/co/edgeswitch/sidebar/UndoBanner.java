@@ -51,6 +51,10 @@ final class UndoBanner extends LinearLayout {
         setVisibility(VISIBLE);
     }
 
+    void copyTo(UndoBanner destination) {
+        if(undo!=null)destination.offer(message.getText().toString(),undo);
+    }
+
     void dismiss() {
         undo=null;
         setVisibility(GONE);

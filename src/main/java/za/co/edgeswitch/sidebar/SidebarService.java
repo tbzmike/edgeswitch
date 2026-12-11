@@ -154,6 +154,8 @@ public final class SidebarService extends Service {
         }
     };
     private AppearanceSpec panelAppearance=AppearanceSpec.DEFAULT;
+    private boolean panelAppearanceDirty;
+    private final Runnable applyPanelAppearance=this::rethemePanel;
     private TextView refreshButton;
     private ExecutorService worker;
     private Future<?> query, iconTask, descriptionTask;
@@ -171,7 +173,9 @@ public final class SidebarService extends Service {
     private Map<String,List<String>> tagSnapshot=java.util.Collections.emptyMap();
     private List<ContactSearch.Result> contactMatches=java.util.Collections.emptyList();
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener=(p,key)->{
-        if (PanelPreferences.isAppName(key)) {
+        if (AppearanceSpec.KEY.equals(key)) {
+            invalidateAppearance();
+        } else if (PanelPreferences.isAppName(key)) {
             if(panel!=null) { appNames=PanelPreferences.names(p); renderList(); }
         } else if (HandleSettings.isHandleKey(key)) {
             if(running&&!savingHandlePosition&&ManualData.interactive(this)) {
@@ -601,9 +605,55 @@ public final class SidebarService extends Service {
         if(ManualData.interactive(this)&&!addHandle())stopSelf();
     }
 
+    private void invalidateAppearance() {
+        if(panel==null)return;
+        panelAppearanceDirty=true;
+        main.removeCallbacks(applyPanelAppearance);
+        main.post(applyPanelAppearance);
+    }
+
+    private void rethemePanel() {
+        Panel current=panel;
+        if(destroyed||!panelAppearanceDirty||current==null||!current.isAttachedToWindow()
+                ||current.resizing||hasPanelSubpage()||!ManualData.interactive(this))return;
+        AppearanceSpec requested=Ui.appearance(windowContext);
+        if(panelAppearance.encode().equals(requested.encode())&&colors.night==Ui.dark(windowContext)){
+            panelAppearanceDirty=false;
+            return;
+        }
+        // Leave the service, launcher session, active queries and floating app windows alone.
+        PanelCopy keep=new PanelCopy(current,list,search);
+        panel=null;
+        detach(current);
+        if(list!=null)list.setAdapter(null);
+        showPanel(false,current.hiddenPanel!=null,keep);
+    }
+
+    private static final class PanelCopy {
+        final int row, rowOffset, cursor;
+        final String query;
+        final boolean keyboard, refreshed;
+        final UndoBanner undo;
+        PanelCopy(Panel panel,ListView list,EditText search){
+            row=list==null?0:list.getFirstVisiblePosition();
+            View first=list==null?null:list.getChildAt(0);
+            rowOffset=first==null?0:first.getTop();
+            query=search==null?"":search.getText().toString();
+            cursor=search==null?0:Math.max(0,search.getSelectionEnd());
+            keyboard=panel.hasWindowFocus()&&panel.keyboardVisible()&&search!=null&&search.hasFocus();
+            refreshed=panel.refreshedForKeyboard;
+            undo=panel.pinUndo;
+        }
+    }
+
     private void showPanel(boolean forceKeyboard) { showPanel(forceKeyboard,false); }
 
     private void showPanel(boolean forceKeyboard, boolean fromHandle) {
+        if(panelAppearanceDirty)rethemePanel();
+        showPanel(forceKeyboard,fromHandle,null);
+    }
+
+    private void showPanel(boolean forceKeyboard, boolean fromHandle,PanelCopy keep) {
         if (!ManualData.interactive(this) || !Settings.canDrawOverlays(this)) {
             if (launcherSearchId != 0 || searchOnly) closePanel();
             return;
@@ -618,6 +668,7 @@ public final class SidebarService extends Service {
             return;
         }
         panelAppearance=Ui.appearance(windowContext);
+        panelAppearanceDirty=false;
         colors = new Ui.Palette(windowContext,true,panelAppearance);
         Panel frame = new Panel(windowContext);
         frame.setOrientation(LinearLayout.VERTICAL);
@@ -725,7 +776,12 @@ public final class SidebarService extends Service {
         TextView clear = Ui.action(windowContext,"Clear",false,colors);
         clear.setContentDescription("Clear search");
         Ui.pressMotion(clear);
-        clear.setVisibility(View.GONE);
+        if(keep!=null){
+            search.setText(keep.query);
+            search.setSelection(Math.min(keep.cursor,search.length()));
+            frame.refreshedForKeyboard=keep.refreshed;
+        }
+        clear.setVisibility(search.length()==0?View.GONE:View.VISIBLE);
         LinearLayout.LayoutParams clearLp = new LinearLayout.LayoutParams(dp(63),dp(48));
         clearLp.leftMargin = dp(5);
         searchBar.addView(clear,clearLp);
@@ -837,6 +893,7 @@ public final class SidebarService extends Service {
         frame.results=list;
         frame.addView(list,lp);
         frame.pinUndo=new UndoBanner(windowContext,colors);
+        if(keep!=null&&keep.undo!=null)keep.undo.copyTo(frame.pinUndo);
         Ui.place(windowContext,frame,frame.pinUndo,3);
         // Outside the weighted result list: neither action scrolls away with the results.
         LinearLayout footer=new LinearLayout(windowContext);
@@ -857,7 +914,7 @@ public final class SidebarService extends Service {
         frame.footer=footer;
         Ui.place(windowContext,frame,footer,6);
         WindowManager.LayoutParams firstLayout=panelParams(frame);
-        frame.prepareEntrance(firstLayout,prefs.getBoolean(PanelEntrance.FROM_TOP,false));
+        if(keep==null)frame.prepareEntrance(firstLayout,prefs.getBoolean(PanelEntrance.FROM_TOP,false));
         try {
             wm.addView(frame,firstLayout);
         } catch (RuntimeException ex) {
@@ -867,7 +924,8 @@ public final class SidebarService extends Service {
         }
         panel = frame;
         registerHomeReceiver();
-        boolean showKeyboard=forceKeyboard || (hidden.isEmpty() && prefs.getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
+        boolean showKeyboard=keep!=null?keep.keyboard:
+                forceKeyboard || (hidden.isEmpty() && prefs.getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
         frame.requestFocus();
         frame.reveal(() -> {
             if(showKeyboard && panel==frame && search!=null) frame.openKeyboardOnce(search);
@@ -879,6 +937,7 @@ public final class SidebarService extends Service {
         adoptSnapshot();
         updateContactSearch();
         renderList();
+        if(keep!=null&&list!=null&&keep.row<list.getCount())list.setSelectionFromTop(keep.row,keep.rowOffset);
         if(catalog==null&&!initialRequested) {
             initialRequested=true;
             refreshData(false);
@@ -1397,6 +1456,10 @@ public final class SidebarService extends Service {
         }
         list.setAdapter(new Rows(visible,pins));
         syncRecentTasks();
+        if(panelAppearanceDirty&&!hasPanelSubpage()){
+            main.removeCallbacks(applyPanelAppearance);
+            main.post(applyPanelAppearance);
+        }
     }
 
     private void dismissItemMenu(){
@@ -2509,6 +2572,7 @@ public final class SidebarService extends Service {
         // Wait for the window context's configuration, not a second catalog/index load.
         main.removeCallbacks(resizeOverlays);
         main.post(resizeOverlays);
+        invalidateAppearance();
     }
 
     private final Runnable resizeOverlays=()->{
@@ -2536,6 +2600,7 @@ public final class SidebarService extends Service {
     }
     @Override public void onDestroy() {
         destroyed = true;
+        main.removeCallbacks(applyPanelAppearance);
         main.removeCallbacks(resizeOverlays);
         if(running)AutoFreeze.cancel(this);
         running = false;

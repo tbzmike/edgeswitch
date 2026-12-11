@@ -1,0 +1,1 @@
+Appearance now keeps Apply visible and puts panel styles above colors. Theme changes refresh the open EdgeSwitch panel without changing the active search or floating apps.

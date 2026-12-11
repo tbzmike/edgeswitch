@@ -47,14 +47,17 @@ public final class AppearanceActivity extends Activity {
         page.setBackgroundColor(p.bg);
         LinearLayout root=column();
         int pad=Ui.dp(this,20);
-        root.setPadding(pad,pad,pad,pad);
+        LinearLayout shell=column();
+        shell.setBackgroundColor(p.bg);
+        shell.setPadding(pad,pad,pad,pad);
+        shell.addView(page,new LinearLayout.LayoutParams(-1,0,1));
         page.addView(root);
-        if(Build.VERSION.SDK_INT>=30)page.setOnApplyWindowInsetsListener((v,insets)->{
+        if(Build.VERSION.SDK_INT>=30)shell.setOnApplyWindowInsetsListener((v,insets)->{
             Insets inset=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            root.setPadding(pad+inset.left,pad+inset.top,pad+inset.right,pad+inset.bottom);
+            shell.setPadding(pad+inset.left,pad+inset.top,pad+inset.right,pad+inset.bottom);
             return insets;
         });
-        if(Build.VERSION.SDK_INT<35)page.setFitsSystemWindows(true);
+        if(Build.VERSION.SDK_INT<35)shell.setFitsSystemWindows(true);
         TextView back=button("‹  Back",false,p);
         back.setOnClickListener(v->finish());
         Ui.place(this,root,back,0);
@@ -70,6 +73,14 @@ public final class AppearanceActivity extends Activity {
             redraw();
         },null);
 
+        heading(root,"Panel style",p);
+        choices(root,AppearanceSpec.STYLES,draft.style,p,i->{
+            draft=new AppearanceSpec(draft.mode,draft.palette,i,draft.custom);
+            redraw();
+        },null);
+        String[] descriptions={"Soft: the original EdgeSwitch look.","Arc: rounder cards and controls.",
+                "Outline: defined borders and squarer corners."};
+        Ui.place(this,root,Ui.label(this,descriptions[draft.style],13,p.sub),6);
         heading(root,"Colors",p);
         choices(root,AppearanceSpec.PALETTES,draft.palette,p,i->{
             if(i==AppearanceSpec.CUSTOM){editColor();return;}
@@ -80,14 +91,6 @@ public final class AppearanceActivity extends Activity {
             return new Ui.Palette(this,true,choice,dark).accent;
         });
 
-        heading(root,"Panel style",p);
-        choices(root,AppearanceSpec.STYLES,draft.style,p,i->{
-            draft=new AppearanceSpec(draft.mode,draft.palette,i,draft.custom);
-            redraw();
-        },null);
-        String[] descriptions={"Soft: the original EdgeSwitch look.","Arc: rounder cards and controls.",
-                "Outline: defined borders and squarer corners."};
-        Ui.place(this,root,Ui.label(this,descriptions[draft.style],13,p.sub),6);
         LinearLayout actions=new LinearLayout(this);
         TextView reset=button("Reset preview",false,p);
         reset.setOnClickListener(v->{draft=AppearanceSpec.DEFAULT;redraw();});
@@ -98,8 +101,8 @@ public final class AppearanceActivity extends Activity {
             finish();
         });
         addWeighted(actions,apply,8);
-        Ui.place(this,root,actions,16);
-        setContentView(page);
+        Ui.place(this,shell,actions,8);
+        setContentView(shell);
         ScrollView current=page;
         current.post(()->{
             if(page!=current||!current.isAttachedToWindow())return;
@@ -210,7 +213,7 @@ public final class AppearanceActivity extends Activity {
         LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;
     }
     private void addWeighted(LinearLayout row,View v,int gap) {
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
         lp.setMarginStart(Ui.dp(this,gap));row.addView(v,lp);
     }
 }
