@@ -8,9 +8,9 @@ concurrency:
   group: edgeswitch-appearance-080
   cancel-in-progress: false
 env:
-  SOURCE: ad4a4c183be873a2becad8d30e46920605132804
-  SOURCE_TREE: da0f5ce4f4dd3130a5a0a6da9ae34f4a2b0779e8
-  APK_SHA256: 0bef43faff6cdf7efde7b484e6bce7e1e9103e3f791e59dff12bb5d4a1067cd6
+  SOURCE: a8b207644c7d8d40d35acb12e6f86647264b3bab
+  SOURCE_TREE: 8744ff4a3641e362156d10b988cdeb5bc27e60fe
+  APK_SHA256: 1b3fb1c563948cbee000c4bfb85d17f29525b24b9732216bc260249d7fa52ae0
   BASELINE: 3f0f0f220c6ea0d756bff57fcc9c53dd93e0b376
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
 jobs:
