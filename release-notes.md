@@ -1,0 +1,3 @@
+- Panel styles are now above colors and Apply stays visible as you scroll.
+- The Custom color tile no longer stretches and hides the styles.
+- Applying an appearance updates an already-open main EdgeSwitch panel without restarting the sidebar or clearing the search.

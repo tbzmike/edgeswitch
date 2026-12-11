@@ -1,6 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.windowtest">
-    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36" />
-    <application android:label="EdgeSwitch window tests" />
-    <instrumentation android:name="fr.neamar.kiss.freeform.WindowEngineInstrumentation"
-        android:targetPackage="za.co.edgeswitch.sidebar" />
-</manifest>

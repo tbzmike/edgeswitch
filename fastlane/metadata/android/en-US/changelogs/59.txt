@@ -1,1 +1,0 @@
-Freeze all from the snowflake or search, and Defrost all from search, now act on selected apps after device authentication without opening a review list.

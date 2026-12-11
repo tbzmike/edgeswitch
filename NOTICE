@@ -1,8 +1,0 @@
-EdgeSwitch
-Copyright 2026 EdgeSwitch contributors
-
-This project is distributed under the Apache License, Version 2.0.
-
-The AppUsageActivity and AppUsageTimelineCompactor viewer code is adapted from
-Smart S Launcher contributors (https://github.com/tbzmike/smart-s-launcher,
-commit 29cb8ca), distributed under GPL-3.0. See LICENSE and LICENSES/.

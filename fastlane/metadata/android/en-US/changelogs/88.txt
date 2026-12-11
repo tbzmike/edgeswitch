@@ -1,1 +1,0 @@
-Turn automatic notification import on or off from the archive toolbar. Turning it off pauses both timer and power imports, while manual imports, saved notifications, and your schedule stay available.
