@@ -1,1 +1,0 @@
-Tint frozen apps blue even when unchecked. Add not-frozen, selection, hidden-app and update-time filters. Lock System apps and disable system bulk selection. Add an optional phone-lock prompt for opening Freezer.

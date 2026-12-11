@@ -1,4 +1,0 @@
-Keep saved shortcuts and tags when their apps are frozen. Re-enable the app and reopen the exact saved action where Android still supplies it.
-Use compatible installed icon packs in the sidebar.
-Export and restore EdgeSwitch settings, saved pins, tags and supported window layouts.
-Manually check the official GitHub releases for a newer public APK.

@@ -1,1 +1,0 @@
-Refreshes local search data once when the EdgeSwitch search keyboard appears. No background polling.

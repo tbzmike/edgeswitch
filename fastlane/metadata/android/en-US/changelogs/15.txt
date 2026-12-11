@@ -1,1 +1,0 @@
-Recent now includes opened contact actions and shortcuts. Open supported actions in a floating window or miniature from their menus.

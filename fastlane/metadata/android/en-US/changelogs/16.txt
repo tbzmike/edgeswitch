@@ -1,1 +1,0 @@
-Optional Shizuku support for re-enabling and opening disabled apps on phones without root. Existing root and manual options remain.

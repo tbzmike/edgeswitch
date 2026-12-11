@@ -1,8 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.iconfixture">
- <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
- <application android:label="EdgeSwitch Test Icons" android:hasCode="false">
-   <activity android:name=".Fixture" android:exported="true">
-     <intent-filter><action android:name="org.adw.launcher.THEMES"/></intent-filter>
-   </activity>
- </application>
-</manifest>

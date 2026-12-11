@@ -1,5 +1,0 @@
-<resources>
- <item component="ComponentInfo{com.android.settings/.Settings}" drawable="settings_test"/>
- <item component="ComponentInfo{com.android.settings/.SettingsAlias}" drawable="alias_test"/>
- <item component="ComponentInfo{com.example.missing/.Missing}" drawable="absent"/>
-</resources>

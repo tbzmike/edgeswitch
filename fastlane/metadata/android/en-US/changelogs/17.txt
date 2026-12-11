@@ -1,1 +1,0 @@
-Save app-generated Home shortcuts in EdgeSwitch, then return to your usual launcher. Saved shortcuts appear in search, Pinned and Recent.

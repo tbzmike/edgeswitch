@@ -1,3 +1,0 @@
-Pinned shortcuts now retry their exact existing target after thawing.
-Public shortcuts can reopen without being re-pinned. If Android removed a
-private pin, reconnect that specific shortcut from Pinned without deleting it.
