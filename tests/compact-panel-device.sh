@@ -19,7 +19,7 @@ xy(){
  dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
- if n.get("text") in (sys.argv[1], "✓ "+sys.argv[1]) or n.get("content-desc")==sys.argv[1]:
+ if (n.get("text") or "").casefold() in (sys.argv[1].casefold(), ("✓ "+sys.argv[1]).casefold()) or n.get("content-desc")==sys.argv[1]:
   l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
   if l<r and t<b:
    print((l+r)//2,(t+b)//2);break
