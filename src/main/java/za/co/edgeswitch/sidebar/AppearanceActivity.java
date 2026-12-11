@@ -55,11 +55,6 @@ public final class AppearanceActivity extends Activity {
             return insets;
         });
         if(Build.VERSION.SDK_INT<35)page.setFitsSystemWindows(true);
-        if(Build.VERSION.SDK_INT>=30 && getWindow().getInsetsController()!=null){
-            int flags=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                    |android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            getWindow().getInsetsController().setSystemBarsAppearance(dark?0:flags,flags);
-        }
         TextView back=button("‹  Back",false,p);
         back.setOnClickListener(v->finish());
         Ui.place(this,root,back,0);
@@ -106,7 +101,18 @@ public final class AppearanceActivity extends Activity {
         Ui.place(this,root,actions,16);
         setContentView(page);
         ScrollView current=page;
-        current.post(()->current.scrollTo(0,scrollY));
+        current.post(()->{
+            if(page!=current||!current.isAttachedToWindow())return;
+            if(Build.VERSION.SDK_INT>=30){
+                android.view.WindowInsetsController controller=current.getWindowInsetsController();
+                if(controller!=null){
+                    int flags=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            |android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    controller.setSystemBarsAppearance(dark?0:flags,flags);
+                }
+            }
+            current.scrollTo(0,scrollY);
+        });
     }
 
     private void redraw(){show(page.getScrollY());}
