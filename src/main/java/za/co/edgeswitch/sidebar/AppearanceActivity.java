@@ -20,6 +20,18 @@ import java.util.Locale;
 public final class AppearanceActivity extends Activity {
     private AppearanceSpec draft;
     private ScrollView page;
+    private static int visiblePages;
+    static boolean showing() { return visiblePages>0; }
+
+    @Override protected void onResume() {
+        super.onResume();
+        visiblePages++;
+    }
+
+    @Override protected void onPause() {
+        visiblePages--;
+        super.onPause();
+    }
 
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(Ui.themedContext(base));

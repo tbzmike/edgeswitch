@@ -3102,6 +3102,8 @@ public final class SidebarService extends Service {
         @Override public boolean onTouchEvent(MotionEvent e) {
             if(resizeStart!=null) return resizeTouch(e);
             if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
+                // Let the user reach Appearance controls without dismissing the previewable panel.
+                if(AppearanceActivity.showing())return true;
                 // An edge Back gesture can start outside this overlay. Do not dismiss the
                 // whole panel on that initial down event before Android delivers Back.
                 if(!prefs.getBoolean(PanelPreferences.BACK_NAVIGATION,true) || !hasPanelSubpage())
