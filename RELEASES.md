@@ -108,3 +108,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 0.1.76
 
 - Move live miniatures away from visible floating windows and their controls when space allows. Use a compact preview in narrow spaces and restore the saved placement when clear.
+
+## 0.1.80
+
+- Add Settings → Appearance with independent system/light/dark modes, five color palettes, wallpaper colors and custom hex colors.
+- Preview Soft, Arc and Outline before applying; keep appearance settings in backups.

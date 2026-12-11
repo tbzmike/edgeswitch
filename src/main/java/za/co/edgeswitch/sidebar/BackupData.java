@@ -64,7 +64,7 @@ final class BackupData {
                     case "panel_landscape_width": case "panel_landscape_height": case "panel_landscape_dock":
                     case "panel_landscape_x": case "panel_landscape_y":
                         return Kind.INTEGER;
-                    case "pins": case "recent": case SavedShortcuts.PREF: case "icon_pack":
+                    case "pins": case "recent": case SavedShortcuts.PREF: case "icon_pack": case AppearanceSpec.KEY:
                         return Kind.STRING;
                     default: return PanelPreferences.isAppName(key)||RecentLaunchTime.isKey(key)?Kind.STRING:null;
                 }
@@ -152,6 +152,7 @@ final class BackupData {
                 if (!(value instanceof String)) return false;
                 String s=(String)value;
                 if (s.indexOf('\u0000')>=0 || s.length()>MAX_BYTES) return false;
+                if (group.equals(SIDEBAR) && AppearanceSpec.KEY.equals(key)) return AppearanceSpec.decode(s)!=null;
                 if (group.equals(SIDEBAR) && PanelPreferences.isAppName(key)) return PanelPreferences.validName(s);
                 if (group.equals(SIDEBAR) && RecentLaunchTime.isKey(key)) return RecentLaunchTime.parse(s)>0;
                 if (group.equals(TAGS)) return s.length()<=16*49 && validOrder(s,48,16);

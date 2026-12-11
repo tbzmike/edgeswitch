@@ -67,6 +67,8 @@ compile "$src/ShortcutMenuPolicy.java" tests/ShortcutMenuPolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.ShortcutMenuPolicyTest
 compile "$src/ExpressiveMotion.java" "$src/PanelEntrance.java" "$src/PanelTones.java" tests/PanelAppearanceTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.PanelAppearanceTest
+compile "$src"/{AppearanceSpec,PanelTones}.java tests/AppearanceSpecTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.AppearanceSpecTest
 compile "$src/PickerAppFilter.java" tests/PickerAppFilterTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.PickerAppFilterTest
 compile "$src"/{PickerAppFilter,DescriptionStores}.java tests/DescriptionStoresTest.java

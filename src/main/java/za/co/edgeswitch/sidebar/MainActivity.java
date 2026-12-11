@@ -43,10 +43,16 @@ public final class MainActivity extends Activity {
         @Override public void onReceive(Context c, Intent i) { refresh(); }
     };
 
+    private String renderedAppearance;
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(Ui.themedContext(base));
+    }
+
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         Shizuku.addRequestPermissionResultListener(recentPermission);
         BackupActivity.recoverInterruptedRestore(this);
+        renderedAppearance=Ui.appearance(this).encode();
         Ui.Palette colors = new Ui.Palette(this);
         ScrollView page = new ScrollView(this);
         page.setFillViewport(true);
@@ -99,6 +105,9 @@ public final class MainActivity extends Activity {
         enable = Ui.action(this,"",true,colors);
         enable.setOnClickListener(this::toggle);
         Ui.place(this,controls,enable,8);
+        TextView appearance=Ui.action(this,"Appearance · themes, colors & styles",false,colors);
+        appearance.setOnClickListener(v->startActivity(new Intent(this,AppearanceActivity.class)));
+        Ui.place(this,controls,appearance,8);
         edge = Ui.action(this,"",false,colors);
         edge.setOnClickListener(v -> HandleSettings.show(this));
         Ui.place(this,controls,edge,8);
@@ -429,7 +438,11 @@ public final class MainActivity extends Activity {
         },"EdgeSwitch app inventory export").start();
     }
 
-    @Override public void onResume() { super.onResume(); FloatActivity.resumeWindows(this); refreshMotion(); refresh(); }
+    @Override public void onResume() {
+        super.onResume();
+        if(!Ui.appearance(this).encode().equals(renderedAppearance)){recreate();return;}
+        FloatActivity.resumeWindows(this);refreshMotion();refresh();
+    }
     @Override public void onStop() { unregisterReceiver(state); super.onStop(); }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants) {
         super.onRequestPermissionsResult(request,permissions,grants);

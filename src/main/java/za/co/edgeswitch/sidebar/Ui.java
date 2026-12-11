@@ -27,9 +27,18 @@ final class Ui {
 
     static final class Palette {
         final int bg, panel, surface, text, sub, accent, onAccent, container, onContainer, outline;
+        final boolean night;
         Palette(Context c) { this(c,false); }
-        Palette(Context c,boolean sidebar) {
-            boolean dark = dark(c);
+        Palette(Context c,boolean sidebar) { this(c,sidebar,appearance(c)); }
+        Palette(Context c,boolean sidebar,AppearanceSpec spec) { this(c,sidebar,spec,spec.dark(systemDark(c))); }
+        Palette(Context c,boolean sidebar,AppearanceSpec spec,boolean dark) {
+            night=dark;
+            if(spec.palette!=0) {
+                AppearanceSpec.Tones t=new AppearanceSpec.Tones(spec.seed(),dark,sidebar);
+                bg=t.bg;panel=t.panel;surface=t.surface;text=t.text;sub=t.sub;accent=t.accent;
+                onAccent=t.onAccent;container=t.container;onContainer=t.onContainer;outline=t.outline;
+                return;
+            }
             text = color(c, android.R.color.system_on_surface_light, android.R.color.system_on_surface_dark, dark, 0xff191824, 0xffeeeafa);
             sub = color(c, android.R.color.system_on_surface_variant_light, android.R.color.system_on_surface_variant_dark, dark, 0xff47455a, 0xffcdc6db);
             accent = color(c, android.R.color.system_primary_light, android.R.color.system_primary_dark, dark, 0xff50479d, 0xffc9bfff);
@@ -57,7 +66,23 @@ final class Ui {
         return night ? darkFallback : lightFallback;
     }
 
+    static AppearanceSpec appearance(Context c) {
+        AppearanceSpec spec=AppearanceSpec.decode(prefs(c).getString(AppearanceSpec.KEY,null));
+        return spec==null?AppearanceSpec.DEFAULT:spec;
+    }
+    static Context themedContext(Context base) {
+        AppearanceSpec spec=appearance(base);
+        if(spec.mode==0)return base;
+        Configuration override=new Configuration();
+        override.uiMode=spec.mode==2?Configuration.UI_MODE_NIGHT_YES:Configuration.UI_MODE_NIGHT_NO;
+        return base.createConfigurationContext(override);
+    }
     static boolean dark(Context c) {
+        return appearance(c).dark(systemDark(c));
+    }
+    static boolean systemDark(Context c) {
+        Context app=c.getApplicationContext();
+        if(app!=null)c=app;
         return (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
     }
@@ -72,6 +97,11 @@ final class Ui {
         s.setColor(color);
         s.setCornerRadius(dp(ctx,radius));
         return s;
+    }
+    static GradientDrawable styled(Context c,int fill,int radius,int stroke,int style) {
+        GradientDrawable d=shape(c,fill,radius);
+        if(style==2)d.setStroke(dp(c,1),stroke);
+        return d;
     }
     static GradientDrawable bordered(Context c,int fill,int radius,int stroke) {
         GradientDrawable d=shape(c,fill,radius);
@@ -100,7 +130,9 @@ final class Ui {
         v.setGravity(Gravity.CENTER);
         v.setPadding(dp(ctx,12),dp(ctx,8),dp(ctx,12),dp(ctx,8));
         v.setMinHeight(dp(ctx,48));
-        ripple(v,shape(ctx,primary ? p.accent : p.surface,primary ? 28 : 18),primary ? p.onAccent : p.text);
+        AppearanceSpec spec=appearance(ctx);
+        ripple(v,styled(ctx,primary ? p.accent : p.surface,spec.radius(primary?28:18),
+                primary?p.onAccent:p.outline,spec.style),primary ? p.onAccent : p.text);
         return v;
     }
     static void ripple(View v,GradientDrawable background,int ink) {

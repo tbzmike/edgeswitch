@@ -153,6 +153,7 @@ public final class SidebarService extends Service {
             });
         }
     };
+    private AppearanceSpec panelAppearance=AppearanceSpec.DEFAULT;
     private TextView refreshButton;
     private ExecutorService worker;
     private Future<?> query, iconTask, descriptionTask;
@@ -616,12 +617,13 @@ public final class SidebarService extends Service {
             }
             return;
         }
-        colors = new Ui.Palette(windowContext,true);
+        panelAppearance=Ui.appearance(windowContext);
+        colors = new Ui.Palette(windowContext,true,panelAppearance);
         Panel frame = new Panel(windowContext);
         frame.setOrientation(LinearLayout.VERTICAL);
         frame.setFocusableInTouchMode(true);
-        frame.setBackground(Ui.bordered(windowContext,colors.panel,32,
-                PanelTones.blend(colors.panel,colors.outline,.24)));
+        frame.setBackground(Ui.bordered(windowContext,colors.panel,panelAppearance.radius(32),
+                panelAppearance.style==2?colors.outline:PanelTones.blend(colors.panel,colors.outline,.24)));
         frame.setElevation(dp(8));
         frame.setPadding(dp(12),dp(10),dp(12),dp(12));
         LinearLayout bar = new LinearLayout(windowContext);
@@ -709,10 +711,11 @@ public final class SidebarService extends Service {
         search.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search,0,0,0);
         search.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(colors.sub));
         search.setCompoundDrawablePadding(dp(8));
-        search.setBackground(Ui.shape(windowContext,colors.surface,28));
+        search.setBackground(Ui.styled(windowContext,colors.surface,panelAppearance.radius(28),
+                colors.outline,panelAppearance.style));
         search.setOnFocusChangeListener((v, focused) -> v.setBackground(focused
-                ? Ui.bordered(windowContext,colors.surface,28,colors.outline)
-                : Ui.shape(windowContext,colors.surface,28)));
+                ? Ui.bordered(windowContext,colors.surface,panelAppearance.radius(28),colors.outline)
+                : Ui.styled(windowContext,colors.surface,panelAppearance.radius(28),colors.outline,panelAppearance.style)));
         if (Build.VERSION.SDK_INT >= 29 && search.getTextCursorDrawable() != null) {
             Drawable cursor = search.getTextCursorDrawable().mutate();
             cursor.setTint(colors.accent);
@@ -1323,8 +1326,10 @@ public final class SidebarService extends Service {
             tab.setTag(Boolean.TRUE);
             tab.setSelected(active);
             tab.setTextColor(active ? colors.onAccent : colors.text);
-            Ui.ripple(tab,active ? Ui.shape(windowContext,colors.accent,23)
-                    : Ui.segmented(windowContext,colors.surface,23,8,i==0,i==tabs.length-1),
+            Ui.ripple(tab,active ? Ui.shape(windowContext,colors.accent,panelAppearance.radius(23))
+                    : panelAppearance.style==0
+                    ? Ui.segmented(windowContext,colors.surface,23,8,i==0,i==tabs.length-1)
+                    : Ui.styled(windowContext,colors.surface,panelAppearance.radius(23),colors.outline,panelAppearance.style),
                     active ? colors.onAccent : colors.text);
             tab.setPadding(dp(12),dp(5),dp(12),dp(5));
         }
@@ -3178,7 +3183,9 @@ public final class SidebarService extends Service {
             int position = (first ? 1 : 0) | (last ? 2 : 0);
             if (!Integer.valueOf(position).equals(row.getTag())) {
                 row.setTag(position);
-                row.setBackground(Ui.segmented(windowContext,colors.bg,22,8,first,last));
+                row.setBackground(panelAppearance.style==0
+                        ? Ui.segmented(windowContext,colors.bg,22,8,first,last)
+                        : Ui.styled(windowContext,colors.bg,panelAppearance.radius(18),colors.outline,panelAppearance.style));
             }
             Drawable d = null;
             if (iconPack != null) {
@@ -3290,7 +3297,7 @@ public final class SidebarService extends Service {
                 detail.setEllipsize(TextUtils.TruncateAt.END);
                 text.rightMargin=dp(8);
             } else addView(copy,text);
-            running=Ui.label(windowContext,"●",16,Ui.dark(windowContext)?0xff55ef91:0xff138341);
+            running=Ui.label(windowContext,"●",16,colors.night?0xff55ef91:0xff138341);
             running.setGravity(Gravity.CENTER);
             running.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(running,new LayoutParams(dp(24),ViewGroup.LayoutParams.WRAP_CONTENT));
