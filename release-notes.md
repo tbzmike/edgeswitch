@@ -1,0 +1,1 @@
+Optional Google, Bing and DuckDuckGo web fallback after local search, with opt-in online suggestions and a separate browser account toggle. Account off requires a browser that supports private Custom Tabs. Recents now offers a direct Usage Access shortcut and an app-only last-use fallback based on observed Android sessions.
