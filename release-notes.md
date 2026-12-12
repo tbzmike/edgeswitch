@@ -1,0 +1,1 @@
+Recents now shows matched, completed foreground session durations beside the last launch time when Android Usage Access is enabled. Reads usage history on demand without continuous tracking. Leaves the duration blank when Android has no reliable match.
