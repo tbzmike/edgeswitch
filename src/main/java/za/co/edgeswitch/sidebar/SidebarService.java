@@ -1484,7 +1484,7 @@ public final class SidebarService extends Service {
 
     private boolean webEligible(int localCount){
         return panel!=null&&search!=null&&catalog!=null&&query==null&&localCount==0
-                &&!inSplitPicker()&&filesPanel==null&&!hasViewer()&&itemMenu==null
+                &&!inSplitPicker()&&filesPanel==null&&!hasViewer()&&(panel.actions==null||panel.actions.getVisibility()!=View.VISIBLE)
                 &&prefs.getBoolean(WebSearch.ENABLED,false)&&!searchKey.isEmpty()
                 &&!WebSearchPolicy.query(search.getText()).isEmpty();
     }
