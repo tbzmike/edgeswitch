@@ -204,7 +204,7 @@ public final class SidebarService extends Service {
                 renderList();
             }
         } else if (panel!=null&&(WebSearch.ENABLED.equals(key)||WebSearch.ENGINE.equals(key)
-                ||WebSearch.SUGGEST_ENABLED.equals(key)||WebSearch.ACCOUNT_SESSION.equals(key))) {
+                ||WebSearch.SUGGEST_ENABLED.equals(key)||WebSearch.ACCOUNT_SESSION.equals(key)||WebRecents.ENABLED.equals(key))) {
             renderList();
         } else if (RecentLimit.PREF.equals(key)&&panel!=null) {
             updateContactSearch();
@@ -932,7 +932,8 @@ public final class SidebarService extends Service {
         list.setVerticalScrollBarEnabled(true);
         list.setOnItemClickListener((p,item,pos,id) -> open((Entry)p.getItemAtPosition(pos)));
         list.setOnItemLongClickListener((p,item,pos,id) -> {
-            if (!inSplitPicker()) showItemMenu((Entry)p.getItemAtPosition(pos));
+            Entry entry=(Entry)p.getItemAtPosition(pos);
+            if(!inSplitPicker()&&entry.web==null)showItemMenu(entry);
             return true;
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,0,1);
@@ -1545,9 +1546,17 @@ public final class SidebarService extends Service {
 
     private void openWeb(String raw){
         if(!webEligible(list==null?0:list.getCount()))return;
-        WebSearchPolicy.Engine engine=WebSearch.engine(prefs);
+        launchWebSearch(WebSearch.engine(prefs),raw);
+    }
+
+    private void launchWebSearch(WebSearchPolicy.Engine engine,String raw){
         WebSearch.LaunchResult result=WebSearch.launch(this,engine,raw,prefs.getBoolean(WebSearch.ACCOUNT_SESSION,false));
-        if(result==WebSearch.LaunchResult.OPENED){closePanel();return;}
+        if(result==WebSearch.LaunchResult.OPENED){
+            WebRecents.remember(this,engine,raw,System.currentTimeMillis());
+            closePanel();
+            return;
+        }
+        if(result==WebSearch.LaunchResult.CHOOSER_SHOWN){closePanel();return;}
         if(result==WebSearch.LaunchResult.PRIVATE_BROWSER_UNAVAILABLE) {
             Toast.makeText(this,"No compatible private browser. Turn on browser account use in Web search settings, or use a compatible browser.",Toast.LENGTH_LONG).show();
         } else if(result==WebSearch.LaunchResult.NO_BROWSER) {
@@ -1631,6 +1640,18 @@ public final class SidebarService extends Service {
                     if(visible.size()>=limit)break;
                 }
             }
+        }
+        if(searchKey.isEmpty()&&selected==1){
+            List<WebRecents.Item> history=WebRecents.read(this);
+            for(WebRecents.Item item:history)visible.add(new Entry(item));
+            // Stable sort preserves existing order for equal or unknown timestamps.
+            if(!history.isEmpty()){
+                Map<Entry,Long> times=new HashMap<>();
+                for(Entry entry:visible)times.put(entry,recentStamp(entry));
+                visible.sort((a,b)->Long.compare(times.get(b),times.get(a)));
+            }
+            int limit=AppLaunch.recentLimit(prefs);
+            if(visible.size()>limit)visible.subList(limit,visible.size()).clear();
         }
         empty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
         empty.setText(catalog==null ? (query!=null?"Loading apps…":panel.compact?"No app data yet. Try opening search.":"Tap Refresh to load data.") : !searchKey.isEmpty() ? (panel.compact?"No matches.":"No matches. Tap Refresh if data has changed.") : selected == 0 ? "Open All apps and hold an app to pin it."
@@ -2293,6 +2314,10 @@ public final class SidebarService extends Service {
 
     private void open(Entry app,int mode) {
         if (app == null || panel == null) return;
+        if(app.web!=null){
+            if(WebRecents.enabled(this))launchWebSearch(app.web.engine,app.web.query);
+            return;
+        }
         FreezerBulkAction bulk=app.action==null?null:app.action.bulkAction();
         if(bulk!=null){runQuickFreezer(bulk);return;}
         cancelEnableRule();
@@ -3384,27 +3409,33 @@ public final class SidebarService extends Service {
         final String settingsPath;
         final boolean disabled;
         final SearchAction action;
+        final WebRecents.Item web;
+        Entry(WebRecents.Item item) {
+            web=item; action=null; name=null; page=null; infoPackage=null; appPage=null; aliases=null;
+            disabled=false; label=item.query; key="web-recent:"+item.engine.id+":"+item.query;
+            searchLabel="";searchPackage="";settingsPath="";
+        }
         Entry(ComponentName n,String s,boolean d) {
-            action=null; name=n; label=s; key=n.flattenToString(); disabled=d; page=null; infoPackage=null; aliases=null; appPage=null;
+            web=null; action=null; name=n; label=s; key=n.flattenToString(); disabled=d; page=null; infoPackage=null; aliases=null; appPage=null;
             searchLabel=SearchRank.key(s);
             searchPackage=SearchRank.key(n.getPackageName());settingsPath="";
         }
         Entry(SystemPages.Page p,String stableSettingsId) {
-            action=null; name=null;page=p;infoPackage=null;appPage=null;label=p.title;key="settings:"+stableSettingsId;disabled=false;
+            web=null; action=null; name=null;page=p;infoPackage=null;appPage=null;label=p.title;key="settings:"+stableSettingsId;disabled=false;
             searchLabel=SearchRank.key(label);searchPackage="";
             settingsPath=p.parent==null?"":SearchRank.key(p.parent+" "+label);
             aliases=new String[p.aliases.length];
             for(int i=0;i<aliases.length;i++) aliases[i]=SearchRank.key(p.aliases[i]);
         }
         Entry(String appLabel,String pkg,SettingsSearch.AppPage destination) {
-            action=null; name=null;page=null;infoPackage=pkg;appPage=destination;label=appLabel+" · "+destination.title;
+            web=null; action=null; name=null;page=null;infoPackage=pkg;appPage=destination;label=appLabel+" · "+destination.title;
             key=destination==SettingsSearch.AppPage.INFO?"info:"+pkg:"app-settings:"+destination.name()+":"+pkg;
             disabled=false;
             searchLabel=SearchRank.key(appLabel);searchPackage=SearchRank.key(pkg);aliases=null;settingsPath="";
         }
         Entry(SearchAction a) { this(a,false); }
         Entry(SearchAction a,boolean frozen) {
-            action=a; name=null; page=null; infoPackage=null; appPage=null; aliases=null;
+            web=null; action=a; name=null; page=null; infoPackage=null; appPage=null; aliases=null;
             disabled=frozen; key=a.key; label=a.label; searchLabel=SearchRank.key(label);
             searchPackage=SearchRank.key(a.owner); settingsPath="";
         }
@@ -3459,7 +3490,7 @@ public final class SidebarService extends Service {
             String label=displayName(e);
             row.label.setText(label);
             long launched=selected==1&&!pickingSplit&&searchKey.isEmpty()
-                    ?RecentLaunchTime.parse(prefs.getString(RecentLaunchTime.key(e.key),null)):0;
+                    ?recentStamp(e):0;
             String launchTime=formatRecentLaunch(launched);
             row.launchTime.setText(launchTime);
             row.launchTime.setContentDescription(launchTime.isEmpty()?null
@@ -3478,7 +3509,7 @@ public final class SidebarService extends Service {
             row.tags.setVisibility(resultTags.isEmpty()?View.GONE:View.VISIBLE);
             row.tags.setText(resultTags.isEmpty()?"":"Tags: "+TextUtils.join(" · ",resultTags));
             String kind = e.action!=null ? e.action.detail+(e.disabled?" · App frozen":"") : e.disabled ? "Disabled app" : e.page != null
-                    ? SystemPages.detail(e.page) : e.infoPackage != null ? "Android Settings" : "";
+                    ? SystemPages.detail(e.page) : e.infoPackage != null ? "Android Settings" : e.web!=null?e.web.engine.label+" search":"";
             if(kind==null)kind="Android Settings";
             int live=runningAt(index);
             String runningText=live==RecentTaskState.FOREGROUND?"In foreground":live==RecentTaskState.IN_MEMORY?"Running in background":"";
@@ -3531,12 +3562,15 @@ public final class SidebarService extends Service {
             row.icon.setImageDrawable(d);
             if(e.disabled) row.icon.setColorFilter(PanelPreferences.FROZEN_FILTER);
             else row.icon.clearColorFilter();
-            boolean setting = e.page != null;
+            boolean setting = e.page != null||e.web!=null;
             row.icon.setBackground(setting ? Ui.shape(windowContext,colors.container,13) : null);
             int inset = setting ? dp(8) : 0;
             row.icon.setPadding(inset,inset,inset,inset);
             return row;
         }
+    }
+    private long recentStamp(Entry e){
+        return e.web!=null?e.web.stamp:RecentLaunchTime.parse(prefs.getString(RecentLaunchTime.key(e.key),null));
     }
     private String formatRecentDuration(long millis){
         int seconds=(int)(millis/1000L);
@@ -3569,7 +3603,7 @@ public final class SidebarService extends Service {
                 :entry.infoPackage!=null?entry.infoPackage
                 :entry.action!=null?entry.action.packageName:null;
         if(pkg==null) {
-            Drawable glyph=windowContext.getDrawable(R.drawable.ic_tune).mutate();
+            Drawable glyph=windowContext.getDrawable(entry.web==null?R.drawable.ic_tune:R.drawable.ic_web_recent).mutate();
             glyph.setTint(colors.onContainer);
             return glyph;
         }

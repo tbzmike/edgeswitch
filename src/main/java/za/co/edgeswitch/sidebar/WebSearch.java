@@ -26,7 +26,7 @@ final class WebSearch {
         SESSION="android.support.customtabs.extra.SESSION",
         EPHEMERAL="androidx.browser.customtabs.extra.ENABLE_EPHEMERAL_BROWSING";
     private static final int MAX_BYTES=48*1024,MAX_SUGGESTIONS=5;
-    enum LaunchResult {OPENED,PRIVATE_BROWSER_UNAVAILABLE,NO_BROWSER,INVALID_QUERY}
+    enum LaunchResult {OPENED,CHOOSER_SHOWN,PRIVATE_BROWSER_UNAVAILABLE,NO_BROWSER,INVALID_QUERY}
     static WebSearchPolicy.Engine engine(SharedPreferences p){
         return WebSearchPolicy.Engine.from(p.getString(ENGINE,"google"));
     }
@@ -55,6 +55,7 @@ final class WebSearch {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS,choices.toArray(new Intent[0]));
                     context.startActivity(chooser);
+                    return LaunchResult.CHOOSER_SHOWN;
                 }
                 return LaunchResult.OPENED;
             }

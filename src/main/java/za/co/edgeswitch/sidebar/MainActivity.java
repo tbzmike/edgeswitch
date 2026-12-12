@@ -496,6 +496,18 @@ public final class MainActivity extends Activity {
         account.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean(WebSearch.ACCOUNT_SESSION,on).apply());
         Ui.place(this,body,account,8);
         Ui.place(this,body,Ui.label(this,"Off opens searches in a compatible private browser tab. EdgeSwitch never signs in or stores passwords.",13,colors.sub),2);
+        Switch history=new Switch(this);
+        history.setText("Save web searches in Recents");
+        history.setChecked(WebRecents.enabled(this));
+        Ui.place(this,body,history,8);
+        Ui.place(this,body,Ui.label(this,"Saves searches opened by EdgeSwitch, including private-tab searches, on this device only. Turning it off clears them.",13,colors.sub),2);
+        TextView clearHistory=Ui.action(this,"Clear web Recents",false,colors);
+        clearHistory.setOnClickListener(v->{
+            WebRecents.clear(this);
+            Toast.makeText(this,"Web Recents cleared.",Toast.LENGTH_SHORT).show();
+        });
+        Ui.place(this,body,clearHistory,5);
+        history.setOnCheckedChangeListener((v,on)->WebRecents.toggle(this,on));
         enabled.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean(WebSearch.ENABLED,on).apply());
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);
         scroll.addView(body);

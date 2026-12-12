@@ -1,0 +1,1 @@
+Optional, device-only web search history in Recents, with the search engine and launch time. You can clear it in Web search settings or turn it off to remove all saved web searches.
