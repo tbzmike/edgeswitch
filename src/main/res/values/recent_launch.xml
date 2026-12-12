@@ -6,4 +6,9 @@
         <item quantity="one">%d min ago</item>
         <item quantity="other">%d min ago</item>
     </plurals>
+    <string name="recent_duration_description">Last foreground session: %1$s</string>
+    <string name="recent_duration_under_second">&lt;1 s</string>
+    <string name="recent_duration_seconds">%1$d s</string>
+    <string name="recent_duration_minutes">%1$d min %2$d s</string>
+    <string name="recent_duration_hours">%1$d h %2$d min</string>
 </resources>

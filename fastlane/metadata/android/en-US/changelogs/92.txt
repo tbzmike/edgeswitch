@@ -1,0 +1,1 @@
+Recents shows the duration of each matched, completed foreground session beside its last launch time. Uses Android Usage Access, with no continuous tracking.

@@ -11,6 +11,8 @@ compile() {
 src=src/main/java/za/co/edgeswitch/sidebar
 compile "$src/RecentLaunchTime.java" tests/RecentLaunchTimeTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.RecentLaunchTimeTest
+compile "$src"/{RecentSessionMatch,UsageSessions}.java tests/RecentSessionMatchTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.RecentSessionMatchTest
 compile "$src"/{AutoFreezePolicy,EnableCommand}.java tests/auto-freeze/PolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.PolicyTest
 compile "$src/FreezeSelectionGesture.java" tests/auto-freeze/GestureTest.java

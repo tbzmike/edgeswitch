@@ -158,7 +158,10 @@ public final class SidebarService extends Service {
     private final Runnable applyPanelAppearance=this::rethemePanel;
     private TextView refreshButton;
     private ExecutorService worker;
-    private Future<?> query, iconTask, descriptionTask;
+    private Future<?> query, iconTask, descriptionTask, recentDurationTask;
+    private List<String> recentDurationRequest=java.util.Collections.emptyList();
+    private Map<String,Long> recentDurations=java.util.Collections.emptyMap();
+    private int recentDurationEpoch;
     private java.util.Map<String,String> descriptionIndex;
     private int descriptionEpoch;
     private CancellationSignal refreshSignal;
@@ -1304,6 +1307,54 @@ public final class SidebarService extends Service {
         return apps;
     }
 
+    private boolean showingRecentDurations(){
+        return panel!=null&&list!=null&&list.getVisibility()==View.VISIBLE&&selected==1
+                &&searchKey.isEmpty()&&!inSplitPicker()&&filesPanel==null&&!hasViewer()
+                &&ManualData.interactive(this);
+    }
+
+    private void clearRecentDurations(){
+        ++recentDurationEpoch;
+        if(recentDurationTask!=null){recentDurationTask.cancel(true);recentDurationTask=null;}
+        recentDurationRequest=java.util.Collections.emptyList();
+        recentDurations=java.util.Collections.emptyMap();
+    }
+
+    private void syncRecentDurations(List<Entry> visible){
+        if(!showingRecentDurations()||!AndroidUsageSnapshot.allowed(this)){
+            clearRecentDurations();
+            return;
+        }
+        List<RecentSessionMatch.Launch> launches=new ArrayList<>();
+        List<String> request=new ArrayList<>();
+        long now=System.currentTimeMillis();
+        for(Entry entry:visible){
+            long at=RecentLaunchTime.parse(prefs.getString(RecentLaunchTime.key(entry.key),null));
+            if(at<=0||at>now||at<now-RecentSessionDurations.LOOKBACK)continue;
+            String pkg=AppLaunch.recentTarget(prefs,entry.key);
+            if(pkg==null||getPackageName().equals(pkg))continue;
+            launches.add(new RecentSessionMatch.Launch(entry.key,pkg,at));
+            request.add(entry.key+"\n"+pkg+"\n"+at);
+        }
+        if(request.equals(recentDurationRequest))return;
+        clearRecentDurations();
+        recentDurationRequest=request;
+        if(launches.isEmpty())return;
+        int epoch=recentDurationEpoch;
+        recentDurationTask=foregroundWorker().submit(()->{
+            Map<String,Long> durations=RecentSessionDurations.read(this,launches,now);
+            main.post(()->{
+                if(epoch!=recentDurationEpoch)return;
+                recentDurationTask=null;
+                if(!showingRecentDurations()||!AndroidUsageSnapshot.allowed(this)){clearRecentDurations();return;}
+                if(!durations.equals(recentDurations)){
+                    recentDurations=durations;
+                    if(list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).notifyDataSetChanged();
+                }
+            });
+        });
+    }
+
     private boolean recentTaskListVisible(){
         return RecentTaskSnapshot.enabled(this)&&panel!=null&&list!=null&&list.getVisibility()==View.VISIBLE
                 &&selected==1&&searchKey.isEmpty()&&!inSplitPicker()&&filesPanel==null&&!hasViewer()
@@ -1400,7 +1451,7 @@ public final class SidebarService extends Service {
         updatePanelBackButton();
         panel.updateCompactVisibility();
         panel.pinUndo.setAvailable(!inSplitPicker()&&filesPanel==null&&!hasViewer());
-        if (inSplitPicker()) { stopRecentTasks();renderSplit(); return; }
+        if (inSplitPicker()) { clearRecentDurations();stopRecentTasks();renderSplit(); return; }
         TextView[] tabs = {pinnedTab,recentTab,allTab,disabledTab,settingsTab,filesTab,pairsTab};
         for (int i = 0; i < tabs.length; i++) {
             boolean active = filesPanel!=null ? i==5 : searchKey.isEmpty() && i == selected;
@@ -1416,7 +1467,7 @@ public final class SidebarService extends Service {
                     active ? colors.onAccent : colors.text);
             tab.setPadding(dp(12),dp(5),dp(12),dp(5));
         }
-        if(filesPanel!=null||hasViewer()){stopRecentTasks();return;}
+        if(filesPanel!=null||hasViewer()){clearRecentDurations();stopRecentTasks();return;}
         List<String> pins = AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible = new ArrayList<>();
         if (catalog != null || (!searchKey.isEmpty()&&!contactMatches.isEmpty())) {
@@ -1479,6 +1530,7 @@ public final class SidebarService extends Service {
             Collator names=Collator.getInstance();
             visible.sort((a,b)->names.compare(displayName(a),displayName(b)));
         }
+        syncRecentDurations(visible);
         list.setAdapter(new Rows(visible,pins));
         syncRecentTasks();
         if(panelAppearanceDirty&&!hasPanelSubpage()){
@@ -2490,6 +2542,7 @@ public final class SidebarService extends Service {
     private void closePanelWithoutStopping() {
         filesBeforeViewer=null;
         appNames=java.util.Collections.emptyMap();
+        clearRecentDurations();
         stopRecentTasks();
         cancelEnableRule();
         if (homeRegistered) {
@@ -3292,6 +3345,13 @@ public final class SidebarService extends Service {
             row.launchTime.setContentDescription(launchTime.isEmpty()?null
                     :getString(R.string.recent_launch_description,launchTime.replace('\n',' ')));
             row.launchTime.setVisibility(launchTime.isEmpty()?View.GONE:View.VISIBLE);
+            long duration=launched>0?recentDurations.getOrDefault(e.key,0L):0L;
+            String elapsed=duration>0?formatRecentDuration(duration):"";
+            row.launchDuration.setText(elapsed);
+            row.launchDuration.setContentDescription(elapsed.isEmpty()?null
+                    :getString(R.string.recent_duration_description,elapsed));
+            row.launchDuration.setVisibility(elapsed.isEmpty()?View.GONE:View.VISIBLE);
+            row.launchTimes.setVisibility(launchTime.isEmpty()?View.GONE:View.VISIBLE);
             List<String> resultTags=searchKey.isEmpty()||pickingSplit?java.util.Collections.emptyList()
                     :tagSnapshot.getOrDefault(e.key,java.util.Collections.emptyList());
             row.tags.setVisibility(resultTags.isEmpty()?View.GONE:View.VISIBLE);
@@ -3357,6 +3417,14 @@ public final class SidebarService extends Service {
             return row;
         }
     }
+    private String formatRecentDuration(long millis){
+        int seconds=(int)(millis/1000L);
+        if(seconds<1)return getString(R.string.recent_duration_under_second);
+        if(seconds<60)return getString(R.string.recent_duration_seconds,seconds);
+        if(seconds<3600)return getString(R.string.recent_duration_minutes,seconds/60,seconds%60);
+        return getString(R.string.recent_duration_hours,seconds/3600,(seconds%3600)/60);
+    }
+
     private String formatRecentLaunch(long launched) {
         long now=System.currentTimeMillis();
         int minutes=RecentLaunchTime.minutes(launched,now);
@@ -3406,7 +3474,8 @@ public final class SidebarService extends Service {
     }
 
     private final class Row extends LinearLayout {
-        final TextView label,detail,tags,mark,tagButton,running,launchTime;
+        final TextView label,detail,tags,mark,tagButton,running,launchTime,launchDuration;
+        final LinearLayout launchTimes;
         final ImageView icon,split,floating;
         final boolean quick;
         Row(boolean quick) {
@@ -3468,7 +3537,15 @@ public final class SidebarService extends Service {
             timeSize.topMargin=dp(2);
             timeSize.setMarginStart(dp(4));
             launchTime.setMaxWidth(dp(72));
-            addView(launchTime,timeSize);
+            launchTimes=new LinearLayout(windowContext);
+            launchTimes.setOrientation(LinearLayout.VERTICAL);
+            launchTimes.addView(launchTime);
+            launchDuration=Ui.label(windowContext,"",11,colors.sub);
+            launchDuration.setSingleLine(true);
+            launchDuration.setMaxWidth(dp(72));
+            launchDuration.setEllipsize(TextUtils.TruncateAt.END);
+            launchTimes.addView(launchDuration);
+            addView(launchTimes,timeSize);
             if(quick) {
                 addView(copy,text);
                 addView(icon,new LayoutParams(dp(34),dp(34)));
