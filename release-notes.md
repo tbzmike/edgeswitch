@@ -1,0 +1,1 @@
+Web searches opened by EdgeSwitch can now appear in Recents with a timestamp and the original search engine. Enable Save web searches in Recents under Settings → Web search. History stays on this device; turning off the toggle clears it. Does not read Chrome or Digital Wellbeing history.
