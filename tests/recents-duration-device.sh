@@ -82,6 +82,11 @@ a shell wm size 1080x2400
 settings
 tap 'Start sidebar'
 waitxy 'Stop sidebar' >/dev/null
+open_from_handle
+tap 'Refresh EdgeSwitch data'
+waitxy 'Refresh EdgeSwitch data' >/dev/null
+tap Close
+settings
 scrolltap 'Compact panel'
 open_from_handle
 waitxy Recents >/dev/null
@@ -89,26 +94,34 @@ tap 'Show keyboard'
 waitxy 'Hide keyboard' >/dev/null
 a shell input text settings
 waitxy 'Search results' >/dev/null
-tap Settings
+dump > diagnostics/recents-search.xml
+tap 'Android Settings'
+for _ in {1..10}; do
+    top=$(a shell dumpsys activity activities)
+    if grep -E 'topResumedActivity=.*com.android.settings/' <<<"$top" >/dev/null; then break; fi
+    sleep .4
+done
+grep -E 'topResumedActivity=.*com.android.settings/' <<<"$top" >/dev/null
+printf '%s\n' "$top" > diagnostics/recents-launched.txt
 sleep 5
 a shell input keyevent KEYCODE_HOME
 sleep 1
 settings
 open_from_handle
 waitxy Recents >/dev/null
-waitxy Settings >/dev/null
+waitxy 'Android Settings' >/dev/null
 for _ in {1..6}; do
-    if dump | grep -qE 'content-desc="Last foreground session: [0-9]+ s"'; then
+    if grep -qE 'content-desc="Last foreground session: [0-9]+ s"' <<<"$(dump)"; then
         a exec-out screencap -p > diagnostics/recents-duration.png
         break
     fi
     sleep .5
 done
-dump | grep -qE 'content-desc="Last foreground session: [0-9]+ s"'
+grep -qE 'content-desc="Last foreground session: [0-9]+ s"' <<<"$(dump)"
 tap Close
 a shell appops set "$pkg" GET_USAGE_STATS ignore
 settings
 open_from_handle
-waitxy Settings >/dev/null
-if dump | grep -q 'Last foreground session:'; then echo 'Duration exposed without Usage Access'; exit 1; fi
+waitxy 'Android Settings' >/dev/null
+if grep -q 'Last foreground session:' <<<"$(dump)"; then echo 'Duration exposed without Usage Access'; exit 1; fi
 echo 'PASS: installed over 0.1.82; launched Settings through EdgeSwitch search; verified its session duration on Compact Recents and that it disappears without Usage Access.'
