@@ -1,14 +1,20 @@
 package za.co.edgeswitch.pixelsearch;
 
-/** A few UI callbacks can be late while Pixel Launcher is resuming after Home. */
+/** An elapsed-time gate scoped to one committed drawer open. No idle observation. */
 final class HandoffWait {
+    enum Policy { PENDING, ALLOW, DENY }
     enum Decision { START, WAIT, ABANDON }
-    static final int RETRY_MS = 55;
-    static final int RETRIES = 8;
-    private int queued;
-    Decision next(boolean eligible, boolean ready) {
-        if (!eligible) return Decision.ABANDON;
-        if (ready) return Decision.START;
-        return queued++ < RETRIES ? Decision.WAIT : Decision.ABANDON;
+    static final long RETRY_MS = 55;
+    static final long WINDOW_MS = 1500;
+
+    static Decision next(long elapsedMs, boolean eligible, boolean ready, Policy policy) {
+        if (!eligible || elapsedMs >= WINDOW_MS || policy == Policy.DENY)
+            return Decision.ABANDON;
+        return ready && policy == Policy.ALLOW ? Decision.START : Decision.WAIT;
+    }
+
+    static long delay(long elapsedMs, boolean ready) {
+        long left = Math.max(0, WINDOW_MS - elapsedMs);
+        return ready ? left : Math.min(RETRY_MS, left);
     }
 }

@@ -33,7 +33,6 @@ public final class PixelSearchBridge implements IXposedHookLoadPackage {
     private static final String ACTION = EDGE + ".action.OPEN_SEARCH";
     private static final Uri SWIPE_SETTINGS = Uri.parse("content://" + EDGE + ".pixel_swipe");
     private static final String AUTOMATIC = EDGE + ".extra.PIXEL_AUTO_SEARCH";
-    private static final long POLICY_TIMEOUT_MS = 1500;
     private static final int PIXEL_16_907 = 907;
     private final WeakHashMap<EditText, Tap> drawers = new WeakHashMap<>();
     private final PixelAppShortcuts appShortcuts=new PixelAppShortcuts();
@@ -77,6 +76,9 @@ public final class PixelSearchBridge implements IXposedHookLoadPackage {
                             if (tap == null || !(param.args[0] instanceof MotionEvent)) return;
                             try {
                                 MotionEvent ev = (MotionEvent)param.args[0];
+                                View view = tap.drawer.get();
+                                if (view != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN
+                                        && isDrawerOpen(view)) cancelHandoff(view);
                                 if (!tap.update(editor, ev) || !isDrawerOpen(tap) || !launch(editor.getContext(), false)) return;
                                 cancelHandoff(tap.drawer.get());
                                 // Prevent the default ACTION_UP opening Pixel's IME. Feed cancel
@@ -197,9 +199,9 @@ public final class PixelSearchBridge implements IXposedHookLoadPackage {
         final View drawer;
         final Activity activity;
         final Object manager, allApps;
-        final HandoffWait wait = new HandoffWait();
-        private boolean policyRequested, policyReady, allowed;
-        private long deadline;
+        final long started = SystemClock.uptimeMillis();
+        private boolean policyRequested;
+        private HandoffWait.Policy policy = HandoffWait.Policy.PENDING;
 
         PendingHandoff(View drawer, Activity activity, Object manager, Object allApps) {
             this.drawer = drawer;
@@ -217,41 +219,34 @@ public final class PixelSearchBridge implements IXposedHookLoadPackage {
                         && XposedHelpers.getObjectField(manager, "mState") == allApps;
                 boolean ready = eligible && drawer.isShown() && activity.hasWindowFocus()
                         && Boolean.TRUE.equals(XposedHelpers.callMethod(manager, "isInStableState", allApps));
-                if (policyRequested && !policyReady && eligible
-                        && SystemClock.uptimeMillis() < deadline) return;
-                if (policyRequested && (!policyReady || !allowed
-                        || SystemClock.uptimeMillis() > deadline)) {
-                    cancelHandoff(drawer);
-                    return;
-                }
-                switch (wait.next(eligible, ready)) {
+                long elapsed = SystemClock.uptimeMillis() - started;
+                switch (HandoffWait.next(elapsed, eligible, ready, policy)) {
                     case START:
-                        if (!policyRequested) {
-                            requestPolicy();
-                            return;
-                        }
-                        pendingHandoff = null;
+                        cancelHandoff(drawer);
                         if (!launch(activity, true))
                             XposedBridge.log("EdgeSwitch swipe bridge: search entry unavailable");
                         break;
                     case WAIT:
-                        // A short, bounded UI wait after an actual drawer transition, never idle polling.
-                        drawer.postDelayed(this, HandoffWait.RETRY_MS);
+                        // Let the provider warm up while Launcher is still regaining focus.
+                        // Each callback is scoped to this one committed drawer entry.
+                        if (!policyRequested) requestPolicy();
+                        drawer.postDelayed(this, HandoffWait.delay(elapsed, ready));
                         break;
                     case ABANDON:
-                        pendingHandoff = null;
-                        if (eligible) XposedBridge.log("EdgeSwitch swipe bridge: drawer did not regain focus");
+                        cancelHandoff(drawer);
+                        if (eligible && policy != HandoffWait.Policy.DENY)
+                            XposedBridge.log(policy == HandoffWait.Policy.PENDING
+                                    ? "EdgeSwitch swipe bridge: setting check timed out"
+                                    : "EdgeSwitch swipe bridge: drawer did not regain focus");
                         break;
                 }
             } catch (Throwable failure) {
-                pendingHandoff = null;
+                cancelHandoff(drawer);
                 reportListenerFailure(failure);
             }
         }
         private void requestPolicy() {
             policyRequested = true;
-            deadline = SystemClock.uptimeMillis() + POLICY_TIMEOUT_MS;
-            drawer.postDelayed(this, POLICY_TIMEOUT_MS + 1);
             Context app = activity.getApplicationContext();
             // A cold app process may take time. Never wait on its provider on Launcher's UI thread.
             new Thread(() -> {
@@ -267,8 +262,7 @@ public final class PixelSearchBridge implements IXposedHookLoadPackage {
                 drawer.post(() -> {
                     if (pendingHandoff != this) return;
                     drawer.removeCallbacks(this);
-                    allowed = permitted;
-                    policyReady = true;
+                    policy = permitted ? HandoffWait.Policy.ALLOW : HandoffWait.Policy.DENY;
                     run();
                 });
             }, "EdgeSwitch swipe setting").start();

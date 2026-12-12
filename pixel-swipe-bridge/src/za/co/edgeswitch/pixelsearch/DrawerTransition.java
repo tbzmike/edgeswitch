@@ -29,7 +29,9 @@ final class DrawerTransition implements InvocationHandler {
                     armed = false;
                     if (returningHome) opened = false;
                 } else {
-                    armed = settled == home || returningHome;
+                    // Pixel can restart the same transition while a quick swipe interrupts Home.
+                    // Don’t discard the original Home origin on repeated drawer starts.
+                    armed = armed || settled == home || returningHome;
                     returningHome = false;
                 }
                 break;

@@ -23,7 +23,7 @@ final class PixelNativeSplit {
     private static final String EDGE="za.co.edgeswitch.sidebar";
     private static final String ACTION=EDGE+".action.REQUEST_NATIVE_SPLIT";
     private static final int TOP_OR_LEFT=0, HALF=1;
-    private static final int UNSUPPORTED=2, APP_CHANGED=3;
+    private static final int APP_CHANGED=3;
     private WeakReference<Activity> home=new WeakReference<>(null);
     private boolean registered;
 
@@ -46,10 +46,9 @@ final class PixelNativeSplit {
                         if (first==null || second==null || first.getPackageName().equals(second.getPackageName())) return;
                         ActivityInfo a=launcherTarget(context,first), b=launcherTarget(context,second);
                         if (a==null || b==null) { setResultCode(APP_CHANGED); return; }
-                        if (cannotResize(context,a) || cannotResize(context,b)) {
-                            setResultCode(UNSUPPORTED);
-                            return;
-                        }
+                        // A launcher entry can be a trampoline or alias; its manifest resize
+                        // mode is not the runtime task's split capability. Let WindowManager
+                        // evaluate the real tasks and the device's multi-window policy.
                         Object controller=XposedHelpers.getObjectField(launcher,"mSplitSelectStateController");
                         if (controller==null) return;
                         Object proxy=XposedHelpers.getObjectField(controller,"mSystemUiProxy");
@@ -94,18 +93,6 @@ final class PixelNativeSplit {
                     && pkg.equals(a.packageName) && component.getClassName().equals(a.name)) return a;
         }
         return null;
-    }
-
-    private static boolean cannotResize(Context context,ActivityInfo info) {
-        // Android can override manifest resizability on large displays or via a developer setting.
-        if (context.getResources().getConfiguration().smallestScreenWidthDp>=600
-                || android.provider.Settings.Global.getInt(context.getContentResolver(),
-                        "force_resizable_activities",0)!=0) return false;
-        try {
-            ActivityInfo target=info.targetActivity==null?info:context.getPackageManager().getActivityInfo(
-                    new ComponentName(info.packageName,info.targetActivity),0);
-            return XposedHelpers.getIntField(target,"resizeMode")==0;
-        } catch (Exception ignored) { return false; } // WM remains the authority.
     }
 
     private static PendingIntent launchToken(Context context,ComponentName target,int request) {

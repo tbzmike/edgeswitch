@@ -43,13 +43,20 @@ public final class DrawerTransitionTest {
         cb.onStateTransitionStart(DRAWER);
         cb.onStateTransitionComplete(DRAWER);
         check(launches == 2, "quick swipe while Home animation was settling");
+        cb.onStateTransitionStart(HOME);
+        cb.onStateTransitionStart(DRAWER);
+        cb.onStateTransitionStart(DRAWER);
+        cb.onStateTransitionComplete(DRAWER);
+        check(launches == 3, "repeated drawer start preserves Home origin");
+        cb.onStateTransitionComplete(DRAWER);
+        check(launches == 3, "duplicate completion does not launch again");
         cb.onStateTransitionComplete(HOME);
         cb.onStateTransitionStart(DRAWER);
         cb.onStateTransitionComplete(DRAWER);
-        check(launches == 3, "each completed Home-to-drawer transition fires without a cooldown");
+        check(launches == 4, "each completed Home-to-drawer transition fires without a cooldown");
         int before = cancellations;
         cb.onStateTransitionStart(HOME);
         check(cancellations == before + 1, "Home cancels a pending launch");
-        System.out.println("PASS: 11 drawer transition integration cases");
+        System.out.println("PASS: 13 drawer transition integration cases");
     }
 }

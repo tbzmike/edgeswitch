@@ -1,0 +1,40 @@
+name: Publish Pixel Swipe Bridge 0.2.8
+on:
+  push:
+    branches: [release/pixel-swipe-028]
+    paths: [.github/workflows/publish-pixel-swipe-028.yml]
+permissions:
+  contents: write
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APK: EdgeSwitch-Pixel-Swipe-Bridge-0.2.8.apk
+      ZIP: EdgeSwitch-Pixel-Swipe-Bridge-0.2.8-source.zip
+      TAG: pixel-swipe-bridge-v0.2.8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify bridge and package matching source
+        run: |
+          set -euo pipefail
+          bash pixel-swipe-bridge/tests/host-checks.sh
+          mkdir dist
+          cp .release-payload/pixel-swipe-028.apk "dist/$APK"
+          echo '75f7cc96b9d43fdda26fe18d39157b16ba57726422d1604709ccc3980d88b56c  dist/'"$APK" | sha256sum -c -
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$bt/apksigner" ]]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
+          "$bt/apksigner" verify --print-certs "dist/$APK" | grep -F 'certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+          "$bt/aapt2" dump badging "dist/$APK" > dist/badging.txt
+          grep -F "package: name='za.co.edgeswitch.pixelsearch.swipe.reliable' versionCode='10' versionName='0.2.8'" dist/badging.txt
+          test "$(unzip -p "dist/$APK" assets/xposed_init)" = 'za.co.edgeswitch.pixelsearch.PixelSearchBridge'
+          git archive --format=zip --prefix=EdgeSwitch-Pixel-Swipe-Bridge-0.2.8/ HEAD:pixel-swipe-bridge > "dist/$ZIP"
+          unzip -tq "dist/$ZIP"
+      - name: Publish optional bridge prerelease
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" "dist/$APK" "dist/$ZIP" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'Pixel Swipe Bridge 0.2.8 (test build)' --notes-file pixel-swipe-bridge/README.md --prerelease --latest=false
