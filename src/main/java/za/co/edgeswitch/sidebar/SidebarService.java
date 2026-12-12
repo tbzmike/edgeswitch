@@ -91,6 +91,16 @@ public final class SidebarService extends Service {
     private TextView filesTab,pairsTab;
     private int previousHiddenVisibility=View.GONE;
     private EditText search;
+    private android.widget.ScrollView webPane;
+    private LinearLayout webRows;
+    private String webQuery="";
+    private WebSearchPolicy.Engine webEngine;
+    private boolean webSuggest;
+    private Runnable webDebounce;
+    private Future<?> webFetch;
+    private ExecutorService webWorker;
+    private int webEpoch;
+
     private String searchKey = "";
     private LinearLayout itemMenu;
     private int menuGeneration;
@@ -103,7 +113,7 @@ public final class SidebarService extends Service {
     private boolean watchingRecentTasks,recentSnapshotKnown;
     private final Runnable recentTaskRefresh=this::refreshRecentTasks;
     private final Map<String,SearchAction> publisherRecents=new java.util.LinkedHashMap<>();
-    private TextView recentSummary;
+    private TextView recentSummary, recentUsageAccess;
     private TextView empty, allTab, recentTab, pinnedTab, disabledTab, settingsTab;
     private List<Entry> catalog;
     private int selected, generation;
@@ -193,6 +203,9 @@ public final class SidebarService extends Service {
                 updateContactSearch();
                 renderList();
             }
+        } else if (panel!=null&&(WebSearch.ENABLED.equals(key)||WebSearch.ENGINE.equals(key)
+                ||WebSearch.SUGGEST_ENABLED.equals(key)||WebSearch.ACCOUNT_SESSION.equals(key))) {
+            renderList();
         } else if (RecentLimit.PREF.equals(key)&&panel!=null) {
             updateContactSearch();
             renderList();
@@ -807,6 +820,8 @@ public final class SidebarService extends Service {
                     searchKey = normalized;
                     updateContactSearch();
                     renderList();
+                } else if(webPane!=null&&webPane.getVisibility()==View.VISIBLE) {
+                    syncWebFallback(list==null?0:list.getCount());
                 }
             }
             @Override public void afterTextChanged(Editable e) { }
@@ -826,6 +841,7 @@ public final class SidebarService extends Service {
             }
             int index=SearchSubmit.resultIndex(searchKey,list==null?0:list.getCount());
             if(index>=0) open((Entry)list.getItemAtPosition(index));
+            else if (webEligible(0)) openWeb(WebSearchPolicy.query(search.getText()));
             else if (!searchKey.isEmpty() && catalog!=null)
                 Toast.makeText(this,"No matching apps or settings.",Toast.LENGTH_SHORT).show();
             return true;
@@ -898,6 +914,11 @@ public final class SidebarService extends Service {
         recentSummary.setPadding(dp(10),dp(5),dp(10),dp(6));
         recentSummary.setVisibility(View.GONE);
         Ui.place(windowContext,frame,recentSummary,0);
+        recentUsageAccess=Ui.action(windowContext,"Allow usage access for durations",false,colors);
+        recentUsageAccess.setVisibility(View.GONE);
+        recentUsageAccess.setOnClickListener(v->launchFileWindow(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+        Ui.place(windowContext,frame,recentUsageAccess,0);
         empty = Ui.label(windowContext,"Loading apps…",14,colors.sub);
         empty.setPadding(dp(8),dp(14),dp(8),dp(8));
         Ui.place(windowContext,frame,empty,0);
@@ -918,6 +939,14 @@ public final class SidebarService extends Service {
         lp.topMargin = dp(6);
         frame.results=list;
         frame.addView(list,lp);
+        webPane=new android.widget.ScrollView(windowContext);
+        webPane.setFillViewport(false);
+        webPane.setVisibility(View.GONE);
+        webRows=new LinearLayout(windowContext);
+        webRows.setOrientation(LinearLayout.VERTICAL);
+        webRows.setPadding(dp(8),dp(3),dp(8),dp(4));
+        webPane.addView(webRows,new android.widget.ScrollView.LayoutParams(-1,-2));
+        frame.addView(webPane,new LinearLayout.LayoutParams(-1,0,1));
         frame.pinUndo=new UndoBanner(windowContext,colors);
         if(keep!=null&&keep.undo!=null)keep.undo.copyTo(frame.pinUndo);
         Ui.place(windowContext,frame,frame.pinUndo,3);
@@ -1313,6 +1342,8 @@ public final class SidebarService extends Service {
                 &&ManualData.interactive(this);
     }
 
+    private void hideRecentUsageAccess(){if(recentUsageAccess!=null)recentUsageAccess.setVisibility(View.GONE);}
+
     private void clearRecentDurations(){
         ++recentDurationEpoch;
         if(recentDurationTask!=null){recentDurationTask.cancel(true);recentDurationTask=null;}
@@ -1321,7 +1352,10 @@ public final class SidebarService extends Service {
     }
 
     private void syncRecentDurations(List<Entry> visible){
-        if(!showingRecentDurations()||!AndroidUsageSnapshot.allowed(this)){
+        boolean shown=showingRecentDurations(), allowed=shown&&AndroidUsageSnapshot.allowed(this);
+        if(recentUsageAccess!=null)
+            recentUsageAccess.setVisibility(shown&&!allowed&&!visible.isEmpty()?View.VISIBLE:View.GONE);
+        if(!allowed){
             clearRecentDurations();
             return;
         }
@@ -1330,10 +1364,12 @@ public final class SidebarService extends Service {
         long now=System.currentTimeMillis();
         for(Entry entry:visible){
             long at=RecentLaunchTime.parse(prefs.getString(RecentLaunchTime.key(entry.key),null));
-            if(at<=0||at>now||at<now-RecentSessionDurations.LOOKBACK)continue;
-            String pkg=AppLaunch.recentTarget(prefs,entry.key);
+            boolean app=entry.name!=null;
+            if(!app&&(at<=0||at>now||at<now-RecentSessionDurations.LOOKBACK))continue;
+            String pkg=app?entry.name.getPackageName():AppLaunch.recentTarget(prefs,entry.key);
+            if(pkg==null&&entry.action!=null)pkg=entry.action.packageName;
             if(pkg==null||getPackageName().equals(pkg))continue;
-            launches.add(new RecentSessionMatch.Launch(entry.key,pkg,at));
+            launches.add(new RecentSessionMatch.Launch(entry.key,pkg,at,app));
             request.add(entry.key+"\n"+pkg+"\n"+at);
         }
         if(request.equals(recentDurationRequest))return;
@@ -1446,12 +1482,85 @@ public final class SidebarService extends Service {
         });
     }
 
+    private boolean webEligible(int localCount){
+        return panel!=null&&search!=null&&catalog!=null&&query==null&&localCount==0
+                &&!inSplitPicker()&&filesPanel==null&&!hasViewer()&&itemMenu==null
+                &&prefs.getBoolean(WebSearch.ENABLED,false)&&!searchKey.isEmpty()
+                &&!WebSearchPolicy.query(search.getText()).isEmpty();
+    }
+
+    private void clearWebFallback(){
+        if(webDebounce!=null){main.removeCallbacks(webDebounce);webDebounce=null;}
+        if(webFetch!=null){webFetch.cancel(true);webFetch=null;}
+        ++webEpoch;
+        webQuery="";
+        webEngine=null;
+        if(webPane!=null)webPane.setVisibility(View.GONE);
+        if(webRows!=null)webRows.removeAllViews();
+    }
+
+    private void syncWebFallback(int localCount){
+        if(!webEligible(localCount)){
+            clearWebFallback();
+            if(list!=null&&!inSplitPicker()&&filesPanel==null&&!hasViewer())list.setVisibility(View.VISIBLE);
+            return;
+        }
+        String raw=WebSearchPolicy.query(search.getText());
+        WebSearchPolicy.Engine engine=WebSearch.engine(prefs);
+        boolean suggest=WebSearchPolicy.shouldSuggest(true,prefs.getBoolean(WebSearch.SUGGEST_ENABLED,false),
+                panel.hasWindowFocus(),true,localCount,raw);
+        list.setVisibility(View.GONE);
+        webPane.setVisibility(View.VISIBLE);
+        if(raw.equals(webQuery)&&engine==webEngine&&suggest==webSuggest)return;
+        clearWebFallback();
+        webQuery=raw;
+        webEngine=engine;
+        webSuggest=suggest;
+        webPane.setVisibility(View.VISIBLE);
+        TextView submit=Ui.action(windowContext,"Search "+engine.label,false,colors);
+        submit.setOnClickListener(v->openWeb(raw));
+        Ui.place(windowContext,webRows,submit,3);
+        if(!suggest)return;
+        int epoch=webEpoch;
+        webDebounce=()->{
+            webDebounce=null;
+            if(epoch!=webEpoch||!webEligible(list==null?0:list.getCount())||!panel.hasWindowFocus())return;
+            if(webWorker==null)webWorker=Executors.newSingleThreadExecutor(r->new Thread(r,"EdgeSwitch web suggestions"));
+            webFetch=webWorker.submit(()->{
+                List<String> choices=WebSearch.suggestions(engine,raw);
+                main.post(()->{
+                    if(epoch!=webEpoch||!webEligible(list==null?0:list.getCount())||!panel.hasWindowFocus())return;
+                    webFetch=null;
+                    for(String choice:choices){
+                        TextView button=Ui.action(windowContext,choice,false,colors);
+                        button.setMaxLines(2);
+                        button.setOnClickListener(v->openWeb(choice));
+                        Ui.place(windowContext,webRows,button,3);
+                    }
+                });
+            });
+        };
+        main.postDelayed(webDebounce,400);
+    }
+
+    private void openWeb(String raw){
+        if(!webEligible(list==null?0:list.getCount()))return;
+        WebSearchPolicy.Engine engine=WebSearch.engine(prefs);
+        WebSearch.LaunchResult result=WebSearch.launch(this,engine,raw,prefs.getBoolean(WebSearch.ACCOUNT_SESSION,false));
+        if(result==WebSearch.LaunchResult.OPENED){closePanel();return;}
+        if(result==WebSearch.LaunchResult.PRIVATE_BROWSER_UNAVAILABLE) {
+            Toast.makeText(this,"No compatible private browser. Turn on browser account use in Web search settings, or use a compatible browser.",Toast.LENGTH_LONG).show();
+        } else if(result==WebSearch.LaunchResult.NO_BROWSER) {
+            Toast.makeText(this,"No browser is available to open web results.",Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void renderList() {
         if (panel == null) return;
         updatePanelBackButton();
         panel.updateCompactVisibility();
         panel.pinUndo.setAvailable(!inSplitPicker()&&filesPanel==null&&!hasViewer());
-        if (inSplitPicker()) { clearRecentDurations();stopRecentTasks();renderSplit(); return; }
+        if (inSplitPicker()) { clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();renderSplit(); return; }
         TextView[] tabs = {pinnedTab,recentTab,allTab,disabledTab,settingsTab,filesTab,pairsTab};
         for (int i = 0; i < tabs.length; i++) {
             boolean active = filesPanel!=null ? i==5 : searchKey.isEmpty() && i == selected;
@@ -1467,7 +1576,7 @@ public final class SidebarService extends Service {
                     active ? colors.onAccent : colors.text);
             tab.setPadding(dp(12),dp(5),dp(12),dp(5));
         }
-        if(filesPanel!=null||hasViewer()){clearRecentDurations();stopRecentTasks();return;}
+        if(filesPanel!=null||hasViewer()){clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();return;}
         List<String> pins = AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible = new ArrayList<>();
         if (catalog != null || (!searchKey.isEmpty()&&!contactMatches.isEmpty())) {
@@ -1532,6 +1641,7 @@ public final class SidebarService extends Service {
         }
         syncRecentDurations(visible);
         list.setAdapter(new Rows(visible,pins));
+        syncWebFallback(visible.size());
         syncRecentTasks();
         if(panelAppearanceDirty&&!hasPanelSubpage()){
             main.removeCallbacks(applyPanelAppearance);
@@ -2331,6 +2441,8 @@ public final class SidebarService extends Service {
             panel.hiddenPanel.setVisibility(View.GONE);
         }
         list.setVisibility(View.GONE);
+        clearWebFallback();
+        hideRecentUsageAccess();
         empty.setVisibility(View.GONE);
         refreshButton.setContentDescription("Refresh files");
         refreshButton.setTooltipText("Refresh files");
@@ -2402,6 +2514,8 @@ public final class SidebarService extends Service {
             panel.hiddenPanel.setVisibility(View.GONE);
         }
         list.setVisibility(View.GONE);
+        clearWebFallback();
+        hideRecentUsageAccess();
         empty.setVisibility(View.GONE);
         return true;
     }
@@ -2557,6 +2671,10 @@ public final class SidebarService extends Service {
         splitCaption=null;
         cancelRefresh();
         clearDescriptionIndex();
+        clearWebFallback();
+        if(webWorker!=null){webWorker.shutdownNow();webWorker=null;}
+        webPane=null;
+        webRows=null;
         if(worker!=null) {worker.shutdownNow();worker=null;}
         contactMatches=java.util.Collections.emptyList();
         refreshButton=null;
@@ -2566,6 +2684,7 @@ public final class SidebarService extends Service {
         if (list != null) list.setAdapter(null);
         list = null;
         recentSummary=null;
+        recentUsageAccess=null;
         search = null;
         searchKey = "";
         itemMenu = null;
@@ -3109,6 +3228,7 @@ public final class SidebarService extends Service {
             super.onWindowFocusChanged(focused);
             if (focused && pendingEditor != null) post(showLaunchKeyboard);
             if(focused && !refreshedForKeyboard && keyboardVisible()) onKeyboardVisibility(true);
+            if(panel==this&&webPane!=null&&webPane.getVisibility()==View.VISIBLE) syncWebFallback(list==null?0:list.getCount());
         }
 
         @Override protected void onDetachedFromWindow() {
@@ -3345,13 +3465,14 @@ public final class SidebarService extends Service {
             row.launchTime.setContentDescription(launchTime.isEmpty()?null
                     :getString(R.string.recent_launch_description,launchTime.replace('\n',' ')));
             row.launchTime.setVisibility(launchTime.isEmpty()?View.GONE:View.VISIBLE);
-            long duration=launched>0?recentDurations.getOrDefault(e.key,0L):0L;
-            String elapsed=duration>0?formatRecentDuration(duration):"";
-            row.launchDuration.setText(elapsed);
+            long duration=selected==1&&!pickingSplit&&searchKey.isEmpty()?recentDurations.getOrDefault(e.key,0L):0L;
+            String elapsed=duration==0?"":formatRecentDuration(Math.abs(duration));
+            row.launchDuration.setMaxLines(duration<0?2:1);
+            row.launchDuration.setText(duration<0?"Last use\n"+elapsed:elapsed);
             row.launchDuration.setContentDescription(elapsed.isEmpty()?null
                     :getString(R.string.recent_duration_description,elapsed));
             row.launchDuration.setVisibility(elapsed.isEmpty()?View.GONE:View.VISIBLE);
-            row.launchTimes.setVisibility(launchTime.isEmpty()?View.GONE:View.VISIBLE);
+            row.launchTimes.setVisibility(launchTime.isEmpty()&&elapsed.isEmpty()?View.GONE:View.VISIBLE);
             List<String> resultTags=searchKey.isEmpty()||pickingSplit?java.util.Collections.emptyList()
                     :tagSnapshot.getOrDefault(e.key,java.util.Collections.emptyList());
             row.tags.setVisibility(resultTags.isEmpty()?View.GONE:View.VISIBLE);

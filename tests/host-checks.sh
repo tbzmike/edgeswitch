@@ -13,6 +13,8 @@ compile "$src/RecentLaunchTime.java" tests/RecentLaunchTimeTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.RecentLaunchTimeTest
 compile "$src"/{RecentSessionMatch,UsageSessions}.java tests/RecentSessionMatchTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.RecentSessionMatchTest
+compile "$src/WebSearchPolicy.java" tests/WebSearchPolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.WebSearchPolicyTest
 compile "$src"/{AutoFreezePolicy,EnableCommand}.java tests/auto-freeze/PolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.PolicyTest
 compile "$src/FreezeSelectionGesture.java" tests/auto-freeze/GestureTest.java

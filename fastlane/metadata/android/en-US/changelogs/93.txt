@@ -1,0 +1,1 @@
+Optional Google, Bing, and DuckDuckGo fallback in app and shortcut search, with separate online suggestions and browser account controls. Recents shows when Usage Access is needed and can use the latest Android session for an app if the exact launch is unavailable.

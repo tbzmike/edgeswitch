@@ -12,13 +12,18 @@ import java.util.Map;
 /** One bounded read when Recents becomes visible. No listener, timer, or disk writes. */
 final class RecentSessionDurations {
     static final long LOOKBACK=3L*24*60*60*1000;
-    private static final int MAX_EVENTS=40000;
+    private static final int MAX_EVENTS=120000;
     static Map<String,Long> read(Context context,List<RecentSessionMatch.Launch> launches,long now) {
         if(launches.isEmpty()||!AndroidUsageSnapshot.allowed(context)) return Collections.emptyMap();
         UsageStatsManager manager=context.getSystemService(UsageStatsManager.class);
         if(manager==null)return Collections.emptyMap();
         long start=now;
-        for(RecentSessionMatch.Launch launch:launches)start=Math.min(start,launch.at-RecentSessionMatch.BEFORE);
+        java.util.Set<String> packages=new java.util.HashSet<>();
+        for(RecentSessionMatch.Launch launch:launches){
+            packages.add(launch.pkg);
+            if(launch.allowAppFallback)start=now-LOOKBACK;
+            else start=Math.min(start,launch.at-RecentSessionMatch.BEFORE);
+        }
         start=Math.max(now-LOOKBACK,start);
         if(start>=now)return Collections.emptyMap();
         RecentSessionMatch match=new RecentSessionMatch(launches);
@@ -41,7 +46,7 @@ final class RecentSessionDurations {
                 latest=time;
                 switch(event.getEventType()){
                     case UsageEvents.Event.ACTIVITY_RESUMED:
-                        sessions.resume(event.getPackageName(),event.getClassName(),time);break;
+                        if(packages.contains(event.getPackageName()))sessions.resume(event.getPackageName(),event.getClassName(),time);break;
                     case UsageEvents.Event.ACTIVITY_PAUSED:
                     case UsageEvents.Event.ACTIVITY_STOPPED:
                         sessions.pause(event.getPackageName(),event.getClassName(),time);break;

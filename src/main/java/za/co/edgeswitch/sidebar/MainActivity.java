@@ -143,6 +143,9 @@ public final class MainActivity extends Activity {
         recentLimit=Ui.action(this,"",false,colors);
         recentLimit.setOnClickListener(v->showRecentLimit());
         Ui.place(this,controls,recentLimit,8);
+        TextView webSearch=Ui.action(this,"Web search",false,colors);
+        webSearch.setOnClickListener(v->showWebSearch());
+        Ui.place(this,controls,webSearch,8);
         TextView clearFileChoices=Ui.action(this,"Clear Open and Share defaults",false,colors);
         clearFileChoices.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Clear remembered apps?")
@@ -456,6 +459,47 @@ public final class MainActivity extends Activity {
 
     private int readPanelDock() {
         return SidebarPlacement.normalize(Ui.prefs(this).getInt(SidebarPlacement.PREF,SidebarPlacement.DEFAULT));
+    }
+
+    private void showWebSearch(){
+        Ui.Palette colors=new Ui.Palette(this);
+        android.content.SharedPreferences prefs=Ui.prefs(this);
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(Ui.dp(this,20),Ui.dp(this,4),Ui.dp(this,20),0);
+        Switch enabled=new Switch(this);
+        enabled.setText("Offer web search when there are no local matches");
+        enabled.setChecked(prefs.getBoolean(WebSearch.ENABLED,false));
+        Ui.place(this,body,enabled,6);
+        TextView engine=Ui.action(this,"Search engine: "+WebSearch.engine(prefs).label,false,colors);
+        Ui.place(this,body,engine,6);
+        engine.setOnClickListener(v->{
+            WebSearchPolicy.Engine[] engines=WebSearchPolicy.Engine.values();
+            String[] labels=new String[engines.length];
+            for(int i=0;i<engines.length;i++)labels[i]=engines[i].label;
+            new android.app.AlertDialog.Builder(this).setTitle("Search engine")
+                    .setSingleChoiceItems(labels,WebSearch.engine(prefs).ordinal(),(d,i)->{
+                        prefs.edit().putString(WebSearch.ENGINE,engines[i].id).apply();
+                        engine.setText("Search engine: "+engines[i].label);
+                        d.dismiss();
+                    }).setNegativeButton("Cancel",null).show();
+        });
+        Switch suggestions=new Switch(this);
+        suggestions.setText("Online suggestions while typing");
+        suggestions.setChecked(prefs.getBoolean(WebSearch.SUGGEST_ENABLED,false));
+        suggestions.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean(WebSearch.SUGGEST_ENABLED,on).apply());
+        Ui.place(this,body,suggestions,8);
+        Ui.place(this,body,Ui.label(this,"When on, typed queries with no local matches are sent to the selected engine.",13,colors.sub),2);
+        Switch account=new Switch(this);
+        account.setText("Use browser account sessions");
+        account.setChecked(prefs.getBoolean(WebSearch.ACCOUNT_SESSION,false));
+        account.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean(WebSearch.ACCOUNT_SESSION,on).apply());
+        Ui.place(this,body,account,8);
+        Ui.place(this,body,Ui.label(this,"Off opens searches in a compatible private browser tab. EdgeSwitch never signs in or stores passwords.",13,colors.sub),2);
+        enabled.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean(WebSearch.ENABLED,on).apply());
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        scroll.addView(body);
+        new android.app.AlertDialog.Builder(this).setTitle("Web search").setView(scroll).setPositiveButton("Done",null).show();
     }
 
     private void showRecentLimit() {
