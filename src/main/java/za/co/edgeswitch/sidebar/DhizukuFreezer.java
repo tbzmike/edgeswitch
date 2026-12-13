@@ -60,7 +60,11 @@ final class DhizukuFreezer {
         Set<String> list=owned(c);
         if(keep)list.add(pkg);else list.remove(pkg);
         SharedPreferences.Editor editor=ledger(c).edit().putStringSet(FROZEN,list);
-        if(keep)editor.putString("label:"+pkg,label);else editor.remove("label:"+pkg);
+        if(keep){
+            editor.putString("label:"+pkg,label);
+            if(launcher!=null)editor.putString("launcher:"+pkg,launcher.flattenToString());
+            else editor.remove("launcher:"+pkg);
+        }else editor.remove("label:"+pkg).remove("launcher:"+pkg);
         return editor.commit();
     }
     static boolean eligible(Context c,ApplicationInfo a,Set<String> protectedApps){
