@@ -8,10 +8,10 @@ concurrency:
   group: edgeswitch-portable-windows-095
   cancel-in-progress: false
 env:
-  SOURCE: 8233515f7e44c3e82786890b93eb3e5fe0274f62
-  SOURCE_TREE: 777f06a2dd75f30d42ac5835625ae5b5a59c92a1
+  SOURCE: cacba53f9ec33c516664492f0889848315e7affe
+  SOURCE_TREE: 50b44c9dc43586624412c9ce822ee5fc8794435f
   APK_SHA256: 6a7bec56e6a02c37fb41f2655fd00de2bccaf9720d94743a137d9dd72f72f9bc
-  BASELINE: d5ea2a2614c50befa991bd0774311c7500ffd95f
+  BASELINE: d2cbef8d65bbad8a6716fefa3406a6f072eeddb2
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
 jobs:
   android:
@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 19bf45df8a689b1745840a8dd5ac1ad6ce4b22d1
+          ref: 70be69d11d2de26955abbf465400733db09def0a
           path: previous-verified-candidate
           persist-credentials: false
       - uses: actions/setup-java@v4
