@@ -26,6 +26,7 @@ jobs:
           export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
           export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
           bash tests/host-checks.sh
+          bash build.sh
           bash tests/build-test-apks.sh
           curl -fsSL --retry 3 https://github.com/iamr0s/Dhizuku/releases/download/v2.13.1/Dhizuku_v2.13.1.apk -o build/dhizuku-test.apk
           echo 'e7195be62a1ff3de26ed61acf448c7ab62c9718da2f9c6a065294ad2537cc3eb  build/dhizuku-test.apk' | sha256sum -c
