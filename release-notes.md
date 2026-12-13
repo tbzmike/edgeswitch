@@ -1,0 +1,1 @@
+The same sidebar handle window now stays attached across sleep and wake. Android's normal lock-screen rules remain in place. EdgeSwitch restores the handle after unlock or a display-on event, with bounded retries and no periodic watchdog. Includes the frozen-icon and saved-search colors.
