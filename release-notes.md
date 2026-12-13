@@ -1,0 +1,1 @@
+Split-screen shortcuts stay hidden until EdgeSwitch has verified two apps actually opened side by side on this firmware. Android interface detection is no longer called support. In the device scan, use Look up split-screen support online for inconclusive results. Online references never override a local result.
