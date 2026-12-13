@@ -1,0 +1,1 @@
+The sidebar handle now restores after wake or unlock, with a few bounded retries if Android temporarily rejects the overlay. No polling or wake locks. Android can restart an enabled sidebar service after a system process kill. Manual Stop and revoked overlay permissions remain respected. Includes the 0.1.101 split-screen checks.
