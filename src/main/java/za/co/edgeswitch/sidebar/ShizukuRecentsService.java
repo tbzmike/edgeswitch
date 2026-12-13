@@ -14,6 +14,7 @@ public final class ShizukuRecentsService extends Binder {
     private static final int SNAPSHOT = IBinder.FIRST_CALL_TRANSACTION;
     private static final int SET_FROZEN = SNAPSHOT+1;
     private static final int NOTIFICATION_PACKAGES = SNAPSHOT+2;
+    private static final int CLOSE_BACKGROUND = SNAPSHOT+3;
     private static final int DESTROY = 16777115;
     private static final int MAX_PACKAGES = 2048;
     private final int clientUid;
@@ -25,7 +26,7 @@ public final class ShizukuRecentsService extends Binder {
 
     @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags)
             throws RemoteException {
-        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES) return super.onTransact(code, in, out, flags);
+        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND) return super.onTransact(code, in, out, flags);
         int caller = Binder.getCallingUid();
         if (code == DESTROY) {
             if (caller != clientUid && caller != android.os.Process.myUid())
@@ -45,6 +46,17 @@ public final class ShizukuRecentsService extends Binder {
             boolean changed=AutoFreeze.runCommand(freeze?EnableCommand.freezeForShell(pkg,clientUid)
                     :EnableCommand.forShell(pkg,clientUid),false);
             out.writeNoException();out.writeInt(changed?1:0);
+            return true;
+        }
+        if(code==CLOSE_BACKGROUND){
+            String pkg=in.readString();
+            if(in.dataAvail()!=0||!RecentDismissPolicy.validPackage(pkg))
+                throw new IllegalArgumentException("Invalid background task");
+            long identity=Binder.clearCallingIdentity();
+            int count;
+            try{count=BackgroundTaskDismiss.close(pkg,clientUid/100000);}
+            finally{Binder.restoreCallingIdentity(identity);}
+            out.writeNoException();out.writeInt(count);
             return true;
         }
         if (in.dataAvail()!=0) throw new IllegalArgumentException("Invalid snapshot request");
@@ -77,6 +89,15 @@ public final class ShizukuRecentsService extends Binder {
             out.readException();
             return out.readInt()!=0;
         } finally {in.recycle();out.recycle();}
+    }
+
+    static int closeBackground(IBinder remote,String pkg) throws RemoteException {
+        Parcel in=Parcel.obtain(),out=Parcel.obtain();
+        try{
+            in.writeInterfaceToken(DESCRIPTOR);in.writeString(pkg);
+            if(!remote.transact(CLOSE_BACKGROUND,in,out,0))return -1;
+            out.readException();return out.readInt();
+        }finally{in.recycle();out.recycle();}
     }
 
     static java.util.Set<String> notificationPackages(IBinder remote) throws RemoteException {

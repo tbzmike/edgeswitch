@@ -23,7 +23,7 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
     ShizukuRecents(Context c,String scope){
         args=new Shizuku.UserServiceArgs(new ComponentName(c,ShizukuRecentsService.class))
                 .tag("edgeswitch_recents_"+scope).processNameSuffix("shizuku_recents_"+scope)
-                .version(2).daemon(false);
+                .version(3).daemon(false);
         main.post(()->{
             if(closed){ready.countDown();return;}
             try{
@@ -73,6 +73,13 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
             return false;
         }
     }
+    int closeBackground(String pkg,long ms)throws InterruptedException{
+        IBinder service=await(ms);
+        if(service==null||Thread.currentThread().isInterrupted())return -1;
+        try{return ShizukuRecentsService.closeBackground(service,pkg);}
+        catch(android.os.RemoteException|RuntimeException unavailable){return -1;}
+    }
+
     java.util.Set<String> notificationPackages(long ms) throws InterruptedException {
         IBinder service=await(ms);
         if(service==null)return null;

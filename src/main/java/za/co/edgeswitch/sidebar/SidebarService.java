@@ -917,7 +917,10 @@ public final class SidebarService extends Service {
         empty = Ui.label(windowContext,"Loading apps…",14,colors.sub);
         empty.setPadding(dp(8),dp(14),dp(8),dp(8));
         Ui.place(windowContext,frame,empty,0);
-        list = new ListView(windowContext);
+        list = new RecentSwipeList(windowContext,new RecentSwipeList.Dismiss(){
+            @Override public String candidate(int position){return backgroundSwipeKey(position);}
+            @Override public void close(String key){dismissBackgroundRecent(key);}
+        });
         list.setDivider(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
         list.setDividerHeight(dp(3));
         list.setDrawSelectorOnTop(true);
@@ -1392,6 +1395,64 @@ public final class SidebarService extends Service {
                 &&selected==1&&searchKey.isEmpty()&&!inSplitPicker()&&filesPanel==null&&!hasViewer()
                 &&ManualData.interactive(this);
     }
+    private boolean closingBackgroundRecent;
+    private int dismissGeneration;
+    private String backgroundSwipeKey(int position){
+        if(Build.VERSION.SDK_INT<35||closingBackgroundRecent||!recentTaskListVisible()||
+                !recentSnapshotKnown||!RecentTaskSnapshot.allowed(this)||!(list.getAdapter() instanceof Rows))return null;
+        Rows entries=(Rows)list.getAdapter();
+        if(position<0||position>=entries.getCount()||entries.runningAt(position)!=RecentTaskState.IN_MEMORY)return null;
+        Entry entry=entries.getItem(position);
+        String pkg=AppLaunch.recentTarget(prefs,entry.key);
+        return RecentDismissPolicy.validPackage(pkg)?entry.key:null;
+    }
+
+    private void dismissBackgroundRecent(String key){
+        if(key==null||closingBackgroundRecent||!recentTaskListVisible()||!recentSnapshotKnown||
+                !RecentTaskSnapshot.allowed(this)||!(list.getAdapter() instanceof Rows))return;
+        Rows entries=(Rows)list.getAdapter();
+        boolean stillOffered=false;
+        for(int i=0;i<entries.getCount();i++)
+            if(key.equals(entries.getItem(i).key)&&entries.runningAt(i)==RecentTaskState.IN_MEMORY){stillOffered=true;break;}
+        String pkg=AppLaunch.recentTarget(prefs,key);
+        if(!stillOffered||!RecentDismissPolicy.validPackage(pkg))return;
+        closingBackgroundRecent=true;
+        final int request=++dismissGeneration;
+        Panel owner=panel;
+        ShizukuRecents session=recentShizuku;
+        foregroundWorker().submit(()->{
+            int count=-1;
+            try{
+                if(RecentTaskSnapshot.shizukuAllowed(this)){
+                    if(session!=null)count=session.closeBackground(pkg,2400);
+                    else try(ShizukuRecents one=new ShizukuRecents(this,"dismiss")){
+                        count=one.closeBackground(pkg,3200);
+                    }
+                }
+                if(count<0&&!Thread.currentThread().isInterrupted()&&RecentTaskSnapshot.rootAllowed(this))
+                    count=BackgroundTaskDismiss.closeWithRoot(this,pkg);
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+            final int result=count;
+            main.post(()->{
+                if(request!=dismissGeneration)return;
+                closingBackgroundRecent=false;
+                if(panel!=owner||!recentTaskListVisible())return;
+                if(result>0){
+                    java.util.Map<String,Integer> now=new HashMap<>(recentTasks);
+                    now.remove(pkg);
+                    recentTasks=now;
+                    if(list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).notifyDataSetChanged();
+                    list.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                    updateRecentSummary();
+                } else Toast.makeText(this,result==0?"No background task to close.":"Couldn’t close the background task.",Toast.LENGTH_SHORT).show();
+                if(recentTaskWork==null&&watchingRecentTasks){
+                    main.removeCallbacks(recentTaskRefresh);
+                    main.post(recentTaskRefresh);
+                }
+            });
+        });
+    }
+
     private void updateRecentSummary(){
         if(recentSummary==null)return;
         boolean show=recentTaskListVisible();
@@ -2761,6 +2822,8 @@ public final class SidebarService extends Service {
     }
 
     private void closePanelWithoutStopping() {
+        dismissGeneration++;
+        closingBackgroundRecent=false;
         filesBeforeViewer=null;
         appNames=java.util.Collections.emptyMap();
         clearRecentDurations();
