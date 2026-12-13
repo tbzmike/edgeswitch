@@ -8,10 +8,10 @@ concurrency:
   group: edgeswitch-home-pins-097
   cancel-in-progress: false
 env:
-  SOURCE: 940abaf21b69645e6601a1ac6a64c5cdd9763216
-  SOURCE_TREE: ca41e05a27e39a5330120dfa5162e78b1639c9e6
+  SOURCE: c199e36be4a97cdeb58237d84cf7cd5b884b8b66
+  SOURCE_TREE: adea7bdd097b5181157233bf5a39b33c49e678ae
   APK_SHA256: 96bcbc3142152e85f5d80a6539b11e34f0a81dc032a2b843aaea7ade22c8717a
-  BASELINE: 46c88bfd30e1403e06e028b56cf471cee6fc4140
+  BASELINE: a45ff437c3fc75e8c6987ec6a0f8233e9e83e0a2
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
 jobs:
   android:
@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: dcc26f8a36d861a9ba392f8a102799c3e8ce5e69
+          ref: 673dcb48dd2803b19eca352291f1bb8894cdafc3
           path: previous-verified-candidate
           persist-credentials: false
       - uses: actions/setup-java@v4

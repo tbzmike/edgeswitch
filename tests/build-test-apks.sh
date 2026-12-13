@@ -71,6 +71,10 @@ if [[ "${TEST_PICKER_DESCRIPTION:-0}" == 1 ]]; then
         tests/picker-description/PickerDescriptionInstrumentation.java
 fi
 if [[ "${TEST_PORTABLE_SPLIT:-0}" == 1 ]]; then
+    if [[ "${TEST_HOME_FIXTURE:-0}" == 1 ]]; then
+        build_test tests/split-home-fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-home-fixture.apk \
+            tests/split-home-fixture/Home.java
+    fi
     build_test tests/split-portable-fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-split-fixture.apk \
         tests/split-portable-fixture/Second.java
 fi

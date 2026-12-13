@@ -81,7 +81,13 @@ a shell svc power stayon true
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell wm size 1080x2400
+a install -r --no-incremental build/emulator-home-fixture.apk
+a shell cmd package set-home-activity --user 0 za.co.edgeswitch.testhome/.Home
+a shell input keyevent KEYCODE_HOME
+waitxy 'EdgeSwitch test Home' >/dev/null
 home=$(a shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME)
+echo "$home"
+grep -F 'za.co.edgeswitch.testhome/' <<<"$home"
 [[ "$home" != *com.google.android.apps.nexuslauncher* ]]
 settings
 tap "Start sidebar"

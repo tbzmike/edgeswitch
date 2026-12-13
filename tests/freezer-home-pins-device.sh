@@ -99,7 +99,7 @@ tap 'Add to Home screen'
 approve
 a shell input keyevent KEYCODE_HOME
 tap 'Edge Test App'
-a shell dumpsys activity activities | grep -E '(topResumedActivity|mResumedActivity).*testfixture'
+waitxy 'Edge Test App opened' >/dev/null
 echo 'PASS: a previously enabled user app pins to Home and launches.'
 manager
 tap 'Search app or package'
@@ -111,7 +111,7 @@ approve
 a shell pm list packages -d --user 0 za.co.edgeswitch.splitfixture | grep -F 'package:za.co.edgeswitch.splitfixture'
 a shell input keyevent KEYCODE_HOME
 tap 'Edge Pair App'
-a shell dumpsys activity activities | grep -E '(topResumedActivity|mResumedActivity).*EdgeSwitch.*EnableActivity|topResumedActivity.*za.co.edgeswitch.sidebar/.EnableActivity'
+waitxy 'Allow one-tap enable with Shizuku' >/dev/null
 echo 'PASS: a frozen user app pins without being unfrozen, and opening the Home shortcut reaches EdgeSwitch’s thaw flow.'
 manager
 a shell locksettings set-pin 4826
@@ -128,5 +128,10 @@ tap 'Add to Home screen'
 approve
 a shell input keyevent KEYCODE_HOME
 tap 'Settings'
-a shell dumpsys activity activities | grep -E '(topResumedActivity|mResumedActivity).*com.android.settings'
+for _ in {1..10};do
+  a shell dumpsys activity activities > diagnostics/system-pin-task.txt
+  if grep -E '(topResumedActivity|mResumedActivity).*com.android.settings' diagnostics/system-pin-task.txt;then break;fi
+  sleep .4
+done
+grep -E '(topResumedActivity|mResumedActivity).*com.android.settings' diagnostics/system-pin-task.txt
 echo 'PASS: Android Settings, a system app, can also be pinned and opened after the system-tab credential check.'
