@@ -1,0 +1,143 @@
+name: Verify and publish EdgeSwitch 0.1.96
+on:
+  push:
+    branches: [release/live-notification-0.1.96]
+permissions:
+  contents: read
+concurrency:
+  group: edgeswitch-live-notification-096
+  cancel-in-progress: false
+env:
+  SOURCE: 67183f8b2b9b4a0bf27e85b665103424a32041e9
+  SOURCE_TREE: e32507f713f8d1cc3db0c4d22b1bf6722d71200c
+  APK_SHA256: f7bd36d2cb2dd871968a1e056f84a9d097c685afc0dc618f37cbef655ed0010a
+  BASELINE: cacba53f9ec33c516664492f0889848315e7affe
+  SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: payload
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: d53e0d83f933f58afca629ca236524f4b6affd1e
+          path: previous-verified-candidate
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Compile test APKs and run host regressions
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          bash tests/host-checks.sh
+          bash tests/backup/host-check.sh
+          bash tests/share-with-host.sh
+          bash tests/browser-recents-host.sh
+          bash tests/search-archive-host.sh
+          bash tests/link-manifest-host.sh
+          bash build.sh
+          bash tests/recent-dismiss-host.sh
+          bash -n tests/live-notification-device.sh
+          bash tests/notification-archive-host.sh
+          bash tests/notification-archive-root-fixture.sh
+
+          bash tests/settings-finder-host.sh
+          mkdir -p build
+          cat previous-verified-candidate/release-assets/apk-* > build/baseline.apk
+
+          printf '%s  %s\n' '6a7bec56e6a02c37fb41f2655fd00de2bccaf9720d94743a137d9dd72f72f9bc' build/baseline.apk | sha256sum -c
+          cat payload/release-assets/apk-* > build/signed-target.apk
+          printf '%s  %s\n' "$APK_SHA256" build/signed-target.apk | sha256sum -c
+          "$BUILD_TOOLS/apksigner" verify --print-certs build/signed-target.apk | grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER"
+      - name: Enable runner KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/live-notification-device.sh build/signed-target.apk build/baseline.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: EdgeSwitch-live-notification-096-diagnostics
+          path: diagnostics/
+  publish:
+    if: github.repository == 'tbzmike/edgeswitch'
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: payload
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          path: app
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Verify release files
+        run: |
+          sdkmanager 'build-tools;36.0.0'
+          mkdir dist
+          apk=dist/EdgeSwitch-0.1.96.apk
+          cat payload/release-assets/apk-* > "$apk"
+          printf '%s  %s\n' "$APK_SHA256" "$apk" | sha256sum -c
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs "$apk" | grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER"
+          "$tools/zipalign" -c 4 "$apk"
+          badging=$("$tools/aapt2" dump badging "$apk")
+          grep -F "package: name='za.co.edgeswitch.sidebar' versionCode='103' versionName='0.1.96'" <<<"$badging"
+          test "$(git -C app rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          git -C app archive --format=zip --prefix=EdgeSwitch-0.1.96/ -o ../dist/EdgeSwitch-0.1.96-source.zip HEAD
+          (cd dist; sha256sum EdgeSwitch-0.1.96.apk EdgeSwitch-0.1.96-source.zip > SHA256SUMS.txt)
+      - name: Publish and verify downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 32); do
+            current=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            [[ "$current" == v0.1.95 ]] && break
+            [[ "$current" == v0.1.94 ]] || exit 1
+            sleep 15
+          done
+          main=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
+          [[ "$main" == "$BASELINE" || "$main" == "$SOURCE" ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v0.1.95
+          if [[ "$main" != "$SOURCE" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$SOURCE" -F force=false --jq .object.sha | grep -Fx "$SOURCE"
+          fi
+          gh release create v0.1.96 dist/EdgeSwitch-0.1.96.apk dist/EdgeSwitch-0.1.96-source.zip dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$SOURCE" --latest --title 'EdgeSwitch 0.1.96' \
+            --notes-file payload/release-notes.md
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v0.1.96
+          mkdir downloaded
+          gh release download v0.1.96 --repo "$GITHUB_REPOSITORY" --dir downloaded
+          (cd downloaded; sha256sum -c ../dist/SHA256SUMS.txt)
