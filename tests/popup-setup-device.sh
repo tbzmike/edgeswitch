@@ -208,12 +208,19 @@ wait_handle_count(){
 # Sleep on the normal, interactive launcher, not inside EdgeSwitch Settings.
 a shell input keyevent KEYCODE_HOME
 wait_handle_count 1
+window_token(){
+ a shell dumpsys window windows | grep -E '^ *Window #[0-9]+ .*EdgeSwitch handle\}' | sed -E 's/.*Window\{([^ ]+).*/\1/'
+}
+token=$(window_token)
+[[ "$token" != "" ]]
 for _ in {1..3};do
  a shell input keyevent KEYCODE_SLEEP
- wait_handle_count 0
+ sleep .35
+ wait_handle_count 1
  a shell input keyevent KEYCODE_WAKEUP
  a shell wm dismiss-keyguard
  wait_handle_count 1
+ [[ "$(window_token)" == "$token" ]]
 done
 open_from_handle
 waitxy 'Show keyboard' >/dev/null
@@ -224,7 +231,7 @@ a shell input keyevent KEYCODE_SLEEP
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 wait_handle_count 0
-echo 'PASS: three screen-off cycles restore one usable handle; an explicit Stop is respected.'
+echo 'PASS: one handle window survives three screen-off cycles and remains usable; an explicit Stop is respected.'
 tap 'Start sidebar'
 wait_handle_count 1
 a shell am force-stop za.co.edgeswitch.testfixture

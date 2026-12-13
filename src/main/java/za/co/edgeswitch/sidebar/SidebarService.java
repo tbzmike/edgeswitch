@@ -250,6 +250,17 @@ public final class SidebarService extends Service {
     // Reattach only after wake/unlock or unexpected removal. No periodic watchdog.
     private static final long[] HANDLE_RETRY_MS={180,500,1200};
     private int handleRetryStep;
+    private android.hardware.display.DisplayManager handleDisplays;
+    private final android.hardware.display.DisplayManager.DisplayListener handleDisplayListener=
+            new android.hardware.display.DisplayManager.DisplayListener(){
+        @Override public void onDisplayAdded(int id){}
+        @Override public void onDisplayRemoved(int id){}
+        @Override public void onDisplayChanged(int id){
+            if(id!=android.view.Display.DEFAULT_DISPLAY||!running||destroyed||handleDisplays==null)return;
+            android.view.Display display=handleDisplays.getDisplay(id);
+            if(display!=null&&display.getState()==android.view.Display.STATE_ON)recoverHandle();
+        }
+    };
     private void removeHandle(){
         View old=handle;
         handle=null;handleDrag=null;
@@ -265,9 +276,19 @@ public final class SidebarService extends Service {
             if(destroyed||!running||!ManualData.interactive(SidebarService.this))return;
             if(!Settings.canDrawOverlays(SidebarService.this)){stopSelf();return;}
             KeyguardManager locks=getSystemService(KeyguardManager.class);
-            if(locks!=null&&locks.isKeyguardLocked())return; // USER_PRESENT will retry.
+            if(locks!=null&&locks.isKeyguardLocked()){
+                // On some builds the display wakes before the keyguard finishes.
+                // USER_PRESENT also runs even if the short drain below is exhausted.
+                if(handleRetryStep<HANDLE_RETRY_MS.length)
+                    main.postDelayed(this,HANDLE_RETRY_MS[handleRetryStep++]);
+                return;
+            }
             if(handle!=null&&!handle.isAttachedToWindow())removeHandle();
-            if(addHandle()){fitCurrentHandle();return;}
+            if(addHandle()){
+                handle.setVisibility(View.VISIBLE);
+                fitCurrentHandle();
+                return;
+            }
             if(handleRetryStep<HANDLE_RETRY_MS.length)
                 main.postDelayed(this,HANDLE_RETRY_MS[handleRetryStep++]);
         }
@@ -283,7 +304,9 @@ public final class SidebarService extends Service {
             if(Intent.ACTION_SCREEN_OFF.equals(action)) {
                 main.removeCallbacks(restoreHandle);
                 closePanel();
-                removeHandle();
+                // Keep the existing window token across a sleep/wake cycle; reconciling
+                // visibility after unlock does not need a new overlay registration.
+                if(handle!=null)handle.setVisibility(View.INVISIBLE);
                 if(running)AutoFreeze.arm(SidebarService.this);
             } else if(running&&(Intent.ACTION_SCREEN_ON.equals(action)||Intent.ACTION_USER_PRESENT.equals(action))) {
                 AutoFreeze.cancel(SidebarService.this);
@@ -386,7 +409,11 @@ public final class SidebarService extends Service {
             }
                 if(fromUsage) showUsage(usageState);
             }
-            else {recoverHandle();announce();}
+            else {
+                handleDisplays=getSystemService(android.hardware.display.DisplayManager.class);
+                if(handleDisplays!=null)handleDisplays.registerDisplayListener(handleDisplayListener,main);
+                recoverHandle();announce();
+            }
         } catch (RuntimeException ex) {
             if (openSearch) OpenSearchActivity.SESSION.panelClosed(searchId);
             Log.w("EdgeSwitch","Cannot start sidebar",ex);
@@ -3135,6 +3162,7 @@ public final class SidebarService extends Service {
         main.removeCallbacks(applyPanelAppearance);
         main.removeCallbacks(resizeOverlays);
         main.removeCallbacks(restoreHandle);
+        if(handleDisplays!=null){handleDisplays.unregisterDisplayListener(handleDisplayListener);handleDisplays=null;}
         if(running)AutoFreeze.cancel(this);
         running = false;
         closePanel();
