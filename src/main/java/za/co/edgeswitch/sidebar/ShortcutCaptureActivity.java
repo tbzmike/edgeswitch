@@ -162,6 +162,7 @@ public final class ShortcutCaptureActivity extends Activity {
                 .setNegativeButton("Cancel",null).show());
         }
         if(!home) button("Back to EdgeSwitch settings",this::finish);
+        SettingsFinder.reveal(this,content);
     }
 
     private void drawRepair(SavedShortcuts.Item item,boolean home) {

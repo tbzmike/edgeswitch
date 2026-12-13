@@ -81,7 +81,8 @@ final class HandleSettings {
         }
     }
 
-    static void show(Activity activity) {
+    static void show(Activity activity) { show(activity,null); }
+    static void show(Activity activity,String target) {
         SharedPreferences prefs=Ui.prefs(activity);
         HandleSettings current=new HandleSettings(prefs);
         Ui.Palette colors=new Ui.Palette(activity);
@@ -123,6 +124,7 @@ final class HandleSettings {
                     editor.apply();
                 }).setPositiveButton("Save",null).create();
         dialog.show();
+        SettingsFinder.reveal(scroll,target);
         if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(
                 android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{

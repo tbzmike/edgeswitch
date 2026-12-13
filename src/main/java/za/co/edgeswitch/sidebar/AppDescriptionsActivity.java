@@ -81,6 +81,7 @@ public final class AppDescriptionsActivity extends Activity {
         Ui.place(this,screen,download,6);
         Ui.place(this,screen,stop,6);
         Ui.place(this,screen,report,6);
+        SettingsFinder.reveal(this,screen);
         Ui.place(this,screen,clear,6);
         buttons(false);
         new Thread(()->{

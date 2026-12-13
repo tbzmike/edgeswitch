@@ -330,6 +330,14 @@ final class NotificationArchiveView extends LinearLayout {
                 });
     }
 
+    void revealSetting(String target){
+        if(target==null)return;
+        if("Auto-import".equals(target)){SettingsFinder.reveal(this,target);return;}
+        if("Timed imports".equals(target)||"Import interval".equals(target)||"Import on power connection".equals(target)){
+            post(()->{if(isAttachedToWindow()){openOptions();SettingsFinder.reveal(this,target);}});
+        }
+    }
+
     private void openOptions(){
         boolean on=NotificationArchiveStore.prefs(getContext()).getBoolean(NotificationArchiveStore.AUTO,false);
         boolean power=NotificationArchiveStore.prefs(getContext()).getBoolean(NotificationArchiveStore.POWER,false);

@@ -58,6 +58,7 @@ public final class LinkSupportActivity extends Activity {
             @Override public void afterTextChanged(Editable e){}
         });
         setContentView(root);
+        SettingsFinder.reveal(this,root);
     }
 
     @Override protected void onStart(){super.onStart();load(false);}

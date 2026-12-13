@@ -143,6 +143,7 @@ public final class AutoFreezeActivity extends Activity {
         Ui.place(this,body,Ui.label(this,AutoFreeze.prefs(this).getString(AutoFreeze.LAST,"No Auto Freeze run yet."),14,colors.sub),8);
         Ui.place(this,body,Ui.label(this,"To thaw a frozen app, tap it in EdgeSwitch’s Disabled tab. Turning Auto Freeze off cancels future runs but does not thaw apps already frozen.",14,colors.sub),10);
         TextView back=Ui.action(this,"Back",false,colors);back.setOnClickListener(v->finish());Ui.place(this,body,back,8);
+        SettingsFinder.reveal(this,body);
     }
     private void exception(LinearLayout body,Ui.Palette colors,String title,String key,boolean fallback){
         Switch option=new Switch(this);

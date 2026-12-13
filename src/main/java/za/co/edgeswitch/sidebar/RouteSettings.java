@@ -14,7 +14,8 @@ import android.widget.TextView;
 final class RouteSettings {
     private RouteSettings() {}
     @SuppressWarnings("deprecation")
-    static void show(Activity activity) {
+    static void show(Activity activity) { show(activity,null); }
+    static void show(Activity activity,String target) {
         Ui.Palette colors=new Ui.Palette(activity);
         ScrollView scroll=new ScrollView(activity);
         LinearLayout page=new LinearLayout(activity);
@@ -87,5 +88,6 @@ final class RouteSettings {
         Ui.place(activity,page,feedback,6);
         new AlertDialog.Builder(activity).setTitle("Web and email link routing")
             .setView(scroll).setPositiveButton("Done",null).show();
+        SettingsFinder.reveal(scroll,target);
     }
 }

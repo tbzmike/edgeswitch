@@ -286,7 +286,10 @@ public final class SidebarService extends Service {
         if ((fromArchive||fromFiles||fromUsage) && (running || searchOnly)) {
             showPanel(false);
             if(fromFiles) showFiles(filesState);
-            if(fromArchive) showArchive(archiveState);
+            if(fromArchive) {
+                showArchive(archiveState);
+                if(archiveViewer!=null)archiveViewer.revealSetting(intent.getStringExtra(SettingsFinder.TARGET));
+            }
             if(fromUsage) showUsage(usageState);
             return START_NOT_STICKY;
         }
@@ -337,7 +340,10 @@ public final class SidebarService extends Service {
             if (searchOnly) {
                 showPanel(openSearch && !fromFiles);
                 if(fromFiles) showFiles(filesState);
-                if(fromArchive) showArchive(archiveState);
+                if(fromArchive) {
+                showArchive(archiveState);
+                if(archiveViewer!=null)archiveViewer.revealSetting(intent.getStringExtra(SettingsFinder.TARGET));
+            }
                 if(fromUsage) showUsage(usageState);
             }
             else announce();

@@ -115,6 +115,7 @@ public final class AppearanceActivity extends Activity {
         addWeighted(actions,apply,8);
         Ui.place(this,shell,actions,8);
         setContentView(shell);
+        SettingsFinder.reveal(this,shell);
         ScrollView current=page;
         current.post(()->{
             if(page!=current||!current.isAttachedToWindow())return;

@@ -86,6 +86,7 @@ public final class TagSettingsActivity extends Activity {
         layout.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         layout.setFocusableInTouchMode(true);
         setContentView(layout);
+        SettingsFinder.reveal(this,layout);
         layout.requestFocus();
         filter.addTextChangedListener(new TextWatcher(){
             @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}

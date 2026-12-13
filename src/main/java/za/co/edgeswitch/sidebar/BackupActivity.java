@@ -64,6 +64,7 @@ public final class BackupActivity extends Activity {
         importButton.setOnClickListener(v->choose(OPEN));
         Ui.place(this,content,importButton,8);
         setContentView(page);
+        SettingsFinder.reveal(this,page);
     }
 
     private void choose(int request) {

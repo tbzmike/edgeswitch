@@ -44,6 +44,7 @@ public final class MainActivity extends Activity {
     };
 
     private String renderedAppearance;
+    private SettingsFinder finder;
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(Ui.themedContext(base));
     }
@@ -77,17 +78,16 @@ public final class MainActivity extends Activity {
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setBackground(Ui.shape(this,colors.container,36));
-        int pad = Ui.dp(this,22);
+        int pad = Ui.dp(this,16);
         hero.setPadding(pad,pad,pad,pad);
-        TextView eyebrow = Ui.label(this,"MULTITASKING",12,colors.onContainer);
+        TextView eyebrow = Ui.label(this,"SETTINGS",12,colors.onContainer);
         eyebrow.setLetterSpacing(.08f);
         Ui.emphasize(eyebrow);
         Ui.place(this,hero,eyebrow,0);
-        TextView title = Ui.label(this,"EdgeSwitch",38,colors.onContainer);
+        TextView title = Ui.label(this,"EdgeSwitch",31,colors.onContainer);
         title.setAccessibilityHeading(true);
         Ui.emphasize(title);
         Ui.place(this,hero,title,8);
-        Ui.place(this,hero,Ui.label(this,"Apps and Android settings, one tap from the edge.",16,colors.onContainer),4);
         if(columns) {
             LinearLayout row=new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -105,12 +105,15 @@ public final class MainActivity extends Activity {
         enable = Ui.action(this,"",true,colors);
         enable.setOnClickListener(this::toggle);
         Ui.place(this,controls,enable,8);
+        finder=new SettingsFinder(this,controls,colors,b);
+        LinearLayout staging=new LinearLayout(this);
+        java.util.IdentityHashMap<View,Integer> sectionByView=new java.util.IdentityHashMap<>();
         TextView appearance=Ui.action(this,"Appearance · themes, colors & styles",false,colors);
         appearance.setOnClickListener(v->startActivity(new Intent(this,AppearanceActivity.class)));
-        Ui.place(this,controls,appearance,8);
+        Ui.place(this,staging,appearance,8);
         edge = Ui.action(this,"",false,colors);
         edge.setOnClickListener(v -> HandleSettings.show(this));
-        Ui.place(this,controls,edge,8);
+        Ui.place(this,staging,edge,8);
         panelDock=Ui.action(this,"",false,colors);
         panelDock.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Panel position")
@@ -119,7 +122,7 @@ public final class MainActivity extends Activity {
                     dialog.dismiss();
                     refreshPanelSettings();
                 }).setNegativeButton("Cancel",null).show());
-        Ui.place(this,controls,panelDock,8);
+        Ui.place(this,staging,panelDock,8);
         panelOpening=Ui.action(this,"",false,colors);
         panelOpening.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Panel entrance")
@@ -129,7 +132,7 @@ public final class MainActivity extends Activity {
                             dialog.dismiss();
                             refreshPanelSettings();
                         }).setNegativeButton("Cancel",null).show());
-        Ui.place(this,controls,panelOpening,8);
+        Ui.place(this,staging,panelOpening,8);
         compactPanel = new Switch(this);
         compactPanel.setText("Compact panel");
         compactPanel.setTextColor(colors.text);
@@ -137,24 +140,24 @@ public final class MainActivity extends Activity {
         compactPanel.setChecked(Ui.prefs(this).getBoolean(Ui.COMPACT_PANEL,false));
         compactPanel.setOnCheckedChangeListener((button,checked) ->
                 Ui.prefs(this).edit().putBoolean(Ui.COMPACT_PANEL,checked).apply());
-        Ui.place(this,controls,compactPanel,8);
-        Ui.place(this,controls,Ui.label(this,
+        Ui.place(this,staging,compactPanel,8);
+        Ui.place(this,staging,Ui.label(this,
                 "Open to Recents. Show the keyboard to search in the same panel.",13,colors.sub),0);
         recentLimit=Ui.action(this,"",false,colors);
         recentLimit.setOnClickListener(v->showRecentLimit());
-        Ui.place(this,controls,recentLimit,8);
+        Ui.place(this,staging,recentLimit,8);
         TextView webSearch=Ui.action(this,"Web search",false,colors);
         webSearch.setOnClickListener(v->showWebSearch());
-        Ui.place(this,controls,webSearch,8);
+        Ui.place(this,staging,webSearch,8);
         TextView searchHistory=Ui.action(this,"Search history",false,colors);
         searchHistory.setOnClickListener(v->showSearchHistory());
-        Ui.place(this,controls,searchHistory,8);
+        Ui.place(this,staging,searchHistory,8);
         TextView linkRouting=Ui.action(this,"Web and email link routing",false,colors);
         linkRouting.setOnClickListener(v->RouteSettings.show(this));
-        Ui.place(this,controls,linkRouting,8);
+        Ui.place(this,staging,linkRouting,8);
         TextView declaredLinks=Ui.action(this,"Supported links",false,colors);
         declaredLinks.setOnClickListener(v->startActivity(new Intent(this,LinkSupportActivity.class)));
-        Ui.place(this,controls,declaredLinks,8);
+        Ui.place(this,staging,declaredLinks,8);
         TextView clearFileChoices=Ui.action(this,"Clear Open and Share defaults",false,colors);
         clearFileChoices.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Clear remembered apps?")
@@ -166,16 +169,16 @@ public final class MainActivity extends Activity {
                     Toast.makeText(this,changed?"Remembered apps cleared":"No remembered apps",
                             Toast.LENGTH_SHORT).show();
                 }).show());
-        Ui.place(this,controls,clearFileChoices,8);
+        Ui.place(this,staging,clearFileChoices,8);
         TextView descriptions=Ui.action(this,"App descriptions",false,colors);
         descriptions.setOnClickListener(v->startActivity(new Intent(this,AppDescriptionsActivity.class)));
-        Ui.place(this,controls,descriptions,8);
+        Ui.place(this,staging,descriptions,8);
         TextView enableRules=Ui.action(this,"Enable rules",false,colors);
         enableRules.setOnClickListener(v->startActivity(new Intent(this,EnableRulesActivity.class)));
-        Ui.place(this,controls,enableRules,8);
+        Ui.place(this,staging,enableRules,8);
         TextView autoFreeze=Ui.action(this,"Auto Freeze",false,colors);
         autoFreeze.setOnClickListener(v->startActivity(new Intent(this,AutoFreezeActivity.class)));
-        Ui.place(this,controls,autoFreeze,8);
+        Ui.place(this,staging,autoFreeze,8);
         Switch liveRecents=new Switch(this);
         liveRecents.setText("Live Recents");
         liveRecents.setTextColor(colors.text);
@@ -185,16 +188,16 @@ public final class MainActivity extends Activity {
             Ui.prefs(this).edit().putBoolean(RecentTaskSnapshot.ENABLED,checked).apply();
             updateRecentRoot();
         });
-        Ui.place(this,controls,liveRecents,8);
-        Ui.place(this,controls,Ui.label(this,
+        Ui.place(this,staging,liveRecents,8);
+        Ui.place(this,staging,Ui.label(this,
                 "Show green dots and a running count with Shizuku. Root is optional. Off stops live checks and removes the extra Auto Freeze protection for live recents.",
                 13,colors.sub),0);
         recentShizuku=Ui.action(this,"Set up Live Recents with Shizuku",true,colors);
         recentShizuku.setOnClickListener(v->askRecentShizuku());
-        Ui.place(this,controls,recentShizuku,6);
+        Ui.place(this,staging,recentShizuku,6);
         recentRoot=Ui.action(this,"Check Live Recents root access (optional)",false,colors);
         recentRoot.setOnClickListener(v->checkRecentRoot());
-        Ui.place(this,controls,recentRoot,6);
+        Ui.place(this,staging,recentRoot,6);
         updateRecentRoot();
 
         keyboardOnLaunch = new Switch(this);
@@ -204,8 +207,8 @@ public final class MainActivity extends Activity {
         keyboardOnLaunch.setChecked(Ui.prefs(this).getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
         keyboardOnLaunch.setOnCheckedChangeListener((button,checked) ->
                 Ui.prefs(this).edit().putBoolean(Ui.KEYBOARD_ON_LAUNCH,checked).apply());
-        Ui.place(this,controls,keyboardOnLaunch,8);
-        Ui.place(this,controls,Ui.label(this,
+        Ui.place(this,staging,keyboardOnLaunch,8);
+        Ui.place(this,staging,Ui.label(this,
                 "Focus search and show the keyboard when you open the sidebar.",13,colors.sub),0);
         panelBack = new Switch(this);
         panelBack.setText("Back returns to previous panel page");
@@ -214,8 +217,8 @@ public final class MainActivity extends Activity {
         panelBack.setChecked(Ui.prefs(this).getBoolean(PanelPreferences.BACK_NAVIGATION,true));
         panelBack.setOnCheckedChangeListener((button,checked) ->
                 Ui.prefs(this).edit().putBoolean(PanelPreferences.BACK_NAVIGATION,checked).apply());
-        Ui.place(this,controls,panelBack,8);
-        Ui.place(this,controls,Ui.label(this,
+        Ui.place(this,staging,panelBack,8);
+        Ui.place(this,staging,Ui.label(this,
                 "Turn off to close EdgeSwitch with Android Back. On-screen Back buttons still work.",13,colors.sub),0);
         pixelSwipe = new Switch(this);
         pixelSwipe.setText("Swipe up to search in EdgeSwitch");
@@ -224,8 +227,8 @@ public final class MainActivity extends Activity {
         pixelSwipe.setChecked(Ui.prefs(this).getBoolean(PixelSwipePolicy.PREF, true));
         pixelSwipe.setOnCheckedChangeListener((button,checked) ->
                 Ui.prefs(this).edit().putBoolean(PixelSwipePolicy.PREF,checked).apply());
-        Ui.place(this,controls,pixelSwipe,8);
-        Ui.place(this,controls,Ui.label(this,
+        Ui.place(this,staging,pixelSwipe,8);
+        Ui.place(this,staging,Ui.label(this,
                 "Requires the Pixel Swipe Bridge. Turning this off keeps the search-bar tap working. No restart needed.",
                 13,colors.sub),0);
         Switch startAtBoot = new Switch(this);
@@ -235,8 +238,8 @@ public final class MainActivity extends Activity {
         startAtBoot.setChecked(Ui.prefs(this).getBoolean(SidebarStartupReceiver.OPT_IN,false));
         startAtBoot.setOnCheckedChangeListener((button,checked) ->
                 Ui.prefs(this).edit().putBoolean(SidebarStartupReceiver.OPT_IN,checked).apply());
-        Ui.place(this,controls,startAtBoot,8);
-        Ui.place(this,controls,Ui.label(this,
+        Ui.place(this,staging,startAtBoot,8);
+        Ui.place(this,staging,Ui.label(this,
                 "Show the sidebar handle after you unlock following a restart. Pixel Launcher search does not need this on.",
                 13,colors.sub),0);
         contactSearch = new Switch(this);
@@ -252,68 +255,68 @@ public final class MainActivity extends Activity {
             Ui.prefs(this).edit().putBoolean(ContactSearch.OPT_IN,checked).apply();
             if (!checked) { ManualData.clearContacts(); AppLaunch.forgetContactHistory(this); }
         });
-        Ui.place(this,controls,contactSearch,8);
-        Ui.place(this,controls,Ui.label(this,
+        Ui.place(this,staging,contactSearch,8);
+        Ui.place(this,staging,Ui.label(this,
                 "After enabling, tap Refresh in the sidebar to load phone contacts and supported chat actions. No messages are read.",
                 13,colors.sub),0);
         TextView manageTags=Ui.action(this,"Manage tags",false,colors);
         manageTags.setOnClickListener(v->startActivity(new Intent(this,TagSettingsActivity.class)));
         Ui.pressMotion(manageTags);
-        Ui.place(this,controls,manageTags,8);
+        Ui.place(this,staging,manageTags,8);
         TextView savedShortcuts=Ui.action(this,"Add or manage saved shortcuts",false,colors);
         savedShortcuts.setOnClickListener(v->startActivity(new Intent(this,ShortcutCaptureActivity.class)));
         Ui.pressMotion(savedShortcuts);
-        Ui.place(this,controls,savedShortcuts,8);
+        Ui.place(this,staging,savedShortcuts,8);
         iconPacks=Ui.action(this,"Icon pack",false,colors);
         iconPacks.setOnClickListener(v->IconPacks.choose(this));
         Ui.pressMotion(iconPacks);
-        Ui.place(this,controls,iconPacks,8);
+        Ui.place(this,staging,iconPacks,8);
         TextView archive=Ui.action(this,"Notification import & archive",false,colors);
         archive.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_FROM_ARCHIVE));
         Ui.pressMotion(archive);
-        Ui.place(this,controls,archive,8);
+        Ui.place(this,staging,archive,8);
         TextView usage=Ui.action(this,getString(R.string.sidebar_usage),false,colors);
         usage.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_USAGE));
         Ui.pressMotion(usage);
-        Ui.place(this,controls,usage,8);
+        Ui.place(this,staging,usage,8);
         TextView backups=Ui.action(this,"Backup and restore",false,colors);
         backups.setOnClickListener(v->startActivity(new Intent(this,BackupActivity.class)));
         Ui.pressMotion(backups);
-        Ui.place(this,controls,backups,8);
+        Ui.place(this,staging,backups,8);
         TextView exportApps=Ui.action(this,"Export app list",false,colors);
         exportApps.setOnClickListener(v->exportAppList());
-        Ui.place(this,controls,exportApps,8);
-        Ui.place(this,controls,Ui.label(this,"Save app names, package IDs, versions and enabled or frozen status. Nothing is uploaded automatically.",13,colors.sub),2);
+        Ui.place(this,staging,exportApps,8);
+        Ui.place(this,staging,Ui.label(this,"Save app names, package IDs, versions and enabled or frozen status. Nothing is uploaded automatically.",13,colors.sub),2);
 
         TextView updates=Ui.action(this,"Check for updates",false,colors);
         updates.setOnClickListener(v->ReleaseUpdater.check(this));
         Ui.pressMotion(updates);
-        Ui.place(this,controls,updates,8);
+        Ui.place(this,staging,updates,8);
         notifications = Ui.action(this,"Allow sidebar notification (optional)",false,colors);
         notifications.setOnClickListener(v -> {
             if (Build.VERSION.SDK_INT >= 33)
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},101);
         });
-        Ui.place(this,controls,notifications,8);
+        Ui.place(this,staging,notifications,8);
         rootOff = Ui.action(this,"Turn off automatic enable with root",false,colors);
         rootOff.setOnClickListener(v -> {
             Ui.prefs(this).edit().remove(AppLaunch.ROOT_OPT_IN).apply();
             refresh();
         });
-        Ui.place(this,controls,rootOff,8);
+        Ui.place(this,staging,rootOff,8);
         shizukuOff = Ui.action(this,"Turn off automatic enable with Shizuku",false,colors);
         shizukuOff.setOnClickListener(v -> {
             Ui.prefs(this).edit().remove(ShizukuEnable.OPT_IN).apply();
             refresh();
         });
-        Ui.place(this,controls,shizukuOff,8);
+        Ui.place(this,staging,shizukuOff,8);
         motion = Ui.action(this,"",false,colors);
         motion.setOnClickListener(v -> {
             boolean reduce = !Ui.prefs(this).getBoolean(Ui.REDUCE_MOTION,false);
             Ui.prefs(this).edit().putBoolean(Ui.REDUCE_MOTION,reduce).apply();
             refreshMotion();
         });
-        Ui.place(this,controls,motion,8);
+        Ui.place(this,staging,motion,8);
         android.widget.Switch keepLive=new android.widget.Switch(this);
         keepLive.setText("Keep live windows running with screen off");
         keepLive.setTextColor(colors.text);
@@ -321,18 +324,116 @@ public final class MainActivity extends Activity {
         String liveKey=fr.neamar.kiss.freeform.FreeformOverlayService.KEEP_LIVE_SCREEN_OFF;
         keepLive.setChecked(Ui.prefs(this).getBoolean(liveKey,true));
         keepLive.setOnCheckedChangeListener((view,checked)->Ui.prefs(this).edit().putBoolean(liveKey,checked).apply());
-        Ui.place(this,controls,keepLive,6);
-        Ui.place(this,controls,Ui.label(this,"Windows stay where you left them either way. Turning this on keeps live previews active while locked and may use more battery. Audio depends on the app and Android.",13,colors.sub),5);
+        Ui.place(this,staging,keepLive,6);
+        Ui.place(this,staging,Ui.label(this,"Windows stay where you left them either way. Turning this on keeps live previews active while locked and may use more battery. Audio depends on the app and Android.",13,colors.sub),5);
         windows = Ui.action(this,"Recover floating windows",false,colors);
         windows.setOnClickListener(v -> FloatActivity.recoverWindows(this));
-        Ui.place(this,controls,windows,8);
+        Ui.place(this,staging,windows,8);
         refreshMotion();
-        Ui.place(this,controls,Ui.label(this,"How to use it",19,colors.text),26);
-        Ui.place(this,controls,Ui.label(this,
+        Ui.place(this,staging,Ui.label(this,"How to use it",19,colors.text),26);
+        Ui.place(this,staging,Ui.label(this,
                 "• Tap the handle over any app. Hold and drag it to move it.\n• Search for apps or settings. Press Enter to open the top match, or hold a result for options.\n• Tap Refresh in the sidebar header to update searchable data. Recent updates when you open an item.\n• Tap an app under Disabled to enable and open it.\n• Stop the sidebar here or from its notification.",15,colors.sub),8);
-        Ui.place(this,controls,Ui.label(this,
+        Ui.place(this,staging,Ui.label(this,
                 "EdgeSwitch contacts GitHub only when you check for updates. It does not use an accessibility service or usage-history permission. Some secure screens hide overlays.",13,colors.sub),18);
+        sectionByView.put(appearance,1); finder.add(appearance,1,"Appearance","theme colors palette styles dark light",target->appearance.performClick());
+        sectionByView.put(edge,0); finder.add(edge,0,"Sidebar handle","handle position look size color style",target->edge.performClick());
+        sectionByView.put(panelDock,0); finder.add(panelDock,0,"Panel position","left right centre center dock");
+        sectionByView.put(panelOpening,0); finder.add(panelOpening,0,"Panel entrance","animation slide from bottom top");
+        sectionByView.put(compactPanel,0); finder.add(compactPanel,0,"Compact panel","recent apps immersive small");
+        sectionByView.put(recentLimit,4); finder.add(recentLimit,4,"Recents limit","show up to 100 recent items count");
+        sectionByView.put(webSearch,2); finder.add(webSearch,2,"Web search","search engines google bing duckduckgo",target->webSearch.performClick());
+        sectionByView.put(searchHistory,4); finder.add(searchHistory,4,"Search history","save phone web local searches",target->searchHistory.performClick());
+        sectionByView.put(linkRouting,3); finder.add(linkRouting,3,"Web and email link routing","intent default browser mailto",target->linkRouting.performClick());
+        sectionByView.put(declaredLinks,3); finder.add(declaredLinks,3,"Supported links","app links domains installed frozen",target->declaredLinks.performClick());
+        sectionByView.put(clearFileChoices,3); finder.add(clearFileChoices,3,"Clear Open and Share defaults","remembered file viewer share targets");
+        sectionByView.put(descriptions,2); finder.add(descriptions,2,"App descriptions","app stores metadata keywords summaries",target->descriptions.performClick());
+        sectionByView.put(enableRules,3); finder.add(enableRules,3,"Enable rules","helper apps games automatically enable",target->enableRules.performClick());
+        sectionByView.put(autoFreeze,3); finder.add(autoFreeze,3,"Auto Freeze","defrost freezer frozen exclude screen off",target->autoFreeze.performClick());
+        sectionByView.put(liveRecents,4); finder.add(liveRecents,4,"Live Recents","green dots live apps memory running");
+        sectionByView.put(recentShizuku,4); finder.add(recentShizuku,4,"Set up Live Recents with Shizuku","background tasks permissions");
+        sectionByView.put(recentRoot,4); finder.add(recentRoot,4,"Check Live Recents root access","magisk permissions optional");
+        sectionByView.put(keyboardOnLaunch,0); finder.add(keyboardOnLaunch,0,"Open keyboard on launch","auto focus keyboard search");
+        sectionByView.put(panelBack,0); finder.add(panelBack,0,"Back returns to previous panel page","navigation gesture back close");
+        sectionByView.put(pixelSwipe,0); finder.add(pixelSwipe,0,"Swipe up to search in EdgeSwitch","pixel launcher bridge app drawer");
+        sectionByView.put(startAtBoot,0); finder.add(startAtBoot,0,"Start sidebar after restart","boot automatically reboot");
+        sectionByView.put(contactSearch,2); finder.add(contactSearch,2,"Search contacts","phone contacts whatsapp people");
+        sectionByView.put(manageTags,2); finder.add(manageTags,2,"Manage tags","add remove tags labels rename apps",target->manageTags.performClick());
+        sectionByView.put(savedShortcuts,2); finder.add(savedShortcuts,2,"Add or manage saved shortcuts","capture pin launcher home shortcuts",target->savedShortcuts.performClick());
+        sectionByView.put(iconPacks,1); finder.add(iconPacks,1,"Icon pack","icon style native",target->iconPacks.performClick());
+        sectionByView.put(archive,4); finder.add(archive,4,"Notification import & archive","notification history local archive",target->archive.performClick());
+        sectionByView.put(usage,4); finder.add(usage,4,"App usage","screen time foreground duration Android",target->usage.performClick());
+        sectionByView.put(backups,5); finder.add(backups,5,"Backup and restore","export import migrate archive data",target->backups.performClick());
+        sectionByView.put(exportApps,5); finder.add(exportApps,5,"Export app list","installed packages versions frozen status");
+        sectionByView.put(updates,5); finder.add(updates,5,"Check for updates","github updater version update apk");
+        sectionByView.put(notifications,0); finder.add(notifications,0,"Allow sidebar notification","foreground notification permission");
+        sectionByView.put(rootOff,3); finder.add(rootOff,3,"Turn off automatic enable with root","root permissions magisk");
+        sectionByView.put(shizukuOff,3); finder.add(shizukuOff,3,"Turn off automatic enable with Shizuku","shizuku permission unfrozen");
+        sectionByView.put(motion,1); finder.add(motion,1,"Reduce motion","animations accessibility");
+        sectionByView.put(keepLive,0); finder.add(keepLive,0,"Keep live windows running with screen off","miniature background video audio");
+        sectionByView.put(windows,0); finder.add(windows,0,"Recover floating windows","restore lost missing miniature");
+        sub(appearance,1,AppearanceActivity.class,"Mode|dark light system theme","Panel style|soft arc outline rounded cards",
+                "Colors|colour palette wallpaper lagoon jade ember orchid graphite","Custom|hex custom colour");
+        sub(edge,0,t->HandleSettings.show(this,t),"Position|move bottom top left right","Orientation|vertical horizontal",
+                "Style|pill grip dots bar","Length|handle size","Thickness|handle width",
+                "Colour|color hex","Open with|tap swipe behavior","Snap to left or right edge|dock",
+                "Lock handle position|drag lock","Vibrate when ready to drag|haptic vibration");
+        sub(webSearch,2,this::showWebSearch,"Offer web search when there are no local matches|fallback",
+                "Search engine|google bing duckduckgo","Choose default search browser|default browser open web",
+                "Clear default browser|forget browser default","Online suggestions while typing|predictive autocomplete",
+                "Use browser account sessions|sign in account private tabs","Save web searches in Recents|recent search history",
+                "Clear web Recents|delete web searches");
+        sub(searchHistory,4,this::showSearchHistory,"Keep web search history|save queries",
+                "Keep phone search history|save queries","Clear search history|delete saved queries");
+        sub(linkRouting,3,t->RouteSettings.show(this,t),"Offer EdgeSwitch for web links|http https",
+                "Set as default browser|android browser role","Offer EdgeSwitch for email links|mailto",
+                "Clear remembered link apps|forget site defaults");
+        sub(descriptions,2,AppDescriptionsActivity.class,"Search app descriptions in the main panel|metadata in search",
+                "Download or refresh descriptions|stores catalog","Stop download|cancel download",
+                "Clear downloaded descriptions|remove local descriptions","View last download report|progress failures");
+        sub(autoFreeze,3,AutoFreezeActivity.class,"Usage Access|Android permission","Shizuku access|non root freeze",
+                "Optional root fallback|magisk","Manage user and system apps|choose freezer apps",
+                "Lock Freezer on entry|biometric password","Choose user apps to freeze|select apps",
+                "Screen-off delay|time minutes auto freeze","Charging|skip when charging power",
+                "Apps with notifications|skip notification exceptions","Apps on foreground|skip active apps");
+        sub(enableRules,3,EnableRulesActivity.class,"Add enable rule|edit delete helper apps every detected game");
+        sub(backups,5,BackupActivity.class,"Create backup|export archive data","Restore from backup|import archived data");
+        sub(savedShortcuts,2,ShortcutCaptureActivity.class,"Start shortcut capture|pinned launcher shortcuts",
+                "Saved shortcuts|manage remove","Index and save launcher shortcuts|refresh launcher",
+                "Reconnect all saved pins|restore links frozen");
+        sub(manageTags,2,TagSettingsActivity.class,"Refresh data|index tag entries rename add remove tags");
+        sub(archive,4,t->openFloatingViewer(SidebarService.OPEN_FROM_ARCHIVE,t),
+                "Auto-import|turn off enable automatic notification history",
+                "Import interval|timer hourly periodic notification history",
+                "Import on power connection|charging automatic notifications",
+                "Timed imports|periodic notification archive");
+        int tab=0;
+        while(staging.getChildCount()>0){
+            View child=staging.getChildAt(0);
+            Integer bucket=sectionByView.get(child);
+            if(bucket!=null)tab=bucket;
+            if(child instanceof TextView&&"How to use it".contentEquals(((TextView)child).getText()))tab=5;
+            staging.removeViewAt(0);
+            finder.place(child,tab);
+        }
+        finder.finish();
         setContentView(page);
+    }
+
+    private void sub(View parent,int tab,Class<?> activity,String... entries){
+        sub(parent,tab,target->SettingsFinder.launch(this,activity,target),entries);
+    }
+    private void sub(View parent,int tab,SettingsFinder.Open route,String... entries){
+        for(String entry:entries){
+            String[] pieces=entry.split("\\|",2);
+            finder.add(parent,tab,pieces[0],pieces.length>1?pieces[1]:"",route);
+        }
+    }
+    @Override protected void onSaveInstanceState(Bundle out){
+        super.onSaveInstanceState(out);
+        if(finder!=null)finder.save(out);
+    }
+    @Override public void onBackPressed(){
+        if(finder==null||!finder.back())super.onBackPressed();
     }
 
     @Override public void onStart() {
@@ -470,7 +571,8 @@ public final class MainActivity extends Activity {
         return SidebarPlacement.normalize(Ui.prefs(this).getInt(SidebarPlacement.PREF,SidebarPlacement.DEFAULT));
     }
 
-    private void showWebSearch(){
+    private void showWebSearch(){showWebSearch(null);}
+    private void showWebSearch(String target){
         Ui.Palette colors=new Ui.Palette(this);
         android.content.SharedPreferences prefs=Ui.prefs(this);
         LinearLayout body=new LinearLayout(this);
@@ -530,9 +632,11 @@ public final class MainActivity extends Activity {
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);
         scroll.addView(body);
         new android.app.AlertDialog.Builder(this).setTitle("Web search").setView(scroll).setPositiveButton("Done",null).show();
+        SettingsFinder.reveal(scroll,target);
     }
 
-    private void showSearchHistory() {
+    private void showSearchHistory(){showSearchHistory(null);}
+    private void showSearchHistory(String target) {
         Ui.Palette colors=new Ui.Palette(this);
         LinearLayout body=new LinearLayout(this);
         body.setPadding(Ui.dp(this,20),Ui.dp(this,6),Ui.dp(this,20),0);
@@ -565,6 +669,7 @@ public final class MainActivity extends Activity {
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);
         scroll.addView(body);
         new android.app.AlertDialog.Builder(this).setTitle("Search history").setView(scroll).setPositiveButton("Done",null).show();
+        SettingsFinder.reveal(scroll,target);
     }
 
     private void showRecentLimit() {
@@ -637,7 +742,8 @@ public final class MainActivity extends Activity {
             Toast.makeText(this,"Could not start. Check Android’s display-over-apps setting.",Toast.LENGTH_LONG).show();
         }
     }
-    private void openFloatingViewer(String action) {
+    private void openFloatingViewer(String action) { openFloatingViewer(action,null); }
+    private void openFloatingViewer(String action,String target) {
         if(!Settings.canDrawOverlays(this)) {
             Toast.makeText(this,"Allow display over other apps to use the floating viewer.",Toast.LENGTH_LONG).show();
             try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -646,8 +752,10 @@ public final class MainActivity extends Activity {
             return;
         }
         try {
-            startForegroundService(new Intent(this,SidebarService.class).setAction(action));
-            finish();
+            Intent open=new Intent(this,SidebarService.class).setAction(action);
+            if(target!=null)open.putExtra(SettingsFinder.TARGET,target);
+            startForegroundService(open);
+            if(target==null)finish();
         } catch(RuntimeException unavailable) {
             Toast.makeText(this,"Couldn’t open the floating EdgeSwitch viewer.",Toast.LENGTH_SHORT).show();
         }

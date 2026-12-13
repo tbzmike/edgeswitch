@@ -95,6 +95,7 @@ public final class EnableRulesActivity extends Activity {
                 15,colors.sub),8);
         Ui.place(this,content,Ui.label(this,"Uses the root or Shizuku enable permission you’ve already turned on.",13,colors.sub),4);
         action(ready?"Add enable rule":"Finding installed apps…",ready?()->pick(null):null);
+        SettingsFinder.reveal(this,content);
         for(String owner:EnableRules.targets(this)){
             List<String> helpers=EnableRules.helpers(this,owner);
             boolean includeGames=EnableRules.allGames(this,owner);
