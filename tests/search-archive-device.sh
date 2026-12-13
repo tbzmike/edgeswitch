@@ -87,12 +87,18 @@ settings
 scrolltap 'Search history'
 tap 'Keep phone search history'
 tap 'Keep web search history'
+dump | python3 -c '
+import sys, xml.etree.ElementTree as E
+items={n.get("text"):n.get("checked") for n in E.parse(sys.stdin).iter("node") if n.get("checkable")=="true"}
+assert items.get("Keep phone search history")=="true" and items.get("Keep web search history")=="true", items
+'
 tap Done
 panelquery(){
     open_from_handle
     waitxy Recents >/dev/null
     tap 'Show keyboard'
     waitxy 'Hide keyboard' >/dev/null
+    tap 'Search phone'
     a shell input text "$1"
 }
 panelquery zzarchtypedonly

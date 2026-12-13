@@ -57,7 +57,9 @@ final class SearchArchive extends SQLiteOpenHelper {
                         new Object[]{stamp,query,stamp,kind,ident});
                     db.setTransactionSuccessful();
                 }finally{db.endTransaction();}
-            }catch(RuntimeException unavailable){/* Searching is never blocked by the archive. */}
+            }catch(RuntimeException unavailable){
+                android.util.Log.w("EdgeSwitch","Could not write search archive: "+unavailable.getClass().getSimpleName());
+            }
         });
     }
 
@@ -102,7 +104,11 @@ final class SearchArchive extends SQLiteOpenHelper {
                 if(SavedWebMatch.rank(term,query)==SearchRank.NO_MATCH)continue;
                 out.add(new Item(query,PHONE.equals(kind)?null:WebSearchPolicy.Engine.from(kind),rows.getLong(2)));
             }
-        }catch(RuntimeException unavailable){/* Cancellation and database errors return no matches. */}
+        }catch(android.os.OperationCanceledException canceled){
+            return out;
+        }catch(RuntimeException unavailable){
+            android.util.Log.w("EdgeSwitch","Could not read search archive: "+unavailable.getClass().getSimpleName());
+        }
         return out;
     }
 }

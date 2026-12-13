@@ -838,21 +838,7 @@ public final class SidebarService extends Service {
                     event==null?0:event.getAction(),event!=null && event.isCanceled());
             if(decision==SearchSubmit.IGNORE) return false;
             if(decision==SearchSubmit.CONSUME) return true;
-            if (inSplitPicker()) {
-                if (!searchKey.isEmpty() && !splitLaunching && list!=null)
-                    for(int i=0;i<list.getCount();i++) {
-                        Entry e=(Entry)list.getItemAtPosition(i);
-                        if (splitBlock(e)==null) { pickSplitApp(e); break; }
-                    }
-                return true;
-            }
-            int index=SearchSubmit.resultIndex(searchKey,list==null?0:list.getCount());
-            if(index>=0) open((Entry)list.getItemAtPosition(index));
-            else if (webEligible(0)) openWeb(WebSearchPolicy.query(search.getText()));
-            else if (!searchKey.isEmpty() && catalog!=null && archiveQuery==null) {
-                rememberPhoneSearch();
-                Toast.makeText(this,"No matching apps or settings.",Toast.LENGTH_SHORT).show();
-            }
+            submitPanelSearch();
             return true;
         });
         frame.header=new LinearLayout(windowContext);
@@ -1490,6 +1476,26 @@ public final class SidebarService extends Service {
                 if(!searchKey.isEmpty()&&!inSplitPicker())renderList();
             });
         });
+    }
+
+    private void submitPanelSearch(){
+        if(panel==null||search==null)return;
+        if(inSplitPicker()){
+            if(!searchKey.isEmpty()&&!splitLaunching&&list!=null)
+                for(int i=0;i<list.getCount();i++){
+                    Entry e=(Entry)list.getItemAtPosition(i);
+                    if(splitBlock(e)==null){pickSplitApp(e);break;}
+                }
+            return;
+        }
+        int index=SearchSubmit.resultIndex(searchKey,list==null?0:list.getCount());
+        if(index>=0)open((Entry)list.getItemAtPosition(index));
+        else if(webEligible(0))openWeb(WebSearchPolicy.query(search.getText()));
+        else if(!searchKey.isEmpty()&&(archiveQuery==null&&catalog!=null
+                ||!prefs.getBoolean(WebSearch.ENABLED,false))){
+            rememberPhoneSearch();
+            Toast.makeText(this,"No matching apps or settings.",Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void rememberPhoneSearch(){
@@ -3461,6 +3467,11 @@ public final class SidebarService extends Service {
             return super.onTouchEvent(e);
         }
         @Override public boolean dispatchKeyEvent(KeyEvent e) {
+            if(this==panel&&search!=null&&search.hasFocus()
+                    &&(e.getKeyCode()==KeyEvent.KEYCODE_ENTER||e.getKeyCode()==KeyEvent.KEYCODE_NUMPAD_ENTER)){
+                if(e.getAction()==KeyEvent.ACTION_UP&&!e.isCanceled())submitPanelSearch();
+                return true;
+            }
             if (e.getKeyCode() == KeyEvent.KEYCODE_BACK || e.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
                 if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled())
                     post(() -> systemBack(this));
