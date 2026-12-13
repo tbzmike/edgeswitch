@@ -28,10 +28,13 @@ public final class DeviceSetupActivity extends Activity {
     private static final String NEXT_SIGNER="06360bb800d1a117c3a22c91a58e638bcd37281cb4d644fcfac5d7238c654293";
     private static final int GRANT=841;
     private static boolean firstShown;
-    private TextView manager, capabilities, grant;
-    private boolean checking;
+    private TextView manager, capabilities, grant, rescan, completed;
+    private int pendingChecks, scanGeneration;
+    private boolean entered;
+    private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
+    static Intent rescanIntent(Context c){return new Intent(c,DeviceSetupActivity.class).putExtra("explicit_rescan",true);}
     private final Shizuku.OnRequestPermissionResultListener permission=(request,outcome)->{
-        if(request==GRANT&&!isDestroyed()&&!isFinishing())runOnUiThread(this::scan);
+        if(request==GRANT&&!isDestroyed()&&!isFinishing())runOnUiThread(()->scan(true));
     };
     static void offerOnFirstOpen(Activity a){
         if(firstShown||a.getSharedPreferences("edge_first_setup",MODE_PRIVATE).getBoolean("seen",false))return;
@@ -68,14 +71,15 @@ public final class DeviceSetupActivity extends Activity {
         Ui.place(this,body,Ui.label(this,
                 "1. Install Shizuku Next from GitHub. It shares an app ID with regular Shizuku, so it can’t install over a differently signed copy. Keep your existing manager if you prefer.\n"
                 +"2. In phone Settings, turn on Developer options and Wireless debugging. In Shizuku Next, follow Pair, then Start. A reboot may require starting it again.\n"
-                +"3. Return here and tap Check again, then grant EdgeSwitch access if asked.",14,colors.sub),10);
+                +"3. Return here and tap Rescan device features, then grant EdgeSwitch access if asked.",14,colors.sub),10);
         grant=Ui.action(this,"Grant EdgeSwitch Shizuku access",false,colors);
         grant.setOnClickListener(v->{
             try{if(Shizuku.pingBinder()&&!ShizukuEnable.allowed())Shizuku.requestPermission(GRANT);}
             catch(RuntimeException unavailable){note("Start Shizuku Next, then check again.");}
         });Ui.place(this,body,grant,8);
-        TextView check=Ui.action(this,"Check again",false,colors);
-        check.setOnClickListener(v->scan());Ui.place(this,body,check,8);
+        rescan=Ui.action(this,"Rescan device features",false,colors);
+        rescan.setOnClickListener(v->scan(true));Ui.place(this,body,rescan,8);
+        completed=Ui.label(this,"",13,colors.sub);Ui.place(this,body,completed,4);
         Ui.place(this,body,Ui.label(this,"Available on this phone",20,colors.text),12);
         capabilities=Ui.label(this,"Checking Android features…",14,colors.sub);
         Ui.place(this,body,capabilities,6);
@@ -84,35 +88,64 @@ public final class DeviceSetupActivity extends Activity {
         setContentView(scroll);
         Shizuku.addRequestPermissionResultListener(permission);
     }
-    @Override protected void onResume(){super.onResume();scan();}
+    @Override protected void onResume(){
+        super.onResume();
+        boolean explicit=getIntent().getBooleanExtra("explicit_rescan",false);
+        if(explicit)getIntent().removeExtra("explicit_rescan");
+        scan(explicit||!entered);
+        entered=true;
+    }
     @Override protected void onDestroy(){Shizuku.removeRequestPermissionResultListener(permission);super.onDestroy();}
     @Override public void finish(){
         getSharedPreferences("edge_first_setup",MODE_PRIVATE).edit().putBoolean("seen",true).apply();
         super.finish();
     }
-    private void scan(){
+    private void scan(boolean force){
         boolean running=false;
         try{running=Shizuku.pingBinder();}catch(RuntimeException ignored){}
         boolean allowed=ShizukuEnable.allowed();
         String installed=managerName();
         manager.setText(installed+(allowed?" · connected to EdgeSwitch":running?" · grant EdgeSwitch access":" · not connected"));
         grant.setVisibility(running&&!allowed?android.view.View.VISIBLE:android.view.View.GONE);
+        if(pendingChecks!=0){render();return;}
+        if(force)WindowControls.resetReadOnlyProbes();
         render();
-        if(allowed&&WindowControls.canCheckSplit()&&WindowControls.splitProbe()<0&&!checking){
-            checking=true;
-            new Thread(()->{
-                int result=-1;
-                try(ShizukuRecents shell=new ShizukuRecents(this,"setupcheck")){
-                    result=shell.probeSplit(2500);
-                }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
-                final int checked=result;
-                runOnUiThread(()->{
-                    checking=false;
-                    WindowControls.rememberSplit(checked);
-                    if(!isFinishing()&&!isDestroyed())render();
-                });
-            },"EdgeSwitch first-run capability check").start();
-        }
+        if(!force&&WindowControls.splitProbe()>=0)return;
+        int token=++scanGeneration;
+        boolean pixel=NativeSplitRequest.compatible(this);
+        boolean shell=allowed&&WindowControls.canCheckSplit();
+        pendingChecks=(pixel?1:0)+(shell?1:0);
+        if(pendingChecks==0){finishedScan();return;}
+        rescan.setEnabled(false);
+        completed.setText("Checking device features…");
+        if(pixel)NativeSplitRequest.probe(this,main,result->{
+            if(isFinishing()||isDestroyed()||token!=scanGeneration)return;
+            WindowControls.rememberPixel(result==NativeSplitRequest.APP_CHANGED);
+            onCheck(token);
+        });
+        if(shell)new Thread(()->{
+            int result=-1;
+            try(ShizukuRecents access=new ShizukuRecents(this,"setupcheck")){
+                result=access.probeSplit(2500);
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+            final int checked=result;
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed()||token!=scanGeneration)return;
+                WindowControls.rememberSplit(checked);
+                onCheck(token);
+            });
+        },"EdgeSwitch device capability check").start();
+    }
+    private void onCheck(int token){
+        if(token==scanGeneration&&--pendingChecks==0)finishedScan();
+    }
+    private void finishedScan(){
+        long now=System.currentTimeMillis();
+        Ui.prefs(this).edit().putLong(WindowControls.LAST_SCAN,now).apply();
+        rescan.setEnabled(true);
+        completed.setText("Device check complete · "+java.text.DateFormat.getTimeInstance(
+                java.text.DateFormat.MEDIUM).format(new java.util.Date(now)));
+        render();
     }
     private String managerName(){
         try{
@@ -135,10 +168,17 @@ public final class DeviceSetupActivity extends Activity {
         capabilities.setText(
                 "Sidebar overlay: "+(Settings.canDrawOverlays(this)?"Allowed":"Needs Android overlay permission")
                 +"\nSplit screen: "+(WindowControls.pixelReady(this)?"Pixel bridge":split==1?"Native controls detected":split==0?"Automatic route not exposed":"Needs a capability check")
-                +"\nNative pop-up: "+(WindowControls.popup(this)?"Available to try":"Not verified")
+                +"\nNative pop-up: "+(WindowControls.popup(this)?"Verified":"Not verified; button hidden")
                 +"\nApp Usage: "+(AndroidUsageSnapshot.allowed(this)?"Usage Access granted":"Needs Usage Access")
                 +"\nNotification capture: "+(LiveNotificationArchive.granted(this)?"Access granted":"Optional Notification Access")
-                +"\nDhizuku freezer: "+(dhizuku?"Device owner detected":"Dhizuku isn’t device owner"));
+                +"\nDhizuku freezer: "+(dhizuku?"Device owner detected":"Dhizuku isn’t device owner")
+                +"\nHome shortcuts: "+(pinSupported()?"Launcher supports pinning":"Launcher doesn’t confirm pinning"));
+    }
+    private boolean pinSupported(){
+        try{
+            android.content.pm.ShortcutManager m=getSystemService(android.content.pm.ShortcutManager.class);
+            return m!=null&&m.isRequestPinShortcutSupported();
+        }catch(RuntimeException unavailable){return false;}
     }
     private void download(){
         new Thread(()->{

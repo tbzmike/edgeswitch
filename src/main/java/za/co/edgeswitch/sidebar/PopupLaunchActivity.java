@@ -120,6 +120,7 @@ public final class PopupLaunchActivity extends Activity {
                             ?"Android didn’t open a pop-up for this app. A fullscreen launch doesn’t count."
                             :"This phone didn’t accept the native pop-up request through Shizuku.";
                     status.setText(detail);Toast.makeText(this,detail,Toast.LENGTH_LONG).show();
+                    if(!test)finish();
                 }
             });
         },"EdgeSwitch verify native popup").start();

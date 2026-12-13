@@ -79,7 +79,7 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell wm size 1080x2400
 settings
-waitxy 'Start sidebar' >/dev/null
+waitxy 'Search EdgeSwitch settings' >/dev/null
 absent 'Set up EdgeSwitch'
 echo 'PASS: upgrading an existing installation does not force first-run setup.'
 a uninstall "$pkg"
@@ -91,6 +91,7 @@ a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 settings
 waitxy 'Set up EdgeSwitch' >/dev/null
 waitxy 'Shizuku first' >/dev/null
+dump | grep -F 'No Shizuku manager installed · not connected' >/dev/null
 tap 'Download Shizuku Next on GitHub'
 if p=$(xy 'EdgeSwitch Test Browser');then a shell input tap $p;fi
 waitxy 'Normal: https://github.com/rushiranpise/Shizuku-Next/releases/latest' >/dev/null
@@ -98,7 +99,13 @@ echo 'PASS: fresh installation shows Shizuku-first setup, and Download lands on 
 a install -r --no-incremental build/shizuku-test.apk
 a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so'
 a shell input keyevent KEYCODE_BACK
-tap 'Check again'
+scrolltap 'Rescan device features'
+for _ in {1..14}; do
+  if dump | grep -F 'Shizuku Next' | grep -F 'grant EdgeSwitch access' >/dev/null; then break; fi
+  sleep .6
+done
+dump | grep -F 'Shizuku Next · grant EdgeSwitch access' >/dev/null
+echo 'PASS: explicit rescan sees newly installed Shizuku Next and does not grant access automatically.' 
 scrolltap 'Grant EdgeSwitch Shizuku access'
 allowed=false
 for _ in {1..22};do
@@ -124,6 +131,18 @@ done
 echo 'PASS: Expand all opens multiple Settings tabs without closing Settings.'
 # Configure native freeform on this disposable emulator only; the installed
 # EdgeSwitch app itself does not write this Android development setting.
+# With Shizuku active but unverified, the actual quick popup control is absent.
+settings
+tap 'Start sidebar'
+waitxy 'Stop sidebar' >/dev/null
+a shell input keyevent KEYCODE_HOME
+open_from_handle
+tap 'Show keyboard'
+a shell input text Edge%sTest%sApp
+waitxy 'Edge Test App' >/dev/null
+absent 'Open Edge Test App in floating window'
+tap Close
+echo 'PASS: unsupported or unverified native popup is hidden while the app is still searchable.'
 a shell settings put global enable_freeform_support 1
 settings
 tap 'Search EdgeSwitch settings'
@@ -142,3 +161,19 @@ for _ in {1..14};do
 done
 [[ "$found" == true ]] || { echo 'The selected fixture did not actually enter freeform mode.';exit 1; }
 echo 'PASS: Shizuku opened the selected app as an actual native freeform pop-up; fullscreen was not accepted.'
+
+a shell input keyevent KEYCODE_HOME
+a shell am force-stop za.co.edgeswitch.testfixture
+open_from_handle
+tap 'Show keyboard'
+a shell input text Edge%sTest%sApp
+waitxy 'Edge Test App' >/dev/null
+tap 'Open Edge Test App in floating window'
+found=false
+for _ in {1..14};do
+ a shell dumpsys activity activities > diagnostics/native-popup-quick-tasks.txt
+ if grep -E 'Task\{.*za\.co\.edgeswitch\.testfixture.*mode=freeform' diagnostics/native-popup-quick-tasks.txt;then found=true;break;fi
+ sleep .55
+done
+[[ "$found" == true ]]
+echo 'PASS: the actual EdgeSwitch pop-up icon opened a freeform window after compatibility verification.'

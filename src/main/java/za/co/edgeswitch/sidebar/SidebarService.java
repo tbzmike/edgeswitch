@@ -190,7 +190,12 @@ public final class SidebarService extends Service {
     private Map<String,List<String>> tagSnapshot=java.util.Collections.emptyMap();
     private List<ContactSearch.Result> contactMatches=java.util.Collections.emptyList();
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener=(p,key)->{
-        if (AppearanceSpec.KEY.equals(key)) {
+        if(WindowControls.LAST_SCAN.equals(key)){
+            if(panel!=null){
+                refreshWindowFlags();
+                if(list!=null&&list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).notifyDataSetChanged();
+            }
+        } else if (AppearanceSpec.KEY.equals(key)) {
             invalidateAppearance();
         } else if (PanelPreferences.isAppName(key)) {
             if(panel!=null) { appNames=PanelPreferences.names(p); renderList(); }

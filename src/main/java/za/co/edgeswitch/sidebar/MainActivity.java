@@ -139,6 +139,9 @@ public final class MainActivity extends Activity {
         TextView deviceSetup=Ui.action(this,"Device setup",false,colors);
         deviceSetup.setOnClickListener(v->startActivity(new Intent(this,DeviceSetupActivity.class)));
         Ui.place(this,staging,deviceSetup,8);
+        TextView rescanDevice=Ui.action(this,"Rescan device features",false,colors);
+        rescanDevice.setOnClickListener(v->startActivity(DeviceSetupActivity.rescanIntent(this)));
+        Ui.place(this,staging,rescanDevice,8);
         compactPanel = new Switch(this);
         compactPanel.setText("Compact panel");
         compactPanel.setTextColor(colors.text);
@@ -359,6 +362,9 @@ public final class MainActivity extends Activity {
         sectionByView.put(deviceSetup,0); finder.add(deviceSetup,0,"Device setup",
                 "first installation scan hardware feature support shizuku next download and setup",
                 target->deviceSetup.performClick());
+        sectionByView.put(rescanDevice,0); finder.add(rescanDevice,0,"Rescan device features",
+                "recheck available support unsupported hardware shizuku permissions scan again",
+                target->rescanDevice.performClick());
         sectionByView.put(compactPanel,0); finder.add(compactPanel,0,"Compact panel","recent apps immersive small");
         sectionByView.put(recentLimit,4); finder.add(recentLimit,4,"Recents limit","show up to 100 recent items count");
         sectionByView.put(webSearch,2); finder.add(webSearch,2,"Web search","search engines google bing duckduckgo",target->webSearch.performClick());
@@ -455,9 +461,9 @@ public final class MainActivity extends Activity {
                 :WindowControls.canCheckSplit()?"Not checked yet. Open the panel or tap Refresh."
                 :"Automatic split requires a compatible Android version and connected Shizuku. Set up Shizuku in Settings → History.";
         String floating=WindowControls.popup(this)
-                ?"Native pop-up launch is available to try with Shizuku. EdgeSwitch checks the final window mode."
+                ?"This device has opened a native pop-up through Shizuku. EdgeSwitch still checks each launch."
                 :WindowControls.floating(this)?"Custom EdgeSwitch windows are available with root."
-                :"Automatic pop-up hasn’t been verified here. With Shizuku you can explicitly test one app.";
+                :"The pop-up button stays hidden until EdgeSwitch verifies a real floating launch. With Shizuku you can test an app here.";
         new android.app.AlertDialog.Builder(this).setTitle("Window support")
                 .setMessage(split+"\n\n"+floating)
                 .setNegativeButton("Done",null)

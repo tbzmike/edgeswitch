@@ -5,6 +5,7 @@ import android.os.Build;
 import java.io.File;
 
 final class WindowControls {
+    static final String LAST_SCAN="window_device_last_scan";
     private static String cacheKey;
     private static int verified=-1;
     private static boolean pixelVerified;
@@ -15,6 +16,11 @@ final class WindowControls {
     static synchronized int splitProbe(){
         String now=key();
         return now!=null&&now.equals(cacheKey)?verified:-1;
+    }
+    static synchronized void resetReadOnlyProbes(){
+        verified=-1;
+        cacheKey=null;
+        pixelVerified=false;
     }
     static synchronized void rememberSplit(int value){
         String now=key();
@@ -40,7 +46,7 @@ final class WindowControls {
     static boolean popup(Context c){
         if(!canCheckSplit())return false;
         android.content.SharedPreferences p=Ui.prefs(c);
-        return FloatActivity.supported(c)||Build.FINGERPRINT.equals(p.getString(POPUP_FIRMWARE,""));
+        return Build.FINGERPRINT.equals(p.getString(POPUP_FIRMWARE,""));
     }
     static boolean popup(Context c,android.content.ComponentName app){
         return popup(c)&&popupAppNotBlocked(c,app);
