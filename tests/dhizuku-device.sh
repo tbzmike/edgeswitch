@@ -102,3 +102,62 @@ grep -E '(mResumedActivity|topResumedActivity)' diagnostics/fixture-current-acti
 a shell dumpsys package "$fixture" > diagnostics/fixture-visible.txt
 grep -E 'User 0:.*hidden=false' diagnostics/fixture-visible.txt
 echo 'PASS: the frozen list survived EdgeSwitch restart, and Dhizuku defrosted and opened the fixture without root.'
+
+
+# Use the existing Auto Freeze configuration and actual screen-off alarm.
+a shell dumpsys battery unplug
+a shell dumpsys deviceidle disable
+a shell am force-stop "$fixture"
+settings
+tap 'Start sidebar'
+tap 'Search EdgeSwitch settings'
+a shell input text auto%sfreeze
+tap 'Auto Freeze'
+scrolltap 'Freeze provider: Shizuku'
+tap 'Dhizuku (user apps)'
+scrolltap 'Choose user apps to freeze (0)'
+tap 'Edge Test App'
+tap Save
+scrolltap 'Apps on foreground'
+scrolltap 'Screen-off delay: Off'
+tap '1 minute'
+tap Allow
+scrolltap 'Screen-off delay: 1 minute'
+a shell input keyevent KEYCODE_HOME
+a shell input keyevent KEYCODE_SLEEP
+frozen=false
+for _ in {1..42};do
+ a shell dumpsys package "$fixture" > diagnostics/auto-freeze-hidden.txt
+ if grep -Eq 'User 0:.*hidden=true' diagnostics/auto-freeze-hidden.txt;then frozen=true;break;fi
+ sleep 3
+done
+[[ "$frozen" == true ]]
+echo 'PASS: the screen-off Auto Freeze timer hid the configured app through Dhizuku.'
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+a shell dumpsys package "$fixture" | grep -E 'User 0:.*hidden=true'
+handle=$(a shell dumpsys window windows | python3 -c '
+import re,sys
+for entry in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
+ if "EdgeSwitch handle}" not in entry.splitlines()[0]: continue
+ match=re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",entry)
+ if match:
+  left,top,right,bottom=map(int,match.groups())
+  print((left+right)//2,(top+bottom)//2)
+  break
+else:sys.exit("EdgeSwitch handle missing")
+')
+sleep 1
+a shell input tap $handle
+tap 'Show keyboard'
+a shell input text Edge%sTest%sApp
+tap 'Edge Test App'
+opened=false
+for _ in {1..16};do
+ a shell dumpsys activity activities > diagnostics/auto-freeze-opened.txt
+ if grep -E '(mResumedActivity|topResumedActivity)' diagnostics/auto-freeze-opened.txt | grep -Fq "$fixture";then opened=true;break;fi
+ sleep 1
+done
+[[ "$opened" == true ]]
+a shell dumpsys package "$fixture" | grep -E 'User 0:.*hidden=false'
+echo 'PASS: waking kept the app frozen, and opening it from EdgeSwitch defrosted and launched it.'

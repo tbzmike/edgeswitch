@@ -122,6 +122,7 @@ final class SearchAction {
 
     static boolean frozen(Context c,String pkg) {
         if(pkg==null) return false;
+        if(DhizukuFreezer.owns(c,pkg))return true;
         try {
             PackageManager pm=c.getPackageManager();
             return AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE));

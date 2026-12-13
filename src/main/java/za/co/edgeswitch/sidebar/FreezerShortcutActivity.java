@@ -48,9 +48,12 @@ public final class FreezerShortcutActivity extends Activity {
                 startActivity(SavedShortcutLaunchActivity.intent(this,key));
             } else if(target!=null&&key==null){
                 ComponentName component=ComponentName.unflattenFromString(target);
-                if(component==null||!EnableRules.valid(this,component.getPackageName())||!SavedAppPairs.selectableLauncher(this,component)){finish();return;}
-                ApplicationInfo app=getPackageManager().getApplicationInfo(component.getPackageName(),AppLaunch.MATCH_INACTIVE);
-                if(AppLaunch.isDisabled(getPackageManager(),app))startActivity(new Intent(this,EnableActivity.class)
+                if(component==null){finish();return;}
+                String pkg=component.getPackageName();
+                boolean hidden=DhizukuFreezer.owns(this,pkg);
+                if(!hidden&&(!EnableRules.valid(this,pkg)||!SavedAppPairs.selectableLauncher(this,component))){finish();return;}
+                if(hidden||AppLaunch.isDisabled(getPackageManager(),
+                        getPackageManager().getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE)))startActivity(new Intent(this,EnableActivity.class)
                         .putExtra(EnableActivity.TARGET,target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 else {
                     Intent launch=AppLaunch.enabledIntent(getPackageManager(),component);

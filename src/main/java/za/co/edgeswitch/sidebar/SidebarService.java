@@ -1387,6 +1387,10 @@ public final class SidebarService extends Service {
                 // Package or activity changed during this snapshot; next query will refresh it.
             }
         }
+        for(String pkg:DhizukuFreezer.owned(context)){
+            ComponentName name=DhizukuFreezer.launcher(context,pkg);
+            if(name!=null)unique.put(name.flattenToString(),new Entry(name,DhizukuFreezer.label(context,pkg),true));
+        }
         List<Entry> apps = new ArrayList<>();
         Collator collator = Collator.getInstance();
         apps.addAll(unique.values());
@@ -2685,10 +2689,10 @@ public final class SidebarService extends Service {
                 return;
             }
             PackageManager pm = getPackageManager();
-            android.content.pm.ApplicationInfo current = pm.getApplicationInfo(
-                    app.name.getPackageName(),AppLaunch.MATCH_INACTIVE);
-            // The overlay remains attached during both explicit user-initiated launches.
-            if (AppLaunch.isDisabled(pm,current)) {
+            String name=app.name.getPackageName();
+            // Device-policy hidden packages do not resolve until defrosted.
+            if (DhizukuFreezer.owns(this,name)
+                    ||AppLaunch.isDisabled(pm,pm.getApplicationInfo(name,AppLaunch.MATCH_INACTIVE))) {
                 Intent recovery = new Intent(this,EnableActivity.class)
                         .putExtra(EnableActivity.TARGET,app.key).putExtra(FloatActivity.MODE,mode)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -3794,6 +3798,7 @@ public final class SidebarService extends Service {
             String pkg=item.name!=null?item.name.getPackageName():item.action!=null?item.action.packageName:null;
             if(pkg==null||pkg.isEmpty())return item.disabled;
             return shownPackages.computeIfAbsent(pkg,p->{
+                if(DhizukuFreezer.owns(SidebarService.this,p))return true;
                 PackageManager pm=getPackageManager();
                 try{return AppLaunch.isDisabled(pm,pm.getApplicationInfo(p,AppLaunch.MATCH_INACTIVE));}
                 catch(PackageManager.NameNotFoundException|RuntimeException absent){return item.disabled;}

@@ -92,7 +92,7 @@ public final class AutoFreezeActivity extends Activity {
         }
         Ui.place(this,body,Ui.label(this,"Auto Freeze",26,colors.text),4);
         Ui.place(this,body,Ui.label(this,
-                "Freeze checked user and eligible system apps after the screen has been off for the selected delay. Uses Shizuku first and requires the EdgeSwitch sidebar. It stops when the screen wakes. Android may delay the run to save battery.",14,colors.sub),8);
+                "Freeze checked user and eligible system apps after the screen has been off for the selected delay. Uses the selected provider and requires the EdgeSwitch sidebar. It stops when the screen wakes. Android may delay the run to save battery.",14,colors.sub),8);
         Ui.place(this,body,Ui.label(this,
                 "Frozen apps won’t receive notifications or run background work until enabled. Keep messaging, banking and sign-in apps out of this list if you rely on them.",14,colors.sub),8);
         TextView access=Ui.action(this,AutoFreeze.usageGranted(this)?"Usage Access granted":"Allow Usage Access",false,colors);
@@ -101,6 +101,12 @@ public final class AutoFreezeActivity extends Activity {
         TextView shizuku=Ui.action(this,ShizukuEnable.allowed()?"Shizuku access granted":"Set up Shizuku for Freezer",false,colors);
         shizuku.setOnClickListener(v->requestShizuku());
         Ui.place(this,body,shizuku,8);
+        TextView provider=Ui.action(this,"Freeze provider: "+providerLabel(AutoFreeze.provider(this)),false,colors);
+        provider.setOnClickListener(v->chooseProvider());
+        Ui.place(this,body,provider,8);
+        TextView dhizuku=Ui.action(this,"Dhizuku freezer",false,colors);
+        dhizuku.setOnClickListener(v->startActivity(new Intent(this,DhizukuFreezerActivity.class)));
+        Ui.place(this,body,dhizuku,8);
         boolean rootAllowed=AutoFreeze.rootFallback(this);
         TextView root=Ui.action(this,rootAllowed?"Optional root fallback: On":"Optional root fallback: Off",false,colors);
         root.setOnClickListener(v->{
@@ -177,6 +183,11 @@ public final class AutoFreezeActivity extends Activity {
             List<String> ids=new ArrayList<>();
             Set<String> checkedIds=AutoFreeze.selected(this);
             for(ApplicationInfo app:apps){labels.add(app.loadLabel(pm)+"\n"+app.packageName);ids.add(app.packageName);}
+            for(String pkg:DhizukuFreezer.owned(this)){
+                if(!checkedIds.contains(pkg)||ids.contains(pkg))continue;
+                labels.add(DhizukuFreezer.label(this,pkg)+" · Frozen\n"+pkg);
+                ids.add(pkg);
+            }
             runOnUiThread(()->{
                 busy=false;
                 if(isFinishing()||isDestroyed())return;
@@ -194,6 +205,37 @@ public final class AutoFreezeActivity extends Activity {
             });
         },"EdgeSwitch freeze app picker").start();
     }
+    private static String providerLabel(AutoFreeze.Provider provider){
+        switch(provider){
+            case ROOT:return "Root";
+            case DHIZUKU:return "Dhizuku";
+            default:return "Shizuku";
+        }
+    }
+    private void chooseProvider(){
+        if(busy)return;
+        AutoFreeze.Provider[] providers=AutoFreeze.Provider.values();
+        String[] labels={"Shizuku (with optional root fallback)","Root","Dhizuku (user apps)"};
+        new AlertDialog.Builder(this).setTitle("Freeze provider")
+                .setSingleChoiceItems(labels,AutoFreeze.provider(this).ordinal(),(dialog,which)->{
+                    dialog.dismiss();
+                    AutoFreeze.Provider selected=providers[which];
+                    if(selected==AutoFreeze.Provider.ROOT&&!AutoFreeze.rootFallback(this)){
+                        new AlertDialog.Builder(this).setTitle("Allow root?")
+                                .setMessage("Use the phone’s root manager for freeze and defrost.")
+                                .setNegativeButton("Cancel",null)
+                                .setPositiveButton("Allow",(d,w)->verifyRoot(selected)).show();
+                        return;
+                    }
+                    selectProvider(selected);
+                }).setNegativeButton("Cancel",null).show();
+    }
+    private void selectProvider(AutoFreeze.Provider provider){
+        AutoFreeze.setProvider(this,provider);
+        draw();
+        if(provider==AutoFreeze.Provider.DHIZUKU&&!DhizukuFreezer.ready(this))
+            startActivity(new Intent(this,DhizukuFreezerActivity.class));
+    }
     private void delay(){
         if(busy)return;
         String[] rows=new String[AutoFreezePolicy.LABELS.length+1];
@@ -208,9 +250,12 @@ public final class AutoFreezeActivity extends Activity {
             if(AutoFreeze.prefs(this).getBoolean(AutoFreeze.KEEP_FOREGROUND,true)&&!AutoFreeze.usageGranted(this)){toast("Allow Usage Access to protect foreground apps.");return;}
             int minutes=AutoFreezePolicy.MINUTES[which-1];
             new AlertDialog.Builder(this).setTitle("Enable Auto Freeze?")
-                    .setMessage("Disable only your chosen apps after "+label(minutes)+" with the screen off. Shizuku comes first; root is only used if you allow it separately.")
+                    .setMessage("Freeze your chosen apps after "+label(minutes)+" with the screen off. Provider: "+providerLabel(AutoFreeze.provider(this))+".")
                     .setNegativeButton("Cancel",null).setPositiveButton("Allow",(confirm,w)->{
-                        if(ShizukuEnable.allowed()||AutoFreeze.rootFallback(this))commitDelay(minutes);
+                        if(AutoFreeze.available(this))commitDelay(minutes);
+                        else if(AutoFreeze.provider(this)==AutoFreeze.Provider.DHIZUKU)
+                            startActivity(new Intent(this,DhizukuFreezerActivity.class));
+                        else if(AutoFreeze.provider(this)==AutoFreeze.Provider.ROOT)verifyRoot(AutoFreeze.Provider.ROOT);
                         else requestShizuku();
                     }).show();
         }).setNegativeButton("Cancel",null).show();
@@ -233,7 +278,8 @@ public final class AutoFreezeActivity extends Activity {
             }
         }catch(RuntimeException disconnected){requestingShizuku=false;toast("Shizuku disconnected.");}
     }
-    private void verifyRoot(){
+    private void verifyRoot(){verifyRoot(null);}
+    private void verifyRoot(AutoFreeze.Provider provider){
         busy=true;
         delayText.setEnabled(false);
         new Thread(()->{
@@ -241,8 +287,10 @@ public final class AutoFreezeActivity extends Activity {
             runOnUiThread(()->{
                 busy=false;
                 if(isFinishing()||isDestroyed())return;
-                if(ok)AutoFreeze.prefs(this).edit().putBoolean(AutoFreeze.ROOT_FALLBACK,true).apply();
-                else toast("Root not granted. You can still use Shizuku.");
+                if(ok){
+                    AutoFreeze.prefs(this).edit().putBoolean(AutoFreeze.ROOT_FALLBACK,true).apply();
+                    if(provider!=null){selectProvider(provider);return;}
+                }else toast("Root not granted. You can still use Shizuku or Dhizuku.");
                 draw();
             });
         },"EdgeSwitch freeze root check").start();

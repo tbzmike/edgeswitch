@@ -133,7 +133,9 @@ public final class EnableActivity extends Activity {
         Shizuku.addRequestPermissionResultListener(shizukuPermission);
         waitingForSettings = b != null && b.getBoolean("waitingSettings");
         if (!waitingForSettings && !openIfReady()) {
-            if (Ui.prefs(this).getBoolean(ShizukuEnable.OPT_IN,false) && ShizukuEnable.allowed()) {
+            if(DhizukuFreezer.owns(this,targetPackage())){
+                defrostWithDhizuku();
+            } else if (Ui.prefs(this).getBoolean(ShizukuEnable.OPT_IN,false) && ShizukuEnable.allowed()) {
                 runShizuku();
             } else if (Ui.prefs(this).getBoolean(AppLaunch.ROOT_OPT_IN,false)) {
                 runRoot(false);
@@ -155,6 +157,7 @@ public final class EnableActivity extends Activity {
 
     private boolean openIfReady() {
         if (finished || (target==null&&shortcut==null)) return finished;
+        if(DhizukuFreezer.owns(this,targetPackage()))return false;
         if(!routeStillAllowed()){finished=true;finish();return true;}
         PackageManager pm = getPackageManager();
         try {
@@ -264,6 +267,24 @@ public final class EnableActivity extends Activity {
         root.setEnabled(!busy);
         manual.setEnabled(!busy);
         shizuku.setEnabled(!busy);
+    }
+
+    private void defrostWithDhizuku(){
+        setWorking(true);
+        note.setText("Defrosting with Dhizuku…");
+        final String pkg=targetPackage();
+        worker=new Thread(()->{
+            boolean changed=DhizukuFreezer.change(this,pkg,null,false,
+                    ()->ManualData.interactive(this)&&!Thread.currentThread().isInterrupted());
+            if(changed)AutoFreeze.rememberChanged(pkg);
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                worker=null;
+                setWorking(false);
+                if(!openIfReady())note.setText("Couldn’t defrost this app. Check your connection in Dhizuku freezer.");
+            });
+        },"EdgeSwitch Dhizuku defrost");
+        worker.start();
     }
 
     private void askShizuku() {

@@ -514,7 +514,7 @@ public final class FreezeAppsActivity extends Activity {
         busy=true;
         String verb=freeze?"Freeze":"Unfreeze";
         AlertDialog progress=new AlertDialog.Builder(this).setTitle(verb+" checked apps")
-                .setMessage("Checking Shizuku first. Only the apps you kept checked will be changed.")
+                .setMessage("Checking your freeze provider. Only the apps you kept checked will be changed.")
                 .setCancelable(false).setNegativeButton("Stop after current app",null).create();
         progress.show();
         progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->{
@@ -529,7 +529,9 @@ public final class FreezeAppsActivity extends Activity {
             int done=0,failed=0;
             long end=android.os.SystemClock.elapsedRealtime()+45000L;
             try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"bulk"):null){
-            allowed=(access!=null&&access.connected(35000))||AutoFreeze.rootFallback(app);
+            allowed=AutoFreeze.provider(app)==AutoFreeze.Provider.SHIZUKU
+                    ?(access!=null&&access.connected(35000))||AutoFreeze.rootFallback(app)
+                    :AutoFreeze.available(app);
             if(allowed)for(String pkg:targets){
                 if(Thread.currentThread().isInterrupted()||!ManualData.interactive(app)
                         ||android.os.SystemClock.elapsedRealtime()>=end)break;
@@ -549,7 +551,7 @@ public final class FreezeAppsActivity extends Activity {
                 busy=false;bulkThread=null;
                 if(!alive())return;
                 progress.dismiss();load();
-                if(!accessAvailable){toast("No apps changed. Set up Shizuku in Auto Freeze settings.");return;}
+                if(!accessAvailable){toast("No apps changed. Check the provider in Auto Freeze settings.");return;}
                 new AlertDialog.Builder(this).setTitle(verb+" complete")
                         .setMessage((freeze?"Frozen: ":"Unfrozen: ")+ok+"\nCould not confirm: "+errors
                                 +"\nNot attempted: "+(targets.size()-ok-errors)+"\nYour selection is unchanged.")

@@ -74,11 +74,15 @@ public final class FreezerQuickActivity extends Activity {
         boolean available=false;
         long end=SystemClock.elapsedRealtime()+45_000L;
         try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"bulk"):null) {
-            available=(access!=null&&access.connected(35_000))||AutoFreeze.rootFallback(app);
+            available=AutoFreeze.provider(app)==AutoFreeze.Provider.SHIZUKU
+                    ?(access!=null&&access.connected(35_000))||AutoFreeze.rootFallback(app)
+                    :AutoFreeze.available(app);
+            if(!action.freeze&&!java.util.Collections.disjoint(selected,DhizukuFreezer.owned(app)))
+                available|=DhizukuFreezer.ready(app);
             if(available)for(String pkg:selected) {
                 if(!canProceed(app,lock)||SystemClock.elapsedRealtime()>=end)break;
                 if(!AutoFreeze.isSelected(app,pkg)){skipped++;continue;}
-                if(AutoFreeze.manual(app,pkg,action.freeze,false,access))done++;else failed++;
+                if(AutoFreeze.manual(app,pkg,action.freeze,false,access,()->canProceed(app,lock)))done++;else failed++;
             }
         }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
         catch(RuntimeException unavailable){/* Return only verified changes below. */}
@@ -86,7 +90,7 @@ public final class FreezerQuickActivity extends Activity {
         final int remaining=selected.size()-done-failed-skipped;
         final String result;
         if(!available) {
-            result="No apps changed. Check Shizuku in Auto Freeze settings.";
+            result="No apps changed. Check the provider in Auto Freeze settings.";
         } else {
             result=(action.freeze?"Frozen: ":"Defrosted: ")+done
                     +(failed>0?" · Could not confirm: "+failed:"")

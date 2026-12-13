@@ -1,7 +1,9 @@
 package za.co.edgeswitch.sidebar;
 
 import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -46,8 +48,15 @@ final class DhizukuFreezer {
     static Set<String> owned(Context c){
         return new HashSet<>(ledger(c).getStringSet(FROZEN,Collections.emptySet()));
     }
+    static boolean owns(Context c,String pkg){
+        return pkg!=null&&ledger(c).getStringSet(FROZEN,Collections.emptySet()).contains(pkg);
+    }
+    static ComponentName launcher(Context c,String pkg){
+        ComponentName name=ComponentName.unflattenFromString(ledger(c).getString("launcher:"+pkg,""));
+        return name!=null&&name.getPackageName().equals(pkg)?name:null;
+    }
     static String label(Context c,String pkg){return ledger(c).getString("label:"+pkg,pkg);}
-    private static boolean record(Context c,String pkg,String label,boolean keep){
+    private static boolean record(Context c,String pkg,String label,ComponentName launcher,boolean keep){
         Set<String> list=owned(c);
         if(keep)list.add(pkg);else list.remove(pkg);
         SharedPreferences.Editor editor=ledger(c).edit().putStringSet(FROZEN,list);
@@ -60,11 +69,15 @@ final class DhizukuFreezer {
                 && !AutoFreeze.system(a)&&AutoFreeze.manageable(c,a)
                 && !FreezerSystemTargets.protectedPackage(a,false,protectedApps);
     }
-    static synchronized boolean change(Context c,String pkg,String label,boolean freeze){
-        if(pkg==null||!RecentDismissPolicy.validPackage(pkg)||MANAGER.equals(pkg)||!ManualData.interactive(c)||!ready(c))
-            return false;
+    static boolean change(Context c,String pkg,String label,boolean freeze){
+        return change(c,pkg,label,freeze,()->ManualData.interactive(c));
+    }
+    static synchronized boolean change(Context c,String pkg,String label,boolean freeze,
+                                       java.util.function.BooleanSupplier allowed){
+        if(pkg==null||!RecentDismissPolicy.validPackage(pkg)||MANAGER.equals(pkg)
+                ||!allowed.getAsBoolean()||!ready(c))return false;
         DevicePolicyManager policy=c.getSystemService(DevicePolicyManager.class);
-        boolean ours=owned(c).contains(pkg);
+        boolean ours=owns(c,pkg);
         try {
             if(freeze){
                 ApplicationInfo a=c.getPackageManager().getApplicationInfo(pkg,0);
@@ -72,11 +85,17 @@ final class DhizukuFreezer {
                         ||AppLaunch.isDisabled(c.getPackageManager(),a))return false;
                 if(policy.isApplicationHidden(null,pkg))return ours;
                 // Write before changing policy. An interrupted call remains safely recoverable.
-                if(!record(c,pkg,label,true))return false;
+                Intent launch=c.getPackageManager().getLaunchIntentForPackage(pkg);
+                ComponentName launcher=launch==null?null:launch.getComponent();
+                if(!allowed.getAsBoolean()||!record(c,pkg,label,launcher,true))return false;
             } else if(!ours)return false;
+            if(!allowed.getAsBoolean()){
+                if(freeze)record(c,pkg,label,null,false);
+                return false;
+            }
             policy.setApplicationHidden(null,pkg,freeze);
             boolean hidden=policy.isApplicationHidden(null,pkg);
-            if(!hidden)record(c,pkg,label,false);
+            if(!hidden)record(c,pkg,label,null,false);
             return hidden==freeze;
         }catch(PackageManager.NameNotFoundException|RuntimeException x){
             return false;
