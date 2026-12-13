@@ -57,10 +57,12 @@ a shell wm size 1080x2400
 settings
 a install --no-incremental build/dhizuku-test.apk
 a shell dpm set-device-owner --user 0 com.rosan.dhizuku/.server.DhizukuDAReceiver
-a shell dumpsys device_policy | grep -m1 -F 'com.rosan.dhizuku/.server.DhizukuDAReceiver'
+a shell dumpsys device_policy > diagnostics/device-policy.txt
+grep -F 'com.rosan.dhizuku/.server.DhizukuDAReceiver' diagnostics/device-policy.txt
 settings
-tap 'Apps & links, collapsed'
-scrolltap 'Dhizuku freezer'
+tap 'Search EdgeSwitch settings'
+a shell input text dhizuku%sfreezer
+tap 'Dhizuku freezer'
 tap 'Connect Dhizuku'
 tap Connect
 done_grant=false
@@ -84,8 +86,9 @@ grep -E 'User 0:.*hidden=true' diagnostics/fixture-hidden.txt
 echo 'PASS: real Dhizuku set application hidden and EdgeSwitch kept the frozen app discoverable.'
 a shell am force-stop "$pkg"
 settings
-tap 'Apps & links, collapsed'
-scrolltap 'Dhizuku freezer'
+tap 'Search EdgeSwitch settings'
+a shell input text dhizuku%sfreezer
+tap 'Dhizuku freezer'
 waitxy 'Edge Test App · Frozen' >/dev/null
 tap 'Edge Test App · Frozen'
 tap 'Defrost and open'

@@ -67,7 +67,9 @@ if ! a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}
   a shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh >> diagnostics/shizuku-next-start.txt
 fi
 settings
-tap 'History, collapsed'
+tap 'Search EdgeSwitch settings'
+a shell input text set%sup%slive%srecents%swith%sshizuku
+tap 'Set up Live Recents with Shizuku'
 scrolltap 'Set up Live Recents with Shizuku'
 verified=false
 for _ in {1..22};do
