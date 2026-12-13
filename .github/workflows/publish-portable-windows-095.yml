@@ -8,8 +8,8 @@ concurrency:
   group: edgeswitch-portable-windows-095
   cancel-in-progress: false
 env:
-  SOURCE: cacba53f9ec33c516664492f0889848315e7affe
-  SOURCE_TREE: 50b44c9dc43586624412c9ce822ee5fc8794435f
+  SOURCE: add22797c6dc40151f86583a3487c4d3cfe4d26f
+  SOURCE_TREE: d806438ae0a043d8d0e01236ed38651c78e66ada
   APK_SHA256: 6a7bec56e6a02c37fb41f2655fd00de2bccaf9720d94743a137d9dd72f72f9bc
   BASELINE: d2cbef8d65bbad8a6716fefa3406a6f072eeddb2
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
@@ -54,7 +54,8 @@ jobs:
           bash tests/recent-dismiss-host.sh
           bash -n tests/portable-split-device.sh
           TEST_PORTABLE_SPLIT=1 bash tests/build-test-apks.sh
-          curl -fsSL --retry 3 https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/shizuku-v13.6.0.r1086.2650830c-release.apk -o build/shizuku-test.apk
+          curl -fsSL --retry 3 https://github.com/rushiranpise/Shizuku-Next/releases/download/v14.0.43-next/shizuku-next.apk -o build/shizuku-test.apk
+          echo '9b4745bfebc16714c14a30b2aac6639a87948a9eb8c6ac03d3afa777b512520b  build/shizuku-test.apk' | sha256sum -c
           bash tests/settings-finder-host.sh
           mkdir -p build
           cat previous-verified-candidate/release-assets/apk-* > build/baseline.apk
@@ -71,7 +72,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
-          target: default
+          target: google_apis
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
