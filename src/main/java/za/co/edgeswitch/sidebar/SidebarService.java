@@ -1843,12 +1843,13 @@ public final class SidebarService extends Service {
         if(app.name!=null) addAppShortcutSection(app);
         if(app.name!=null||(app.action!=null&&app.action.bulkAction()==null)||app.page!=null||app.appPage!=null){
             boolean floating=FloatActivity.supported(this);
-            menuButton("Open in floating window",()->open(app,FloatActivity.FLOATING),floating);
+            if(floating)menuButton("Open in floating window",()->open(app,FloatActivity.FLOATING),true);
+            else if(app.name!=null&&!app.disabled)menuButton("Use phone’s pop-up view",()->phoneWindow(app.name,null,true),true);
             menuButton("Open as miniature",()->open(app,FloatActivity.MINIATURE),floating);
             if(!floating) Ui.place(windowContext,itemMenu,
-                    Ui.label(windowContext,"Floating requires Android 15 or newer and device support for freeform windows.",12,colors.sub),4);
+                    Ui.label(windowContext,"EdgeSwitch miniatures require Android 15 or newer and native freeform support.",12,colors.sub),4);
         }
-        if(app.name!=null && NativeSplitRequest.compatible(this))
+        if(app.name!=null)
             menuButton("Split screen",()->beginSplit(app,false),true);
         if(app.action!=null && app.action.contact) menuButton("Open",()->open(app),true);
         else {
@@ -2172,7 +2173,7 @@ public final class SidebarService extends Service {
         panel.dismissButton.setText("Back");
         panel.dismissButton.setContentDescription("Back to EdgeSwitch");
         splitCaption.setVisibility(View.VISIBLE);
-        boolean canSwitchMode=!splitFromTray&&NativeSplitRequest.compatible(this);
+        boolean canSwitchMode=!splitFromTray;
         splitCaption.setOnClickListener(canSwitchMode ? v->{
             if(!splitLaunching) { splitSaving=!splitSaving; updateSplitCaption(); }
         }:null);
@@ -2334,7 +2335,7 @@ public final class SidebarService extends Service {
                 Ui.label(windowContext,"No saved app pairs yet.",13,colors.sub),3);
         else {
             if(!NativeSplitRequest.compatible(this)) Ui.place(windowContext,itemMenu,
-                    Ui.label(windowContext,"Pairs can be saved here. Opening requires a compatible Pixel Launcher and Pixel Swipe Bridge.",
+                    Ui.label(windowContext,"Uses Android split screen where available. Otherwise, EdgeSwitch guides you through your phone’s Recents.",
                             13,colors.sub),3);
             // Reuse the normal catalog for labels; application state is checked only at selection.
             Map<String,String> labels=new HashMap<>();
@@ -2368,11 +2369,6 @@ public final class SidebarService extends Service {
 
     private void launchSplitPair(ComponentName first,ComponentName second,boolean fromSaved) {
         if(panel==null||splitLaunching) return;
-        if(!NativeSplitRequest.compatible(this)) {
-            Toast.makeText(this,"Native split screen requires a compatible Pixel Launcher and Pixel Swipe Bridge.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
         if(first==null || second==null || !SplitPickerPolicy.distinct(first.getPackageName(),second.getPackageName())
                 || !SavedAppPairs.selectableLauncher(this,first)||!SavedAppPairs.selectableLauncher(this,second)) {
             Toast.makeText(this,"One of these apps changed or is no longer installed.",
@@ -2421,6 +2417,10 @@ public final class SidebarService extends Service {
             Toast.makeText(this,"Restore the miniature or floating app to fullscreen first.",Toast.LENGTH_SHORT).show();
             return;
         }
+        if(!NativeSplitRequest.compatible(this)){
+            platformSplit(first,second,fromSaved,owner,ticket,menu);
+            return;
+        }
         NativeSplitRequest.send(this,main,first,second,result->{
             if(panel!=owner||ticket!=splitTicket||!splitLaunching) return;
             splitLaunching=false;
@@ -2429,6 +2429,11 @@ public final class SidebarService extends Service {
                 // The bridge acknowledges the request, not the ROM's final window layout.
                 closePanel();
             } else {
+                if(result==NativeSplitRequest.NOT_READY){
+                    splitLaunching=true;
+                    platformSplit(first,second,fromSaved,owner,ticket,menu);
+                    return;
+                }
                 String message=result==NativeSplitRequest.UNSUPPORTED
                         ? "One of these apps does not support split screen."
                         : result==NativeSplitRequest.APP_CHANGED ? "An app changed or is no longer available."
@@ -2436,6 +2441,39 @@ public final class SidebarService extends Service {
                 Toast.makeText(this,message,Toast.LENGTH_LONG).show();
             }
         });
+    }
+
+    private void platformSplit(ComponentName first,ComponentName second,boolean fromSaved,
+                               Panel owner,int ticket,int menu){
+        if(!ShizukuEnable.allowed()||Build.VERSION.SDK_INT<35||Build.VERSION.SDK_INT>36){
+            splitLaunching=false;
+            phoneWindow(first,second,false);
+            return;
+        }
+        foregroundWorker().submit(()->{
+            int result=PlatformSplitPair.UNAVAILABLE;
+            try(ShizukuRecents shell=new ShizukuRecents(this,"split")){
+                result=shell.openSplit(first,second,3000);
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
+            final int delivered=result;
+            main.post(()->{
+                if(panel!=owner||ticket!=splitTicket||!splitLaunching)return;
+                splitLaunching=false;
+                if(fromSaved&&menu!=menuGeneration)return;
+                if(delivered==PlatformSplitPair.OPEN){closePanel();return;}
+                phoneWindow(first,second,false);
+            });
+        });
+    }
+
+    private void phoneWindow(ComponentName first,ComponentName second,boolean popup){
+        if(panel==null||first==null)return;
+        try{
+            startActivity(PhoneWindowActivity.intent(this,first,second,popup));
+            closePanel();
+        }catch(RuntimeException unavailable){
+            Toast.makeText(this,"Couldn’t open your phone’s window instructions.",Toast.LENGTH_SHORT).show();
+        }
     }
 
     private EnableRuleRun enableRuleRun;
@@ -3702,7 +3740,8 @@ public final class SidebarService extends Service {
                 row.floating.setContentDescription("Open "+label+" in floating window");
                 row.floating.setOnClickListener(v->{
                     if(FloatActivity.supported(SidebarService.this))open(e,FloatActivity.FLOATING);
-                    else Toast.makeText(SidebarService.this,"Floating windows are not supported on this device.",Toast.LENGTH_SHORT).show();
+                    else if(e.name!=null&&!e.disabled)phoneWindow(e.name,null,true);
+                    else Toast.makeText(SidebarService.this,"Enable the app first to use your phone’s pop-up view.",Toast.LENGTH_SHORT).show();
                 });
             }
             boolean editTags=!pickingSplit && !searchKey.isEmpty() && e.web==null && !e.archived;

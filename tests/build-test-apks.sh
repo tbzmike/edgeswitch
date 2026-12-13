@@ -66,3 +66,7 @@ if [[ "${TEST_PICKER_DESCRIPTION:-0}" == 1 ]]; then
     build_test tests/picker-description/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-picker-description.apk \
         tests/picker-description/PickerDescriptionInstrumentation.java
 fi
+if [[ "${TEST_PORTABLE_SPLIT:-0}" == 1 ]]; then
+    build_test tests/split-portable-fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-split-fixture.apk \
+        tests/split-portable-fixture/Second.java
+fi

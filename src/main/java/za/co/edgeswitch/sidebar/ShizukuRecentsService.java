@@ -15,6 +15,7 @@ public final class ShizukuRecentsService extends Binder {
     private static final int SET_FROZEN = SNAPSHOT+1;
     private static final int NOTIFICATION_PACKAGES = SNAPSHOT+2;
     private static final int CLOSE_BACKGROUND = SNAPSHOT+3;
+    private static final int OPEN_SPLIT = SNAPSHOT+4;
     private static final int DESTROY = 16777115;
     private static final int MAX_PACKAGES = 2048;
     private final int clientUid;
@@ -26,7 +27,7 @@ public final class ShizukuRecentsService extends Binder {
 
     @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags)
             throws RemoteException {
-        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND) return super.onTransact(code, in, out, flags);
+        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT) return super.onTransact(code, in, out, flags);
         int caller = Binder.getCallingUid();
         if (code == DESTROY) {
             if (caller != clientUid && caller != android.os.Process.myUid())
@@ -46,6 +47,17 @@ public final class ShizukuRecentsService extends Binder {
             boolean changed=AutoFreeze.runCommand(freeze?EnableCommand.freezeForShell(pkg,clientUid)
                     :EnableCommand.forShell(pkg,clientUid),false);
             out.writeNoException();out.writeInt(changed?1:0);
+            return true;
+        }
+        if(code==OPEN_SPLIT){
+            android.content.ComponentName first=android.content.ComponentName.readFromParcel(in);
+            android.content.ComponentName second=android.content.ComponentName.readFromParcel(in);
+            if(in.dataAvail()!=0)throw new IllegalArgumentException("Invalid split request");
+            long identity=Binder.clearCallingIdentity();
+            int result;
+            try{result=PlatformSplitPair.open(first,second,clientUid/100000);}
+            finally{Binder.restoreCallingIdentity(identity);}
+            out.writeNoException();out.writeInt(result);
             return true;
         }
         if(code==CLOSE_BACKGROUND){
@@ -78,6 +90,18 @@ public final class ShizukuRecentsService extends Binder {
             }
         }
         return true;
+    }
+
+    static int openSplit(IBinder remote,android.content.ComponentName first,
+                         android.content.ComponentName second)throws RemoteException {
+        Parcel in=Parcel.obtain(),out=Parcel.obtain();
+        try{
+            in.writeInterfaceToken(DESCRIPTOR);
+            android.content.ComponentName.writeToParcel(first,in);
+            android.content.ComponentName.writeToParcel(second,in);
+            if(!remote.transact(OPEN_SPLIT,in,out,0))return PlatformSplitPair.UNAVAILABLE;
+            out.readException();return out.readInt();
+        }finally{in.recycle();out.recycle();}
     }
 
     static boolean setFrozen(IBinder remote,String pkg,boolean freeze) throws RemoteException {
