@@ -1,0 +1,1 @@
+Rescan visibly starts and finishes with a scan count and results; it does not erase already verified split-screen or pop-up support. Split-screen reports distinguish Android hardware support from a verified EdgeSwitch launch. Compatible Pixel Swipe Bridge users can confirm the two-app test when Shizuku is not connected.
