@@ -111,7 +111,7 @@ if ! a shell pm list features | grep -Fq 'android.software.freeform_window_manag
     echo 'PASS: the app’s window icon offers the native Recents guidance instead of an unsupported error.'
 fi
 a install -r --no-incremental build/shizuku-test.apk
-a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so'
+a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/split-shizuku-start.txt
 a shell dumpsys activity service SystemUIService WMShell help > diagnostics/wm-shell-help.txt
 a shell am force-stop "$pkg"
 settings
@@ -129,7 +129,7 @@ for _ in {1..20};do
  done
  sleep .5
 done
-[[ "$granted" == true ]] || { echo "Shizuku permission check did not confirm"; exit 1; }
+[[ "$granted" == true ]] || { a shell logcat -d -s EdgeRecents ShizukuServer AndroidRuntime > diagnostics/shizuku-debug.txt; echo "Shizuku permission check did not confirm"; exit 1; }
 tap OK
 a shell input keyevent KEYCODE_HOME
 pair

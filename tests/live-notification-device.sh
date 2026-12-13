@@ -44,7 +44,7 @@ scrolltap(){
  echo "Missing after scrolling: $1" >&2;return 1
 }
 settings(){
- a shell am start -W -n "$pkg/.MainActivity" >/dev/null
+ a shell am start -W -f 0x04000000 -n "$pkg/.MainActivity" >/dev/null
 }
 contains(){
   for _ in {1..12}; do
