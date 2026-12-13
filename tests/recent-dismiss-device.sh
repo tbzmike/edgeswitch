@@ -79,6 +79,9 @@ a shell svc power stayon true
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell wm size 1080x2400
+settings
+tap 'Start sidebar'
+waitxy 'Stop sidebar' >/dev/null
 app=$pkg
 manager=moe.shizuku.privileged.api
 [[ "$(adb shell id -u | tr -d '\r')" == 2000 ]]
@@ -142,10 +145,50 @@ tap_text(){
   done
   echo "Not found: $1" >&2; return 1
 }
-tap_text '^OK$'
-settings
-tap 'Start sidebar'
-waitxy 'Stop sidebar' >/dev/null
+tap_text '^OK
+a shell input keyevent KEYCODE_HOME
+fixture=za.co.edgeswitch.testfixture
+apk=$(a shell pm path "$pkg" | tr -d '\r' | sed -n 's/^package://p' | head -1)
+launch(){
+  open_from_handle
+  tap 'All apps'
+  waitxy 'All apps' >/dev/null
+  tap 'Show keyboard'
+  a shell input text Edge%sTest%sApp
+  tap 'Edge Test App'
+}
+check_focus(){
+  a shell dumpsys activity activities | grep -E '(mResumedActivity|topResumedActivity)' | grep -F "$fixture"
+}
+test_swipe(){
+  local direction=$1 y x1 x2
+  launch
+  for _ in {1..8}; do if check_focus; then break;fi;sleep .4;done
+  check_focus
+  a shell "CLASSPATH='$apk' app_process /system/bin za.co.edgeswitch.sidebar.BackgroundTaskDismiss 0 '$fixture'" | grep -F EDGE_CLOSE:0
+  check_focus
+  a shell input keyevent KEYCODE_HOME
+  open_from_handle
+  tap Recent
+  waitxy 'Running in background' >/dev/null
+  read -r _ y <<< "$(waitxy 'Edge Test App')"
+  if [[ "$direction" == left ]];then x1=825; x2=280;else x1=270; x2=825;fi
+  a shell input swipe "$x1" "$y" "$x2" "$y" 400
+  for _ in {1..10};do
+    if ! xy 'Running in background' >/dev/null;then break;fi
+    sleep .4
+  done
+  absent 'Running in background'
+  waitxy 'Edge Test App' >/dev/null
+  a shell pm list packages -e --user 0 "$fixture" | tr -d '\r' | grep -Fx "package:$fixture"
+  a shell dumpsys activity activities > "diagnostics/tasks-after-$direction.txt"
+  ! grep -E 'ActivityRecord\{.*za\.co\.edgeswitch\.testfixture/' "diagnostics/tasks-after-$direction.txt"
+  tap Close
+  echo "PASS: Shizuku $direction swipe closes the background task, retains history and leaves app enabled; focused app is protected."
+}
+test_swipe left
+test_swipe right
+
 a shell input keyevent KEYCODE_HOME
 fixture=za.co.edgeswitch.testfixture
 apk=$(a shell pm path "$pkg" | tr -d '\r' | sed -n 's/^package://p' | head -1)
