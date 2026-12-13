@@ -29,7 +29,7 @@ save('google','c','C#',502)
 assert db.execute("select count(*) from searches where term='c'").fetchone()[0]==2
 assert db.execute("select query from searches where instr(term,?)>0 order by case when term=? then 0 when instr(term,?)=1 then 1 else 2 end,stamp desc limit 40", ('test query 1','test query 1','test query 1')).fetchone()[0]=='Test query 1'
 assert 'getBoolean(web?WEB_ENABLED:PHONE_ENABLED,false)' in src
-assert 'PRAGMA secure_delete = ON' in src
+assert 'app.deleteDatabase(DB)' in src and src.count('synchronized(DB_LOCK)')==3
 assert 'SharedPreferences' not in src or 'getSharedPreferences' not in src
 print('PASS: actual archive SQL retains 260 entries, dedupes, updates counts, and prioritizes exact matches.')
 PY

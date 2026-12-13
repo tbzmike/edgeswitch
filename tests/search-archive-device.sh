@@ -151,7 +151,9 @@ tap Close
 settings
 scrolltap 'Search history'
 tap 'Clear search history'
+waitxy 'Clear both search histories?' >/dev/null
 tap Clear
+waitxy 'Search history cleared.' >/dev/null
 tap Done
 panelquery zzarchweb
 waitxy 'Search Google' >/dev/null

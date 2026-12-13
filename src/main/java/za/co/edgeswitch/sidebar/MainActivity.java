@@ -544,14 +544,21 @@ public final class MainActivity extends Activity {
             Ui.place(this,body,toggle,6);
         }
         Ui.place(this,body,Ui.label(this,"History stays on this device, outside backups. Web history can include private-tab searches. Turning a switch off hides its entries and stops saving; clear to delete them.",13,colors.sub),8);
+        TextView feedback=Ui.label(this,"",13,colors.sub);
         TextView clear=Ui.action(this,"Clear search history",false,colors);
         clear.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
                 .setTitle("Clear both search histories?")
                 .setMessage("This deletes archived web and phone searches. The separate Recents list is unchanged.")
                 .setNegativeButton("Cancel",null)
-                .setPositiveButton("Clear",(d,j)->SearchArchive.clear(this,()->
-                        Toast.makeText(this,"Search history cleared.",Toast.LENGTH_SHORT).show())).show());
+                .setPositiveButton("Clear",(d,j)->{
+                    clear.setEnabled(false);
+                    SearchArchive.clear(this,ok->{
+                        clear.setEnabled(true);
+                        feedback.setText(ok?"Search history cleared.":"Couldn’t clear search history. Try again.");
+                    });
+                }).show());
         Ui.place(this,body,clear,8);
+        Ui.place(this,body,feedback,8);
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);
         scroll.addView(body);
         new android.app.AlertDialog.Builder(this).setTitle("Search history").setView(scroll).setPositiveButton("Done",null).show();

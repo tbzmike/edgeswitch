@@ -15,7 +15,8 @@ import java.util.concurrent.TimeUnit;
 final class SearchArchive extends SQLiteOpenHelper {
     static final String PHONE_ENABLED="archive_phone_searches", WEB_ENABLED="archive_web_searches",
             CLEARED="archive_searches_cleared";
-    private static final String PHONE="phone";
+    private static final String PHONE="phone", DB="search_archive.db";
+    private static final Object DB_LOCK=new Object();
     private static final int DISPLAY_LIMIT=40;
     private static final ThreadPoolExecutor WRITES=new ThreadPoolExecutor(0,1,8,TimeUnit.SECONDS,
             new LinkedBlockingQueue<>(),r->new Thread(r,"EdgeSwitch search history"));
@@ -26,7 +27,7 @@ final class SearchArchive extends SQLiteOpenHelper {
         Item(String query,WebSearchPolicy.Engine engine,long stamp){this.query=query;this.engine=engine;this.stamp=stamp;}
     }
 
-    private SearchArchive(Context c){super(c,"search_archive.db",null,1);}
+    private SearchArchive(Context c){super(c,DB,null,1);}
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE searches(kind TEXT NOT NULL, ident TEXT NOT NULL, term TEXT NOT NULL, query TEXT NOT NULL,"
                 +"stamp INTEGER NOT NULL, uses INTEGER NOT NULL, PRIMARY KEY(kind,ident)) WITHOUT ROWID");
@@ -46,7 +47,7 @@ final class SearchArchive extends SQLiteOpenHelper {
         String ident=query.toLowerCase(java.util.Locale.ROOT);
         WRITES.execute(()->{
             if(!enabled(app,engine!=null))return;
-            try(SearchArchive store=new SearchArchive(app)){
+            synchronized(DB_LOCK){try(SearchArchive store=new SearchArchive(app)){
                 SQLiteDatabase db=store.getWritableDatabase();
                 db.beginTransaction();
                 try{
@@ -59,24 +60,25 @@ final class SearchArchive extends SQLiteOpenHelper {
                 }finally{db.endTransaction();}
             }catch(RuntimeException unavailable){
                 android.util.Log.w("EdgeSwitch","Could not write search archive: "+unavailable.getClass().getSimpleName());
-            }
+            }}
         });
     }
 
-    static void clear(Context c,Runnable cleared){
+    static void clear(Context c,java.util.function.Consumer<Boolean> completed){
         Context app=c.getApplicationContext();
         WRITES.execute(()->{
-            boolean ok=false;
-            try(SearchArchive store=new SearchArchive(app)){
-                SQLiteDatabase db=store.getWritableDatabase();
-                db.execSQL("PRAGMA secure_delete = ON");
-                db.delete("searches",null,null);
-                ok=true;
-            }catch(RuntimeException unavailable){/* Leave archive unchanged on failure. */}
-            if(ok){
-                Ui.prefs(app).edit().putLong(CLEARED,System.currentTimeMillis()).apply();
-                new android.os.Handler(android.os.Looper.getMainLooper()).post(cleared);
+            boolean removed=false;
+            // No helper may hold an open database while it and its sidecars are removed.
+            synchronized(DB_LOCK){
+                try{
+                    removed=!app.getDatabasePath(DB).exists()||app.deleteDatabase(DB);
+                }catch(RuntimeException unavailable){
+                    android.util.Log.w("EdgeSwitch","Could not clear search archive: "+unavailable.getClass().getSimpleName());
+                }
             }
+            if(removed)Ui.prefs(app).edit().putLong(CLEARED,System.currentTimeMillis()).apply();
+            final boolean success=removed;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->completed.accept(success));
         });
     }
 
@@ -84,7 +86,7 @@ final class SearchArchive extends SQLiteOpenHelper {
         List<Item> out=new ArrayList<>();
         boolean phone=enabled(c,false),web=enabled(c,true);
         if(!phone&&!web||term.isEmpty()||term.startsWith("tag ")||term.length()>256
-                ||!c.getDatabasePath("search_archive.db").exists())return out;
+                )return out;
         String category=phone&&web?"1":phone?"kind='phone'":"kind!='phone'";
         String[] terms=term.split(" ");
         StringBuilder filter=new StringBuilder();
@@ -94,6 +96,8 @@ final class SearchArchive extends SQLiteOpenHelper {
             args.add(terms[i]);
         }
         args.add(term);args.add(term);
+        synchronized(DB_LOCK){
+        if(signal.isCanceled()||!c.getDatabasePath(DB).exists())return out;
         try(SearchArchive store=new SearchArchive(c);
             Cursor rows=store.getReadableDatabase().rawQuery(
                 "SELECT kind,query,stamp FROM searches WHERE "+category+filter
@@ -108,7 +112,7 @@ final class SearchArchive extends SQLiteOpenHelper {
             return out;
         }catch(RuntimeException unavailable){
             android.util.Log.w("EdgeSwitch","Could not read search archive: "+unavailable.getClass().getSimpleName());
-        }
+        }}
         return out;
     }
 }
