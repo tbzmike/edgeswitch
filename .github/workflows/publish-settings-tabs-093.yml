@@ -8,10 +8,10 @@ concurrency:
   group: edgeswitch-settings-tabs-093
   cancel-in-progress: false
 env:
-  SOURCE: ca63db8288f4bec908fc42eeafc88673a1f79042
-  SOURCE_TREE: 05d225e8c6d8ebb6e076bcf748073c1e205ba8be
+  SOURCE: b67165ee9b00bfc770d4c3b584651f7ea27b1fdf
+  SOURCE_TREE: 3411abe641378dcedc4149fcabdc8bea92ea2ea1
   APK_SHA256: b6c53d001c85e86e196ad3f26311d6d55d01c1f3be0cac8eb518a22f3189d709
-  BASELINE: 8f516aa6eeed53a8759713d4f94b7b8550eb9f21
+  BASELINE: 98cd25156b09007cdff8eed5094da39f4f0a34a0
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
 jobs:
   android:
@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 508223afee55e88ef9e41019697ed5513300893e
+          ref: ec801b4276f38f68f2ac152f9f07df2aaf976df3
           path: previous-verified-candidate
           persist-credentials: false
       - uses: actions/setup-java@v4
