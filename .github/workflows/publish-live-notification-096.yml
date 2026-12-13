@@ -8,10 +8,10 @@ concurrency:
   group: edgeswitch-live-notification-096
   cancel-in-progress: false
 env:
-  SOURCE: 67183f8b2b9b4a0bf27e85b665103424a32041e9
-  SOURCE_TREE: e32507f713f8d1cc3db0c4d22b1bf6722d71200c
+  SOURCE: 4c742c9b515bea7ec81ab23af6e4df2f0be32c81
+  SOURCE_TREE: afe6f10840213de1c72796dad39284cd7bab12f8
   APK_SHA256: f7bd36d2cb2dd871968a1e056f84a9d097c685afc0dc618f37cbef655ed0010a
-  BASELINE: cacba53f9ec33c516664492f0889848315e7affe
+  BASELINE: add22797c6dc40151f86583a3487c4d3cfe4d26f
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
 jobs:
   android:
@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: d53e0d83f933f58afca629ca236524f4b6affd1e
+          ref: 5cdc89c44773178b36661a8e607bb129ed79a971
           path: previous-verified-candidate
           persist-credentials: false
       - uses: actions/setup-java@v4
