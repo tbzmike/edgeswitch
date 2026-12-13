@@ -41,7 +41,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/handle-wake-device.sh build/EdgeSwitch-0.1.103.apk
+          script: bash tests/handle-wake-device.sh build/EdgeSwitch-0.1.104.apk
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
