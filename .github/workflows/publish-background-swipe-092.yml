@@ -8,8 +8,8 @@ concurrency:
   group: edgeswitch-background-swipe-092
   cancel-in-progress: false
 env:
-  SOURCE: eb4073f9e600ccb00f2e98a7392f6c21ea503abc
-  SOURCE_TREE: abf97a58f7edf49bdcaf267e0a417e2c6df6abe0
+  SOURCE: 8f516aa6eeed53a8759713d4f94b7b8550eb9f21
+  SOURCE_TREE: bcd1d789172341998aafda02a0686b1a9b6e603d
   APK_SHA256: 0a1167f43b3d06cd3065ffb78da9f0be6cc61e02de631ded709c3e4a425cf275
   BASELINE: c472c60562682350a130ea9bb5e9c44dd0db2a97
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
