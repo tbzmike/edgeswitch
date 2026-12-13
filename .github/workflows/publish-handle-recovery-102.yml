@@ -11,7 +11,7 @@ env:
   SOURCE: b438c98240cd76b474b23bfbbddf59588331f8aa
   SOURCE_TREE: 722b81d2bb427a6e22551a3146e4bc3afb010bf1
   APK_SHA256: 38a92914aaf9d9cf1309a3f4a4b2b9d3c55e7fe5c68dcebac0958f0371ffe122
-  BASELINE: 9a235ac56de4897a12c45b7f24aa9c3f7095d299
+  BASELINE: b869053177a9b5ba5e68630b658fa95090b35b49
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
 jobs:
   android:
@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: e38785caad1e461543df148ebb10aa447e27ba02
+          ref: 151e4d311d1ac30f68bfd126118b518983f066c1
           path: previous-verified-candidate
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -72,7 +72,7 @@ jobs:
           mkdir -p build
           cat previous-verified-candidate/release-assets/apk-* > build/baseline.apk
 
-          printf '%s  %s\n' 'd60b78cd75893cc7bbd345cde3a8375805db5543be6af9063eca68a27489f631' build/baseline.apk | sha256sum -c
+          printf '%s  %s\n' 'f01d3c1dbe2bd0a79698a77d6976d02c4ecab243a58dbdb308ff57c6d6542fec' build/baseline.apk | sha256sum -c
           cat payload/release-assets/apk-* > build/signed-target.apk
           printf '%s  %s\n' "$APK_SHA256" build/signed-target.apk | sha256sum -c
           "$BUILD_TOOLS/apksigner" verify --print-certs build/signed-target.apk | grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER"
@@ -136,7 +136,7 @@ jobs:
         run: |
           main=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
           [[ "$main" == "$BASELINE" || "$main" == "$SOURCE" ]]
-          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v0.1.101
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v0.1.100
           if [[ "$main" != "$SOURCE" ]]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$SOURCE" -F force=false --jq .object.sha | grep -Fx "$SOURCE"
           fi
