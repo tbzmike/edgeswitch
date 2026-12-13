@@ -28,7 +28,7 @@ public final class DeviceSetupActivity extends Activity {
     private static final String NEXT_SIGNER="06360bb800d1a117c3a22c91a58e638bcd37281cb4d644fcfac5d7238c654293";
     private static final int GRANT=841;
     private static boolean firstShown;
-    private TextView manager, capabilities, grant, rescan, completed;
+    private TextView manager, capabilities, grant, rescan, completed, online;
     private int pendingChecks, scanGeneration;
     private boolean entered;
     private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
@@ -83,6 +83,9 @@ public final class DeviceSetupActivity extends Activity {
         Ui.place(this,body,Ui.label(this,"Available on this phone",20,colors.text),12);
         capabilities=Ui.label(this,"Checking Android features…",14,colors.sub);
         Ui.place(this,body,capabilities,6);
+        online=Ui.action(this,"Look up split-screen support online",false,colors);
+        online.setOnClickListener(v->openOnline(supportUrl(),"Check device support"));
+        Ui.place(this,body,online,10);
         TextView done=Ui.action(this,"Continue to EdgeSwitch",true,colors);
         done.setOnClickListener(v->finish());Ui.place(this,body,done,12);
         setContentView(scroll);
@@ -164,10 +167,10 @@ public final class DeviceSetupActivity extends Activity {
     private void render(){
         DevicePolicyManager dpm=getSystemService(DevicePolicyManager.class);
         boolean dhizuku=dpm!=null&&dpm.isDeviceOwnerApp(DhizukuFreezer.MANAGER);
-        int split=WindowControls.splitProbe();
+        online.setVisibility(WindowControls.supportsAutomaticSplit(this)?android.view.View.GONE:android.view.View.VISIBLE);
         capabilities.setText(
                 "Sidebar overlay: "+(Settings.canDrawOverlays(this)?"Allowed":"Needs Android overlay permission")
-                +"\nSplit screen: "+(WindowControls.pixelReady(this)?"Pixel bridge":split==1?"Native controls detected":split==0?"Automatic route not exposed":"Needs a capability check")
+                +"\nSplit screen: "+WindowControls.splitSummary(this)
                 +"\nNative pop-up: "+(WindowControls.popup(this)?"Verified":"Not verified; button hidden")
                 +"\nApp Usage: "+(AndroidUsageSnapshot.allowed(this)?"Usage Access granted":"Needs Usage Access")
                 +"\nNotification capture: "+(LiveNotificationArchive.granted(this)?"Access granted":"Optional Notification Access")
@@ -180,25 +183,34 @@ public final class DeviceSetupActivity extends Activity {
             return m!=null&&m.isRequestPinShortcutSupported();
         }catch(RuntimeException unavailable){return false;}
     }
-    private void download(){
+    private String supportUrl(){
+        String model=Build.MODEL==null?"":Build.MODEL;
+        String maker=Build.MANUFACTURER==null?"":Build.MANUFACTURER;
+        if("HONOR".equalsIgnoreCase(maker)&&(model.equalsIgnoreCase("LAB-LX1")||
+                model.equalsIgnoreCase("LAB-LX2")||model.equalsIgnoreCase("HONOR X7e")))
+            return "https://www.honor.com/sa-en/phones/honor-x7e/spec/";
+        return "https://www.google.com/search?q="+Uri.encode(maker+" "+model+" Android "+Build.VERSION.RELEASE+" split-screen official support");
+    }
+    private void download(){openOnline(NEXT_RELEASE,"Open Shizuku Next download page");}
+    private void openOnline(String url,String title){
         new Thread(()->{
             List<WebSearch.Browser> browsers=WebSearch.browsers(this);
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
-                ResolveInfo preferred=getPackageManager().resolveActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(NEXT_RELEASE))
+                ResolveInfo preferred=getPackageManager().resolveActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))
                         .addCategory(Intent.CATEGORY_BROWSABLE),PackageManager.MATCH_DEFAULT_ONLY);
                 String pkg=preferred==null||preferred.activityInfo==null?null:preferred.activityInfo.packageName;
-                for(WebSearch.Browser b:browsers)if(b.pkg.equals(pkg)&&open(b))return;
-                if(browsers.size()==1&&open(browsers.get(0)))return;
-                if(browsers.isEmpty()){note("Install or enable a browser to open the Shizuku Next release page.");return;}
+                for(WebSearch.Browser b:browsers)if(b.pkg.equals(pkg)&&open(b,url))return;
+                if(browsers.size()==1&&open(browsers.get(0),url))return;
+                if(browsers.isEmpty()){note("Install or enable a browser to continue.");return;}
                 String[] names=new String[browsers.size()];
                 for(int i=0;i<names.length;i++)names[i]=browsers.get(i).label;
-                new AlertDialog.Builder(this).setTitle("Open Shizuku Next download page")
-                        .setItems(names,(d,w)->{if(!open(browsers.get(w)))note("Couldn’t open that browser.");})
+                new AlertDialog.Builder(this).setTitle(title)
+                        .setItems(names,(d,w)->{if(!open(browsers.get(w),url))note("Couldn’t open that browser.");})
                         .setNegativeButton("Cancel",null).show();
             });
         },"EdgeSwitch GitHub browser choice").start();
     }
-    private boolean open(WebSearch.Browser b){return WebSearch.openBrowser(this,NEXT_RELEASE,b.pkg,true);}
+    private boolean open(WebSearch.Browser b,String url){return WebSearch.openBrowser(this,url,b.pkg,true);}
     private void note(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
 }

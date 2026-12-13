@@ -27,7 +27,17 @@ final class WindowControls {
         if(now!=null&&value>=0){cacheKey=now;verified=value;}
     }
     static boolean supportsAutomaticSplit(Context c){
-        return pixelReady(c)||splitProbe()==1;
+        String route=key();
+        return route!=null&&route.equals(Ui.prefs(c).getString("tested_split_firmware",""));
+    }
+    static void saveSplitTest(Context c,boolean passed){
+        String route=key();
+        if(passed&&route!=null)Ui.prefs(c).edit().putString("tested_split_firmware",route).apply();
+        else Ui.prefs(c).edit().remove("tested_split_firmware").apply();
+    }
+    static String splitSummary(Context c){
+        return supportsAutomaticSplit(c)?"Verified on this device":splitProbe()==1
+                ?"Android controls found; split screen not verified":"Split screen not verified";
     }
     static boolean pixelReady(Context c){return pixelVerified&&NativeSplitRequest.compatible(c);}
     static void rememberPixel(boolean ready){pixelVerified=ready;}

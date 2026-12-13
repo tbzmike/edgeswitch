@@ -1165,7 +1165,7 @@ public final class SidebarService extends Service {
         windowPopupReady=WindowControls.popup(this);
         windowFloatingReady=windowMiniatureReady||windowPopupReady;
         windowSplitReady=WindowControls.supportsAutomaticSplit(this);
-        windowNativeSplit=WindowControls.nativeSplitAdvertised(this);
+        windowNativeSplit=false;
     }
     private void checkWindowControls(boolean explicit){
         if(explicit)refreshWindowFlags();
@@ -2467,7 +2467,7 @@ public final class SidebarService extends Service {
             Toast.makeText(this,"Restore the miniature or floating app to fullscreen first.",Toast.LENGTH_SHORT).show();
             return;
         }
-        if(!WindowControls.pixelReady(this)){
+        if(WindowControls.supportsAutomaticSplit(this)||!WindowControls.pixelReady(this)){
             platformSplit(first,second,fromSaved,owner,ticket,menu);
             return;
         }
@@ -2499,7 +2499,7 @@ public final class SidebarService extends Service {
                                Panel owner,int ticket,int menu){
         if(!ShizukuEnable.allowed()||Build.VERSION.SDK_INT<35||Build.VERSION.SDK_INT>36){
             splitLaunching=false;
-            phoneWindow(first,second,false);
+            Toast.makeText(this,"EdgeSwitch couldn’t open these apps side by side.",Toast.LENGTH_LONG).show();
             return;
         }
         foregroundWorker().submit(()->{
@@ -2513,7 +2513,7 @@ public final class SidebarService extends Service {
                 splitLaunching=false;
                 if(fromSaved&&menu!=menuGeneration)return;
                 if(delivered==PlatformSplitPair.OPEN){closePanel();return;}
-                phoneWindow(first,second,false);
+                Toast.makeText(this,"EdgeSwitch couldn’t open these apps side by side.",Toast.LENGTH_LONG).show();
             });
         });
     }

@@ -22,7 +22,8 @@ public final class PopupLaunchActivity extends Activity {
     private EditText filter;
     private ListView list;
     private TextView status;
-    private boolean opening;
+    private boolean opening,split;
+    private Item first;
     private static final class Item{
         final String title;final ComponentName component;
         Item(String title,ComponentName component){this.title=title;this.component=component;}
@@ -31,15 +32,17 @@ public final class PopupLaunchActivity extends Activity {
         return new Intent(context,PopupLaunchActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("popup_target",target).putExtra("popup_test",test);
     }
+    static Intent splitTest(Context c){return intent(c,null,true).putExtra("split_test",true);}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        split=getIntent().getBooleanExtra("split_test",false);
         Ui.Palette p=new Ui.Palette(this);
         LinearLayout screen=new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);screen.setBackgroundColor(p.bg);screen.setFitsSystemWindows(true);
         int pad=Ui.dp(this,16);screen.setPadding(pad,pad,pad,pad);
         TextView close=Ui.action(this,"Back",false,p);
         close.setOnClickListener(v->finish());Ui.place(this,screen,close,0);
-        TextView header=Ui.label(this,"Native pop-up",25,p.text);Ui.place(this,screen,header,10);
+        TextView header=Ui.label(this,split?"Test split screen":"Native pop-up",25,p.text);Ui.place(this,screen,header,10);
         status=Ui.label(this,"Checking access…",15,p.sub);Ui.place(this,screen,status,6);
         setContentView(screen);
         if(!WindowControls.canCheckSplit()){
@@ -50,13 +53,23 @@ public final class PopupLaunchActivity extends Activity {
         boolean test=getIntent().getBooleanExtra("popup_test",false);
         if(requested!=null&&!test){open(requested,false);return;}
         if(!test){finish();return;}
-        status.setText("Choose an app to check. If your phone declines the window request, it may open fullscreen. EdgeSwitch will report that as a failure.");
+        status.setText(split?"Choose the first of two apps.":"Choose an app to check. If your phone declines the window request, it may open fullscreen. EdgeSwitch will report that as a failure.");
         filter=new EditText(this);filter.setSingleLine(true);filter.setHint("Find an app to test");
         filter.setTextColor(p.text);filter.setHintTextColor(p.sub);Ui.place(this,screen,filter,8);
         list=new ListView(this);screen.addView(list,new LinearLayout.LayoutParams(-1,0,1f));
         list.setOnItemClickListener((a,row,at,id)->{
             if(at<visible.size()){
                 Item chosen=visible.get(at);
+                if(split){
+                    if(first==null){
+                        first=chosen;status.setText("First: "+chosen.title+" · choose the second app");
+                        filter.setText("");refresh();return;
+                    }
+                    new android.app.AlertDialog.Builder(this).setTitle("Try split screen?")
+                            .setMessage("Open "+first.title+" and "+chosen.title+" side by side.")
+                            .setNegativeButton("Cancel",null).setPositiveButton("Test",(d,w)->open(chosen.component,true)).show();
+                    return;
+                }
                 new android.app.AlertDialog.Builder(this).setTitle("Try a native pop-up?")
                         .setMessage("Try opening "+chosen.title+" in your phone’s floating window.")
                         .setNegativeButton("Cancel",null).setPositiveButton("Test",(d,w)->open(chosen.component,true)).show();
@@ -89,8 +102,9 @@ public final class PopupLaunchActivity extends Activity {
         if(list==null)return;
         String text=filter.getText().toString().trim().toLowerCase(Locale.ROOT);
         ArrayList<String> labels=new ArrayList<>(); visible.clear();
-        for(Item row:items)if(row.title.toLowerCase(Locale.ROOT).contains(text)
-                ||row.component.getPackageName().toLowerCase(Locale.ROOT).contains(text)){
+        for(Item row:items)if((!split||first==null||!first.component.getPackageName().equals(row.component.getPackageName()))
+                &&(row.title.toLowerCase(Locale.ROOT).contains(text)
+                ||row.component.getPackageName().toLowerCase(Locale.ROOT).contains(text))){
             visible.add(row);labels.add(row.title);
         }
         list.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,labels));
@@ -100,16 +114,31 @@ public final class PopupLaunchActivity extends Activity {
             status.setText("This app no longer has an enabled launcher screen.");return;
         }
         opening=true;
-        status.setText("Asking Android to open a pop-up…");
+        final ComponentName top=first==null?null:first.component;
+        status.setText(split?"Checking the actual split layout…":"Asking Android to open a pop-up…");
         new Thread(()->{
             int result=PlatformSplitPair.UNAVAILABLE;
             try(ShizukuRecents access=new ShizukuRecents(this,"popup")){
-                result=access.openPopup(target,2700);
+                result=split?access.openSplit(top,target,3500):access.openPopup(target,2700);
             }catch(InterruptedException cancelled){Thread.currentThread().interrupt();}
             final int checked=result;
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 opening=false;
+                if(split){
+                    boolean success=checked==PlatformSplitPair.OPEN;
+                    WindowControls.saveSplitTest(this,success);
+                    first=null;
+                    if(success){
+                        Toast.makeText(this,"Verified: both apps opened side by side.",Toast.LENGTH_LONG).show();
+                        finish();
+                    }else{
+                        status.setText("Split screen not verified. Shortcuts stay hidden. Try a different pair.");
+                        Toast.makeText(this,"Split screen not verified.",Toast.LENGTH_LONG).show();
+                        refresh();
+                    }
+                    return;
+                }
                 WindowControls.recordPopup(this,target,checked);
                 if(checked==PlatformSplitPair.OPEN){
                     AppLaunch.remember(this,target);

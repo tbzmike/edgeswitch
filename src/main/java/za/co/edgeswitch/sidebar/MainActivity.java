@@ -452,14 +452,8 @@ public final class MainActivity extends Activity {
     }
 
     private void showWindowSupport(){
-        boolean pixel=NativeSplitRequest.compatible(this), usable=WindowControls.supportsAutomaticSplit(this);
-        int probe=WindowControls.splitProbe();
-        String split=pixel?(WindowControls.pixelReady(this)?"Pixel Swipe Bridge is responding to native split requests.":
-                "Compatible Pixel Launcher detected. Enable the bridge, then open the panel or tap Refresh.")
-                :usable?"Android exposed automatic split-screen controls through Shizuku."
-                :probe==0?"Android didn’t expose compatible automatic split-screen controls."
-                :WindowControls.canCheckSplit()?"Not checked yet. Open the panel or tap Refresh."
-                :"Automatic split requires a compatible Android version and connected Shizuku. Set up Shizuku in Settings → History.";
+        String split=WindowControls.splitSummary(this)
+                +". The shortcut stays hidden until two apps actually open side by side.";
         String floating=WindowControls.popup(this)
                 ?"This device has opened a native pop-up through Shizuku. EdgeSwitch still checks each launch."
                 :WindowControls.floating(this)?"Custom EdgeSwitch windows are available with root."
@@ -467,7 +461,10 @@ public final class MainActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Window support")
                 .setMessage(split+"\n\n"+floating)
                 .setNegativeButton("Done",null)
-                .setNeutralButton("Shizuku setup",(d,w)->askRecentShizuku())
+                .setNeutralButton(WindowControls.canCheckSplit()?"Test split screen":"Shizuku setup",(d,w)->{
+                    if(WindowControls.canCheckSplit())startActivity(PopupLaunchActivity.splitTest(this));
+                    else askRecentShizuku();
+                })
                 .setPositiveButton(WindowControls.canCheckSplit()?"Test native pop-up":"", (d,w)->{
                     if(WindowControls.canCheckSplit())startActivity(PopupLaunchActivity.intent(this,null,true));
                 }).show();

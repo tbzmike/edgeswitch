@@ -141,6 +141,7 @@ tap 'Show keyboard'
 a shell input text Edge%sTest%sApp
 waitxy 'Edge Test App' >/dev/null
 absent 'Open Edge Test App in floating window'
+absent 'Split screen with Edge Test App'
 tap Close
 echo 'PASS: unsupported or unverified native popup is hidden while the app is still searchable.'
 a shell settings put global enable_freeform_support 1
@@ -177,3 +178,31 @@ for _ in {1..14};do
 done
 [[ "$found" == true ]]
 echo 'PASS: the actual EdgeSwitch pop-up icon opened a freeform window after compatibility verification.'
+a shell am force-stop za.co.edgeswitch.testfixture
+a install -r --no-incremental build/emulator-split-fixture.apk
+settings
+tap 'Search EdgeSwitch settings'
+a shell input text window%ssupport
+tap 'Window support'
+tap 'Test split screen'
+tap 'Find an app to test'
+a shell input text za.co.edgeswitch.testfixture
+tap 'Edge Test App'
+tap 'Find an app to test'
+a shell input text za.co.edgeswitch.splitfixture
+tap 'Edge Pair App'
+tap Test
+found=false
+for _ in {1..14};do
+ a shell dumpsys activity activities > diagnostics/split-proof.txt
+ if grep -E 'Task\{.*za\.co\.edgeswitch\.testfixture.*mode=multi-window' diagnostics/split-proof.txt &&
+    grep -E 'Task\{.*za\.co\.edgeswitch\.splitfixture.*mode=multi-window' diagnostics/split-proof.txt;then found=true;break;fi
+ sleep .55
+done
+[[ "$found" == true ]]
+settings
+tap 'Search EdgeSwitch settings'
+a shell input text window%ssupport
+tap 'Window support'
+dump | grep -F 'Verified on this device' >/dev/null
+echo 'PASS: only an actual two-app split marks this device as verified.'
