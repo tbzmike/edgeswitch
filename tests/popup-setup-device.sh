@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Dedicated Android emulator: exercise an in-place upgrade and the real settings/overlay.
+set -Eeuo pipefail
+cd "$(dirname "$0")/.."
+ADB=${ADB:-adb}
+a(){ timeout 25 "$ADB" -s "${EV:-emulator-5554}" "$@"; }
+[[ $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ||
+   $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
+pkg=za.co.edgeswitch.sidebar
+mkdir -p diagnostics
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+dump(){
+ a shell uiautomator dump /sdcard/popup-setup.xml >/dev/null &&
+ a exec-out cat /sdcard/popup-setup.xml
+}
+trap 'dump >diagnostics/popup-setup.xml || true; a shell logcat -d -s AndroidRuntime:E EdgeSwitch:V >diagnostics/popup-setup-crash.txt || true; a shell dumpsys window windows >diagnostics/popup-setup-windows.txt || true' ERR
+xy(){
+ dump | python3 -c '
+import re,sys,xml.etree.ElementTree as E
+for n in E.parse(sys.stdin).iter("node"):
+ if "EditText" in n.get("class","") and n.get("content-desc")!=sys.argv[1] and sys.argv[1] not in ("Search EdgeSwitch settings","Find an app to test"): continue
+ if (n.get("text") or "").casefold() in (sys.argv[1].casefold(), ("✓ "+sys.argv[1]).casefold()) or n.get("content-desc")==sys.argv[1]:
+  l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+  if l<r and t<b:
+   print((l+r)//2,(t+b)//2);break
+else:sys.exit(1)
+' "$1" 2>/dev/null
+}
+waitxy(){ for _ in {1..6};do if xy "$1";then return;fi; sleep .45;done;echo "Missing: $1" >&2;return 1; }
+tap(){ local p;p=$(waitxy "$1");a shell input tap $p; }
+scroll(){
+ local dims w h dims2
+ dims=$(a shell wm size | tr -d '\r' | tail -1 | grep -oE '[0-9]+x[0-9]+')
+ w=${dims%x*};h=${dims#*x}
+ a shell input swipe "$((w/2))" "$((h*4/5))" "$((w/2))" "$((h/3))" 420
+}
+scrolltap(){
+ local p
+ for _ in {1..5};do
+   if p=$(xy "$1"); then a shell input tap $p; return; fi
+   scroll
+ done
+ echo "Missing after scrolling: $1" >&2;return 1
+}
+handle(){
+ local pos
+ pos=$(a shell dumpsys window windows | python3 -c '
+import re,sys
+for window in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
+ if "EdgeSwitch handle}" not in window.splitlines()[0]: continue
+ match=re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",window)
+ if match:
+  l,t,r,b=map(int,match.groups())
+  print((l+r)//2,(t+b)//2)
+  break
+else: sys.exit("Missing sidebar handle")
+') || return 1
+ read -r hx hy <<<"$pos"
+ a shell input tap "$hx" "$hy"
+}
+
+settings(){
+ a shell am start -W -f 0x10008000 -n "$pkg/.MainActivity" >/dev/null
+}
+absent(){
+ local label=$1
+ if xy "$label" >/dev/null; then echo "Unexpected control: $label" >&2; return 1; fi
+}
+open_from_handle(){
+ for _ in {1..8}; do if handle; then return; fi; sleep .4; done
+ return 1
+}
+a install -r --no-incremental "$2"
+a shell pm clear "$pkg"
+a install -r --no-incremental "$1"
+a shell svc power stayon true
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+a shell wm size 1080x2400
+settings
+waitxy 'Start sidebar' >/dev/null
+absent 'Set up EdgeSwitch'
+echo 'PASS: upgrading an existing installation does not force first-run setup.'
+a uninstall "$pkg"
+a install -r --no-incremental "$1"
+a install -r --no-incremental build/emulator-fixture.apk
+a install -r --no-incremental build/web-recents-fixture.apk
+a shell cmd role add-role-holder --user 0 android.app.role.BROWSER za.co.edgeswitch.webrecentsfixture 0 || true
+a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+settings
+waitxy 'Set up EdgeSwitch' >/dev/null
+waitxy 'Shizuku first' >/dev/null
+tap 'Download Shizuku Next on GitHub'
+if p=$(xy 'EdgeSwitch Test Browser');then a shell input tap $p;fi
+waitxy 'Normal: https://github.com/rushiranpise/Shizuku-Next/releases/latest' >/dev/null
+echo 'PASS: fresh installation shows Shizuku-first setup, and Download lands on the exact upstream GitHub release URL.'
+a install -r --no-incremental build/shizuku-test.apk
+a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so'
+a shell input keyevent KEYCODE_BACK
+tap 'Check again'
+scrolltap 'Grant EdgeSwitch Shizuku access'
+allowed=false
+for _ in {1..22};do
+ if xy 'Shizuku Next · connected to EdgeSwitch' >/dev/null;then allowed=true;break;fi
+ for op in 'Allow' 'Allow all the time' 'Always allow' 'Allow only this time';do
+    if pos=$(xy "$op");then a shell input tap $pos;break;fi
+ done
+ sleep .35
+done
+[[ "$allowed" == true ]]
+scrolltap 'Continue to EdgeSwitch'
+waitxy 'Collapse all tabs' >/dev/null
+tap 'Collapse all tabs'
+waitxy 'Sidebar, collapsed' >/dev/null
+tap 'Expand all tabs'
+waitxy 'Sidebar, expanded' >/dev/null
+seen=false
+for _ in {1..15};do
+ if xy 'Appearance, expanded' >/dev/null;then seen=true;break;fi
+ scroll
+done
+[[ "$seen" == true ]]
+echo 'PASS: Expand all opens multiple Settings tabs without closing Settings.'
+# Configure native freeform on this disposable emulator only; the installed
+# EdgeSwitch app itself does not write this Android development setting.
+a shell settings put global enable_freeform_support 1
+settings
+tap 'Search EdgeSwitch settings'
+a shell input text window%ssupport
+tap 'Window support'
+tap 'Test native pop-up'
+tap 'Find an app to test'
+a shell input text za.co.edgeswitch.testfixture
+tap 'Edge Test App'
+tap Test
+found=false
+for _ in {1..14};do
+ a shell dumpsys activity activities > diagnostics/native-popup-tasks.txt
+ if grep -E 'Task\{.*za\.co\.edgeswitch\.testfixture.*mode=freeform' diagnostics/native-popup-tasks.txt;then found=true;break;fi
+ sleep .55
+done
+[[ "$found" == true ]] || { echo 'The selected fixture did not actually enter freeform mode.';exit 1; }
+echo 'PASS: Shizuku opened the selected app as an actual native freeform pop-up; fullscreen was not accepted.'

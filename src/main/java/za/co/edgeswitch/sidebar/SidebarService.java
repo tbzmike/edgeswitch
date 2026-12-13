@@ -117,7 +117,7 @@ public final class SidebarService extends Service {
     private final Runnable recentTaskRefresh=this::refreshRecentTasks;
     private final Map<String,SearchAction> publisherRecents=new java.util.LinkedHashMap<>();
     private TextView recentSummary, recentUsageAccess;
-    private boolean probingWindows, triedWindowProbe, triedPixelProbe, windowFloatingReady, windowSplitReady, windowNativeSplit;
+    private boolean probingWindows, triedWindowProbe, triedPixelProbe, windowFloatingReady, windowPopupReady, windowMiniatureReady, windowSplitReady, windowNativeSplit;
     private TextView empty, allTab, recentTab, pinnedTab, disabledTab, settingsTab;
     private List<Entry> catalog;
     private int selected, generation;
@@ -1156,7 +1156,9 @@ public final class SidebarService extends Service {
     }
 
     private void refreshWindowFlags(){
-        windowFloatingReady=WindowControls.floating(this);
+        windowMiniatureReady=WindowControls.floating(this);
+        windowPopupReady=WindowControls.popup(this);
+        windowFloatingReady=windowMiniatureReady||windowPopupReady;
         windowSplitReady=WindowControls.supportsAutomaticSplit(this);
         windowNativeSplit=WindowControls.nativeSplitAdvertised(this);
     }
@@ -1884,10 +1886,9 @@ public final class SidebarService extends Service {
         if(app.name!=null) menuButton("Create app pair",()->beginSplit(app,true),true);
         if(app.name!=null) addAppShortcutSection(app);
         if(app.name!=null||(app.action!=null&&app.action.bulkAction()==null)||app.page!=null||app.appPage!=null){
-            if(windowFloatingReady){
-                menuButton("Open in floating window",()->open(app,FloatActivity.FLOATING),true);
-                menuButton("Open as miniature",()->open(app,FloatActivity.MINIATURE),true);
-            }
+            if(app.name!=null&&windowFloatingReady&&(windowMiniatureReady||windowPopupReady&&WindowControls.popupAppNotBlocked(this,app.name)))menuButton("Open in floating window",()->openFloatingApp(app),true);
+            else if(windowMiniatureReady)menuButton("Open in floating window",()->open(app,FloatActivity.FLOATING),true);
+            if(windowMiniatureReady)menuButton("Open as miniature",()->open(app,FloatActivity.MINIATURE),true);
         }
         if(app.name!=null&&windowSplitReady)
             menuButton("Split screen",()->beginSplit(app,false),true);
@@ -2510,6 +2511,31 @@ public final class SidebarService extends Service {
                 phoneWindow(first,second,false);
             });
         });
+    }
+
+    private void openFloatingApp(Entry item){
+        if(item==null||item.name==null||panel==null)return;
+        if(!WindowControls.popup(this,item.name)){if(windowMiniatureReady)open(item,FloatActivity.FLOATING);return;}
+        final Panel owner=panel;
+        if(item.disabled){
+            cancelEnableRule();
+            enableRuleRun=EnableRuleRun.forSplit(this,java.util.Collections.singletonList(item.name.getPackageName()),failed->{
+                enableRuleRun=null;
+                if(panel!=owner)return;
+                if(failed==0&&SavedAppPairs.activeLauncher(this,item.name))requestPopup(item.name);
+                else Toast.makeText(this,"Couldn’t enable this app with your configured access.",Toast.LENGTH_SHORT).show();
+            });
+            enableRuleRun.start();
+        }else requestPopup(item.name);
+    }
+
+    private void requestPopup(ComponentName app){
+        if(!SavedAppPairs.activeLauncher(this,app))return;
+        dismissItemMenu();
+        hideKeyboard();
+        closePanel();
+        try { startActivity(PopupLaunchActivity.intent(this,app,false)); }
+        catch(RuntimeException unavailable){Toast.makeText(this,"Couldn’t request a native pop-up.",Toast.LENGTH_SHORT).show();}
     }
 
     private void phoneWindow(ComponentName first,ComponentName second,boolean popup){
@@ -3783,13 +3809,13 @@ public final class SidebarService extends Service {
             if(quick) {
                 row.mark.setVisibility(pin?View.VISIBLE:View.GONE);
                 boolean splitReady=windowSplitReady;
-                boolean floatingReady=windowFloatingReady;
+                boolean floatingReady=windowFloatingReady&&(windowMiniatureReady||windowPopupReady&&WindowControls.popupAppNotBlocked(SidebarService.this,e.name));
                 row.split.setVisibility(splitReady?View.VISIBLE:View.GONE);
                 row.split.setContentDescription(splitReady?"Split screen with "+label:null);
                 row.split.setOnClickListener(splitReady?v->beginSplit(e,false):null);
                 row.floating.setVisibility(floatingReady?View.VISIBLE:View.GONE);
                 row.floating.setContentDescription(floatingReady?"Open "+label+" in floating window":null);
-                row.floating.setOnClickListener(floatingReady?v->open(e,FloatActivity.FLOATING):null);
+                row.floating.setOnClickListener(floatingReady?v->openFloatingApp(e):null);
             }
             boolean editTags=!pickingSplit && !searchKey.isEmpty() && e.web==null && !e.archived;
             boolean editSaved=!pickingSplit && e.web!=null;

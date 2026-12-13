@@ -58,6 +58,33 @@ final class PlatformSplitPair {
         return FAILED;
     }
 
+    static int openPopup(ComponentName app,int user){
+        if(android.os.Build.VERSION.SDK_INT<35||android.os.Build.VERSION.SDK_INT>36||Process.myUid()!=2000
+                ||user!=0||app==null||!RecentDismissPolicy.validPackage(app.getPackageName())
+                ||!app.getClassName().matches("[A-Za-z0-9_.$]{1,255}"))return UNAVAILABLE;
+        try{
+            Tasks atm=new Tasks();
+            List<Row> before=atm.read(user);
+            if(before==null||activeSplit(before))return UNAVAILABLE;
+            Row old=find(before,-1,app);
+            if(old!=null&&old.visible&&old.mode==5)return OPEN;
+            String out=run(2600,"/system/bin/am","start","--user","0","--display","0",
+                    "--windowingMode","5","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER",
+                    "-n",app.flattenToString());
+            if(out==null||!fr.neamar.kiss.utils.FreeformLaunchCommand.accepted(out))return UNAVAILABLE;
+            long deadline=SystemClock.elapsedRealtime()+2800;
+            while(SystemClock.elapsedRealtime()<deadline){
+                Row task=find(atm.read(user),-1,app);
+                if(task!=null&&task.visible&&task.mode==5&&!task.bounds.isEmpty())return OPEN;
+                Thread.sleep(90);
+            }
+            // The firmware can ignore the launch option and open fullscreen.
+            return FAILED;
+        }catch(InterruptedException canceled){Thread.currentThread().interrupt();}
+        catch(Exception unavailable){}
+        return UNAVAILABLE;
+    }
+
     // A read-only capability check. Never starts or moves a task.
     static int probe(int user)throws InterruptedException{
         if(android.os.Build.VERSION.SDK_INT<35||android.os.Build.VERSION.SDK_INT>36

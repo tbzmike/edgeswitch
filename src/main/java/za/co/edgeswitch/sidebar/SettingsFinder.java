@@ -37,11 +37,13 @@ final class SettingsFinder {
     private final List<Row> index=new ArrayList<>();
     private final EditText search;
     private final TextView clear;
-    private int active;
+    private static final int ALL_TABS=(1<<CATEGORIES.length)-1;
+    private int openMask;
     private Runnable topResult;
     SettingsFinder(Activity a,LinearLayout host,Ui.Palette colors,Bundle saved){
         this.a=a;this.host=host;this.colors=colors;
-        active=saved==null?0:Math.max(-1,Math.min(CATEGORIES.length-1,saved.getInt("settingsTab",0)));
+        int old=saved==null?0:Math.max(-1,Math.min(CATEGORIES.length-1,saved.getInt("settingsTab",0)));
+        openMask=saved==null?1:saved.getInt("settingsOpenMask",old<0?0:1<<old)&ALL_TABS;
         host.setFocusableInTouchMode(true);
         search=new EditText(a);
         search.setSingleLine(true);
@@ -69,16 +71,16 @@ final class SettingsFinder {
         Ui.place(a,host,searchRow,16);
         LinearLayout actions=new LinearLayout(a);
         TextView collapse=Ui.action(a,"Collapse all tabs",false,colors);
-        TextView close=Ui.action(a,"Close all tabs",false,colors);
-        collapse.setMinWidth(0);close.setMinWidth(0);
+        TextView expand=Ui.action(a,"Expand all tabs",false,colors);
+        collapse.setMinWidth(0);expand.setMinWidth(0);
         collapse.setPadding(Ui.dp(a,6),0,Ui.dp(a,6),0);
-        close.setPadding(Ui.dp(a,6),0,Ui.dp(a,6),0);
+        expand.setPadding(Ui.dp(a,6),0,Ui.dp(a,6),0);
         LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-2,1f);
         left.rightMargin=Ui.dp(a,8);
         actions.addView(collapse,left);
-        actions.addView(close,new LinearLayout.LayoutParams(0,-2,1f));
-        collapse.setOnClickListener(v->{clearSearch();switchTo(-1);});
-        close.setOnClickListener(v->{clearSearch();switchTo(-1);a.finish();});
+        actions.addView(expand,new LinearLayout.LayoutParams(0,-2,1f));
+        collapse.setOnClickListener(v->{clearSearch();setExpanded(0);});
+        expand.setOnClickListener(v->{clearSearch();setExpanded(ALL_TABS);});
         Ui.place(a,host,actions,8);
         sections=vertical(a);
         results=vertical(a);
@@ -95,8 +97,8 @@ final class SettingsFinder {
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);
             p.rightMargin=Ui.dp(a,6);tabs.addView(chips[i],p);
             chips[i].setOnClickListener(v->{
-                switchTo(active==which?-1:which);
-                if(active==which) headers[which].requestRectangleOnScreen(
+                setExpanded(openMask^(1<<which));
+                if((openMask&(1<<which))!=0) headers[which].requestRectangleOnScreen(
                         new Rect(0,0,headers[which].getWidth(),headers[which].getHeight()),false);
             });
         }
@@ -106,7 +108,7 @@ final class SettingsFinder {
             h.setGravity(android.view.Gravity.CENTER_VERTICAL|android.view.Gravity.START);
             h.setPadding(Ui.dp(a,16),0,Ui.dp(a,16),0);
             h.setAccessibilityHeading(true);
-            h.setOnClickListener(v->switchTo(active==which?-1:which));
+            h.setOnClickListener(v->setExpanded(openMask^(1<<which)));
             Ui.place(a,sections,h,8);
             groups[i]=vertical(a);
             groups[i].setPadding(Ui.dp(a,10),0,Ui.dp(a,10),Ui.dp(a,8));
@@ -130,14 +132,14 @@ final class SettingsFinder {
     void place(View view,int tab){ groups[tab].addView(view); }
     void add(View view,int tab,String label,String words){index.add(new Row(view,tab,label,words,null));}
     void add(View parent,int tab,String label,String words,Open open){index.add(new Row(parent,tab,label,words,open));}
-    void finish(){switchTo(active);refresh();}
+    void finish(){setExpanded(openMask);refresh();}
     boolean back(){
         if(search.length()==0)return false;
         clearSearch();return true;
     }
     void save(Bundle state){
         state.putString("settingsQuery",search.getText().toString());
-        state.putInt("settingsTab",active);
+        state.putInt("settingsOpenMask",openMask);
     }
     private void clearSearch(){
         hideKeyboard();search.setText("");host.requestFocus();
@@ -146,10 +148,10 @@ final class SettingsFinder {
         InputMethodManager ime=a.getSystemService(InputMethodManager.class);
         if(ime!=null)ime.hideSoftInputFromWindow(search.getWindowToken(),0);
     }
-    private void switchTo(int selected){
-        active=selected;
+    private void setExpanded(int mask){
+        openMask=mask&ALL_TABS;
         for(int i=0;i<groups.length;i++){
-            boolean expanded=i==selected;
+            boolean expanded=(openMask&(1<<i))!=0;
             groups[i].setVisibility(expanded?View.VISIBLE:View.GONE);
             headers[i].setText(CATEGORIES[i]+(expanded?"   ⌃":"   ⌄"));
             headers[i].setContentDescription(CATEGORIES[i]+(expanded?", expanded":", collapsed"));
@@ -196,7 +198,7 @@ final class SettingsFinder {
         hideKeyboard();
         if(row.open!=null){host.requestFocus();row.open.go(row.name);return;}
         clearSearch();
-        switchTo(row.tab);
+        setExpanded(openMask|(1<<row.tab));
         reveal(row.view,colors);
     }
     private static boolean localVisible(View v){return v.getVisibility()==View.VISIBLE;}

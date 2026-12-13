@@ -35,6 +35,27 @@ final class WindowControls {
             return id!=0&&c.getResources().getBoolean(id);
         }catch(RuntimeException unavailable){return false;}
     }
+    private static final String POPUP_FIRMWARE="verified_native_popup_firmware";
+    private static final String POPUP_BLOCK="native_popup_declined_firmware";
+    static boolean popup(Context c){
+        if(!canCheckSplit())return false;
+        android.content.SharedPreferences p=Ui.prefs(c);
+        return FloatActivity.supported(c)||Build.FINGERPRINT.equals(p.getString(POPUP_FIRMWARE,""));
+    }
+    static boolean popup(Context c,android.content.ComponentName app){
+        return popup(c)&&popupAppNotBlocked(c,app);
+    }
+    static boolean popupAppNotBlocked(Context c,android.content.ComponentName app){
+        return app!=null&&!Build.FINGERPRINT.equals(
+                Ui.prefs(c).getString(POPUP_BLOCK+":"+app.flattenToString(),""));
+    }
+    static void recordPopup(Context c,android.content.ComponentName app,int result){
+        String block=POPUP_BLOCK+":"+app.flattenToString();
+        if(result==PlatformSplitPair.OPEN)
+            Ui.prefs(c).edit().putString(POPUP_FIRMWARE,Build.FINGERPRINT).remove(block).apply();
+        else if(result==PlatformSplitPair.FAILED)
+            Ui.prefs(c).edit().putString(block,Build.FINGERPRINT).apply();
+    }
     static boolean floating(Context c){
         return FloatActivity.supported(c)&&(fr.neamar.kiss.freeform.EdgeWindowRoot.restoreConsent(c)||rootExecutable());
     }

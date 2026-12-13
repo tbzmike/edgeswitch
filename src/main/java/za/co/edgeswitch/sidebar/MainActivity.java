@@ -136,6 +136,9 @@ public final class MainActivity extends Activity {
         TextView windowSupport=Ui.action(this,"Window support",false,colors);
         windowSupport.setOnClickListener(v->showWindowSupport());
         Ui.place(this,staging,windowSupport,8);
+        TextView deviceSetup=Ui.action(this,"Device setup",false,colors);
+        deviceSetup.setOnClickListener(v->startActivity(new Intent(this,DeviceSetupActivity.class)));
+        Ui.place(this,staging,deviceSetup,8);
         compactPanel = new Switch(this);
         compactPanel.setText("Compact panel");
         compactPanel.setTextColor(colors.text);
@@ -345,7 +348,7 @@ public final class MainActivity extends Activity {
         Ui.place(this,staging,Ui.label(this,
                 "• Tap the handle over any app. Hold and drag it to move it.\n• Search for apps or settings. Press Enter to open the top match, or hold a result for options.\n• Tap Refresh in the sidebar header to update searchable data. Recent updates when you open an item.\n• Tap an app under Disabled to enable and open it.\n• Stop the sidebar here or from its notification.",15,colors.sub),8);
         Ui.place(this,staging,Ui.label(this,
-                "EdgeSwitch contacts GitHub only when you check for updates. It does not use an accessibility service or usage-history permission. Some secure screens hide overlays.",13,colors.sub),18);
+                "EdgeSwitch contacts GitHub only when you check for updates. App Usage is optional and requires Android Usage Access. Some secure screens hide overlays.",13,colors.sub),18);
         sectionByView.put(appearance,1); finder.add(appearance,1,"Appearance","theme colors palette styles dark light",target->appearance.performClick());
         sectionByView.put(edge,0); finder.add(edge,0,"Sidebar handle","handle position look size color style",target->edge.performClick());
         sectionByView.put(panelDock,0); finder.add(panelDock,0,"Panel position","left right centre center dock");
@@ -353,6 +356,9 @@ public final class MainActivity extends Activity {
         sectionByView.put(windowSupport,0); finder.add(windowSupport,0,"Window support",
                 "floating windows miniature split screen controls Shizuku permission compatibility",
                 target->windowSupport.performClick());
+        sectionByView.put(deviceSetup,0); finder.add(deviceSetup,0,"Device setup",
+                "first installation scan hardware feature support shizuku next download and setup",
+                target->deviceSetup.performClick());
         sectionByView.put(compactPanel,0); finder.add(compactPanel,0,"Compact panel","recent apps immersive small");
         sectionByView.put(recentLimit,4); finder.add(recentLimit,4,"Recents limit","show up to 100 recent items count");
         sectionByView.put(webSearch,2); finder.add(webSearch,2,"Web search","search engines google bing duckduckgo",target->webSearch.performClick());
@@ -436,6 +442,7 @@ public final class MainActivity extends Activity {
         }
         finder.finish();
         setContentView(page);
+        if(b==null)DeviceSetupActivity.offerOnFirstOpen(this);
     }
 
     private void showWindowSupport(){
@@ -447,13 +454,17 @@ public final class MainActivity extends Activity {
                 :probe==0?"Android didn’t expose compatible automatic split-screen controls."
                 :WindowControls.canCheckSplit()?"Not checked yet. Open the panel or tap Refresh."
                 :"Automatic split requires a compatible Android version and connected Shizuku. Set up Shizuku in Settings → History.";
-        String floating=WindowControls.floating(this)
-                ?"EdgeSwitch floating windows are available with compatible root access."
-                :"EdgeSwitch’s floating and miniature controls aren’t available here. Your phone may still offer its own pop-up view.";
+        String floating=WindowControls.popup(this)
+                ?"Native pop-up launch is available to try with Shizuku. EdgeSwitch checks the final window mode."
+                :WindowControls.floating(this)?"Custom EdgeSwitch windows are available with root."
+                :"Automatic pop-up hasn’t been verified here. With Shizuku you can explicitly test one app.";
         new android.app.AlertDialog.Builder(this).setTitle("Window support")
                 .setMessage(split+"\n\n"+floating)
                 .setNegativeButton("Done",null)
-                .setPositiveButton("Use Shizuku setup",(d,w)->askRecentShizuku()).show();
+                .setNeutralButton("Shizuku setup",(d,w)->askRecentShizuku())
+                .setPositiveButton(WindowControls.canCheckSplit()?"Test native pop-up":"", (d,w)->{
+                    if(WindowControls.canCheckSplit())startActivity(PopupLaunchActivity.intent(this,null,true));
+                }).show();
     }
 
     private void sub(View parent,int tab,Class<?> activity,String... entries){

@@ -1,0 +1,164 @@
+package za.co.edgeswitch.sidebar;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.admin.DevicePolicyManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.pm.Signature;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.security.MessageDigest;
+import java.util.List;
+import rikka.shizuku.Shizuku;
+
+/** Runs on first open and on demand. Only probes capabilities; it never changes privileges. */
+public final class DeviceSetupActivity extends Activity {
+    static final String NEXT_RELEASE="https://github.com/rushiranpise/Shizuku-Next/releases/latest";
+    private static final String MANAGER="moe.shizuku.privileged.api";
+    private static final String NEXT_SIGNER="06360bb800d1a117c3a22c91a58e638bcd37281cb4d644fcfac5d7238c654293";
+    private static final int GRANT=841;
+    private static boolean firstShown;
+    private TextView manager, capabilities, grant;
+    private boolean checking;
+    private final Shizuku.OnRequestPermissionResultListener permission=(request,outcome)->{
+        if(request==GRANT&&!isDestroyed()&&!isFinishing())runOnUiThread(this::scan);
+    };
+    static void offerOnFirstOpen(Activity a){
+        if(firstShown||a.getSharedPreferences("edge_first_setup",MODE_PRIVATE).getBoolean("seen",false))return;
+        try{
+            PackageInfo self=a.getPackageManager().getPackageInfo(a.getPackageName(),0);
+            if(self.firstInstallTime<=0||self.firstInstallTime!=self.lastUpdateTime)return;
+            firstShown=true;
+            a.startActivity(new Intent(a,DeviceSetupActivity.class));
+        }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){}
+    }
+    @Override protected void attachBaseContext(Context base){super.attachBaseContext(Ui.themedContext(base));}
+    @Override protected void onCreate(Bundle b){
+        super.onCreate(b);
+        Ui.Palette colors=new Ui.Palette(this);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(colors.bg);
+        scroll.setFitsSystemWindows(true);
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        int pad=Ui.dp(this,20);body.setPadding(pad,pad,pad,pad);
+        scroll.setOnApplyWindowInsetsListener((view,insets)->{
+            if(Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        |android.view.WindowInsets.Type.displayCutout());
+                body.setPadding(pad+safe.left,pad+safe.top,pad+safe.right,pad+safe.bottom);
+            }
+            return insets;
+        });
+        scroll.addView(body);
+        TextView title=Ui.label(this,"Set up EdgeSwitch",29,colors.text);
+        title.setAccessibilityHeading(true);Ui.emphasize(title);Ui.place(this,body,title,0);
+        Ui.place(this,body,Ui.label(this,"Shizuku first",20,colors.text),10);
+        manager=Ui.label(this,"Checking Shizuku…",15,colors.sub);Ui.place(this,body,manager,6);
+        TextView download=Ui.action(this,"Download Shizuku Next on GitHub",true,colors);
+        download.setOnClickListener(v->download());Ui.place(this,body,download,10);
+        Ui.place(this,body,Ui.label(this,
+                "1. Install Shizuku Next from GitHub. It shares an app ID with regular Shizuku, so it can’t install over a differently signed copy. Keep your existing manager if you prefer.\n"
+                +"2. In phone Settings, turn on Developer options and Wireless debugging. In Shizuku Next, follow Pair, then Start. A reboot may require starting it again.\n"
+                +"3. Return here and tap Check again, then grant EdgeSwitch access if asked.",14,colors.sub),10);
+        grant=Ui.action(this,"Grant EdgeSwitch Shizuku access",false,colors);
+        grant.setOnClickListener(v->{
+            try{if(Shizuku.pingBinder()&&!ShizukuEnable.allowed())Shizuku.requestPermission(GRANT);}
+            catch(RuntimeException unavailable){note("Start Shizuku Next, then check again.");}
+        });Ui.place(this,body,grant,8);
+        TextView check=Ui.action(this,"Check again",false,colors);
+        check.setOnClickListener(v->scan());Ui.place(this,body,check,8);
+        Ui.place(this,body,Ui.label(this,"Available on this phone",20,colors.text),12);
+        capabilities=Ui.label(this,"Checking Android features…",14,colors.sub);
+        Ui.place(this,body,capabilities,6);
+        TextView done=Ui.action(this,"Continue to EdgeSwitch",true,colors);
+        done.setOnClickListener(v->finish());Ui.place(this,body,done,12);
+        setContentView(scroll);
+        Shizuku.addRequestPermissionResultListener(permission);
+    }
+    @Override protected void onResume(){super.onResume();scan();}
+    @Override protected void onDestroy(){Shizuku.removeRequestPermissionResultListener(permission);super.onDestroy();}
+    @Override public void finish(){
+        getSharedPreferences("edge_first_setup",MODE_PRIVATE).edit().putBoolean("seen",true).apply();
+        super.finish();
+    }
+    private void scan(){
+        boolean running=false;
+        try{running=Shizuku.pingBinder();}catch(RuntimeException ignored){}
+        boolean allowed=ShizukuEnable.allowed();
+        String installed=managerName();
+        manager.setText(installed+(allowed?" · connected to EdgeSwitch":running?" · grant EdgeSwitch access":" · not connected"));
+        grant.setVisibility(running&&!allowed?android.view.View.VISIBLE:android.view.View.GONE);
+        render();
+        if(allowed&&WindowControls.canCheckSplit()&&WindowControls.splitProbe()<0&&!checking){
+            checking=true;
+            new Thread(()->{
+                int result=-1;
+                try(ShizukuRecents shell=new ShizukuRecents(this,"setupcheck")){
+                    result=shell.probeSplit(2500);
+                }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+                final int checked=result;
+                runOnUiThread(()->{
+                    checking=false;
+                    WindowControls.rememberSplit(checked);
+                    if(!isFinishing()&&!isDestroyed())render();
+                });
+            },"EdgeSwitch first-run capability check").start();
+        }
+    }
+    private String managerName(){
+        try{
+            PackageInfo info=getPackageManager().getPackageInfo(MANAGER,PackageManager.GET_SIGNING_CERTIFICATES);
+            Signature[] certificates=info.signingInfo==null?new Signature[0]:info.signingInfo.getApkContentsSigners();
+            for(Signature cert:certificates){
+                byte[] digest=MessageDigest.getInstance("SHA-256").digest(cert.toByteArray());
+                StringBuilder hex=new StringBuilder();
+                for(byte b:digest)hex.append(Integer.toHexString((b&255)|256).substring(1));
+                if(NEXT_SIGNER.contentEquals(hex))return "Shizuku Next";
+            }
+            return "Shizuku-compatible manager";
+        }catch(PackageManager.NameNotFoundException absent){return "No Shizuku manager installed";}
+        catch(Exception unavailable){return "Shizuku manager signature could not be checked";}
+    }
+    private void render(){
+        DevicePolicyManager dpm=getSystemService(DevicePolicyManager.class);
+        boolean dhizuku=dpm!=null&&dpm.isDeviceOwnerApp(DhizukuFreezer.MANAGER);
+        int split=WindowControls.splitProbe();
+        capabilities.setText(
+                "Sidebar overlay: "+(Settings.canDrawOverlays(this)?"Allowed":"Needs Android overlay permission")
+                +"\nSplit screen: "+(WindowControls.pixelReady(this)?"Pixel bridge":split==1?"Native controls detected":split==0?"Automatic route not exposed":"Needs a capability check")
+                +"\nNative pop-up: "+(WindowControls.popup(this)?"Available to try":"Not verified")
+                +"\nApp Usage: "+(AndroidUsageSnapshot.allowed(this)?"Usage Access granted":"Needs Usage Access")
+                +"\nNotification capture: "+(LiveNotificationArchive.granted(this)?"Access granted":"Optional Notification Access")
+                +"\nDhizuku freezer: "+(dhizuku?"Device owner detected":"Dhizuku isn’t device owner"));
+    }
+    private void download(){
+        new Thread(()->{
+            List<WebSearch.Browser> browsers=WebSearch.browsers(this);
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                ResolveInfo preferred=getPackageManager().resolveActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(NEXT_RELEASE))
+                        .addCategory(Intent.CATEGORY_BROWSABLE),PackageManager.MATCH_DEFAULT_ONLY);
+                String pkg=preferred==null||preferred.activityInfo==null?null:preferred.activityInfo.packageName;
+                for(WebSearch.Browser b:browsers)if(b.pkg.equals(pkg)&&open(b))return;
+                if(browsers.size()==1&&open(browsers.get(0)))return;
+                if(browsers.isEmpty()){note("Install or enable a browser to open the Shizuku Next release page.");return;}
+                String[] names=new String[browsers.size()];
+                for(int i=0;i<names.length;i++)names[i]=browsers.get(i).label;
+                new AlertDialog.Builder(this).setTitle("Open Shizuku Next download page")
+                        .setItems(names,(d,w)->{if(!open(browsers.get(w)))note("Couldn’t open that browser.");})
+                        .setNegativeButton("Cancel",null).show();
+            });
+        },"EdgeSwitch GitHub browser choice").start();
+    }
+    private boolean open(WebSearch.Browser b){return WebSearch.openBrowser(this,NEXT_RELEASE,b.pkg,true);}
+    private void note(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+}
