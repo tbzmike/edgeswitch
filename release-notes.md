@@ -1,0 +1,3 @@
+- Choose an installed browser for EdgeSwitch web search even when EdgeSwitch holds the Android default-browser role. Use **Set as default search browser** in the chooser or **Settings → Web search → Clear default browser** to reset the choice. Android’s default is unchanged.
+- Saved web searches appear in **Search phone** while web history is enabled. Private searches still require a compatible browser; no silent switch to a normal tab.
+- Recents now keeps up to 100 distinct launches independently of how many you choose to display. Older entries already discarded by previous versions cannot be recovered.
