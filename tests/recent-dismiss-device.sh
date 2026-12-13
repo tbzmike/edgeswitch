@@ -145,7 +145,7 @@ tap_text(){
   done
   echo "Not found: $1" >&2; return 1
 }
-tap_text '^OK
+tap_text '^OK$'
 a shell input keyevent KEYCODE_HOME
 fixture=za.co.edgeswitch.testfixture
 apk=$(a shell pm path "$pkg" | tr -d '\r' | sed -n 's/^package://p' | head -1)
