@@ -561,7 +561,10 @@ public final class FreezeAppsActivity extends Activity {
         List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         if(row.component!=null){
             add(labels,actions,"Run app",()->launch(FreezerShortcutActivity.intent(this,row.component,null)));
-            add(labels,actions,"Add to Launcher",()->shortcuts(row));
+            add(labels,actions,"Add to Home screen",()->pinLauncher(row,false));
+            add(labels,actions,"Add app action to Home screen",()->shortcuts(row));
+        } else if(EnableRules.valid(this,row.app.packageName)) {
+            add(labels,actions,"Add App info to Home screen",()->pinLauncher(row,true));
         }
         if(AutoFreeze.manageable(this,row.app)&&(!row.protectedSystem||row.frozen))
             add(labels,actions,row.frozen?"Defrost":"Freeze",()->change(row,!row.frozen));
@@ -609,9 +612,24 @@ public final class FreezeAppsActivity extends Activity {
                     },"EdgeSwitch freeze action").start();
                 }).create());
     }
-    private void shortcuts(RowData row){
+    private ShortcutManager shortcutManager(){
         ShortcutManager sm=getSystemService(ShortcutManager.class);
-        if(sm==null||!sm.isRequestPinShortcutSupported()){toast("Your launcher does not accept pinned shortcuts.");return;}
+        if(sm!=null&&sm.isRequestPinShortcutSupported())return sm;
+        toast("Your launcher doesn’t accept Home screen shortcuts.");
+        return null;
+    }
+    private void pinLauncher(RowData row,boolean info){
+        if(!canUse(row))return;
+        ShortcutManager sm=shortcutManager();
+        if(sm==null)return;
+        if(!info&&!SavedAppPairs.selectableLauncher(this,row.component)){
+            toast("This app no longer has a launchable screen.");return;
+        }
+        pin(sm,row,null,info);
+    }
+    private void shortcuts(RowData row){
+        ShortcutManager sm=shortcutManager();
+        if(sm==null)return;
         busy=true;
         final int epoch=tabEpoch;
         new Thread(()->{
@@ -621,15 +639,16 @@ public final class FreezeAppsActivity extends Activity {
             List<SearchAction> choices=new ArrayList<>(actions);
             runOnUiThread(()->{
                 busy=false;if(epoch!=tabEpoch||!canUse(row))return;
-                List<String> labels=new ArrayList<>();labels.add("Launch "+row.label);
+                if(choices.isEmpty()){toast("This app doesn’t publish any additional shortcuts.");return;}
+                List<String> labels=new ArrayList<>();
                 for(SearchAction a:choices)labels.add(a.label);
-                showDialog(new AlertDialog.Builder(this).setTitle("Add to Launcher")
-                        .setItems(labels.toArray(new String[0]),(d,i)->{if(canUse(row))pin(sm,row,i==0?null:choices.get(i-1));})
+                showDialog(new AlertDialog.Builder(this).setTitle("Add app action to Home screen")
+                        .setItems(labels.toArray(new String[0]),(d,i)->{if(canUse(row))pin(sm,row,choices.get(i),false);})
                         .setNegativeButton("Cancel",null).create());
             });
         },"EdgeSwitch freezer shortcut picker").start();
     }
-    private void pin(ShortcutManager sm,RowData row,SearchAction action){
+    private void pin(ShortcutManager sm,RowData row,SearchAction action,boolean info){
         try {
             final String key=action==null?null:action.key;
             if(action!=null){
@@ -637,10 +656,12 @@ public final class FreezeAppsActivity extends Activity {
                 SavedShortcuts.remember(this,Collections.singletonMap(key,action));
                 if(SavedShortcuts.find(this,key)==null){toast("This shortcut could not be saved.");return;}
             }
-            String id="freezer-"+java.util.UUID.nameUUIDFromBytes((key==null?row.component.flattenToString():key)
-                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            ShortcutInfo.Builder pin=new ShortcutInfo.Builder(this,id).setShortLabel(action==null?row.label:action.label)
-                    .setIntent(FreezerShortcutActivity.intent(this,row.component,key));
+            String id="freezer-"+java.util.UUID.nameUUIDFromBytes((info?"info:"+row.app.packageName:
+                    key==null?row.component.flattenToString():key).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            ShortcutInfo.Builder pin=new ShortcutInfo.Builder(this,id)
+                    .setShortLabel(info?row.label+" info":action==null?row.label:action.label)
+                    .setIntent(info?FreezerShortcutActivity.appInfo(this,row.app.packageName)
+                            :FreezerShortcutActivity.intent(this,row.component,key));
             Drawable drawable=row.app.loadIcon(getPackageManager());
             if(drawable!=null){
                 int size=Math.min(dp(56),192);

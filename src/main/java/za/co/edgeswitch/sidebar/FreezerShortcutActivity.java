@@ -16,6 +16,11 @@ public final class FreezerShortcutActivity extends Activity {
         else if(launcher!=null)out.putExtra(EnableActivity.TARGET,launcher.flattenToString());
         return out.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
+    private static final String APP_INFO="pinned_app_info";
+    static Intent appInfo(Context c,String packageName){
+        return new Intent(c,FreezerShortcutActivity.class).setAction(Intent.ACTION_VIEW)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(APP_INFO,packageName);
+    }
     static java.util.Set<String> protectedKeys(Context c){
         return new java.util.HashSet<>(c.getSharedPreferences("freezer_home_shortcuts",MODE_PRIVATE)
                 .getStringSet("pinned",java.util.Collections.emptySet()));
@@ -31,12 +36,19 @@ public final class FreezerShortcutActivity extends Activity {
         super.onCreate(state);
         String key=getIntent().getStringExtra("shortcut");
         String target=getIntent().getStringExtra(EnableActivity.TARGET);
+        String info=getIntent().getStringExtra(APP_INFO);
         try {
-            if(key!=null&&SavedShortcuts.find(this,key)!=null){
+            if(info!=null&&target==null&&key==null){
+                if(!EnableRules.valid(this,info)){finish();return;}
+                ApplicationInfo app=getPackageManager().getApplicationInfo(info,AppLaunch.MATCH_INACTIVE);
+                if((app.flags&ApplicationInfo.FLAG_INSTALLED)!=0)
+                    startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package",info,null)));
+            } else if(key!=null&&SavedShortcuts.find(this,key)!=null){
                 startActivity(SavedShortcutLaunchActivity.intent(this,key));
             } else if(target!=null&&key==null){
                 ComponentName component=ComponentName.unflattenFromString(target);
-                if(component==null||!EnableRules.valid(this,component.getPackageName())){finish();return;}
+                if(component==null||!EnableRules.valid(this,component.getPackageName())||!SavedAppPairs.selectableLauncher(this,component)){finish();return;}
                 ApplicationInfo app=getPackageManager().getApplicationInfo(component.getPackageName(),AppLaunch.MATCH_INACTIVE);
                 if(AppLaunch.isDisabled(getPackageManager(),app))startActivity(new Intent(this,EnableActivity.class)
                         .putExtra(EnableActivity.TARGET,target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
