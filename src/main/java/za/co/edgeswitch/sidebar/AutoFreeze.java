@@ -170,6 +170,11 @@ public final class AutoFreeze extends BroadcastReceiver {
     }
     private static boolean change(Context c,ShizukuRecents session,String pkg,boolean freeze,
                                   java.util.function.BooleanSupplier stillAllowed) throws InterruptedException {
+        return change(c,session,pkg,freeze,stillAllowed,false);
+    }
+    private static boolean change(Context c,ShizukuRecents session,String pkg,boolean freeze,
+                                  java.util.function.BooleanSupplier stillAllowed,boolean allowDhizukuSystem)
+            throws InterruptedException {
         if(!stillAllowed.getAsBoolean()){android.util.Log.w("EdgeRecents","Freezer operation canceled before access check");return false;}
         if(!freeze&&DhizukuFreezer.owns(c,pkg))
             return DhizukuFreezer.change(c,pkg,null,false,stillAllowed);
@@ -178,7 +183,7 @@ public final class AutoFreeze extends BroadcastReceiver {
             PackageManager pm=c.getPackageManager();
             try{
                 ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
-                return DhizukuFreezer.change(c,pkg,info.loadLabel(pm).toString(),freeze,stillAllowed);
+                return DhizukuFreezer.change(c,pkg,info.loadLabel(pm).toString(),freeze,stillAllowed,allowDhizukuSystem);
             }catch(PackageManager.NameNotFoundException missing){return false;}
         }
         if(provider==Provider.SHIZUKU&&session!=null&&session.setFrozen(pkg,freeze,0))return true;
@@ -191,18 +196,19 @@ public final class AutoFreeze extends BroadcastReceiver {
     }
     static boolean manual(Context c,String pkg,boolean freeze,boolean allowSystem,ShizukuRecents session,
                           java.util.function.BooleanSupplier authorized) {
-        return manual(c,pkg,freeze,allowSystem,session,authorized,false);
+        return manual(c,pkg,freeze,allowSystem,session,authorized,false,false);
     }
     static boolean freezeSelected(Context c,String pkg,boolean allowSystem,ShizukuRecents session,
-                                  java.util.function.BooleanSupplier authorized){
-        return manual(c,pkg,true,allowSystem,session,authorized,true);
+                                  java.util.function.BooleanSupplier authorized,boolean combinedShortcut){
+        return manual(c,pkg,true,allowSystem,session,authorized,true,combinedShortcut);
     }
     private static boolean manual(Context c,String pkg,boolean freeze,boolean allowSystem,ShizukuRecents session,
-                                  java.util.function.BooleanSupplier authorized,boolean requireSelected) {
+                                  java.util.function.BooleanSupplier authorized,boolean requireSelected,boolean combinedShortcut) {
         java.util.function.BooleanSupplier interactive=()->ManualData.interactive(c)
                 && !Thread.currentThread().isInterrupted() && authorized.getAsBoolean();
         if(DhizukuFreezer.owns(c,pkg)){
-            if(freeze)return interactive.getAsBoolean()&&(!requireSelected||isSelected(c,pkg));
+            if(freeze)return interactive.getAsBoolean()&&(!requireSelected||isSelected(c,pkg)
+                    ||allowSystem&&selected(c,true).contains(pkg));
             boolean changed=DhizukuFreezer.change(c,pkg,null,false,interactive);
             if(changed)rememberChanged(pkg);
             return changed;
@@ -218,7 +224,7 @@ public final class AutoFreeze extends BroadcastReceiver {
             if(!manageable(c,info)||!stillAllowed.getAsBoolean())return false;
             if(SearchAction.frozen(c,pkg)==freeze)return true;
             boolean useDhizuku=provider(c)==Provider.DHIZUKU;
-            boolean changed=change(c,session,pkg,freeze,stillAllowed);
+            boolean changed=change(c,session,pkg,freeze,stillAllowed,combinedShortcut&&allowSystem);
             boolean confirmed=useDhizuku?changed:SearchAction.frozen(c,pkg)==freeze;
             if(confirmed)rememberChanged(pkg);
             return confirmed;

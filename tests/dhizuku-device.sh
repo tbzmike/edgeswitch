@@ -75,6 +75,10 @@ for _ in {1..22};do
  sleep .5
 done
 [[ "$done_grant" == true ]]
+if [[ ${TEST_FREEZE_ALL_COMBINED:-0} == 1 ]]; then
+    source tests/freeze-all-combined.sh
+    exit 0
+fi
 fixture=za.co.edgeswitch.testfixture
 tap 'Find a user app'
 a shell input text "$fixture"

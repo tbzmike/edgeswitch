@@ -475,7 +475,7 @@ public final class FreezeAppsActivity extends Activity {
                 .setNegativeButton("Cancel",null).create());
     }
     private void openFreezeAllReview(){
-        if(AutoFreeze.selected(this,true).isEmpty()||AutoFreeze.provider(this)==AutoFreeze.Provider.DHIZUKU){
+        if(AutoFreeze.selected(this,true).isEmpty()){
             bulkPicker(true);
             return;
         }
@@ -523,11 +523,12 @@ public final class FreezeAppsActivity extends Activity {
                     if(systemBatch!=system||!authorized.getAsBoolean())return;
                     List<RowData> targets=new ArrayList<>();
                     for(int i=0;i<included.length;i++)if(included[i])targets.add(candidates.get(i));
-                    if(!targets.isEmpty())runBulk(targets,freeze,authorized);
+                    if(!targets.isEmpty())runBulk(targets,freeze,authorized,combined);
                 }).create();
         showDialog(picker);
     }
-    private void runBulk(List<RowData> targets,boolean freeze,java.util.function.BooleanSupplier authorized){
+    private void runBulk(List<RowData> targets,boolean freeze,java.util.function.BooleanSupplier authorized,
+                         boolean combinedShortcut){
         if(busy||!authorized.getAsBoolean())return;
         busy=true;
         String verb=freeze?"Freeze":"Unfreeze";
@@ -556,7 +557,7 @@ public final class FreezeAppsActivity extends Activity {
                 String pkg=target.app.packageName;
                 boolean systemApp=AutoFreeze.system(target.app);
                 if(!AutoFreeze.selected(app,systemApp).contains(pkg))continue;
-                boolean changed=freeze?AutoFreeze.freezeSelected(app,pkg,systemApp,access,authorized):
+                boolean changed=freeze?AutoFreeze.freezeSelected(app,pkg,systemApp,access,authorized,combinedShortcut):
                         AutoFreeze.manual(app,pkg,false,systemApp,access,authorized);
                 if(changed)done++;else failed++;
                 final int checked=done+failed;

@@ -87,7 +87,7 @@ public final class FreezerQuickActivity extends Activity {
                     continue;
                 }
                 boolean changed=action.freeze
-                        ?AutoFreeze.freezeSelected(app,pkg,true,access,()->canProceed(app,lock))
+                        ?AutoFreeze.freezeSelected(app,pkg,true,access,()->canProceed(app,lock),true)
                         :AutoFreeze.manual(app,pkg,false,false,access,()->canProceed(app,lock));
                 if(changed)done++;else failed++;
             }

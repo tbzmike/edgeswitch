@@ -76,8 +76,12 @@ final class DhizukuFreezer {
     static boolean change(Context c,String pkg,String label,boolean freeze){
         return change(c,pkg,label,freeze,()->ManualData.interactive(c));
     }
+    static boolean change(Context c,String pkg,String label,boolean freeze,
+                          java.util.function.BooleanSupplier allowed){
+        return change(c,pkg,label,freeze,allowed,false);
+    }
     static synchronized boolean change(Context c,String pkg,String label,boolean freeze,
-                                       java.util.function.BooleanSupplier allowed){
+                                       java.util.function.BooleanSupplier allowed,boolean allowSystem){
         if(pkg==null||!RecentDismissPolicy.validPackage(pkg)||MANAGER.equals(pkg)
                 ||!allowed.getAsBoolean()||!ready(c))return false;
         DevicePolicyManager policy=c.getSystemService(DevicePolicyManager.class);
@@ -85,8 +89,10 @@ final class DhizukuFreezer {
         try {
             if(freeze){
                 ApplicationInfo a=c.getPackageManager().getApplicationInfo(pkg,0);
-                if(!eligible(c,a,FreezerSystemTargets.active(c))
-                        ||AppLaunch.isDisabled(c.getPackageManager(),a))return false;
+                boolean supported=AutoFreeze.system(a)
+                        ?allowSystem&&AutoFreeze.manageable(c,a)&&FreezerSystemTargets.canChange(c,pkg,true)
+                        :eligible(c,a,FreezerSystemTargets.active(c));
+                if(!supported||AppLaunch.isDisabled(c.getPackageManager(),a))return false;
                 if(policy.isApplicationHidden(null,pkg))return ours;
                 // Write before changing policy. An interrupted call remains safely recoverable.
                 Intent launch=c.getPackageManager().getLaunchIntentForPackage(pkg);
