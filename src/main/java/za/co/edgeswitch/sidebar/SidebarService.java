@@ -247,31 +247,6 @@ public final class SidebarService extends Service {
                     && HomeDismiss.shouldClose(i.getAction(), i.getStringExtra("reason"))) closePanel();
         }
     };
-    // Reattach only after wake/unlock or unexpected removal. No periodic watchdog.
-    private static final long[] HANDLE_RETRY_MS={180,500,1200};
-    private int handleRetryStep;
-    private void removeHandle(){
-        View old=handle;
-        handle=null;handleDrag=null;
-        if(old!=null)detach(old);
-    }
-    private void recoverHandle(){
-        handleRetryStep=0;
-        main.removeCallbacks(restoreHandle);
-        main.post(restoreHandle);
-    }
-    private final Runnable restoreHandle=new Runnable(){
-        @Override public void run(){
-            if(destroyed||!running||!ManualData.interactive(SidebarService.this))return;
-            if(!Settings.canDrawOverlays(SidebarService.this)){stopSelf();return;}
-            KeyguardManager locks=getSystemService(KeyguardManager.class);
-            if(locks!=null&&locks.isKeyguardLocked())return; // USER_PRESENT will retry.
-            if(handle!=null&&!handle.isAttachedToWindow())removeHandle();
-            if(addHandle()){fitCurrentHandle();return;}
-            if(handleRetryStep<HANDLE_RETRY_MS.length)
-                main.postDelayed(this,HANDLE_RETRY_MS[handleRetryStep++]);
-        }
-    };
     private final BroadcastReceiver iconPackageChange=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
             if(!destroyed&&panel!=null&&!inSplitPicker()&&catalog!=null)renderList();
@@ -279,15 +254,14 @@ public final class SidebarService extends Service {
     };
     private final BroadcastReceiver screenReceiver=new BroadcastReceiver() {
         @Override public void onReceive(Context c,Intent i) {
-            String action=i.getAction();
-            if(Intent.ACTION_SCREEN_OFF.equals(action)) {
-                main.removeCallbacks(restoreHandle);
+            if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
                 closePanel();
-                removeHandle();
+                detach(handle);
+                handle=null;
                 if(running)AutoFreeze.arm(SidebarService.this);
-            } else if(running&&(Intent.ACTION_SCREEN_ON.equals(action)||Intent.ACTION_USER_PRESENT.equals(action))) {
+            } else if(Intent.ACTION_SCREEN_ON.equals(i.getAction())&&running) {
                 AutoFreeze.cancel(SidebarService.this);
-                recoverHandle();
+                if(ManualData.interactive(SidebarService.this)&&!addHandle())stopSelf();
             }
         }
     };
@@ -331,12 +305,12 @@ public final class SidebarService extends Service {
                 if(archiveViewer!=null)archiveViewer.revealSetting(intent.getStringExtra(SettingsFinder.TARGET));
             }
             if(fromUsage) showUsage(usageState);
-            return running?START_STICKY:START_NOT_STICKY;
+            return START_NOT_STICKY;
         }
         if (running || (searchOnly && openSearch)) {
             if (openSearch && attachLauncherSearch(searchId)) showPanel(true);
             else if (searchOnly && launcherSearchId == 0) stopSelfResult(startId);
-            return running?START_STICKY:START_NOT_STICKY;
+            return START_NOT_STICKY;
         }
         if (searchOnly) {
             searchOnly = false;
@@ -363,12 +337,12 @@ public final class SidebarService extends Service {
             if (openSearch && !attachLauncherSearch(searchId)) {
                 stopSelf(startId); return START_NOT_STICKY;
             }
-            if(!Settings.canDrawOverlays(this)||(searchOnly&&!ManualData.interactive(this))) {
+            if(!Settings.canDrawOverlays(this)||(searchOnly ? !ManualData.interactive(this)
+                    : ManualData.interactive(this)&&!addHandle())) {
                 stopSelf(); return START_NOT_STICKY;
             }
             IntentFilter screen=new IntentFilter(Intent.ACTION_SCREEN_OFF);
             screen.addAction(Intent.ACTION_SCREEN_ON);
-            screen.addAction(Intent.ACTION_USER_PRESENT);
             registerLocal(screenReceiver,screen);
             screenRegistered=true;
             ops = getSystemService(AppOpsManager.class);
@@ -386,14 +360,14 @@ public final class SidebarService extends Service {
             }
                 if(fromUsage) showUsage(usageState);
             }
-            else {recoverHandle();announce();}
+            else announce();
         } catch (RuntimeException ex) {
             if (openSearch) OpenSearchActivity.SESSION.panelClosed(searchId);
             Log.w("EdgeSwitch","Cannot start sidebar",ex);
             Toast.makeText(this,"Could not show the sidebar on this device.",Toast.LENGTH_LONG).show();
             stopSelf();
         }
-        return running?START_STICKY:START_NOT_STICKY;
+        return START_NOT_STICKY;
     }
 
     private boolean attachLauncherSearch(long id) {
@@ -526,7 +500,7 @@ public final class SidebarService extends Service {
     }
 
     private boolean addHandle() {
-        if(handle!=null)return handle.isAttachedToWindow();
+        if(handle!=null)return true;
         if(!Settings.canDrawOverlays(this))return false;
         HandleSettings options=new HandleSettings(prefs);
         android.widget.FrameLayout tap=new android.widget.FrameLayout(windowContext);
@@ -547,14 +521,6 @@ public final class SidebarService extends Service {
             v.removeCallbacks(fitHandle);
             v.post(fitHandle);
             return insets;
-        });
-        tap.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
-            @Override public void onViewAttachedToWindow(View v){}
-            @Override public void onViewDetachedFromWindow(View v){
-                if(handle!=v)return;
-                handle=null;handleDrag=null;
-                if(running&&!destroyed)recoverHandle();
-            }
         });
         try {
             wm.addView(tap,layout);
@@ -685,8 +651,9 @@ public final class SidebarService extends Service {
 
     private void replaceHandle() {
         if(!running||destroyed)return;
-        removeHandle();
-        recoverHandle();
+        detach(handle);
+        handle=null;handleDrag=null;
+        if(ManualData.interactive(this)&&!addHandle())stopSelf();
     }
 
     private void invalidateAppearance() {
@@ -3134,11 +3101,12 @@ public final class SidebarService extends Service {
         destroyed = true;
         main.removeCallbacks(applyPanelAppearance);
         main.removeCallbacks(resizeOverlays);
-        main.removeCallbacks(restoreHandle);
         if(running)AutoFreeze.cancel(this);
         running = false;
         closePanel();
-        removeHandle();
+        detach(handle);
+        handle = null;
+        handleDrag = null;
         if (watching) ops.stopWatchingMode(opListener);
         if (screenRegistered) unregisterReceiver(screenReceiver);
         unregisterReceiver(iconPackageChange);

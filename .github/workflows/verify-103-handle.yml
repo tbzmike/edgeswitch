@@ -1,0 +1,49 @@
+name: Verify handle on the 0.1.103 base
+on:
+  push:
+    branches: [fix/handle-from-0.1.103]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Compile and test
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          bash tests/host-checks.sh
+          keytool -genkeypair -keystore "$RUNNER_TEMP/handle-test.p12" -storetype PKCS12 -alias test -keyalg RSA -dname CN=EdgeSwitch-Test -storepass android -validity 30
+          printf '%s\n' android > "$RUNNER_TEMP/handle-test-password"
+          SIGNING_KEYSTORE="$RUNNER_TEMP/handle-test.p12" SIGNING_ALIAS=test SIGNING_PASSWORD_FILE="$RUNNER_TEMP/handle-test-password" bash build.sh
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/handle-wake-device.sh build/EdgeSwitch-0.1.103.apk
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: handle-test-diagnostics
+          path: diagnostics/
