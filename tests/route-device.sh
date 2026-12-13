@@ -62,9 +62,10 @@ a shell input keyevent KEYCODE_BACK
 waitxy "WEB_OPEN_OK $product" >/dev/null
 echo 'PASS: default browser handoff detects a frozen site app and opens the exact link after enabling.'
 a shell am force-stop "$reader"
-web "$product"
-waitxy "WEB_OPEN_OK $product" >/dev/null
-echo 'PASS: remembered exact origin routes without a second pick.'
+second='https://www.jw.org/finder?wtlocale=E&docid=456'
+web "$second"
+waitxy "WEB_OPEN_OK $second" >/dev/null
+echo 'PASS: remembered exact origin opens the new URL without a second pick.'
 a shell am force-stop "$reader"
 web "$plain"
 if ! xy "WEB_OPEN_OK $plain" >/dev/null;then tap 'Fixture Browser';fi

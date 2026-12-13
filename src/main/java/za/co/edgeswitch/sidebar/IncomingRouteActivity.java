@@ -15,21 +15,33 @@ import java.util.List;
 
 /** Only runs for a foreground link handoff. No network fetches or browsing log. */
 public final class IncomingRouteActivity extends Activity {
-    private static final int ENABLE=313;
+    private int sequence=313, awaiting;
     private URI uri;
     private boolean mail,waiting,auto;
     private volatile boolean stopped;
     private Thread lookup;
     private CheckBox remember;
     private TextView status;
-    private ComponentName pending;
-    private String pendingKey;
     private LinearLayout rows;
     private Ui.Palette colors;
 
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
-        Intent source=getIntent();
+        present(getIntent(),saved);
+    }
+
+    @Override protected void onNewIntent(Intent next){
+        super.onNewIntent(next);
+        setIntent(next);
+        present(next,null);
+        // Android calls onResume again after delivering the replacement intent.
+    }
+
+    private void present(Intent source,Bundle saved){
+        if(lookup!=null){lookup.interrupt();lookup=null;}
+        remember=null;
+        awaiting=0;
+        waiting=false;
         String action=source.getAction(),raw=source.getDataString();
         mail=raw!=null&&raw.regionMatches(true,0,"mailto:",0,7);
         boolean allowed=Intent.ACTION_VIEW.equals(action)||mail&&Intent.ACTION_SENDTO.equals(action);
@@ -38,9 +50,9 @@ public final class IncomingRouteActivity extends Activity {
         auto=saved==null;
         if(saved!=null&&saved.getBoolean("waiting")){
             waiting=true;
-            String target=saved.getString("pending");
-            pending=target==null?null:ComponentName.unflattenFromString(target);
-            pendingKey=saved.getString("pending-key");
+            awaiting=saved.getInt("awaiting");
+            sequence=Math.max(sequence,awaiting);
+            waiting=awaiting!=0;
         }
         colors=new Ui.Palette(this);
         ScrollView scroll=new ScrollView(this);
@@ -77,14 +89,15 @@ public final class IncomingRouteActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
         out.putBoolean("waiting",waiting);
-        if(pending!=null)out.putString("pending",pending.flattenToString());
-        out.putString("pending-key",pendingKey);
+        if(waiting)out.putInt("awaiting",awaiting);
     }
 
     private void load(){
         if(lookup!=null)return;
+        final URI requested=uri;
+        final boolean compose=mail;
         Thread task=new Thread(()->{
-            List<WebLinkRouting.Choice> items=mail?MailLinkRouting.choices(this,uri,null):WebLinkRouting.choices(this,uri);
+            List<WebLinkRouting.Choice> items=compose?MailLinkRouting.choices(this,requested,null):WebLinkRouting.choices(this,requested);
             Thread finished=Thread.currentThread();
             runOnUiThread(()->{
                 if(lookup!=finished||stopped||isFinishing()||isDestroyed())return;
@@ -155,8 +168,13 @@ public final class IncomingRouteActivity extends Activity {
                         WebLinkRouting.view(uri).putExtra(WebLinkRouting.PRIVATE_REQUEST,true);
                 enable.setClass(this,EnableActivity.class).putExtra(EnableActivity.TARGET,live.component.flattenToString())
                         .putExtra("incoming_route_entry",mail?RoutePrefs.MAIL:RoutePrefs.WEB);
-                pending=live.component;pendingKey=key;waiting=true;
-                startActivityForResult(enable,ENABLE);
+                if(sequence==65535)sequence=313;
+                awaiting=++sequence;
+                waiting=true;
+                startActivityForResult(enable,awaiting);
+                // The user just approved this exact app. Save it before an external
+                // app or Android Settings can obscure or recreate the caller.
+                RoutePrefs.save(this,key,live.component);
                 return;
             }
             boolean ok=mail?MailLinkRouting.open(this,uri,getIntent(),live.component):
@@ -164,16 +182,15 @@ public final class IncomingRouteActivity extends Activity {
             if(ok){RoutePrefs.save(this,key,live.component);finish();}
             else status.setText("Couldn’t open in "+live.label+". Choose another app.");
         }catch(RuntimeException unavailable){
-            waiting=false;pending=null;pendingKey=null;
+            waiting=false;awaiting=0;
             status.setText("Couldn’t open in "+live.label+". Choose another app.");
         }
     }
 
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
-        if(code!=ENABLE)return;
-        waiting=false;
-        if(result==RESULT_OK){RoutePrefs.save(this,pendingKey,pending);finish();}
-        pending=null;pendingKey=null;
+        if(!waiting||code!=awaiting)return;
+        waiting=false;awaiting=0;
+        if(result==RESULT_OK)finish();
     }
 }
