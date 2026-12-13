@@ -1,0 +1,3 @@
+- **Settings → Search history:** opt into web history, phone history or both. Searches are saved on submission or result selection, never as you type.
+- Find past queries from **Search phone** even after they are no longer in Recents. Repeated queries are consolidated.
+- Search history is stored locally outside backups. Turn a switch off to hide and stop saving that category. Use **Clear search history** to delete the archive independently of Recents.
