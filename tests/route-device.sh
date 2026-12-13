@@ -73,6 +73,11 @@ waitxy "WEB_OPEN_OK $plain" >/dev/null
 echo 'PASS: unrelated sites open in another browser, without a loop.'
 a shell pm disable-user --user 0 "$reader"
 mail "$draft"
+# Devices with an enabled mail app present Android's chooser first.
+if ! xy 'Fixture Email, frozen' >/dev/null;then
+    tap 'EdgeSwitch'
+    if xy 'Just once' >/dev/null;then tap 'Just once';fi
+fi
 waitxy 'Fixture Email, frozen' >/dev/null
 tap 'Remember email app'
 tap 'Fixture Email, frozen'
