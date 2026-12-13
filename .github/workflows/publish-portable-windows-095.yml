@@ -8,8 +8,8 @@ concurrency:
   group: edgeswitch-portable-windows-095
   cancel-in-progress: false
 env:
-  SOURCE: a55cfff951e1515c8c64dbc9a37ea71482430c80
-  SOURCE_TREE: 785ead8fd6c764df695bb1cfe390485b460bc84b
+  SOURCE: ceee11dc92773aab2973784d80beed7358fb81b7
+  SOURCE_TREE: 19f506ccd43a263557467ab2ae2093ad36d1472c
   APK_SHA256: 6a7bec56e6a02c37fb41f2655fd00de2bccaf9720d94743a137d9dd72f72f9bc
   BASELINE: d2cbef8d65bbad8a6716fefa3406a6f072eeddb2
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
@@ -52,7 +52,7 @@ jobs:
           bash tests/link-manifest-host.sh
           bash tests/recent-dismiss-host.sh
           bash -n tests/portable-split-device.sh
-          TEST_PORTABLE_SPLIT=1 TEST_FIXTURES_ONLY=1 bash tests/build-test-apks.sh
+          TEST_HOME_FIXTURE=1 TEST_PORTABLE_SPLIT=1 TEST_FIXTURES_ONLY=1 bash tests/build-test-apks.sh
           curl -fsSL --retry 3 https://github.com/rushiranpise/Shizuku-Next/releases/download/v14.0.43-next/shizuku-next.apk -o build/shizuku-test.apk
           echo '9b4745bfebc16714c14a30b2aac6639a87948a9eb8c6ac03d3afa777b512520b  build/shizuku-test.apk' | sha256sum -c
           bash tests/settings-finder-host.sh
