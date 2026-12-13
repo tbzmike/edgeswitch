@@ -122,12 +122,12 @@ public final class PopupLaunchActivity extends Activity {
                 result=split?access.openSplit(top,target,3500):access.openPopup(target,2700);
             }catch(InterruptedException cancelled){Thread.currentThread().interrupt();}
             final int checked=result;
+            if(split)WindowControls.saveSplitTest(this,checked==PlatformSplitPair.OPEN);
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 opening=false;
                 if(split){
                     boolean success=checked==PlatformSplitPair.OPEN;
-                    WindowControls.saveSplitTest(this,success);
                     first=null;
                     if(success){
                         Toast.makeText(this,"Verified: both apps opened side by side.",Toast.LENGTH_LONG).show();

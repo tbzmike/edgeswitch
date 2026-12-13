@@ -8,9 +8,9 @@ concurrency:
   group: edgeswitch-handle-recovery-102
   cancel-in-progress: false
 env:
-  SOURCE: b438c98240cd76b474b23bfbbddf59588331f8aa
-  SOURCE_TREE: 722b81d2bb427a6e22551a3146e4bc3afb010bf1
-  APK_SHA256: 38a92914aaf9d9cf1309a3f4a4b2b9d3c55e7fe5c68dcebac0958f0371ffe122
+  SOURCE: 056a2b45ad1e70d551655739579aa0521bfedbd8
+  SOURCE_TREE: 84dce7cc3b3963e860f29ecd4e8fa55ca30e64a1
+  APK_SHA256: fff8a4e279f5c774067e8f69a43ddea5fabc15ab43a4c51e6890fe56051f9422
   BASELINE: b869053177a9b5ba5e68630b658fa95090b35b49
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
 jobs:
