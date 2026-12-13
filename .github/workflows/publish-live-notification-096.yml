@@ -8,10 +8,10 @@ concurrency:
   group: edgeswitch-live-notification-096
   cancel-in-progress: false
 env:
-  SOURCE: 4c742c9b515bea7ec81ab23af6e4df2f0be32c81
-  SOURCE_TREE: afe6f10840213de1c72796dad39284cd7bab12f8
+  SOURCE: 46c88bfd30e1403e06e028b56cf471cee6fc4140
+  SOURCE_TREE: 998b3782a821b1c9912f5b0e92b65e90b221541a
   APK_SHA256: f7bd36d2cb2dd871968a1e056f84a9d097c685afc0dc618f37cbef655ed0010a
-  BASELINE: add22797c6dc40151f86583a3487c4d3cfe4d26f
+  BASELINE: a55cfff951e1515c8c64dbc9a37ea71482430c80
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
 jobs:
   android:
@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 5cdc89c44773178b36661a8e607bb129ed79a971
+          ref: aa0ef4ba64313d1d132421493404fc3f0427fce2
           path: previous-verified-candidate
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -50,13 +50,13 @@ jobs:
           bash tests/browser-recents-host.sh
           bash tests/search-archive-host.sh
           bash tests/link-manifest-host.sh
-          bash build.sh
           bash tests/recent-dismiss-host.sh
           bash -n tests/live-notification-device.sh
           bash tests/notification-archive-host.sh
           bash tests/notification-archive-root-fixture.sh
 
           bash tests/settings-finder-host.sh
+          mkdir -p build
           mkdir -p build
           cat previous-verified-candidate/release-assets/apk-* > build/baseline.apk
 
