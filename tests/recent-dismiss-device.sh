@@ -19,6 +19,7 @@ xy(){
  dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
+ if "EditText" in n.get("class",""): continue
  if (n.get("text") or "").casefold() in (sys.argv[1].casefold(), ("✓ "+sys.argv[1]).casefold()) or n.get("content-desc")==sys.argv[1]:
   l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
   if l<r and t<b:
@@ -155,6 +156,7 @@ launch(){
   waitxy 'All apps' >/dev/null
   tap 'Show keyboard'
   a shell input text Edge%sTest%sApp
+  echo 'Selecting the app result, not the search input'
   tap 'Edge Test App'
 }
 check_focus(){
