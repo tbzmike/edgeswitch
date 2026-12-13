@@ -113,20 +113,23 @@ fi
 a install -r --no-incremental build/shizuku-test.apk
 a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so'
 a shell dumpsys activity service SystemUIService WMShell help > diagnostics/wm-shell-help.txt
+a shell am force-stop "$pkg"
 settings
+tap "Start sidebar"
+waitxy "Stop sidebar" >/dev/null
 tap 'Search EdgeSwitch settings'
 a shell input text set%sup%slive%srecents%swith%sshizuku
 tap 'Set up Live Recents with Shizuku'
 scrolltap 'Set up Live Recents with Shizuku'
 granted=false
 for _ in {1..20};do
- if xy 'Shizuku verified without root.' >/dev/null;then granted=true;break;fi
+ if dump | grep -F 'Shizuku verified without root.' >/dev/null;then granted=true;break;fi
  for ok in 'Allow' 'Allow all the time' 'Always allow' 'Allow only this time';do
     if pos=$(xy "$ok");then a shell input tap $pos;break;fi
  done
  sleep .5
 done
-[[ "$granted" == true ]]
+[[ "$granted" == true ]] || { echo "Shizuku permission check did not confirm"; exit 1; }
 tap OK
 a shell input keyevent KEYCODE_HOME
 pair

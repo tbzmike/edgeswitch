@@ -74,7 +74,7 @@ tap 'Set up Live Recents with Shizuku'
 scrolltap 'Set up Live Recents with Shizuku'
 verified=false
 for _ in {1..22};do
- if xy 'Shizuku verified without root.' >/dev/null; then verified=true;break;fi
+ if dump | grep -F 'Shizuku verified without root.' >/dev/null; then verified=true;break;fi
  for ok in 'Allow' 'Allow all the time' 'Always allow' 'Allow only this time'; do
     if pos=$(xy "$ok"); then a shell input tap $pos;break;fi
  done
