@@ -142,6 +142,21 @@ a shell input text Edge%sTest%sApp
 waitxy 'Edge Test App' >/dev/null
 absent 'Open Edge Test App in floating window'
 absent 'Split screen with Edge Test App'
+# Validate rendered pixels on the same icon before, during and after Android disables it.
+javac -d "$out" tests/IconPixel.java
+icon_pixel(){
+ local kind=$1 label=$2 pos x y
+ pos=$(waitxy "$label")
+ read -r x y <<<"$pos"
+ a exec-out screencap -p >"diagnostics/icon-$kind.png"
+ java -cp "$out" IconPixel "diagnostics/icon-$kind.png" "$x" "$y" "$kind"
+}
+icon_pixel color 'App icon: Edge Test App'
+a shell pm disable-user --user 0 za.co.edgeswitch.testfixture >/dev/null
+icon_pixel grey 'Frozen icon: Edge Test App'
+a shell pm enable --user 0 za.co.edgeswitch.testfixture >/dev/null
+icon_pixel color 'App icon: Edge Test App'
+echo 'PASS: enabled icon is green, frozen icon is grey, and enabling restores green without a manual refresh.'
 tap Close
 echo 'PASS: unsupported or unverified native popup is hidden while the app is still searchable.'
 a shell settings put global enable_freeform_support 1

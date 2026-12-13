@@ -272,6 +272,11 @@ public final class SidebarService extends Service {
                 main.postDelayed(this,HANDLE_RETRY_MS[handleRetryStep++]);
         }
     };
+    private final BroadcastReceiver iconPackageChange=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent i){
+            if(!destroyed&&panel!=null&&!inSplitPicker()&&catalog!=null)renderList();
+        }
+    };
     private final BroadcastReceiver screenReceiver=new BroadcastReceiver() {
         @Override public void onReceive(Context c,Intent i) {
             String action=i.getAction();
@@ -302,6 +307,9 @@ public final class SidebarService extends Service {
         prefs.registerOnSharedPreferenceChangeListener(prefListener);
         NotificationArchiveStore.prefs(this).registerOnSharedPreferenceChangeListener(archivePrefs);
         listenForArchivePower();
+        IntentFilter packages=new IntentFilter(Intent.ACTION_PACKAGE_CHANGED);
+        packages.addDataScheme("package");
+        registerLocal(iconPackageChange,packages);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -3133,6 +3141,7 @@ public final class SidebarService extends Service {
         removeHandle();
         if (watching) ops.stopWatchingMode(opListener);
         if (screenRegistered) unregisterReceiver(screenReceiver);
+        unregisterReceiver(iconPackageChange);
         prefs.unregisterOnSharedPreferenceChangeListener(prefListener);
         NotificationArchiveStore.prefs(this).unregisterOnSharedPreferenceChangeListener(archivePrefs);
         listenForArchivePower();
@@ -3801,6 +3810,16 @@ public final class SidebarService extends Service {
             return !pickingSplit && getItem(index).name!=null
                     &&(windowFloatingReady||windowSplitReady)?1:0;
         }
+        private final java.util.Map<String,Boolean> shownPackages=new HashMap<>();
+        private boolean currentlyDisabled(Entry item){
+            String pkg=item.name!=null?item.name.getPackageName():item.action!=null?item.action.packageName:null;
+            if(pkg==null||pkg.isEmpty())return item.disabled;
+            return shownPackages.computeIfAbsent(pkg,p->{
+                PackageManager pm=getPackageManager();
+                try{return AppLaunch.isDisabled(pm,pm.getApplicationInfo(p,AppLaunch.MATCH_INACTIVE));}
+                catch(PackageManager.NameNotFoundException|RuntimeException absent){return item.disabled;}
+            });
+        }
         @Override public View getView(int index,View recycled,ViewGroup parent) {
             boolean quick=getItemViewType(index)==1;
             Row row = recycled instanceof Row && ((Row)recycled).quick==quick
@@ -3808,6 +3827,10 @@ public final class SidebarService extends Service {
             Entry e = getItem(index);
             String label=displayName(e);
             row.label.setText(label);
+            boolean savedSearch=e.archived||e.web!=null||e.phoneHistory;
+            row.label.setTextColor(savedSearch?colors.savedSearch:colors.text);
+            row.detail.setTextColor(savedSearch?colors.savedSearch:colors.sub);
+            boolean disabled=currentlyDisabled(e);
             long launched=selected==1&&!pickingSplit&&searchKey.isEmpty()
                     ?recentStamp(e):0;
             String launchTime=formatRecentLaunch(launched);
@@ -3827,14 +3850,14 @@ public final class SidebarService extends Service {
                     :tagSnapshot.getOrDefault(e.key,java.util.Collections.emptyList());
             row.tags.setVisibility(resultTags.isEmpty()?View.GONE:View.VISIBLE);
             row.tags.setText(resultTags.isEmpty()?"":"Tags: "+TextUtils.join(" · ",resultTags));
-            String kind = e.action!=null ? e.action.detail+(e.disabled?" · App frozen":"") : e.disabled ? "Disabled app" : e.page != null
+            String kind = e.action!=null ? e.action.detail+(disabled?" · App frozen":"") : disabled ? "Disabled app" : e.page != null
                     ? SystemPages.detail(e.page) : e.infoPackage != null ? "Android Settings" : e.web!=null?e.web.engine.label+" search":e.phoneHistory?"Phone search":"";
             if(kind==null)kind="Android Settings";
             int live=runningAt(index);
             String runningText=live==RecentTaskState.FOREGROUND?"In foreground":live==RecentTaskState.IN_MEMORY?"Running in background":"";
-            row.running.setVisibility(runningText.isEmpty()
+            row.running.setVisibility(runningText.isEmpty()||disabled
                     ?(quick&&!launchTime.isEmpty()?View.INVISIBLE:View.GONE):View.VISIBLE);
-            if(!runningText.isEmpty())kind=runningText;
+            if(!runningText.isEmpty()&&!disabled)kind=runningText;
             if(pickingSplit && inSplitPicker()) {
                 String blocked=splitBlock(e);
                 if(blocked!=null) kind=blocked;
@@ -3883,7 +3906,8 @@ public final class SidebarService extends Service {
             }
             if(d==null) d=nativeIcon(e);
             row.icon.setImageDrawable(d);
-            if(e.disabled) row.icon.setColorFilter(PanelPreferences.FROZEN_FILTER);
+            row.icon.setContentDescription(e.name==null?null:(disabled?"Frozen icon: ":"App icon: ")+label);
+            if(disabled) row.icon.setColorFilter(PanelPreferences.FROZEN_FILTER);
             else row.icon.clearColorFilter();
             boolean setting = e.page != null||e.web!=null||e.phoneHistory;
             row.icon.setBackground(setting ? Ui.shape(windowContext,colors.container,13) : null);

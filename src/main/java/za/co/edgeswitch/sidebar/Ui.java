@@ -26,7 +26,7 @@ final class Ui {
     private Ui() {}
 
     static final class Palette {
-        final int bg, panel, surface, text, sub, accent, onAccent, container, onContainer, outline;
+        final int bg, panel, surface, text, sub, accent, onAccent, container, onContainer, outline, savedSearch;
         final boolean night;
         Palette(Context c) { this(c,false); }
         Palette(Context c,boolean sidebar) { this(c,sidebar,appearance(c)); }
@@ -37,6 +37,7 @@ final class Ui {
                 AppearanceSpec.Tones t=new AppearanceSpec.Tones(spec.seed(),dark,sidebar);
                 bg=t.bg;panel=t.panel;surface=t.surface;text=t.text;sub=t.sub;accent=t.accent;
                 onAccent=t.onAccent;container=t.container;onContainer=t.onContainer;outline=t.outline;
+                savedSearch=PanelTones.savedSearch(bg,text,sub);
                 return;
             }
             text = color(c, android.R.color.system_on_surface_light, android.R.color.system_on_surface_dark, dark, 0xff191824, 0xffeeeafa);
@@ -57,6 +58,7 @@ final class Ui {
             bg=sidebar ? PanelTones.tint(middle,accent,dark?.06:.04,text,sub) : base;
             panel=sidebar ? PanelTones.tint(high,accent,dark?.12:.09,text,sub) : middle;
             surface=sidebar ? PanelTones.tint(highest,accent,dark?.10:.07,text,sub) : highest;
+            savedSearch=PanelTones.savedSearch(bg,text,sub);
         }
     }
 

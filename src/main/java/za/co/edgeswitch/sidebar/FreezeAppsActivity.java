@@ -97,6 +97,8 @@ public final class FreezeAppsActivity extends Activity {
             cell.subtitle.setText(row.app.packageName+(row.frozen?"  ·  Frozen":"")+(row.protectedSystem?"  ·  Protected":""));
             try{cell.icon.setImageDrawable(row.app.loadIcon(getPackageManager()));}
             catch(RuntimeException ex){cell.icon.setImageDrawable(getPackageManager().getDefaultActivityIcon());}
+            if(row.frozen)cell.icon.setColorFilter(PanelPreferences.FROZEN_FILTER);
+            else cell.icon.clearColorFilter();
             boolean selectable=selectable(row);
             cell.bindCheck(row,selectable&&selected.contains(row.app.packageName));
             cell.check.setEnabled(selectable);
