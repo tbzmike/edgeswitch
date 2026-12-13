@@ -28,9 +28,18 @@ final class NativeSplitRequest {
         } catch (Exception unavailable) { return false; }
     }
 
+    static void probe(Context context,Handler handler,Reply reply){
+        // These exact components do not exist. The installed bridge validates the
+        // selected launcher components before opening anything and returns APP_CHANGED.
+        send(context,handler,new ComponentName("android","android.edgeswitch.capability.NoLaunchProbe"),
+                new ComponentName("com.android.systemui","com.android.systemui.edgeswitch.capability.NoLaunchProbe"),reply);
+    }
+
     static void send(Context context,Handler handler,ComponentName first,ComponentName second,Reply reply) {
         long now=SystemClock.elapsedRealtime();
-        final Runnable timeout=()->reply.received(NOT_READY);
+        final boolean[] replied={false};
+        final Reply complete=result->{if(!replied[0]){replied[0]=true;reply.received(result);}};
+        final Runnable timeout=()->complete.received(NOT_READY);
         handler.postDelayed(timeout,3100);
         try {
             BroadcastOptions opts=BroadcastOptions.makeBasic();
@@ -41,13 +50,13 @@ final class NativeSplitRequest {
             context.sendOrderedBroadcast(request,null,opts.toBundle(),new BroadcastReceiver() {
                 @Override public void onReceive(Context receiverContext,Intent ignored) {
                     handler.removeCallbacks(timeout);
-                    if (SystemClock.elapsedRealtime()-now <= 3000) reply.received(getResultCode());
-                    else reply.received(NOT_READY);
+                    if (SystemClock.elapsedRealtime()-now <= 3000) complete.received(getResultCode());
+                    else complete.received(NOT_READY);
                 }
             },handler,Activity.RESULT_CANCELED,null,null);
         } catch (RuntimeException failure) {
             handler.removeCallbacks(timeout);
-            reply.received(NOT_READY);
+            complete.received(NOT_READY);
         }
     }
 }

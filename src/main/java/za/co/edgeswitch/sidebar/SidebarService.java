@@ -117,6 +117,7 @@ public final class SidebarService extends Service {
     private final Runnable recentTaskRefresh=this::refreshRecentTasks;
     private final Map<String,SearchAction> publisherRecents=new java.util.LinkedHashMap<>();
     private TextView recentSummary, recentUsageAccess;
+    private boolean probingWindows, triedWindowProbe, triedPixelProbe, windowFloatingReady, windowSplitReady, windowNativeSplit;
     private TextView empty, allTab, recentTab, pinnedTab, disabledTab, settingsTab;
     private List<Entry> catalog;
     private int selected, generation;
@@ -983,6 +984,8 @@ public final class SidebarService extends Service {
             return;
         }
         panel = frame;
+        refreshWindowFlags();
+        checkWindowControls(false);
         registerHomeReceiver();
         boolean showKeyboard=keep!=null?keep.keyboard:
                 forceKeyboard || (hidden.isEmpty() && prefs.getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
@@ -1152,6 +1155,44 @@ public final class SidebarService extends Service {
         });
     }
 
+    private void refreshWindowFlags(){
+        windowFloatingReady=WindowControls.floating(this);
+        windowSplitReady=WindowControls.supportsAutomaticSplit(this);
+        windowNativeSplit=WindowControls.nativeSplitAdvertised(this);
+    }
+    private void checkWindowControls(boolean explicit){
+        if(explicit)refreshWindowFlags();
+        if((explicit||!triedPixelProbe)&&NativeSplitRequest.compatible(this)){
+            triedPixelProbe=true;
+            NativeSplitRequest.probe(this,main,result->{
+                if(destroyed)return;
+                WindowControls.rememberPixel(result==NativeSplitRequest.APP_CHANGED);
+                refreshWindowFlags();
+                if(panel!=null&&list!=null&&list.getAdapter() instanceof Rows)
+                    ((Rows)list.getAdapter()).notifyDataSetChanged();
+            });
+        }
+        if(probingWindows||!WindowControls.canCheckSplit()
+                ||!explicit&&(triedWindowProbe||WindowControls.splitProbe()>=0))return;
+        probingWindows=true;
+        triedWindowProbe=true;
+        new Thread(()->{
+            int result=-1;
+            try(ShizukuRecents access=new ShizukuRecents(this,"windowprobe")){
+                result=access.probeSplit(2100);
+            }catch(InterruptedException canceled){Thread.currentThread().interrupt();}
+            final int delivered=result;
+            main.post(()->{
+                probingWindows=false;
+                if(destroyed)return;
+                WindowControls.rememberSplit(delivered);
+                refreshWindowFlags();
+                if(panel!=null&&list!=null&&list.getAdapter() instanceof Rows)
+                    ((Rows)list.getAdapter()).notifyDataSetChanged();
+            });
+        },"EdgeSwitch window capability").start();
+    }
+
     private void refreshData(boolean full) {
         refreshData(full,false);
     }
@@ -1159,6 +1200,7 @@ public final class SidebarService extends Service {
     private void refreshData(boolean full, boolean fromKeyboard) {
         final Panel owner=panel;
         if(owner==null||!ManualData.interactive(this)) return;
+        if(full&&!fromKeyboard)checkWindowControls(true);
         if(query!=null) {
             if(!full||refreshButton==null||!refreshButton.isEnabled()) return;
             cancelRefresh();
@@ -1842,15 +1884,15 @@ public final class SidebarService extends Service {
         if(app.name!=null) menuButton("Create app pair",()->beginSplit(app,true),true);
         if(app.name!=null) addAppShortcutSection(app);
         if(app.name!=null||(app.action!=null&&app.action.bulkAction()==null)||app.page!=null||app.appPage!=null){
-            boolean floating=FloatActivity.supported(this);
-            if(floating)menuButton("Open in floating window",()->open(app,FloatActivity.FLOATING),true);
-            else if(app.name!=null&&!app.disabled)menuButton("Use phone’s pop-up view",()->phoneWindow(app.name,null,true),true);
-            menuButton("Open as miniature",()->open(app,FloatActivity.MINIATURE),floating);
-            if(!floating) Ui.place(windowContext,itemMenu,
-                    Ui.label(windowContext,"EdgeSwitch miniatures require Android 15 or newer and native freeform support.",12,colors.sub),4);
+            if(windowFloatingReady){
+                menuButton("Open in floating window",()->open(app,FloatActivity.FLOATING),true);
+                menuButton("Open as miniature",()->open(app,FloatActivity.MINIATURE),true);
+            }
         }
-        if(app.name!=null)
+        if(app.name!=null&&windowSplitReady)
             menuButton("Split screen",()->beginSplit(app,false),true);
+        else if(app.name!=null&&windowNativeSplit)
+            menuButton("Use phone’s split screen",()->beginSplit(app,false),true);
         if(app.action!=null && app.action.contact) menuButton("Open",()->open(app),true);
         else {
             boolean pinned=AppOrder.decode(prefs.getString("pins","")).contains(app.key);
@@ -2349,8 +2391,10 @@ public final class SidebarService extends Service {
                 open.setMaxLines(2);
                 open.setEllipsize(TextUtils.TruncateAt.END);
                 open.setContentDescription("Open pair: "+title);
-                open.setOnClickListener(v->launchSplitPair(ComponentName.unflattenFromString(pair.first),
+                boolean canOpen=windowSplitReady||windowNativeSplit;
+                if(canOpen)open.setOnClickListener(v->launchSplitPair(ComponentName.unflattenFromString(pair.first),
                         ComponentName.unflattenFromString(pair.second),true));
+                else{open.setContentDescription(title);open.setClickable(false);}
                 row.addView(open,new LinearLayout.LayoutParams(0,-2,1));
                 TextView remove=Ui.action(windowContext,"Remove",false,colors);
                 remove.setContentDescription("Remove pair: "+title);
@@ -2417,7 +2461,7 @@ public final class SidebarService extends Service {
             Toast.makeText(this,"Restore the miniature or floating app to fullscreen first.",Toast.LENGTH_SHORT).show();
             return;
         }
-        if(!NativeSplitRequest.compatible(this)){
+        if(!WindowControls.pixelReady(this)){
             platformSplit(first,second,fromSaved,owner,ticket,menu);
             return;
         }
@@ -2430,6 +2474,8 @@ public final class SidebarService extends Service {
                 closePanel();
             } else {
                 if(result==NativeSplitRequest.NOT_READY){
+                    WindowControls.rememberPixel(false);
+                    refreshWindowFlags();
                     splitLaunching=true;
                     platformSplit(first,second,fromSaved,owner,ticket,menu);
                     return;
@@ -3688,7 +3734,8 @@ public final class SidebarService extends Service {
         @Override public long getItemId(int index) { return index; }
         @Override public int getViewTypeCount() { return 2; }
         @Override public int getItemViewType(int index) {
-            return !pickingSplit && getItem(index).name!=null ? 1 : 0;
+            return !pickingSplit && getItem(index).name!=null
+                    &&(windowFloatingReady||windowSplitReady)?1:0;
         }
         @Override public View getView(int index,View recycled,ViewGroup parent) {
             boolean quick=getItemViewType(index)==1;
@@ -3735,14 +3782,14 @@ public final class SidebarService extends Service {
             row.mark.setText(pin ? "●" : "");
             if(quick) {
                 row.mark.setVisibility(pin?View.VISIBLE:View.GONE);
-                row.split.setContentDescription("Split screen with "+label);
-                row.split.setOnClickListener(v->beginSplit(e,false));
-                row.floating.setContentDescription("Open "+label+" in floating window");
-                row.floating.setOnClickListener(v->{
-                    if(FloatActivity.supported(SidebarService.this))open(e,FloatActivity.FLOATING);
-                    else if(e.name!=null&&!e.disabled)phoneWindow(e.name,null,true);
-                    else Toast.makeText(SidebarService.this,"Enable the app first to use your phone’s pop-up view.",Toast.LENGTH_SHORT).show();
-                });
+                boolean splitReady=windowSplitReady;
+                boolean floatingReady=windowFloatingReady;
+                row.split.setVisibility(splitReady?View.VISIBLE:View.GONE);
+                row.split.setContentDescription(splitReady?"Split screen with "+label:null);
+                row.split.setOnClickListener(splitReady?v->beginSplit(e,false):null);
+                row.floating.setVisibility(floatingReady?View.VISIBLE:View.GONE);
+                row.floating.setContentDescription(floatingReady?"Open "+label+" in floating window":null);
+                row.floating.setOnClickListener(floatingReady?v->open(e,FloatActivity.FLOATING):null);
             }
             boolean editTags=!pickingSplit && !searchKey.isEmpty() && e.web==null && !e.archived;
             boolean editSaved=!pickingSplit && e.web!=null;

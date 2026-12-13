@@ -23,7 +23,7 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
     ShizukuRecents(Context c,String scope){
         args=new Shizuku.UserServiceArgs(new ComponentName(c,ShizukuRecentsService.class))
                 .tag("edgeswitch_recents_"+scope).processNameSuffix("shizuku_recents_"+scope)
-                .version(4).daemon(false);
+                .version(5).daemon(false);
         main.post(()->{
             if(closed){ready.countDown();return;}
             try{
@@ -72,6 +72,12 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
             android.util.Log.w("EdgeRecents","Freezer Shizuku error: "+failure.getClass().getSimpleName());
             return false;
         }
+    }
+    int probeSplit(long ms)throws InterruptedException{
+        IBinder service=await(ms);
+        if(service==null||Thread.currentThread().isInterrupted())return -1;
+        try{return ShizukuRecentsService.probeSplit(service);}
+        catch(android.os.RemoteException|RuntimeException unavailable){return -1;}
     }
     int openSplit(ComponentName first,ComponentName second,long ms)throws InterruptedException{
         IBinder service=await(ms);

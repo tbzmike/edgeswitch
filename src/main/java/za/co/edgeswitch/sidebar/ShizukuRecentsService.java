@@ -16,6 +16,7 @@ public final class ShizukuRecentsService extends Binder {
     private static final int NOTIFICATION_PACKAGES = SNAPSHOT+2;
     private static final int CLOSE_BACKGROUND = SNAPSHOT+3;
     private static final int OPEN_SPLIT = SNAPSHOT+4;
+    private static final int PROBE_SPLIT = SNAPSHOT+5;
     private static final int DESTROY = 16777115;
     private static final int MAX_PACKAGES = 2048;
     private final int clientUid;
@@ -27,7 +28,7 @@ public final class ShizukuRecentsService extends Binder {
 
     @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags)
             throws RemoteException {
-        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT) return super.onTransact(code, in, out, flags);
+        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT) return super.onTransact(code, in, out, flags);
         int caller = Binder.getCallingUid();
         if (code == DESTROY) {
             if (caller != clientUid && caller != android.os.Process.myUid())
@@ -48,6 +49,15 @@ public final class ShizukuRecentsService extends Binder {
                     :EnableCommand.forShell(pkg,clientUid),false);
             out.writeNoException();out.writeInt(changed?1:0);
             return true;
+        }
+        if(code==PROBE_SPLIT){
+            if(in.dataAvail()!=0)throw new IllegalArgumentException("Invalid split capability check");
+            long identity=Binder.clearCallingIdentity();
+            int result=-1;
+            try{result=PlatformSplitPair.probe(clientUid/100000);}
+            catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+            finally{Binder.restoreCallingIdentity(identity);}
+            out.writeNoException();out.writeInt(result);return true;
         }
         if(code==OPEN_SPLIT){
             android.content.ComponentName first=android.content.ComponentName.readFromParcel(in);
@@ -90,6 +100,15 @@ public final class ShizukuRecentsService extends Binder {
             }
         }
         return true;
+    }
+
+    static int probeSplit(IBinder remote)throws RemoteException{
+        Parcel in=Parcel.obtain(),out=Parcel.obtain();
+        try{
+            in.writeInterfaceToken(DESCRIPTOR);
+            if(!remote.transact(PROBE_SPLIT,in,out,0))return -1;
+            out.readException();return out.readInt();
+        }finally{in.recycle();out.recycle();}
     }
 
     static int openSplit(IBinder remote,android.content.ComponentName first,

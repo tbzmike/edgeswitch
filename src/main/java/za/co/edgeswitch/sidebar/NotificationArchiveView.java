@@ -384,11 +384,11 @@ final class NotificationArchiveView extends LinearLayout {
                     });
         });
         automatic.setEnabled(!working&&(on||ready));
-        choices.addView(automatic);
+        if(ready)choices.addView(automatic);
         TextView interval=action("Import interval: "+NotificationArchiveInterval.label(
                 NotificationArchiveStore.intervalHours(getContext())),this::chooseInterval);
         interval.setEnabled(!working);
-        choices.addView(interval);
+        if(ready)choices.addView(interval);
         TextView onPower=action(power?"Turn off import on power connection":"Import on power connection",()->{
             if(power){NotificationArchiveStore.setPower(getContext(),false);closeInline();showStatus();}
             else confirm("Import when power connects?",
@@ -400,7 +400,7 @@ final class NotificationArchiveView extends LinearLayout {
                     });
         });
         onPower.setEnabled(!working&&(power||ready));
-        choices.addView(onPower);
+        if(ready)choices.addView(onPower);
         TextView clear=action("Clear local archive",()->confirm("Clear EdgeSwitch archive?",
                 "This turns off auto-imports and Live capture. It doesn’t clear Android’s own history.",
                 "Clear",()->archiveWork(true)));
@@ -485,7 +485,7 @@ final class NotificationArchiveView extends LinearLayout {
     }
 
     private void showStatus(){
-        boolean capable=NotificationArchiveImport.supported();
+        boolean capable=WindowControls.archiveImport(getContext());
         long stamp=NotificationArchiveStore.last(getContext());
         boolean on=NotificationArchiveStore.timedEnabled(getContext());
         String message=NotificationArchiveStore.prefs(getContext()).getString(NotificationArchiveStore.STATUS,"No imports yet");
@@ -494,11 +494,14 @@ final class NotificationArchiveView extends LinearLayout {
             message+=" • Some entries may have expired before import";
         boolean power=NotificationArchiveStore.powerEnabled(getContext());
         autoImport.setText(on||power?"Auto-import: On":"Auto-import: Off");
-        autoImport.setEnabled(capable&&!working);
+        boolean showTimers=capable&&NotificationArchiveStore.last(getContext())>0;
+        autoImport.setVisibility(showTimers?VISIBLE:GONE);
+        autoImport.setEnabled(showTimers&&!working);
         status.setText(working?"Working…":message+(on?" • Auto: every "+NotificationArchiveInterval.label(
                 NotificationArchiveStore.intervalHours(getContext())):(power?"":" • Auto off"))+(power?" • Power on":""));
-        importButton.setEnabled(!working);
-        importButton.setText(capable?"Import":"Set up capture");
+        importButton.setVisibility(capable?VISIBLE:GONE);
+        importButton.setEnabled(capable&&!working);
+        importButton.setText("Import");
         boolean live=NotificationArchiveStore.liveEnabled(getContext());
         long last=NotificationArchiveStore.lastLive(getContext());
         liveStatus.setText("Live capture: "+(!live?"Off":LiveNotificationArchive.granted(getContext())?"On":"Needs access")

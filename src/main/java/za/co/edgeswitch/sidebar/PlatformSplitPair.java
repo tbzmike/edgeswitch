@@ -58,6 +58,13 @@ final class PlatformSplitPair {
         return FAILED;
     }
 
+    // A read-only capability check. Never starts or moves a task.
+    static int probe(int user)throws InterruptedException{
+        if(android.os.Build.VERSION.SDK_INT<35||android.os.Build.VERSION.SDK_INT>36
+                ||Process.myUid()!=2000||user!=0)return 0;
+        return exportsSplit(run(2400,"/system/bin/dumpsys","activity","service","SystemUIService","WMShell","help"))
+                ||exportsSplit(run(1400,"/system/bin/cmd","window","shell","help"))?1:0;
+    }
     private static boolean valid(ComponentName a,ComponentName b){
         return a!=null&&b!=null&&!a.getPackageName().equals(b.getPackageName())
                 &&RecentDismissPolicy.validPackage(a.getPackageName())&&RecentDismissPolicy.validPackage(b.getPackageName())

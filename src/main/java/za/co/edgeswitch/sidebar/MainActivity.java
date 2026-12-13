@@ -133,6 +133,9 @@ public final class MainActivity extends Activity {
                             refreshPanelSettings();
                         }).setNegativeButton("Cancel",null).show());
         Ui.place(this,staging,panelOpening,8);
+        TextView windowSupport=Ui.action(this,"Window support",false,colors);
+        windowSupport.setOnClickListener(v->showWindowSupport());
+        Ui.place(this,staging,windowSupport,8);
         compactPanel = new Switch(this);
         compactPanel.setText("Compact panel");
         compactPanel.setTextColor(colors.text);
@@ -347,6 +350,9 @@ public final class MainActivity extends Activity {
         sectionByView.put(edge,0); finder.add(edge,0,"Sidebar handle","handle position look size color style",target->edge.performClick());
         sectionByView.put(panelDock,0); finder.add(panelDock,0,"Panel position","left right centre center dock");
         sectionByView.put(panelOpening,0); finder.add(panelOpening,0,"Panel entrance","animation slide from bottom top");
+        sectionByView.put(windowSupport,0); finder.add(windowSupport,0,"Window support",
+                "floating windows miniature split screen controls Shizuku permission compatibility",
+                target->windowSupport.performClick());
         sectionByView.put(compactPanel,0); finder.add(compactPanel,0,"Compact panel","recent apps immersive small");
         sectionByView.put(recentLimit,4); finder.add(recentLimit,4,"Recents limit","show up to 100 recent items count");
         sectionByView.put(webSearch,2); finder.add(webSearch,2,"Web search","search engines google bing duckduckgo",target->webSearch.performClick());
@@ -430,6 +436,24 @@ public final class MainActivity extends Activity {
         }
         finder.finish();
         setContentView(page);
+    }
+
+    private void showWindowSupport(){
+        boolean pixel=NativeSplitRequest.compatible(this), usable=WindowControls.supportsAutomaticSplit(this);
+        int probe=WindowControls.splitProbe();
+        String split=pixel?(WindowControls.pixelReady(this)?"Pixel Swipe Bridge is responding to native split requests.":
+                "Compatible Pixel Launcher detected. Enable the bridge, then open the panel or tap Refresh.")
+                :usable?"Android exposed automatic split-screen controls through Shizuku."
+                :probe==0?"Android didn’t expose compatible automatic split-screen controls."
+                :WindowControls.canCheckSplit()?"Not checked yet. Open the panel or tap Refresh."
+                :"Automatic split requires a compatible Android version and connected Shizuku. Set up Shizuku in Settings → History.";
+        String floating=WindowControls.floating(this)
+                ?"EdgeSwitch floating windows are available with compatible root access."
+                :"EdgeSwitch’s floating and miniature controls aren’t available here. Your phone may still offer its own pop-up view.";
+        new android.app.AlertDialog.Builder(this).setTitle("Window support")
+                .setMessage(split+"\n\n"+floating)
+                .setNegativeButton("Done",null)
+                .setPositiveButton("Use Shizuku setup",(d,w)->askRecentShizuku()).show();
     }
 
     private void sub(View parent,int tab,Class<?> activity,String... entries){
