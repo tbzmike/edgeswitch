@@ -118,10 +118,15 @@ tap 'Dhizuku (user apps)'
 scrolltap 'Choose user apps to freeze (0)'
 tap 'Edge Test App'
 tap Save
-scrolltap 'Apps on foreground'
+a shell appops set "$pkg" GET_USAGE_STATS allow
+a shell am start -W -f 0x10008000 -n "$pkg/.MainActivity" >/dev/null
+tap 'Search EdgeSwitch settings'
+a shell input text auto%sfreeze
+tap 'Auto Freeze'
 scrolltap 'Screen-off delay: Off'
 tap '1 minute'
 tap Allow
+echo "Auto Freeze configured for the one minute screen-off delay."
 a shell input keyevent KEYCODE_HOME
 a shell input keyevent KEYCODE_SLEEP
 frozen=false
