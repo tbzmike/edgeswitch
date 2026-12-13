@@ -165,7 +165,12 @@ if [[ ${SCAN_SPLIT_ONLY:-0} == 1 ]]; then
  done
  [[ "$found" == true ]]
  echo 'PASS: the restored sidebar split button opened both selected apps side by side.'
+ a shell am force-stop za.co.edgeswitch.testfixture
+ a shell am force-stop za.co.edgeswitch.splitfixture
+ a shell input keyevent KEYCODE_HOME
  settings
+ tap 'Search EdgeSwitch settings'
+ a shell input text Rescan%sdevice%sfeatures
  tap 'Rescan device features'
  waitxy 'Set up EdgeSwitch' >/dev/null
  dump | grep -F 'Verified on this device' >/dev/null
