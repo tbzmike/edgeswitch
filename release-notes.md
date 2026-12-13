@@ -1,0 +1,3 @@
+- **Settings → Supported links** lists Android-declared domains and link types for installed apps, including frozen apps. **Refresh** picks up new or changed apps and removes uninstalled apps. No background polling.
+- Android still validates an exact URL before EdgeSwitch offers or opens it. The saved inventory is not a list of verified websites and does not override app link settings.
+- Tap the arrow beside a saved web search to fill the search box and edit without opening a browser. Tap the row to open the original search.
