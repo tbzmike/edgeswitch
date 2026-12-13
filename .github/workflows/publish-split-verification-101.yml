@@ -53,7 +53,8 @@ jobs:
           bash tests/recent-dismiss-host.sh
           bash -n tests/popup-setup-device.sh
           bash tests/notification-archive-host.sh
-          TEST_FIXTURES_ONLY=1 bash tests/build-test-apks.sh
+          TEST_PORTABLE_SPLIT=1 TEST_FIXTURES_ONLY=1 bash tests/build-test-apks.sh
+          test -s build/emulator-split-fixture.apk
           bash tests/web-recents-fixture/build.sh
           curl -fsSL --retry 3 https://github.com/rushiranpise/Shizuku-Next/releases/download/v14.0.43-next/shizuku-next.apk -o build/shizuku-test.apk
           echo '9b4745bfebc16714c14a30b2aac6639a87948a9eb8c6ac03d3afa777b512520b  build/shizuku-test.apk' | sha256sum -c
