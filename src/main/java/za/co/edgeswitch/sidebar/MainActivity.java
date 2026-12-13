@@ -146,6 +146,9 @@ public final class MainActivity extends Activity {
         TextView webSearch=Ui.action(this,"Web search",false,colors);
         webSearch.setOnClickListener(v->showWebSearch());
         Ui.place(this,controls,webSearch,8);
+        TextView searchHistory=Ui.action(this,"Search history",false,colors);
+        searchHistory.setOnClickListener(v->showSearchHistory());
+        Ui.place(this,controls,searchHistory,8);
         TextView linkRouting=Ui.action(this,"Web and email link routing",false,colors);
         linkRouting.setOnClickListener(v->RouteSettings.show(this));
         Ui.place(this,controls,linkRouting,8);
@@ -524,6 +527,34 @@ public final class MainActivity extends Activity {
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);
         scroll.addView(body);
         new android.app.AlertDialog.Builder(this).setTitle("Web search").setView(scroll).setPositiveButton("Done",null).show();
+    }
+
+    private void showSearchHistory() {
+        Ui.Palette colors=new Ui.Palette(this);
+        LinearLayout body=new LinearLayout(this);
+        body.setPadding(Ui.dp(this,20),Ui.dp(this,6),Ui.dp(this,20),0);
+        body.setOrientation(LinearLayout.VERTICAL);
+        Ui.place(this,body,Ui.label(this,"Keeps your opted-in searches beyond Recents. Nothing is saved while typing. Use Search phone to find past queries.",14,colors.sub),8);
+        for(boolean web:new boolean[]{true,false}){
+            Switch toggle=new Switch(this);
+            toggle.setText(web?"Keep web search history":"Keep phone search history");
+            toggle.setChecked(SearchArchive.enabled(this,web));
+            toggle.setOnCheckedChangeListener((v,on)->Ui.prefs(this).edit()
+                    .putBoolean(web?SearchArchive.WEB_ENABLED:SearchArchive.PHONE_ENABLED,on).apply());
+            Ui.place(this,body,toggle,6);
+        }
+        Ui.place(this,body,Ui.label(this,"History stays on this device, outside backups. Web history can include private-tab searches. Turning a switch off hides its entries and stops saving; clear to delete them.",13,colors.sub),8);
+        TextView clear=Ui.action(this,"Clear search history",false,colors);
+        clear.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
+                .setTitle("Clear both search histories?")
+                .setMessage("This deletes archived web and phone searches. The separate Recents list is unchanged.")
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Clear",(d,j)->SearchArchive.clear(this,()->
+                        Toast.makeText(this,"Search history cleared.",Toast.LENGTH_SHORT).show())).show());
+        Ui.place(this,body,clear,8);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        scroll.addView(body);
+        new android.app.AlertDialog.Builder(this).setTitle("Search history").setView(scroll).setPositiveButton("Done",null).show();
     }
 
     private void showRecentLimit() {

@@ -129,3 +129,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 - The web search browser selector lists installed browsers even when EdgeSwitch holds the Android browser role. Set or clear a default for searches in EdgeSwitch settings without changing Android’s browser role. Normal browser sessions still require opt-in; private searches never silently downgrade.
 - Search phone finds saved web searches when web history is enabled. Selecting a saved result reopens the full query and its original engine; disabled history remains hidden and cleared as before.
 - Recents retains up to 100 distinct local entries, independent of the display limit, so lowering the display count no longer deletes older entries. Previously discarded entries cannot be recovered from EdgeSwitch.
+
+## 0.1.90
+- Settings → Search history has separate, off-by-default switches for web and phone queries. Phone history saves submitted searches and queries used to choose a result; web history saves only browser dispatches. No raw keystroke recording.
+- Search history is separate from the Recents list and its 100-item limit. Distinct queries are searchable in Search phone with the latest use; repeated searches update their count. Choosing an archived phone query restores the query instead of opening a different app.
+- History stays in an app-private local database outside backups, with opt-in notice for private-tab queries. Turning a switch off hides that category and stops saving. Clear search history deletes both categories without changing Recents.

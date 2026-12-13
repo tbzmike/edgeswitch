@@ -1,0 +1,108 @@
+package za.co.edgeswitch.sidebar;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+import android.os.CancellationSignal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+/** App-private, opt-in history of deliberate searches. Independent of the Recents display cap. */
+final class SearchArchive extends SQLiteOpenHelper {
+    static final String PHONE_ENABLED="archive_phone_searches", WEB_ENABLED="archive_web_searches",
+            CLEARED="archive_searches_cleared";
+    private static final String PHONE="phone";
+    private static final int DISPLAY_LIMIT=40;
+    private static final ThreadPoolExecutor WRITES=new ThreadPoolExecutor(0,1,8,TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(),r->new Thread(r,"EdgeSwitch search history"));
+    static final class Item {
+        final String query;
+        final WebSearchPolicy.Engine engine;
+        final long stamp;
+        Item(String query,WebSearchPolicy.Engine engine,long stamp){this.query=query;this.engine=engine;this.stamp=stamp;}
+    }
+
+    private SearchArchive(Context c){super(c,"search_archive.db",null,1);}
+    @Override public void onCreate(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE searches(kind TEXT NOT NULL, ident TEXT NOT NULL, term TEXT NOT NULL, query TEXT NOT NULL,"
+                +"stamp INTEGER NOT NULL, uses INTEGER NOT NULL, PRIMARY KEY(kind,ident)) WITHOUT ROWID");
+    }
+    @Override public void onUpgrade(SQLiteDatabase db,int from,int to){}
+
+    static boolean enabled(Context c,boolean web){
+        return Ui.prefs(c).getBoolean(web?WEB_ENABLED:PHONE_ENABLED,false);
+    }
+    static boolean any(Context c){return enabled(c,false)||enabled(c,true);}
+    static void save(Context c,WebSearchPolicy.Engine engine,CharSequence raw,long stamp){
+        if(!enabled(c,engine!=null)||stamp<=0)return;
+        String query=WebSearchPolicy.query(raw),term=SearchRank.key(query);
+        if(term.isEmpty())return;
+        Context app=c.getApplicationContext();
+        String kind=engine==null?PHONE:engine.id;
+        String ident=query.toLowerCase(java.util.Locale.ROOT);
+        WRITES.execute(()->{
+            if(!enabled(app,engine!=null))return;
+            try(SearchArchive store=new SearchArchive(app)){
+                SQLiteDatabase db=store.getWritableDatabase();
+                db.beginTransaction();
+                try{
+                    db.execSQL("INSERT OR IGNORE INTO searches(kind,ident,term,query,stamp,uses) VALUES(?,?,?,?,?,0)",
+                        new Object[]{kind,ident,term,query,stamp});
+                    db.execSQL("UPDATE searches SET query=CASE WHEN stamp<=? THEN ? ELSE query END,"
+                            +" stamp=MAX(stamp,?), uses=uses+1 WHERE kind=? AND ident=?",
+                        new Object[]{stamp,query,stamp,kind,ident});
+                    db.setTransactionSuccessful();
+                }finally{db.endTransaction();}
+            }catch(RuntimeException unavailable){/* Searching is never blocked by the archive. */}
+        });
+    }
+
+    static void clear(Context c,Runnable cleared){
+        Context app=c.getApplicationContext();
+        WRITES.execute(()->{
+            boolean ok=false;
+            try(SearchArchive store=new SearchArchive(app)){
+                SQLiteDatabase db=store.getWritableDatabase();
+                db.execSQL("PRAGMA secure_delete = ON");
+                db.delete("searches",null,null);
+                ok=true;
+            }catch(RuntimeException unavailable){/* Leave archive unchanged on failure. */}
+            if(ok){
+                Ui.prefs(app).edit().putLong(CLEARED,System.currentTimeMillis()).apply();
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(cleared);
+            }
+        });
+    }
+
+    static List<Item> match(Context c,String term,CancellationSignal signal){
+        List<Item> out=new ArrayList<>();
+        boolean phone=enabled(c,false),web=enabled(c,true);
+        if(!phone&&!web||term.isEmpty()||term.startsWith("tag ")||term.length()>256
+                ||!c.getDatabasePath("search_archive.db").exists())return out;
+        String category=phone&&web?"1":phone?"kind='phone'":"kind!='phone'";
+        String[] terms=term.split(" ");
+        StringBuilder filter=new StringBuilder();
+        ArrayList<String> args=new ArrayList<>();
+        for(int i=0;i<Math.min(8,terms.length);i++){
+            filter.append(" AND instr(term,?) > 0");
+            args.add(terms[i]);
+        }
+        args.add(term);args.add(term);
+        try(SearchArchive store=new SearchArchive(c);
+            Cursor rows=store.getReadableDatabase().rawQuery(
+                "SELECT kind,query,stamp FROM searches WHERE "+category+filter
+                    +" ORDER BY CASE WHEN term=? THEN 0 WHEN instr(term,?)=1 THEN 1 ELSE 2 END,"
+                    +" stamp DESC LIMIT "+DISPLAY_LIMIT,args.toArray(new String[0]),signal)){
+            while(rows.moveToNext()){
+                String kind=rows.getString(0),query=rows.getString(1);
+                if(SavedWebMatch.rank(term,query)==SearchRank.NO_MATCH)continue;
+                out.add(new Item(query,PHONE.equals(kind)?null:WebSearchPolicy.Engine.from(kind),rows.getLong(2)));
+            }
+        }catch(RuntimeException unavailable){/* Cancellation and database errors return no matches. */}
+        return out;
+    }
+}

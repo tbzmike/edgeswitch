@@ -99,6 +99,9 @@ public final class SidebarService extends Service {
     private Runnable webDebounce;
     private Future<?> webFetch;
     private ExecutorService webWorker;
+    private String archiveKey="";
+    private android.os.CancellationSignal archiveQuery;
+    private List<SearchArchive.Item> archiveMatches=java.util.Collections.emptyList();
     private int webEpoch;
 
     private String searchKey = "";
@@ -206,6 +209,10 @@ public final class SidebarService extends Service {
         } else if (panel!=null&&(WebSearch.ENABLED.equals(key)||WebSearch.ENGINE.equals(key)
                 ||WebSearch.SUGGEST_ENABLED.equals(key)||WebSearch.ACCOUNT_SESSION.equals(key)||WebRecents.ENABLED.equals(key))) {
             renderList();
+        } else if (SearchArchive.PHONE_ENABLED.equals(key)||SearchArchive.WEB_ENABLED.equals(key)
+                ||SearchArchive.CLEARED.equals(key)) {
+            clearArchiveLookup();
+            if(panel!=null)renderList();
         } else if (RecentLimit.PREF.equals(key)&&panel!=null) {
             updateContactSearch();
             renderList();
@@ -842,8 +849,10 @@ public final class SidebarService extends Service {
             int index=SearchSubmit.resultIndex(searchKey,list==null?0:list.getCount());
             if(index>=0) open((Entry)list.getItemAtPosition(index));
             else if (webEligible(0)) openWeb(WebSearchPolicy.query(search.getText()));
-            else if (!searchKey.isEmpty() && catalog!=null)
+            else if (!searchKey.isEmpty() && catalog!=null && archiveQuery==null) {
+                rememberPhoneSearch();
                 Toast.makeText(this,"No matching apps or settings.",Toast.LENGTH_SHORT).show();
+            }
             return true;
         });
         frame.header=new LinearLayout(windowContext);
@@ -933,7 +942,7 @@ public final class SidebarService extends Service {
         list.setOnItemClickListener((p,item,pos,id) -> open((Entry)p.getItemAtPosition(pos)));
         list.setOnItemLongClickListener((p,item,pos,id) -> {
             Entry entry=(Entry)p.getItemAtPosition(pos);
-            if(!inSplitPicker()&&entry.web==null)showItemMenu(entry);
+            if(!inSplitPicker()&&entry.web==null&&!entry.phoneHistory)showItemMenu(entry);
             return true;
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,0,1);
@@ -1483,8 +1492,42 @@ public final class SidebarService extends Service {
         });
     }
 
+    private void rememberPhoneSearch(){
+        if(search!=null&&!searchKey.isEmpty()&&!inSplitPicker()&&filesPanel==null&&!hasViewer())
+            SearchArchive.save(this,null,search.getText(),System.currentTimeMillis());
+    }
+
+    private void clearArchiveLookup(){
+        if(archiveQuery!=null){archiveQuery.cancel();archiveQuery=null;}
+        archiveKey="";
+        archiveMatches=java.util.Collections.emptyList();
+    }
+
+    private void syncArchiveLookup(){
+        if(!SearchArchive.any(this)||searchKey.isEmpty()||searchKey.startsWith("tag ")
+                ||inSplitPicker()||filesPanel!=null||hasViewer()){
+            clearArchiveLookup();return;
+        }
+        if(catalog==null||query!=null||archiveKey.equals(searchKey))return;
+        clearArchiveLookup();
+        archiveKey=searchKey;
+        final String key=searchKey;
+        final Panel owner=panel;
+        android.os.CancellationSignal signal=new android.os.CancellationSignal();
+        archiveQuery=signal;
+        foregroundWorker().submit(()->{
+            List<SearchArchive.Item> hits=SearchArchive.match(this,key,signal);
+            main.post(()->{
+                if(archiveQuery!=signal||panel!=owner||!key.equals(searchKey))return;
+                archiveQuery=null;
+                archiveMatches=hits;
+                renderList();
+            });
+        });
+    }
+
     private boolean webEligible(int localCount){
-        return panel!=null&&search!=null&&catalog!=null&&query==null&&localCount==0
+        return panel!=null&&search!=null&&catalog!=null&&query==null&&archiveQuery==null&&localCount==0
                 &&!inSplitPicker()&&filesPanel==null&&!hasViewer()&&(panel.actions==null||panel.actions.getVisibility()!=View.VISIBLE)
                 &&prefs.getBoolean(WebSearch.ENABLED,false)&&!searchKey.isEmpty()
                 &&!WebSearchPolicy.query(search.getText()).isEmpty();
@@ -1567,6 +1610,7 @@ public final class SidebarService extends Service {
     private void renderList() {
         if (panel == null) return;
         updatePanelBackButton();
+        syncArchiveLookup();
         panel.updateCompactVisibility();
         panel.pinUndo.setAvailable(!inSplitPicker()&&filesPanel==null&&!hasViewer());
         if (inSplitPicker()) { clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();renderSplit(); return; }
@@ -1618,9 +1662,20 @@ public final class SidebarService extends Service {
                 }
                 if(ContactSearch.allowed(this)) for(ContactSearch.Result match:contactMatches)
                     ranked.get(match.rank).add(new Entry(match.action));
+                java.util.Set<String> matchingHistory=new java.util.HashSet<>();
                 for(WebRecents.Item saved:WebRecents.read(this)) {
                     int rank=SavedWebMatch.rank(searchKey,saved.query);
-                    if(rank!=SearchRank.NO_MATCH)ranked.get(rank).add(new Entry(saved));
+                    if(rank!=SearchRank.NO_MATCH){
+                        matchingHistory.add(saved.engine.id+":"+saved.query.toLowerCase(java.util.Locale.ROOT));
+                        ranked.get(rank).add(new Entry(saved));
+                    }
+                }
+                for(SearchArchive.Item saved:archiveMatches) {
+                    if(!SearchArchive.enabled(this,saved.engine!=null))continue;
+                    int rank=SavedWebMatch.rank(searchKey,saved.query);
+                    if(rank==SearchRank.NO_MATCH)continue;
+                    String key=(saved.engine==null?"phone":saved.engine.id)+":"+saved.query.toLowerCase(java.util.Locale.ROOT);
+                    if(matchingHistory.add(key))ranked.get(rank).add(new Entry(saved));
                 }
                 for (List<Entry> matches : ranked) visible.addAll(matches);
                 visible.addAll(descriptionMatches);
@@ -2318,10 +2373,19 @@ public final class SidebarService extends Service {
 
     private void open(Entry app,int mode) {
         if (app == null || panel == null) return;
-        if(app.web!=null){
-            if(WebRecents.enabled(this))launchWebSearch(app.web.engine,app.web.query);
+        if(app.phoneHistory){
+            if(SearchArchive.enabled(this,false)&&search!=null){
+                search.setText(app.label);
+                search.setSelection(search.length());
+            }
             return;
         }
+        if(app.web!=null){
+            if(app.archived?SearchArchive.enabled(this,true):WebRecents.enabled(this))
+                launchWebSearch(app.web.engine,app.web.query);
+            return;
+        }
+        rememberPhoneSearch();
         FreezerBulkAction bulk=app.action==null?null:app.action.bulkAction();
         if(bulk!=null){runQuickFreezer(bulk);return;}
         cancelEnableRule();
@@ -2701,6 +2765,7 @@ public final class SidebarService extends Service {
         cancelRefresh();
         clearDescriptionIndex();
         clearWebFallback();
+        clearArchiveLookup();
         if(webWorker!=null){webWorker.shutdownNow();webWorker=null;}
         webPane=null;
         webRows=null;
@@ -3414,17 +3479,28 @@ public final class SidebarService extends Service {
         final boolean disabled;
         final SearchAction action;
         final WebRecents.Item web;
+        final boolean archived,phoneHistory;
+        Entry(SearchArchive.Item item) {
+            archived=true;phoneHistory=item.engine==null;
+            web=phoneHistory?null:new WebRecents.Item(item.engine,item.query,item.stamp);
+            action=null;name=null;page=null;infoPackage=null;appPage=null;aliases=null;
+            disabled=false;label=item.query;key=(phoneHistory?"phone-history:":"web-archive:"+item.engine.id+":")+label;
+            searchLabel="";searchPackage="";settingsPath="";
+        }
         Entry(WebRecents.Item item) {
+            archived=false;phoneHistory=false;
             web=item; action=null; name=null; page=null; infoPackage=null; appPage=null; aliases=null;
             disabled=false; label=item.query; key="web-recent:"+item.engine.id+":"+item.query;
             searchLabel="";searchPackage="";settingsPath="";
         }
         Entry(ComponentName n,String s,boolean d) {
+            archived=false;phoneHistory=false;
             web=null; action=null; name=n; label=s; key=n.flattenToString(); disabled=d; page=null; infoPackage=null; aliases=null; appPage=null;
             searchLabel=SearchRank.key(s);
             searchPackage=SearchRank.key(n.getPackageName());settingsPath="";
         }
         Entry(SystemPages.Page p,String stableSettingsId) {
+            archived=false;phoneHistory=false;
             web=null; action=null; name=null;page=p;infoPackage=null;appPage=null;label=p.title;key="settings:"+stableSettingsId;disabled=false;
             searchLabel=SearchRank.key(label);searchPackage="";
             settingsPath=p.parent==null?"":SearchRank.key(p.parent+" "+label);
@@ -3432,6 +3508,7 @@ public final class SidebarService extends Service {
             for(int i=0;i<aliases.length;i++) aliases[i]=SearchRank.key(p.aliases[i]);
         }
         Entry(String appLabel,String pkg,SettingsSearch.AppPage destination) {
+            archived=false;phoneHistory=false;
             web=null; action=null; name=null;page=null;infoPackage=pkg;appPage=destination;label=appLabel+" · "+destination.title;
             key=destination==SettingsSearch.AppPage.INFO?"info:"+pkg:"app-settings:"+destination.name()+":"+pkg;
             disabled=false;
@@ -3439,6 +3516,7 @@ public final class SidebarService extends Service {
         }
         Entry(SearchAction a) { this(a,false); }
         Entry(SearchAction a,boolean frozen) {
+            archived=false;phoneHistory=false;
             web=null; action=a; name=null; page=null; infoPackage=null; appPage=null; aliases=null;
             disabled=frozen; key=a.key; label=a.label; searchLabel=SearchRank.key(label);
             searchPackage=SearchRank.key(a.owner); settingsPath="";
@@ -3513,7 +3591,7 @@ public final class SidebarService extends Service {
             row.tags.setVisibility(resultTags.isEmpty()?View.GONE:View.VISIBLE);
             row.tags.setText(resultTags.isEmpty()?"":"Tags: "+TextUtils.join(" · ",resultTags));
             String kind = e.action!=null ? e.action.detail+(e.disabled?" · App frozen":"") : e.disabled ? "Disabled app" : e.page != null
-                    ? SystemPages.detail(e.page) : e.infoPackage != null ? "Android Settings" : e.web!=null?e.web.engine.label+" search":"";
+                    ? SystemPages.detail(e.page) : e.infoPackage != null ? "Android Settings" : e.web!=null?e.web.engine.label+" search":e.phoneHistory?"Phone search":"";
             if(kind==null)kind="Android Settings";
             int live=runningAt(index);
             String runningText=live==RecentTaskState.FOREGROUND?"In foreground":live==RecentTaskState.IN_MEMORY?"Running in background":"";
@@ -3539,7 +3617,7 @@ public final class SidebarService extends Service {
                     else Toast.makeText(SidebarService.this,"Floating windows are not supported on this device.",Toast.LENGTH_SHORT).show();
                 });
             }
-            boolean editTags=!pickingSplit && !searchKey.isEmpty();
+            boolean editTags=!pickingSplit && !searchKey.isEmpty() && e.web==null && !e.archived;
             row.tagButton.setVisibility(editTags ? View.VISIBLE : View.GONE);
             row.tagButton.setContentDescription(editTags ? "Tags for "+label : null);
             row.tagButton.setOnClickListener(editTags ? v->showResultTagChoices(e) : null);
@@ -3566,7 +3644,7 @@ public final class SidebarService extends Service {
             row.icon.setImageDrawable(d);
             if(e.disabled) row.icon.setColorFilter(PanelPreferences.FROZEN_FILTER);
             else row.icon.clearColorFilter();
-            boolean setting = e.page != null||e.web!=null;
+            boolean setting = e.page != null||e.web!=null||e.phoneHistory;
             row.icon.setBackground(setting ? Ui.shape(windowContext,colors.container,13) : null);
             int inset = setting ? dp(8) : 0;
             row.icon.setPadding(inset,inset,inset,inset);

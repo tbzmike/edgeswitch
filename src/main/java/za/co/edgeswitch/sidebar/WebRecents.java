@@ -46,6 +46,7 @@ final class WebRecents {
         }catch(Exception ignored){return Collections.emptyList();}
     }
     static synchronized void remember(Context c,WebSearchPolicy.Engine engine,String raw,long timestamp){
+        SearchArchive.save(c,engine,raw,timestamp);
         if(!enabled(c))return;
         String query=WebSearchPolicy.query(raw);
         if(query.isEmpty()||timestamp<=0)return;

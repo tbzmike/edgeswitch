@@ -1,0 +1,1 @@
+Keep opted-in web and phone search history separately from Recents. Searches are saved after submission or result selection, never during typing. Find them again in Search phone.
