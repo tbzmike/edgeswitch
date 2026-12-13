@@ -124,3 +124,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Chrome navigation kept inside a tab is not intercepted. The Google app must send its result to Android for EdgeSwitch to see it. Any Google/Chrome behavior on an individual phone is subject to verification.
 - Email routing uses Android compose links, never sends mail or reads inboxes, and does not forward attachments or access grants. Link contents are not recorded here; only explicitly saved origins and app choices are stored locally. Restore the default browser before disabling web routing.
 - The floating panel search box says “Search phone” in both panel modes.
+
+## 0.1.89
+- The web search browser selector lists installed browsers even when EdgeSwitch holds the Android browser role. Set or clear a default for searches in EdgeSwitch settings without changing Android’s browser role. Normal browser sessions still require opt-in; private searches never silently downgrade.
+- Search phone finds saved web searches when web history is enabled. Selecting a saved result reopens the full query and its original engine; disabled history remains hidden and cleared as before.
+- Recents retains up to 100 distinct local entries, independent of the display limit, so lowering the display count no longer deletes older entries. Previously discarded entries cannot be recovered from EdgeSwitch.

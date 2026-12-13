@@ -487,6 +487,15 @@ public final class MainActivity extends Activity {
                         d.dismiss();
                     }).setNegativeButton("Cancel",null).show();
         });
+        TextView pickBrowser=Ui.action(this,"Choose default search browser",false,colors);
+        pickBrowser.setOnClickListener(v->startActivity(new Intent(this,WebBrowserPickerActivity.class)));
+        Ui.place(this,body,pickBrowser,6);
+        TextView clearBrowser=Ui.action(this,"Clear default browser",false,colors);
+        clearBrowser.setOnClickListener(v->{
+            WebSearch.setBrowserDefault(this,null);
+            Toast.makeText(this,"Search browser cleared. Android’s default is unchanged.",Toast.LENGTH_SHORT).show();
+        });
+        Ui.place(this,body,clearBrowser,6);
         Switch suggestions=new Switch(this);
         suggestions.setText("Online suggestions while typing");
         suggestions.setChecked(prefs.getBoolean(WebSearch.SUGGEST_ENABLED,false));
@@ -503,7 +512,7 @@ public final class MainActivity extends Activity {
         history.setText("Save web searches in Recents");
         history.setChecked(WebRecents.enabled(this));
         Ui.place(this,body,history,8);
-        Ui.place(this,body,Ui.label(this,"Saves searches opened by EdgeSwitch, including private-tab searches, on this device only. Turning it off clears them.",13,colors.sub),2);
+        Ui.place(this,body,Ui.label(this,"Shows saved searches in Recents and Search phone, including private-tab searches. Stored only on this device. Turning it off clears them.",13,colors.sub),2);
         TextView clearHistory=Ui.action(this,"Clear web Recents",false,colors);
         clearHistory.setOnClickListener(v->{
             WebRecents.clear(this);
@@ -535,7 +544,7 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshPanelSettings() {
-        recentLimit.setText("Recents limit: "+AppLaunch.recentLimit(Ui.prefs(this)));
+        recentLimit.setText("Recents: show up to "+AppLaunch.recentLimit(Ui.prefs(this)));
         String[] placements={"Left","Centre","Right"};
         panelDock.setText("Panel position: "+placements[readPanelDock()]);
         panelOpening.setText(Ui.prefs(this).getBoolean(PanelEntrance.FROM_TOP,false)

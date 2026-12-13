@@ -60,7 +60,7 @@ final class AppLaunch {
         if (AppOrder.isContact(key) && !ContactSearch.allowed(context)) return;
         android.content.SharedPreferences p=Ui.prefs(context);
         java.util.List<String> old=AppOrder.decode(p.getString("recent",""));
-        java.util.List<String> next=AppOrder.remember(old,key,recentLimit(p));
+        java.util.List<String> next=RecentLimit.remember(old,key);
         android.content.SharedPreferences.Editor editor=p.edit().putString("recent",AppOrder.encode(next));
         for(String removed:old)if(!next.contains(removed))
             editor.remove(RECENT_TARGET+removed).remove(RecentLaunchTime.key(removed));

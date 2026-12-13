@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="95" android:versionName="0.1.88">
+    package="za.co.edgeswitch.sidebar" android:versionCode="96" android:versionName="0.1.89">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -140,6 +140,8 @@
                 <data android:scheme="content" android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <activity android:name=".WebBrowserPickerActivity" android:exported="false"
+            android:theme="@style/FilePickerTheme" android:excludeFromRecents="true" android:taskAffinity="" />
         <activity android:name=".IncomingRouteActivity" android:exported="false" android:documentLaunchMode="always"
             android:theme="@style/FilePickerTheme" android:excludeFromRecents="true" android:taskAffinity="" />
         <activity-alias android:name=".WebLinkReceiver" android:targetActivity=".IncomingRouteActivity"

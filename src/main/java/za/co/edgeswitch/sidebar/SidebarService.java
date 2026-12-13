@@ -1588,7 +1588,7 @@ public final class SidebarService extends Service {
         if(filesPanel!=null||hasViewer()){clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();return;}
         List<String> pins = AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible = new ArrayList<>();
-        if (catalog != null || (!searchKey.isEmpty()&&!contactMatches.isEmpty())) {
+        if (catalog != null || !searchKey.isEmpty()) {
             if (!searchKey.isEmpty()) {
                 boolean descriptions=searchKey.length()>=3&&!searchKey.startsWith("tag ")
                         &&prefs.getBoolean(AppDescriptions.MAIN_SEARCH,false);
@@ -1618,6 +1618,10 @@ public final class SidebarService extends Service {
                 }
                 if(ContactSearch.allowed(this)) for(ContactSearch.Result match:contactMatches)
                     ranked.get(match.rank).add(new Entry(match.action));
+                for(WebRecents.Item saved:WebRecents.read(this)) {
+                    int rank=SavedWebMatch.rank(searchKey,saved.query);
+                    if(rank!=SearchRank.NO_MATCH)ranked.get(rank).add(new Entry(saved));
+                }
                 for (List<Entry> matches : ranked) visible.addAll(matches);
                 visible.addAll(descriptionMatches);
             } else if (selected == 2) {

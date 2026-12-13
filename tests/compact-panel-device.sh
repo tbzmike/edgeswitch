@@ -19,7 +19,7 @@ xy(){
  dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
- if (n.get("text") or "").casefold() in (sys.argv[1].casefold(), ("✓ "+sys.argv[1]).casefold()) or n.get("content-desc")==sys.argv[1]:
+ if n.get("text") in (sys.argv[1], "✓ "+sys.argv[1]) or n.get("content-desc")==sys.argv[1]:
   l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
   if l<r and t<b:
    print((l+r)//2,(t+b)//2);break
@@ -83,26 +83,26 @@ tap 'Start sidebar'
 waitxy 'Stop sidebar' >/dev/null
 open_from_handle
 waitxy 'Refresh EdgeSwitch data' >/dev/null
-waitxy 'Search apps & settings' >/dev/null
+waitxy 'Search phone' >/dev/null
 tap Close
 settings
-scrolltap 'Recents limit: 20'
+scrolltap 'Recents: show up to 20'
 tap '20'
 a shell input keyevent KEYCODE_MOVE_END
 a shell input keyevent KEYCODE_DEL
 a shell input keyevent KEYCODE_DEL
 a shell input text 100
 tap Save
-waitxy 'Recents limit: 100' >/dev/null
+waitxy 'Recents: show up to 100' >/dev/null
 scrolltap 'Compact panel'
 open_from_handle
 waitxy Recents >/dev/null
 absent 'Refresh EdgeSwitch data'
-absent 'Search apps & settings'
+absent 'Search phone'
 absent 'Pinned'
 a exec-out screencap -p > diagnostics/compact-recents.png
 tap 'Show keyboard'
-waitxy 'Search apps & settings' >/dev/null
+waitxy 'Search phone' >/dev/null
 waitxy 'Hide keyboard' >/dev/null
 a shell input text 'settings'
 waitxy 'Search results' >/dev/null
@@ -113,12 +113,12 @@ tap 'Clear search'
 tap 'Hide keyboard'
 waitxy Recents >/dev/null
 waitxy 'Show keyboard' >/dev/null
-absent 'Search apps & settings'
+absent 'Search phone'
 tap Close
 a shell am force-stop "$pkg"
 settings
 scrolltap 'Compact panel'
-waitxy 'Recents limit: 100' >/dev/null
+waitxy 'Recents: show up to 100' >/dev/null
 a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity" >/dev/null
 waitxy 'Refresh EdgeSwitch data' >/dev/null
 waitxy 'Pinned' >/dev/null

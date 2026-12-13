@@ -17,6 +17,13 @@ final class RecentLimitTest {
             order=AppOrder.remember(order,back,max);
             verify(order.get(0).equals(back)&&AppOrder.decode(AppOrder.encode(order)).equals(order));
         }
+        List<String> retained=new ArrayList<>();
+        for(int i=0;i<110;i++)retained=RecentLimit.remember(retained,"launch."+i);
+        verify(retained.size()==100&&retained.get(99).equals("launch.10"));
+        verify(retained.subList(0,RecentLimit.DEFAULT).size()==20);
+        verify(retained.subList(0,RecentLimit.normalized(100)).size()==100);
+        retained=RecentLimit.remember(retained,"launch.10");
+        verify(retained.size()==100&&retained.get(0).equals("launch.10"));
         System.out.println("PASS: configurable recent history, all 100 limits, order and deduplication");
     }
 

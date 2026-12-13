@@ -96,6 +96,7 @@ typeweb(){
    a shell input text "$1"
    waitxy 'Search Google' >/dev/null
    tap 'Search Google'
+   tap 'EdgeSwitch Test Browser'
    waitxy "Private: https://www.google.com/search?q=$1" >/dev/null
    a shell input keyevent KEYCODE_HOME
    settings
@@ -117,6 +118,7 @@ waitxy 'Last launched Just now' >/dev/null
 absent zzqxxwebrecents001
 a exec-out screencap -p > diagnostics/web-recents.png
 tap zzqxxwebrecents002
+tap 'EdgeSwitch Test Browser'
 waitxy 'Private: https://www.google.com/search?q=zzqxxwebrecents002' >/dev/null
 a shell input keyevent KEYCODE_HOME
 settings
