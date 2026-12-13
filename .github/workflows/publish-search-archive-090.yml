@@ -8,9 +8,9 @@ concurrency:
   group: edgeswitch-search-archive-090
   cancel-in-progress: false
 env:
-  SOURCE: 39ac9af8655a06f3a4ce215351d2b892091f1a24
-  SOURCE_TREE: c2499a97ec12e21f9bb19286b0d7c4fddbf503da
-  APK_SHA256: deff29696b6fc01f38cb7ce6d93b8ce9bd2fd19877fa2d67d277c4bcabd7e447
+  SOURCE: a91db6b356d6b1fac7383d6b769dda7f4c9b4ffd
+  SOURCE_TREE: 47f3aa2f1321d84ecc11bfd06ee12394863b64b5
+  APK_SHA256: e4780a61812d2ef1ad100aceaf71bb1567739b17c1bdbae538bddb9a1dc3c14a
   BASELINE: ec5ba154db11917ca32b5dd41ec1ecac6667c994
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
 jobs:
