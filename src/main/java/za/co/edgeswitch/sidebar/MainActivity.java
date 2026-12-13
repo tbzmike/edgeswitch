@@ -179,6 +179,11 @@ public final class MainActivity extends Activity {
         TextView autoFreeze=Ui.action(this,"Auto Freeze",false,colors);
         autoFreeze.setOnClickListener(v->startActivity(new Intent(this,AutoFreezeActivity.class)));
         Ui.place(this,staging,autoFreeze,8);
+        TextView dhizuku=Ui.action(this,"Dhizuku freezer",false,colors);
+        dhizuku.setOnClickListener(v->startActivity(new Intent(this,DhizukuFreezerActivity.class)));
+        Ui.place(this,staging,dhizuku,8);
+        Ui.place(this,staging,Ui.label(this,
+                "Shizuku and Shizuku Next use the same setup. Dhizuku is a separate option for freezing user apps.",13,colors.sub),0);
         Switch liveRecents=new Switch(this);
         liveRecents.setText("Live Recents");
         liveRecents.setTextColor(colors.text);
@@ -349,8 +354,10 @@ public final class MainActivity extends Activity {
         sectionByView.put(descriptions,2); finder.add(descriptions,2,"App descriptions","app stores metadata keywords summaries",target->descriptions.performClick());
         sectionByView.put(enableRules,3); finder.add(enableRules,3,"Enable rules","helper apps games automatically enable",target->enableRules.performClick());
         sectionByView.put(autoFreeze,3); finder.add(autoFreeze,3,"Auto Freeze","defrost freezer frozen exclude screen off",target->autoFreeze.performClick());
+        sectionByView.put(dhizuku,3); finder.add(dhizuku,3,"Dhizuku freezer",
+                "dzizuku device owner non root freeze defrost hide apps alternative",target->dhizuku.performClick());
         sectionByView.put(liveRecents,4); finder.add(liveRecents,4,"Live Recents","green dots live apps memory running");
-        sectionByView.put(recentShizuku,4); finder.add(recentShizuku,4,"Set up Live Recents with Shizuku","background tasks permissions");
+        sectionByView.put(recentShizuku,4); finder.add(recentShizuku,4,"Set up Live Recents with Shizuku","background tasks permissions shizuku next");
         sectionByView.put(recentRoot,4); finder.add(recentRoot,4,"Check Live Recents root access","magisk permissions optional");
         sectionByView.put(keyboardOnLaunch,0); finder.add(keyboardOnLaunch,0,"Open keyboard on launch","auto focus keyboard search");
         sectionByView.put(panelBack,0); finder.add(panelBack,0,"Back returns to previous panel page","navigation gesture back close");

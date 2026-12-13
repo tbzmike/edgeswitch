@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 : "${BUILD_TOOLS:?Set BUILD_TOOLS to Android SDK Build Tools 36.0.0}"
 out=build
 rm -rf "$out"
-mkdir -p "$out"/{java,dex,shizuku}
+mkdir -p "$out"/{java,dex,shizuku,dhizuku}
 shizuku_version=13.1.5
 shizuku_jars=()
 for mod in aidl api provider shared; do
@@ -25,6 +25,15 @@ for mod in aidl api provider shared; do
     unzip -p "$out/shizuku/$mod.aar" classes.jar > "$jar"
     shizuku_jars+=("$jar")
 done
+dhizuku_version=2.8.0
+if [[ -n "${DHIZUKU_AAR_FILE:-}" ]]; then
+    cp "$DHIZUKU_AAR_FILE" "$out/dhizuku/dhizuku.aar"
+else
+    curl -fsSL --retry 4 --retry-max-time 90 --connect-timeout 10 --max-time 25         "https://repo.maven.apache.org/maven2/io/github/iamr0s/Dhizuku-API/$dhizuku_version/Dhizuku-API-$dhizuku_version.aar"         -o "$out/dhizuku/dhizuku.aar"
+fi
+(cd "$out/dhizuku" && sha256sum --strict --check "../../third-party/dhizuku/$dhizuku_version.sha256")
+unzip -p "$out/dhizuku/dhizuku.aar" classes.jar > "$out/dhizuku/dhizuku.jar"
+shizuku_jars+=("$out/dhizuku/dhizuku.jar")
 classpath="$ANDROID_JAR"
 for jar in "${shizuku_jars[@]}"; do classpath="$classpath:$jar"; done
 "$BUILD_TOOLS/aapt2" compile --dir src/main/res -o "$out/resources.zip"
@@ -63,6 +72,10 @@ with zipfile.ZipFile(p/'unsigned-unaligned.apk','a',zipfile.ZIP_DEFLATED) as z:
         entry.create_system = 3
         entry.external_attr = 0o100644 << 16
         z.writestr(entry, dex.read_bytes(), compress_type=zipfile.ZIP_STORED)
+    dhizuku = zipfile.ZipInfo('assets/licenses/dhizuku-MIT.txt', (1980,1,1,0,0,0))
+    dhizuku.create_system = 3
+    dhizuku.external_attr = 0o100644 << 16
+    z.writestr(dhizuku, pathlib.Path('third-party/dhizuku/LICENSE').read_bytes())
     notice = zipfile.ZipInfo('assets/licenses/shizuku-MIT.txt', (1980,1,1,0,0,0))
     notice.create_system = 3
     notice.external_attr = 0o100644 << 16

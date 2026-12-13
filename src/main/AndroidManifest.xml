@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="100" android:versionName="0.1.93">
+    package="za.co.edgeswitch.sidebar" android:versionCode="101" android:versionName="0.1.94">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -18,7 +18,11 @@
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="com.rosan.dhizuku.permission.API" />
     <queries>
+        <package android:name="com.rosan.dhizuku" />
+        <provider android:authorities="com.rosan.dhizuku.server.provider" />
+        <intent><action android:name="com.rosan.dhizuku.action.request.permission" /></intent>
         <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="mailto"/></intent>
         <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
         <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="*/*" /></intent>
@@ -247,6 +251,7 @@
                 android:value="User-controlled live previews and controls for existing Android tasks." />
         </service>
         <receiver android:name=".AutoFreeze" android:exported="false" />
+        <activity android:name=".DhizukuFreezerActivity" android:exported="false" />
         <activity android:name=".AutoFreezeActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
         <activity android:name=".FreezerQuickActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:theme="@style/SearchSessionTheme" android:taskAffinity=""
