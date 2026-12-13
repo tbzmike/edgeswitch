@@ -60,7 +60,26 @@ jobs:
           s = p.read_text()
           key = '[[ "$found" == true ]]\nsettings\ntap \'Search EdgeSwitch settings\''
           assert s.count(key) == 1
-          p.write_text(s.replace(key, key.replace("\nsettings", "\nsleep 3\nsettings")))
+          s = s.replace(key, key.replace("\nsettings", "\nsleep 3\nsettings"))
+          # A window entry can exist before its surface can receive the first tap.
+          draw = '''wait_handle_drawn(){
+            for _ in {1..20};do
+              if a shell dumpsys window windows | awk '
+                /^[[:space:]]*Window #[0-9]+/ { h=($0 ~ /EdgeSwitch handle[}]/) }
+                h && /Surface: shown=true/ && /mDrawState=HAS_DRAWN/ { ready=1 }
+                END { exit !ready }';then return;fi
+              sleep .25
+            done
+            echo "Handle never drew after wake" >&2;return 1
+          }
+          '''
+          start='# Sleep on the normal, interactive launcher'
+          assert s.count(start) == 1
+          s=s.replace(start, draw+start)
+          check=" a shell wm dismiss-keyguard\n wait_handle_count 1\ndone\nopen_from_handle"
+          assert s.count(check) == 1
+          s=s.replace(check, check.replace(" wait_handle_count 1", " wait_handle_count 1\n wait_handle_drawn\n sleep .75"))
+          p.write_text(s)
           PY
           bash -n tests/popup-setup-device.sh
           bash tests/notification-archive-host.sh
