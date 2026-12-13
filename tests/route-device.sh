@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Android 16 disposable emulator only; all target apps are synthetic.
+set -Eeuo pipefail
+cd "$(dirname "$0")/.."
+adb=${ADB:-adb}; ev=${EV:-emulator-5554}
+a(){ timeout 25 "$adb" -s "$ev" "$@"; }
+pkg=za.co.edgeswitch.sidebar
+reader=za.co.edgeswitch.filehandler
+[[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
+dump(){ a shell uiautomator dump /sdcard/esroute.xml >/dev/null 2>&1 && a exec-out cat /sdcard/esroute.xml; }
+diag(){ mkdir -p diagnostics; dump > diagnostics/route-ui.xml || true; a shell logcat -d -s AndroidRuntime:E ActivityTaskManager:W > diagnostics/route-log.txt || true; }
+trap diag ERR
+xy(){
+    dump | python3 -c '
+import re,sys,xml.etree.ElementTree as E
+needle=sys.argv[1].casefold()
+for v in E.parse(sys.stdin).iter("node"):
+ if any(needle in v.get(f,"").casefold() for f in ("text","content-desc")):
+  x,y,r,b=map(int,re.findall(r"\d+",v.get("bounds")))
+  if r>x and b>y:
+   print((x+r)//2,(y+b)//2);sys.exit(0)
+sys.exit(1)' "$1" 2>/dev/null
+}
+waitxy(){ for _ in {1..12}; do if xy "$1";then return;fi;sleep .5;done;echo "Did not see: $1" >&2;return 1; }
+tap(){ local p;p=$(waitxy "$1");a shell input tap $p; }
+web(){ a shell "am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '$1'"; }
+mail(){ a shell "am start -W -a android.intent.action.SENDTO -d '$1' --es android.intent.extra.SUBJECT 'Draft test' --es untrusted reject --es android.intent.extra.STREAM 'content://untrusted/file'"; }
+if [[ $# == 3 ]];then a install -r --no-incremental "$3";fi
+a install -r --no-incremental "$1"
+a install -r --no-incremental "$2"
+a shell wm dismiss-keyguard
+a shell pm clear "$pkg"
+a shell am start -n "$pkg/.MainActivity" >/dev/null
+plain=https://www.example.org/ordinary
+product='https://www.jw.org/finder?wtlocale=E&docid=123'
+draft='mailto:sample@example.com?body=hello%20world'
+if a shell cmd package query-activities --brief -a android.intent.action.VIEW -d "$plain" |grep -q "$pkg/.WebLinkReceiver";then exit 1;fi
+if a shell cmd package query-activities --brief -a android.intent.action.SENDTO -d "$draft" |grep -q "$pkg/.MailLinkReceiver";then exit 1;fi
+a shell pm enable "$pkg/.WebLinkReceiver"
+a shell pm enable "$pkg/.MailLinkReceiver"
+a shell cmd role add-role-holder --user 0 android.app.role.BROWSER "$pkg"
+a shell cmd package resolve-activity --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "$plain" |grep -F "$pkg/.WebLinkReceiver"
+a shell pm disable-user --user 0 "$reader"
+web "$product"
+waitxy 'Fixture JW Library, frozen' >/dev/null
+tap 'Remember app for this site'
+tap 'Fixture JW Library, frozen'
+tap 'Enable manually in Android Settings'
+waitxy 'App info' >/dev/null
+a shell pm enable --user 0 "$reader"
+a shell input keyevent KEYCODE_BACK
+waitxy "WEB_OPEN_OK $product" >/dev/null
+echo 'PASS: default browser handoff detects a frozen site app and opens the exact link after enabling.'
+a shell am force-stop "$reader"
+web "$product"
+waitxy "WEB_OPEN_OK $product" >/dev/null
+echo 'PASS: remembered exact origin routes without a second pick.'
+a shell am force-stop "$reader"
+web "$plain"
+if ! xy "WEB_OPEN_OK $plain" >/dev/null;then tap 'Fixture Browser';fi
+waitxy "WEB_OPEN_OK $plain" >/dev/null
+echo 'PASS: unrelated sites open in another browser, without a loop.'
+a shell pm disable-user --user 0 "$reader"
+mail "$draft"
+waitxy 'Fixture Email, frozen' >/dev/null
+tap 'Remember email app'
+tap 'Fixture Email, frozen'
+tap 'Enable manually in Android Settings'
+waitxy 'App info' >/dev/null
+a shell pm enable --user 0 "$reader"
+a shell input keyevent KEYCODE_BACK
+waitxy "COMPOSE_OK $draft | Draft test" >/dev/null
+echo 'PASS: Android email action reaches the enabled client; URI, subject and unsafe-extra stripping verified.'
+a shell am force-stop "$reader"
+a shell "am start -W -n '$pkg/.MailLinkReceiver' -a android.intent.action.SENDTO -d '$draft' --es android.intent.extra.SUBJECT 'Draft test'"
+waitxy "COMPOSE_OK $draft | Draft test" >/dev/null
+echo 'PASS: remembered email app works.'

@@ -42,8 +42,8 @@ final class WebSearch {
             LinkedHashSet<String> packages=new LinkedHashSet<>();
             ResolveInfo preferred=pm.resolveActivity(probe,PackageManager.MATCH_DEFAULT_ONLY);
             String preferredPkg=preferred==null||preferred.activityInfo==null?null:preferred.activityInfo.packageName;
-            for(ResolveInfo b:browsers)if(isBrowser(b)&&b.activityInfo.packageName.equals(preferredPkg))packages.add(preferredPkg);
-            for(ResolveInfo b:browsers)if(isBrowser(b))packages.add(b.activityInfo.packageName);
+            for(ResolveInfo b:browsers)if(isBrowser(b)&&!context.getPackageName().equals(b.activityInfo.packageName)&&b.activityInfo.packageName.equals(preferredPkg))packages.add(preferredPkg);
+            for(ResolveInfo b:browsers)if(isBrowser(b)&&!context.getPackageName().equals(b.activityInfo.packageName))packages.add(b.activityInfo.packageName);
             if(packages.isEmpty())return useAccountSession?LaunchResult.NO_BROWSER:LaunchResult.PRIVATE_BROWSER_UNAVAILABLE;
             if(useAccountSession){
                 if(packages.size()==1||packages.contains(preferredPkg)){

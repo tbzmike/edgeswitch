@@ -34,6 +34,13 @@
         <data android:mimeType="*/*"/>
       </intent-filter>
     </activity-alias>
+    <activity android:name=".FixtureCompose" android:label="Fixture Email" android:exported="true">
+        <intent-filter>
+            <action android:name="android.intent.action.SENDTO"/>
+            <category android:name="android.intent.category.DEFAULT"/>
+            <data android:scheme="mailto"/>
+        </intent-filter>
+    </activity>
     <activity android:name=".FixtureOpenWeb" android:exported="false" />
     <activity-alias android:name=".WebBrowser" android:targetActivity=".FixtureOpenWeb"
         android:exported="true" android:label="Fixture Browser">

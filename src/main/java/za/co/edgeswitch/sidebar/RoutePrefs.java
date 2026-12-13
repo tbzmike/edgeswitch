@@ -1,0 +1,37 @@
+package za.co.edgeswitch.sidebar;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+
+final class RoutePrefs {
+    static final String WEB="WebLinkReceiver",MAIL="MailLinkReceiver";
+    static final String FALLBACK="browser-fallback",COMPOSE="mail-compose";
+    private RoutePrefs() {}
+    static ComponentName component(Context c,String entry){
+        return new ComponentName(c.getPackageName(),c.getPackageName()+"."+entry);
+    }
+    static boolean enabled(Context c,String entry){
+        return c.getPackageManager().getComponentEnabledSetting(component(c,entry))
+                ==PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+    }
+    static void set(Context c,String entry,boolean enabled){
+        c.getPackageManager().setComponentEnabledSetting(component(c,entry),enabled?
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED:
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,PackageManager.DONT_KILL_APP);
+    }
+    private static SharedPreferences store(Context c){return c.getSharedPreferences("incoming_route_choices",0);}
+    static ComponentName get(Context c,String key){
+        String item=store(c).getString(key,null);
+        return item==null?null:ComponentName.unflattenFromString(item);
+    }
+    static void save(Context c,String key,ComponentName item){
+        if(key==null||item==null||c.getPackageName().equals(item.getPackageName()))return;
+        SharedPreferences db=store(c);
+        SharedPreferences.Editor edit=db.edit();
+        if(db.getAll().size()>=100&&!db.contains(key))return;
+        edit.putString(key,item.flattenToString()).apply();
+    }
+    static void clear(Context c){store(c).edit().clear().apply();}
+}

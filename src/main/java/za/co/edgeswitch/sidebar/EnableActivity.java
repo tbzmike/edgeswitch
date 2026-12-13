@@ -24,7 +24,8 @@ public final class EnableActivity extends Activity {
     private FilesOpener.File chosenFile;
     private FilesOpener.Choice chosenOpener;
     private ShareRouting.Payload chosenShare;
-    private java.net.URI chosenLink;
+    private java.net.URI chosenLink, chosenMail;
+    private String incomingEntry;
 
     static Intent forFile(android.content.Context context,FilesOpener.File file,
                           FilesOpener.Choice opener,boolean remember) {
@@ -69,7 +70,13 @@ public final class EnableActivity extends Activity {
         String saved=getIntent().getStringExtra("saved_shortcut");
         if(saved!=null) shortcut=SavedShortcuts.find(this,saved);
         if ((target==null&&shortcut==null)||getPackageName().equals(targetPackage())) { finish(); return; }
-        if(getIntent().getBooleanExtra(WebLinkRouting.PRIVATE_REQUEST,false)){
+        incomingEntry=getIntent().getStringExtra("incoming_route_entry");
+        if(!routeStillAllowed()){finish();return;}
+        if(getIntent().getBooleanExtra(MailLinkRouting.PRIVATE_REQUEST,false)){
+            if(target==null||saved!=null||!Intent.ACTION_SENDTO.equals(getIntent().getAction())){finish();return;}
+            chosenMail=RouteInput.mail(getIntent().getDataString());
+            if(chosenMail==null||MailLinkRouting.find(this,chosenMail,target)==null){finish();return;}
+        } else if(getIntent().getBooleanExtra(WebLinkRouting.PRIVATE_REQUEST,false)){
             if(target==null||saved!=null||!Intent.ACTION_VIEW.equals(getIntent().getAction())
                     ||getIntent().getData()==null){finish();return;}
             chosenLink=SharedWebLinks.parse(getIntent().getData().toString(),false);
@@ -148,10 +155,18 @@ public final class EnableActivity extends Activity {
 
     private boolean openIfReady() {
         if (finished || (target==null&&shortcut==null)) return finished;
+        if(!routeStillAllowed()){finished=true;finish();return true;}
         PackageManager pm = getPackageManager();
         try {
             ApplicationInfo app = pm.getApplicationInfo(targetPackage(),AppLaunch.MATCH_INACTIVE);
             if (AppLaunch.isDisabled(pm,app)) return false;
+            if(chosenMail!=null){
+                if(!MailLinkRouting.open(this,chosenMail,getIntent(),target)){
+                    note.setText("Enabled, but this app can no longer compose the email.");
+                    return true;
+                }
+                finished=true;setResult(RESULT_OK);finish();return true;
+            }
             if(chosenLink!=null){
                 if(!WebLinkRouting.open(this,chosenLink,target)){
                     note.setText("Enabled, but this app can no longer open the selected link.");
@@ -282,7 +297,18 @@ public final class EnableActivity extends Activity {
         }
     }
 
+    private boolean routeStillAllowed(){
+        return incomingEntry==null||((RoutePrefs.WEB.equals(incomingEntry)||RoutePrefs.MAIL.equals(incomingEntry))
+                &&RoutePrefs.enabled(this,incomingEntry));
+    }
+
     private boolean fileStillAvailable() {
+        if(!routeStillAllowed())return false;
+        if(chosenMail!=null){
+            if(MailLinkRouting.find(this,chosenMail,target)!=null)return true;
+            note.setText("This app no longer handles this email link.");
+            return false;
+        }
         if(chosenLink!=null){
             if(WebLinkRouting.find(this,chosenLink,target)!=null)return true;
             note.setText("This app no longer handles the selected link.");

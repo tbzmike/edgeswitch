@@ -146,6 +146,9 @@ public final class MainActivity extends Activity {
         TextView webSearch=Ui.action(this,"Web search",false,colors);
         webSearch.setOnClickListener(v->showWebSearch());
         Ui.place(this,controls,webSearch,8);
+        TextView linkRouting=Ui.action(this,"Web and email link routing",false,colors);
+        linkRouting.setOnClickListener(v->RouteSettings.show(this));
+        Ui.place(this,controls,linkRouting,8);
         TextView clearFileChoices=Ui.action(this,"Clear Open and Share defaults",false,colors);
         clearFileChoices.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Clear remembered apps?")

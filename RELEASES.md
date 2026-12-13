@@ -117,3 +117,9 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 0.1.82
 - Compact panel opens to Recents and gives the list the full panel width. Show keyboard opens search without restoring the standard toolbar.
 - Settings → Recents limit accepts 1–100 entries; 20 is still the default.
+
+## 0.1.88
+- Settings → Web and email link routing offers separate, off-by-default Android entry points.
+- Enable web routing, then choose EdgeSwitch in the Android default-browser prompt. For an exact site handler or email composer, pick the application and optionally remember it. Shizuku is first for permitted thawing. A selected fallback browser receives web links when no site app matches.
+- Chrome navigation kept inside a tab is not intercepted. The Google app must send its result to Android for EdgeSwitch to see it. Any Google/Chrome behavior on an individual phone is subject to verification.
+- Email routing uses Android compose links, never sends mail or reads inboxes, and does not forward attachments or access grants. Link contents are not recorded here; only explicitly saved origins and app choices are stored locally. Restore the default browser before disabling web routing.

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" \
+  src/main/java/za/co/edgeswitch/sidebar/{SharedWebLinks,RouteInput}.java tests/RouteInputTest.java
+java -cp "$tmp" za.co.edgeswitch.sidebar.RouteInputTest
+python3 - <<'PY'
+import xml.etree.ElementTree as E
+from pathlib import Path
+m=E.parse('src/main/AndroidManifest.xml')
+k='{http://schemas.android.com/apk/res/android}'
+a=m.find('application')
+for name,schemes in [('WebLinkReceiver',{'http','https'}),('MailLinkReceiver',{'mailto'})]:
+ alias=next(x for x in a.findall('activity-alias') if x.get(k+'name')=='.'+name)
+ assert alias.get(k+'enabled')=='false'
+ assert alias.get(k+'targetActivity')=='.IncomingRouteActivity'
+ assert {i.get(k+'scheme') for i in alias.findall('intent-filter/data')}==schemes
+for name in ['IncomingRouteActivity','EnableActivity']:
+ act=next(x for x in a.findall('activity') if x.get(k+'name')=='.'+name)
+ assert act.get(k+'exported')=='false'
+r=Path('src/main/java/za/co/edgeswitch/sidebar')
+mail=(r/'MailLinkRouting.java').read_text()
+for blocked in ['EXTRA_STREAM','setClipData','putExtras','ACTION_SEND,','FLAG_GRANT']:
+ assert blocked not in mail
+for p in ['IncomingRouteActivity.java','RoutePrefs.java','MailLinkRouting.java']:
+ content=(r/p).read_text()
+ for blocked in ['JobScheduler','AlarmManager','HttpURLConnection','WebView','Service.class']:
+  assert blocked not in content
+print('PASS: entry points default off; no background, grants, or attachment forwarding')
+PY

@@ -1,0 +1,179 @@
+package za.co.edgeswitch.sidebar;
+
+import android.app.Activity;
+import android.app.KeyguardManager;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.os.Bundle;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Only runs for a foreground link handoff. No network fetches or browsing log. */
+public final class IncomingRouteActivity extends Activity {
+    private static final int ENABLE=313;
+    private URI uri;
+    private boolean mail,waiting,auto;
+    private volatile boolean stopped;
+    private Thread lookup;
+    private CheckBox remember;
+    private TextView status;
+    private ComponentName pending;
+    private String pendingKey;
+    private LinearLayout rows;
+    private Ui.Palette colors;
+
+    @Override protected void onCreate(Bundle saved){
+        super.onCreate(saved);
+        Intent source=getIntent();
+        String action=source.getAction(),raw=source.getDataString();
+        mail=raw!=null&&raw.regionMatches(true,0,"mailto:",0,7);
+        boolean allowed=Intent.ACTION_VIEW.equals(action)||mail&&Intent.ACTION_SENDTO.equals(action);
+        uri=!allowed?null:mail?RouteInput.mail(raw):SharedWebLinks.parse(raw,false);
+        if(uri==null||!available()){finish();return;}
+        auto=saved==null;
+        if(saved!=null&&saved.getBoolean("waiting")){
+            waiting=true;
+            String target=saved.getString("pending");
+            pending=target==null?null:ComponentName.unflattenFromString(target);
+            pendingKey=saved.getString("pending-key");
+        }
+        colors=new Ui.Palette(this);
+        ScrollView scroll=new ScrollView(this);
+        rows=new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        int pad=Ui.dp(this,18);
+        rows.setPadding(pad,pad,pad,pad);
+        rows.setBackgroundColor(colors.bg);
+        scroll.addView(rows);
+        setContentView(scroll);
+        status=Ui.label(this,"Finding compatible apps…",14,colors.sub);
+        Ui.place(this,rows,Ui.label(this,mail?"Compose email":"Open "+uri.getHost(),20,colors.text),10);
+        Ui.place(this,rows,status,8);
+    }
+
+    private boolean available(){
+        try{
+            KeyguardManager keyguard=getSystemService(KeyguardManager.class);
+            return ManualData.interactive(this)&&(keyguard==null||!keyguard.isKeyguardLocked())
+                &&RoutePrefs.enabled(this,mail?RoutePrefs.MAIL:RoutePrefs.WEB);
+        }catch(RuntimeException unavailable){return false;}
+    }
+
+    @Override protected void onResume(){
+        super.onResume();
+        stopped=false;
+        if(uri!=null&&!waiting&&remember==null)load();
+    }
+    @Override protected void onStop(){
+        stopped=true;
+        if(lookup!=null){lookup.interrupt();lookup=null;}
+        super.onStop();
+    }
+    @Override protected void onSaveInstanceState(Bundle out){
+        super.onSaveInstanceState(out);
+        out.putBoolean("waiting",waiting);
+        if(pending!=null)out.putString("pending",pending.flattenToString());
+        out.putString("pending-key",pendingKey);
+    }
+
+    private void load(){
+        if(lookup!=null)return;
+        Thread task=new Thread(()->{
+            List<WebLinkRouting.Choice> items=mail?MailLinkRouting.choices(this,uri,null):WebLinkRouting.choices(this,uri);
+            Thread finished=Thread.currentThread();
+            runOnUiThread(()->{
+                if(lookup!=finished||stopped||isFinishing()||isDestroyed())return;
+                lookup=null;
+                if(!available()){finish();return;}
+                show(items);
+            });
+        },"EdgeSwitch link lookup");
+        lookup=task;
+        task.start();
+    }
+
+    private void show(List<WebLinkRouting.Choice> items){
+        List<WebLinkRouting.Choice> apps=new ArrayList<>(),browsers=new ArrayList<>();
+        for(WebLinkRouting.Choice item:items){
+            if(item.website)apps.add(item);
+            else if(!mail&&!item.frozen)browsers.add(item);
+        }
+        boolean canAuto=auto;
+        auto=false;
+        remember=new CheckBox(this);
+        remember.setTextColor(colors.text);
+        remember.setText(mail?"Remember email app":"Remember app for this site (or browser fallback)");
+        Ui.place(this,rows,remember,6);
+        if(mail){
+            status.setText(apps.isEmpty()?"No compatible email app found.":"Opens a draft. EdgeSwitch doesn’t send email.");
+        }else{
+            status.setText(apps.isEmpty()?(browsers.isEmpty()?"No compatible browser or app found.":"No site app found. Choose a browser.")
+                :"Choose an app that supports this exact link.");
+        }
+        for(WebLinkRouting.Choice item:apps)choice(item,mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri));
+        for(WebLinkRouting.Choice item:browsers)choice(item,RoutePrefs.FALLBACK);
+        TextView cancel=Ui.action(this,"Cancel",false,colors);
+        cancel.setOnClickListener(v->finish());Ui.place(this,rows,cancel,8);
+        if(!canAuto)return;
+        ComponentName preferred=RoutePrefs.get(this,mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri));
+        for(WebLinkRouting.Choice item:apps)
+            if(item.component.equals(preferred)){open(item,null);return;}
+        // Never silently skip a website handler on first use. A known browser fallback is
+        // used only if no compatible site app exists for this exact URL.
+        if(!mail&&apps.isEmpty()){
+            ComponentName browser=RoutePrefs.get(this,RoutePrefs.FALLBACK);
+            for(WebLinkRouting.Choice item:browsers)
+                if(item.component.equals(browser)||(browser==null&&browsers.size()==1)){
+                    open(item,null);return;
+                }
+        }
+    }
+
+    private void choice(WebLinkRouting.Choice item,String key){
+        TextView button=Ui.action(this,item.label+(item.frozen?" · Frozen":""),item.website,colors);
+        button.setContentDescription(item.label+(item.frozen?", frozen":""));
+        button.setOnClickListener(v->open(item,remember.isChecked()?key:null));
+        Ui.place(this,rows,button,7);
+    }
+
+    private void open(WebLinkRouting.Choice item,String key){
+        if(waiting||stopped||isFinishing()||!available())return;
+        WebLinkRouting.Choice live=mail?MailLinkRouting.find(this,uri,item.component):
+                WebLinkRouting.find(this,uri,item.component);
+        if(live==null||live.website!=item.website||(live.frozen&&!live.website)){
+            status.setText("That app no longer handles this action.");return;
+        }
+        try{
+            if(live.frozen){
+                Intent enable=mail?MailLinkRouting.request(uri,getIntent())
+                        .putExtra(MailLinkRouting.PRIVATE_REQUEST,true):
+                        WebLinkRouting.view(uri).putExtra(WebLinkRouting.PRIVATE_REQUEST,true);
+                enable.setClass(this,EnableActivity.class).putExtra(EnableActivity.TARGET,live.component.flattenToString())
+                        .putExtra("incoming_route_entry",mail?RoutePrefs.MAIL:RoutePrefs.WEB);
+                pending=live.component;pendingKey=key;waiting=true;
+                startActivityForResult(enable,ENABLE);
+                return;
+            }
+            boolean ok=mail?MailLinkRouting.open(this,uri,getIntent(),live.component):
+                    WebLinkRouting.open(this,uri,live.component);
+            if(ok){RoutePrefs.save(this,key,live.component);finish();}
+            else status.setText("Couldn’t open in "+live.label+". Choose another app.");
+        }catch(RuntimeException unavailable){
+            waiting=false;pending=null;pendingKey=null;
+            status.setText("Couldn’t open in "+live.label+". Choose another app.");
+        }
+    }
+
+    @Override protected void onActivityResult(int code,int result,Intent data){
+        super.onActivityResult(code,result,data);
+        if(code!=ENABLE)return;
+        waiting=false;
+        if(result==RESULT_OK){RoutePrefs.save(this,pendingKey,pending);finish();}
+        pending=null;pendingKey=null;
+    }
+}
