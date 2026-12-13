@@ -51,7 +51,7 @@ public final class AutoFreeze extends BroadcastReceiver {
     static Set<String> scheduled(Context c) {
         return AutoFreezePolicy.scheduled(selected(c,false),selected(c,true));
     }
-    private static boolean stillSelectedForTimer(Context c,ApplicationInfo info) {
+    private static boolean stillSelected(Context c,ApplicationInfo info) {
         SharedPreferences p=prefs(c);
         return AutoFreezePolicy.selectedForType(info.packageName,system(info),
                 p.getStringSet(APPS,Collections.emptySet()),p.getStringSet(SYSTEM_SELECTION,Collections.emptySet()));
@@ -191,10 +191,18 @@ public final class AutoFreeze extends BroadcastReceiver {
     }
     static boolean manual(Context c,String pkg,boolean freeze,boolean allowSystem,ShizukuRecents session,
                           java.util.function.BooleanSupplier authorized) {
+        return manual(c,pkg,freeze,allowSystem,session,authorized,false);
+    }
+    static boolean freezeSelected(Context c,String pkg,boolean allowSystem,ShizukuRecents session,
+                                  java.util.function.BooleanSupplier authorized){
+        return manual(c,pkg,true,allowSystem,session,authorized,true);
+    }
+    private static boolean manual(Context c,String pkg,boolean freeze,boolean allowSystem,ShizukuRecents session,
+                                  java.util.function.BooleanSupplier authorized,boolean requireSelected) {
         java.util.function.BooleanSupplier interactive=()->ManualData.interactive(c)
                 && !Thread.currentThread().isInterrupted() && authorized.getAsBoolean();
         if(DhizukuFreezer.owns(c,pkg)){
-            if(freeze)return interactive.getAsBoolean();
+            if(freeze)return interactive.getAsBoolean()&&(!requireSelected||isSelected(c,pkg));
             boolean changed=DhizukuFreezer.change(c,pkg,null,false,interactive);
             if(changed)rememberChanged(pkg);
             return changed;
@@ -205,6 +213,7 @@ public final class AutoFreeze extends BroadcastReceiver {
             boolean systemTarget=system(info);
             java.util.function.BooleanSupplier stillAllowed=()->ManualData.interactive(c)
                     && !Thread.currentThread().isInterrupted() && authorized.getAsBoolean()
+                    && (!requireSelected || stillSelected(c,info))
                     && (!systemTarget || (allowSystem && FreezerSystemTargets.canChange(c,pkg,freeze)));
             if(!manageable(c,info)||!stillAllowed.getAsBoolean())return false;
             if(SearchAction.frozen(c,pkg)==freeze)return true;
@@ -300,14 +309,14 @@ public final class AutoFreeze extends BroadcastReceiver {
                     try {
                         ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
                         if(AppLaunch.isDisabled(pm,info)||DhizukuFreezer.owns(app,pkg)
-                                ||!manageable(app,info)||!stillSelectedForTimer(app,info))continue;
+                                ||!manageable(app,info)||!stillSelected(app,info))continue;
                         AutoFreezePolicy.ExceptionRule exception=AutoFreezePolicy.exceptionFor(pkg,foreground,notifications);
                         if(exception==AutoFreezePolicy.ExceptionRule.FOREGROUND){keptForeground++;continue;}
                         if(exception==AutoFreezePolicy.ExceptionRule.NOTIFICATIONS){keptNotifications++;continue;}
                         if(system(info)&&(provider(app)==Provider.DHIZUKU||!FreezerSystemTargets.canAutoFreeze(app,pkg)))continue;
                         boolean useDhizuku=provider(app)==Provider.DHIZUKU;
                         boolean changed=change(app,access,pkg,true,()->SystemClock.elapsedRealtime()<deadline
-                                && stillDue(app,token,delay)&&safeState(app)&&stillSelectedForTimer(app,info)
+                                && stillDue(app,token,delay)&&safeState(app)&&stillSelected(app,info)
                                 && (!system(info)||FreezerSystemTargets.canAutoFreeze(app,pkg)));
                         if(!changed&&(!stillDue(app,token,delay)||!safeState(app)))break;
                         if(useDhizuku?changed:SearchAction.frozen(app,pkg)){

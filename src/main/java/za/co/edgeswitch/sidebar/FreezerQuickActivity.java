@@ -30,8 +30,9 @@ public final class FreezerQuickActivity extends Activity {
         if(state!=null || action==null || !ACTIVE.compareAndSet(false,true)){finish();return;}
         ownsAttempt=true;
         final Context app=getApplicationContext();
-        Set<String> selected=AutoFreeze.selected(app);
-        if(selected.isEmpty() || selected.size()>AutoFreeze.LIMIT) {
+        Set<String> selected=action.freeze?AutoFreeze.scheduled(app):AutoFreeze.selected(app);
+        int limit=action.freeze?2*AutoFreeze.LIMIT:AutoFreeze.LIMIT;
+        if(selected.isEmpty() || selected.size()>limit) {
             message(app,"Select apps in Freezer first.");finish();return;
         }
         KeyguardManager lock=getSystemService(KeyguardManager.class);
@@ -81,8 +82,14 @@ public final class FreezerQuickActivity extends Activity {
                 available|=DhizukuFreezer.ready(app);
             if(available)for(String pkg:selected) {
                 if(!canProceed(app,lock)||SystemClock.elapsedRealtime()>=end)break;
-                if(!AutoFreeze.isSelected(app,pkg)){skipped++;continue;}
-                if(AutoFreeze.manual(app,pkg,action.freeze,false,access,()->canProceed(app,lock)))done++;else failed++;
+                if(!AutoFreeze.isSelected(app,pkg)&&(!action.freeze||!AutoFreeze.selected(app,true).contains(pkg))){
+                    skipped++;
+                    continue;
+                }
+                boolean changed=action.freeze
+                        ?AutoFreeze.freezeSelected(app,pkg,true,access,()->canProceed(app,lock))
+                        :AutoFreeze.manual(app,pkg,false,false,access,()->canProceed(app,lock));
+                if(changed)done++;else failed++;
             }
         }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
         catch(RuntimeException unavailable){/* Return only verified changes below. */}

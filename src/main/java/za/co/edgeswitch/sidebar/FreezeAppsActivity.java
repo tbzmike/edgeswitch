@@ -228,7 +228,8 @@ public final class FreezeAppsActivity extends Activity {
                 if(pendingBulk!=null&&resumed&&!system&&!busy){
                     FreezerBulkAction action=pendingBulk;
                     pendingBulk=null;
-                    bulkPicker(action.freeze);
+                    if(action.freeze)openFreezeAllReview();
+                    else bulkPicker(false);
                 }
             });
         },"EdgeSwitch freezer app list");scan.start();
@@ -473,14 +474,31 @@ public final class FreezeAppsActivity extends Activity {
                         (d,i)->bulkPicker(i==0))
                 .setNegativeButton("Cancel",null).create());
     }
-    private void bulkPicker(boolean freeze){
+    private void openFreezeAllReview(){
+        if(AutoFreeze.selected(this,true).isEmpty()||AutoFreeze.provider(this)==AutoFreeze.Provider.DHIZUKU){
+            bulkPicker(true);
+            return;
+        }
+        auth.start("Unlock to freeze selected system apps",ok->{
+            if(ok&&alive()&&!system&&!busy)bulkPicker(true,true);
+        });
+    }
+    private void bulkPicker(boolean freeze){bulkPicker(freeze,false);}
+    private void bulkPicker(boolean freeze,boolean combined){
         final boolean systemBatch=system;
         final int epoch=tabEpoch;
-        if(systemBatch&&!mayUseSystem(epoch))return;
-        Set<String> checked=new HashSet<>(selected);
+        java.util.function.BooleanSupplier authorized=()->tabEpoch==epoch&&
+                (combined?resumed&&FreezerSystemTargets.unlocked(this):!systemBatch||mayUseSystem(epoch));
+        if(!combined&&!authorized.getAsBoolean())return;
+        Set<String> userChecked=combined?AutoFreeze.selected(this):selected;
+        Set<String> systemChecked=combined?AutoFreeze.selected(this,true):selected;
         List<RowData> candidates=new ArrayList<>();
-        for(RowData row:apps)if(checked.contains(row.app.packageName)&&AutoFreeze.system(row.app)==systemBatch&&selectable(row))
-            candidates.add(row);
+        for(RowData row:apps){
+            boolean systemApp=AutoFreeze.system(row.app);
+            if((combined||systemApp==systemBatch)&&
+                    AutoFreezePolicy.selectedForType(row.app.packageName,systemApp,userChecked,systemChecked)
+                    &&selectable(row))candidates.add(row);
+        }
         candidates.sort(Comparator.comparing((RowData row)->row.label,String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(row->row.app.packageName));
         if(candidates.isEmpty()){
@@ -492,7 +510,7 @@ public final class FreezeAppsActivity extends Activity {
         final String verb=freeze?"Freeze":"Unfreeze";
         String[] labels=new String[candidates.size()];
         for(int i=0;i<candidates.size();i++)labels[i]=candidates.get(i).label+"\n"+candidates.get(i).app.packageName;
-        AlertDialog picker=new AlertDialog.Builder(this).setTitle(verb+" all checked apps\n"+(systemBatch&&freeze?"Some phone features may stop.\n":"")+"Untick any apps to skip")
+        AlertDialog picker=new AlertDialog.Builder(this).setTitle(verb+" all checked apps\n"+((systemBatch||combined)&&freeze?"Some phone features may stop.\n":"")+"Untick any apps to skip")
                 .setMultiChoiceItems(labels,included.clone(),(dialog,i,on)->{
                     AlertDialog alert=(AlertDialog)dialog;
                     included[i]=on;
@@ -502,15 +520,15 @@ public final class FreezeAppsActivity extends Activity {
                     alert.getButton(AlertDialog.BUTTON_POSITIVE).setText(verb+" "+count);
                 }).setNegativeButton("Cancel",null)
                 .setPositiveButton(verb+" "+candidates.size(),(dialog,id)->{
-                    if(systemBatch!=system||tabEpoch!=epoch||(systemBatch&&!mayUseSystem(epoch)))return;
-                    List<String> targets=new ArrayList<>();
-                    for(int i=0;i<included.length;i++)if(included[i])targets.add(candidates.get(i).app.packageName);
-                    if(!targets.isEmpty())runBulk(targets,freeze,systemBatch,epoch);
+                    if(systemBatch!=system||!authorized.getAsBoolean())return;
+                    List<RowData> targets=new ArrayList<>();
+                    for(int i=0;i<included.length;i++)if(included[i])targets.add(candidates.get(i));
+                    if(!targets.isEmpty())runBulk(targets,freeze,authorized);
                 }).create();
         showDialog(picker);
     }
-    private void runBulk(List<String> targets,boolean freeze,boolean systemBatch,int epoch){
-        if(busy||(systemBatch&&!mayUseSystem(epoch)))return;
+    private void runBulk(List<RowData> targets,boolean freeze,java.util.function.BooleanSupplier authorized){
+        if(busy||!authorized.getAsBoolean())return;
         busy=true;
         String verb=freeze?"Freeze":"Unfreeze";
         AlertDialog progress=new AlertDialog.Builder(this).setTitle(verb+" checked apps")
@@ -532,13 +550,15 @@ public final class FreezeAppsActivity extends Activity {
             allowed=AutoFreeze.provider(app)==AutoFreeze.Provider.SHIZUKU
                     ?(access!=null&&access.connected(35000))||AutoFreeze.rootFallback(app)
                     :AutoFreeze.available(app);
-            if(allowed)for(String pkg:targets){
+            if(allowed)for(RowData target:targets){
                 if(Thread.currentThread().isInterrupted()||!ManualData.interactive(app)
-                        ||android.os.SystemClock.elapsedRealtime()>=end)break;
-                if(systemBatch&&!mayUseSystem(epoch))break;
-                if(!AutoFreeze.selected(app,systemBatch).contains(pkg))continue;
-                if(AutoFreeze.manual(app,pkg,freeze,systemBatch,access,
-                        ()->!systemBatch||mayUseSystem(epoch)))done++;else failed++;
+                        ||android.os.SystemClock.elapsedRealtime()>=end||!authorized.getAsBoolean())break;
+                String pkg=target.app.packageName;
+                boolean systemApp=AutoFreeze.system(target.app);
+                if(!AutoFreeze.selected(app,systemApp).contains(pkg))continue;
+                boolean changed=freeze?AutoFreeze.freezeSelected(app,pkg,systemApp,access,authorized):
+                        AutoFreeze.manual(app,pkg,false,systemApp,access,authorized);
+                if(changed)done++;else failed++;
                 final int checked=done+failed;
                 runOnUiThread(()->{if(alive()&&progress.isShowing()
                         &&progress.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled())
