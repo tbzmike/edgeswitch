@@ -123,3 +123,4 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Enable web routing, then choose EdgeSwitch in the Android default-browser prompt. For an exact site handler or email composer, pick the application and optionally remember it. Shizuku is first for permitted thawing. A selected fallback browser receives web links when no site app matches.
 - Chrome navigation kept inside a tab is not intercepted. The Google app must send its result to Android for EdgeSwitch to see it. Any Google/Chrome behavior on an individual phone is subject to verification.
 - Email routing uses Android compose links, never sends mail or reads inboxes, and does not forward attachments or access grants. Link contents are not recorded here; only explicitly saved origins and app choices are stored locally. Restore the default browser before disabling web routing.
+- The floating panel search box says “Search phone” in both panel modes.
