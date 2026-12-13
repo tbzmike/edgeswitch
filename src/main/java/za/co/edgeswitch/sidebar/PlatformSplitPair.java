@@ -33,12 +33,20 @@ final class PlatformSplitPair {
             if(!launch(second))return FAILED;
             Row two=waitTop(atm,user,second,1650);
             if(two==null||!two.resizable||one.id==two.id)return FAILED;
-            List<Row> current=atm.read(user);
-            Row firstNow=find(current,one.id,first), secondNow=find(current,two.id,second);
-            if(current==null||activeSplit(current)||firstNow==null||secondNow==null
-                    ||!secondNow.focused||!secondNow.visible||firstNow.visible
-                    ||firstNow.mode!=1||secondNow.mode!=1)return FAILED;
-            String id=Integer.toString(firstNow.id);
+            // Android can report the next task focused before the previous task has
+            // finished its fullscreen exit animation. Recheck only during this user action.
+            boolean settled=false;
+            long settleDeadline=SystemClock.elapsedRealtime()+1800;
+            while(SystemClock.elapsedRealtime()<settleDeadline&&!Thread.currentThread().isInterrupted()){
+                List<Row> current=atm.read(user);
+                if(current==null||activeSplit(current))return FAILED;
+                Row firstNow=find(current,one.id,first), secondNow=find(current,two.id,second);
+                if(firstNow==null||secondNow==null||firstNow.mode!=1||secondNow.mode!=1)return FAILED;
+                if(secondNow.focused&&secondNow.visible&&!firstNow.visible){settled=true;break;}
+                Thread.sleep(65);
+            }
+            if(!settled)return FAILED;
+            String id=Integer.toString(one.id);
             String result=systemUi
                     ?run(2700,"/system/bin/dumpsys","activity","service","SystemUIService","WMShell",
                          "splitscreen","moveToSideStage",id,"0")
