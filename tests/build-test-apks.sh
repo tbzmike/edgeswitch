@@ -3,7 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${ANDROID_JAR:?Set the Android API 36 android.jar as for build.sh}"
 : "${BUILD_TOOLS:?Set BUILD_TOOLS as for build.sh}"
-[[ -f build/unsigned.apk && -d build/java ]] || { echo 'Build EdgeSwitch first.' >&2; exit 1; }
+if [[ "${TEST_FIXTURES_ONLY:-0}" != 1 ]]; then
+    [[ -f build/unsigned.apk && -d build/java ]] || { echo 'Build EdgeSwitch first.' >&2; exit 1; }
+else
+    mkdir -p build
+fi
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 keytool -genkeypair -storetype PKCS12 -keystore "$temp/test.p12" -storepass android \
@@ -44,7 +48,7 @@ PY
     sign "$temp/aligned.apk" "$destination"
 }
 
-sign build/unsigned.apk build/emulator-app.apk
+if [[ "${TEST_FIXTURES_ONLY:-0}" != 1 ]]; then sign build/unsigned.apk build/emulator-app.apk; fi
 build_test tests/fixture/src/main/AndroidManifest.xml "$ANDROID_JAR" build/emulator-fixture.apk \
     tests/fixture/src/main/java/za/co/edgeswitch/testfixture/*.java
 if [[ "${TEST_WINDOW_ENGINE:-0}" == 1 ]]; then

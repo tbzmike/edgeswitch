@@ -81,7 +81,7 @@ tap 'Turn on live capture'
 tap Continue
 # Emulator-only user permission step. The preceding UI action must enable the listener first.
 a shell cmd notification allow_listener "$pkg/.LiveNotificationArchive" 0
-a shell input keyevent KEYCODE_BACK
+find_setting live%snotification%scapture 'Live notification capture'
 contains 'Live capture is on.'
 a shell cmd notification post -t live_fixture_title live_fixture_tag live_fixture_body
 sleep 2
