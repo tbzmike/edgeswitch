@@ -61,7 +61,7 @@ open_panel(){
 }
 find_action(){
   open_panel
-  tap '^(Search apps & settings|Search EdgeSwitch)$'
+  tap '^(Search apps & settings|Search phone)$'
   adb shell input text "$1"
   tap "text:^$2$"
 }

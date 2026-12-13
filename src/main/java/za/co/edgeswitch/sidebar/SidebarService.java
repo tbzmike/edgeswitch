@@ -776,7 +776,7 @@ public final class SidebarService extends Service {
         search.setTextSize(16);
         search.setTextColor(colors.text);
         search.setHintTextColor(colors.sub);
-        search.setHint("Search EdgeSwitch");
+        search.setHint("Search phone");
         search.setContentDescription("Search apps & settings");
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
@@ -2076,7 +2076,7 @@ public final class SidebarService extends Service {
         if(panel.hiddenPanel!=null) panel.hiddenPanel.setVisibility(View.VISIBLE);
         refreshButton.setVisibility(View.VISIBLE);
         splitCaption.setVisibility(View.GONE);
-        search.setHint("Search EdgeSwitch");
+        search.setHint("Search phone");
         search.setContentDescription("Search apps & settings");
         search.setText(restore==null ? "" : restore);
         updateContactSearch();

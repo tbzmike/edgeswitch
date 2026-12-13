@@ -36,8 +36,18 @@ product='https://www.jw.org/finder?wtlocale=E&docid=123'
 draft='mailto:sample@example.com?body=hello%20world'
 if a shell cmd package query-activities --brief -a android.intent.action.VIEW -d "$plain" |grep -q "$pkg/.WebLinkReceiver";then exit 1;fi
 if a shell cmd package query-activities --brief -a android.intent.action.SENDTO -d "$draft" |grep -q "$pkg/.MailLinkReceiver";then exit 1;fi
-a shell pm enable "$pkg/.WebLinkReceiver"
-a shell pm enable "$pkg/.MailLinkReceiver"
+# Interact with the settings switches as the user does. Android 16 rejects
+# a shell UID changing state of another app's individual activity aliases.
+dims=$(a shell wm size | tail -1 | tr -d '\r' | grep -oE '[0-9]+x[0-9]+')
+w=${dims%x*}; h=${dims#*x}
+for _ in {1..8};do
+    if xy 'Web and email link routing' >/dev/null;then break;fi
+    a shell input swipe "$((w/2))" "$((h*80/100))" "$((w/2))" "$((h*36/100))" 380
+done
+tap 'Web and email link routing'
+tap 'Offer EdgeSwitch for web links'
+tap 'Offer EdgeSwitch for email links'
+tap 'Done'
 a shell cmd role add-role-holder --user 0 android.app.role.BROWSER "$pkg"
 a shell cmd package resolve-activity --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "$plain" |grep -F "$pkg/.WebLinkReceiver"
 a shell pm disable-user --user 0 "$reader"
@@ -75,3 +85,9 @@ a shell am force-stop "$reader"
 a shell "am start -W -n '$pkg/.MailLinkReceiver' -a android.intent.action.SENDTO -d '$draft' --es android.intent.extra.SUBJECT 'Draft test'"
 waitxy "COMPOSE_OK $draft | Draft test" >/dev/null
 echo 'PASS: remembered email app works.'
+
+# Verify the installed build's actual search entry shows the requested hint.
+a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+a shell am start -W -n "$pkg/.OpenSearchActivity" -a za.co.edgeswitch.sidebar.action.OPEN_SEARCH
+waitxy 'Search phone' >/dev/null
+echo 'PASS: EdgeSwitch panel shows Search phone.'

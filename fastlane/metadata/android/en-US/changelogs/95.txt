@@ -1,1 +1,1 @@
-Optional web and email link routing. Open exact links in compatible apps, thaw approved frozen apps with Shizuku, and use a chosen browser as fallback. Email links open drafts only.
+Optional web and email link routing. Open exact links in compatible apps, thaw approved frozen apps with Shizuku, and use a chosen browser as fallback. The search box now says Search phone. Email links open drafts only.
