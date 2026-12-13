@@ -1,0 +1,1 @@
+Restores the sidebar handle lifecycle from the user-confirmed 0.1.90 release, while retaining current features and settings. Includes visible scan progress and keeps verified capabilities across rescans.
