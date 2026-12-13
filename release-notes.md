@@ -1,0 +1,1 @@
+Frozen apps keep their icon artwork in greyscale; re-enabled apps regain native or icon-pack colors. Saved phone and web search titles use a distinct contrast-checked text color in light, dark, wallpaper and custom palettes.
