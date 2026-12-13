@@ -280,6 +280,9 @@ public final class MainActivity extends Activity {
         archive.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_FROM_ARCHIVE));
         Ui.pressMotion(archive);
         Ui.place(this,staging,archive,8);
+        TextView liveNotifications=Ui.action(this,"Live notification capture",false,colors);
+        liveNotifications.setOnClickListener(v->startActivity(new Intent(this,LiveArchiveSettingsActivity.class)));
+        Ui.place(this,staging,liveNotifications,8);
         TextView usage=Ui.action(this,getString(R.string.sidebar_usage),false,colors);
         usage.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_USAGE));
         Ui.pressMotion(usage);
@@ -368,7 +371,10 @@ public final class MainActivity extends Activity {
         sectionByView.put(savedShortcuts,2); finder.add(savedShortcuts,2,"Add or manage saved shortcuts","capture pin launcher home shortcuts",target->savedShortcuts.performClick());
         sectionByView.put(iconPacks,1); finder.add(iconPacks,1,"Icon pack","icon style native",target->iconPacks.performClick());
         sectionByView.put(archive,4); finder.add(archive,4,"Notification import & archive","notification history local archive",target->archive.performClick());
-        sectionByView.put(usage,4); finder.add(usage,4,"App usage","screen time foreground duration Android",target->usage.performClick());
+        sectionByView.put(liveNotifications,4); finder.add(liveNotifications,4,"Live notification capture",
+                "notification history without root fallback streaming new archive permission",
+                target->liveNotifications.performClick());
+        sectionByView.put(usage,4); finder.add(usage,4,"App usage","screen time foreground duration Android usage access permission rootless",target->usage.performClick());
         sectionByView.put(backups,5); finder.add(backups,5,"Backup and restore","export import migrate archive data",target->backups.performClick());
         sectionByView.put(exportApps,5); finder.add(exportApps,5,"Export app list","installed packages versions frozen status");
         sectionByView.put(updates,5); finder.add(updates,5,"Check for updates","github updater version update apk");

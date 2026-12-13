@@ -62,7 +62,7 @@ final class NotificationArchiveView extends LinearLayout {
     private final Handler main=new Handler();
     private final LruCache<String,Brand> brands=new LruCache<>(80);
     private Ui.Palette palette;
-    private TextView status,importButton,autoImport,options,previous,next,pageText,empty;
+    private TextView status,liveStatus,importButton,autoImport,options,previous,next,pageText,empty;
     private EditText search;
     private ListView list;
     private CardAdapter adapter;
@@ -71,6 +71,24 @@ final class NotificationArchiveView extends LinearLayout {
     private boolean working,browsing,disposed;
     private int restoreFirst,restoreTop;
     private Runnable pending;
+    private final Runnable liveRefresh=()->{if(!disposed&&isAttachedToWindow()){
+        showStatus();
+        if(page==0&&inline==null&&selection==null&&!working)browse();
+    }};
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener liveChanged=(prefs,key)->{
+        if(NotificationArchiveStore.LIVE_LAST.equals(key)||NotificationArchiveStore.LIVE.equals(key)){
+            main.removeCallbacks(liveRefresh);main.postDelayed(liveRefresh,300);
+        }
+    };
+    @Override protected void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        NotificationArchiveStore.prefs(getContext()).registerOnSharedPreferenceChangeListener(liveChanged);
+    }
+    @Override protected void onDetachedFromWindow(){
+        NotificationArchiveStore.prefs(getContext()).unregisterOnSharedPreferenceChangeListener(liveChanged);
+        main.removeCallbacks(liveRefresh);
+        super.onDetachedFromWindow();
+    }
     private final DateFormat day=DateFormat.getDateInstance(DateFormat.FULL);
     private final DateFormat time=DateFormat.getTimeInstance(DateFormat.SHORT);
     private List<Card> cards=new ArrayList<>();
@@ -160,6 +178,9 @@ final class NotificationArchiveView extends LinearLayout {
         status=label("",13,palette.sub);
         status.setPadding(Ui.dp(getContext(),4),Ui.dp(getContext(),4),0,Ui.dp(getContext(),4));
         content.addView(status);
+        liveStatus=action("Live capture: Off",this::openLive);
+        liveStatus.setContentDescription("Live notification capture");
+        content.addView(liveStatus,new LinearLayout.LayoutParams(-1,-2));
         empty=label("",16,palette.sub);
         empty.setGravity(Gravity.CENTER);
         content.addView(empty,new LinearLayout.LayoutParams(-1,0,1));
@@ -183,6 +204,7 @@ final class NotificationArchiveView extends LinearLayout {
             boolean keyboard=i.isVisible(WindowInsets.Type.ime());
             controls.setVisibility(keyboard?GONE:VISIBLE);
             status.setVisibility(keyboard?GONE:VISIBLE);
+            liveStatus.setVisibility(keyboard?GONE:VISIBLE);
             pages.setVisibility(keyboard?GONE:VISIBLE);
             return i;
         });
@@ -298,13 +320,19 @@ final class NotificationArchiveView extends LinearLayout {
     private int currentRequest(){return request;}
 
     private void askImport() {
-        if(working||!NotificationArchiveImport.supported())return;
+        if(working)return;
+        if(!NotificationArchiveImport.supported()){openLive();return;}
         if(NotificationArchiveStore.last(getContext())==0)
             confirm("Import from Android history?",
                     "EdgeSwitch will ask Magisk for read-only access to Android’s saved notifications. "
                     +"Imported text stays in EdgeSwitch unless you copy, share, or manually back it up.",
                     "Import",()->archiveWork(false));
         else archiveWork(false);
+    }
+
+    private void openLive(){
+        try{host.launchExternal(new Intent(getContext(),LiveArchiveSettingsActivity.class));}
+        catch(RuntimeException unavailable){toast("Open Live notification capture in EdgeSwitch Settings.");}
     }
 
     private void toggleAutomaticImport(){
@@ -317,7 +345,7 @@ final class NotificationArchiveView extends LinearLayout {
             return;
         }
         if(!NotificationArchiveImport.supported()||NotificationArchiveStore.last(context)==0){
-            toast("Use Import once successfully before turning on auto-import.");
+            toast("Timed history needs a successful import. For new notifications, use Live capture.");
             return;
         }
         confirm("Turn on auto-import?",
@@ -374,7 +402,7 @@ final class NotificationArchiveView extends LinearLayout {
         onPower.setEnabled(!working&&(power||ready));
         choices.addView(onPower);
         TextView clear=action("Clear local archive",()->confirm("Clear EdgeSwitch archive?",
-                "This also turns off automatic imports. It doesn’t clear Android’s own history.",
+                "This turns off auto-imports and Live capture. It doesn’t clear Android’s own history.",
                 "Clear",()->archiveWork(true)));
         clear.setEnabled(!working);
         choices.addView(clear);
@@ -461,7 +489,7 @@ final class NotificationArchiveView extends LinearLayout {
         long stamp=NotificationArchiveStore.last(getContext());
         boolean on=NotificationArchiveStore.timedEnabled(getContext());
         String message=NotificationArchiveStore.prefs(getContext()).getString(NotificationArchiveStore.STATUS,"No imports yet");
-        if(!capable)message="Import needs rooted Android 16 in the phone owner’s profile";
+        if(!capable)message="Saved Android history isn’t available here. Use Live capture for new notifications.";
         else if(stamp>0&&NotificationArchivePolicy.mayHaveGap(stamp,System.currentTimeMillis()))
             message+=" • Some entries may have expired before import";
         boolean power=NotificationArchiveStore.powerEnabled(getContext());
@@ -469,7 +497,12 @@ final class NotificationArchiveView extends LinearLayout {
         autoImport.setEnabled(capable&&!working);
         status.setText(working?"Working…":message+(on?" • Auto: every "+NotificationArchiveInterval.label(
                 NotificationArchiveStore.intervalHours(getContext())):(power?"":" • Auto off"))+(power?" • Power on":""));
-        importButton.setEnabled(capable&&!working);
+        importButton.setEnabled(!working);
+        importButton.setText(capable?"Import":"Set up capture");
+        boolean live=NotificationArchiveStore.liveEnabled(getContext());
+        long last=NotificationArchiveStore.lastLive(getContext());
+        liveStatus.setText("Live capture: "+(!live?"Off":LiveNotificationArchive.granted(getContext())?"On":"Needs access")
+                +(last>0?" • "+DateFormat.getDateTimeInstance().format(new Date(last)):""));
     }
 
     private Brand brand(String pkg){

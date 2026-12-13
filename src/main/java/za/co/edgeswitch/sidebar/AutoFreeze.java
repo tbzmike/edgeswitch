@@ -250,6 +250,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                 Set<String> notifications=Collections.emptySet();
                 if(prefs(app).getBoolean(KEEP_NOTIFICATIONS,false)){
                     notifications=access==null?null:access.notificationPackages(0);
+                    if(notifications==null)notifications=LiveNotificationArchive.activePackages(app);
                     if(notifications==null&&rootFallback(app))notifications=activeNotifications(
                             new String[]{"su","-c","exec /system/bin/cmd notification list"},
                             android.os.Process.myUid()/100000);

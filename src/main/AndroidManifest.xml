@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="102" android:versionName="0.1.95">
+    package="za.co.edgeswitch.sidebar" android:versionCode="103" android:versionName="0.1.96">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -222,6 +222,12 @@
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:excludeFromRecents="true" android:taskAffinity=""
             android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
+        <activity android:name=".LiveArchiveSettingsActivity" android:exported="false" />
+        <service android:name=".LiveNotificationArchive" android:label="EdgeSwitch live notification archive"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:enabled="false"
+            android:exported="true">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
         <activity android:name=".NotificationArchiveActivity" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity=""
             android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />

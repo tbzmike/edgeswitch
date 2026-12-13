@@ -32,7 +32,43 @@ final class NotificationArchiveStore {
     private static final int MANUAL=0, TIMER=1, CONNECT=2;
     private static final Object LOCK=new Object();
     static final String PAUSED="auto_import_paused";
-    private static int generation, backgroundGeneration;
+    private static int generation, backgroundGeneration, liveGeneration;
+    static final String LIVE="live_opt_in", LIVE_LAST="live_last", LIVE_STATUS="live_status";
+    static boolean liveEnabled(Context c){return prefs(c).getBoolean(LIVE,false);}
+    static long lastLive(Context c){return prefs(c).getLong(LIVE_LAST,0);}
+    static boolean liveOptIn(Context c,boolean on){
+        synchronized(LOCK){
+            liveGeneration++;
+            return prefs(c).edit().putBoolean(LIVE,on).remove(LIVE_STATUS).commit();
+        }
+    }
+    static int liveToken(Context c){
+        synchronized(LOCK){return liveEnabled(c)?liveGeneration:-1;}
+    }
+    static void saveLive(Context c,List<NotificationArchiveWire.Row> rows,int token){
+        synchronized(LOCK){
+            if(token<0||token!=liveGeneration||!liveEnabled(c)||!LiveNotificationArchive.granted(c))return;
+            long now=System.currentTimeMillis();
+            try(SQLiteDatabase db=open(c)){
+                int saved=0;
+                db.beginTransaction();
+                try{
+                    prune(db,now);
+                    for(NotificationArchiveWire.Row row:rows){
+                        if(!NotificationArchivePolicy.accept(0,row.user,row.time,now))continue;
+                        ContentValues record=new ContentValues();
+                        record.put("id",identity(row,0));record.put("posted",row.time);
+                        record.put("pkg",row.pkg);record.put("title",row.title);record.put("body",row.body);
+                        if(db.insertWithOnConflict("history",null,record,SQLiteDatabase.CONFLICT_IGNORE)!=-1)saved++;
+                    }
+                    db.setTransactionSuccessful();
+                }finally{db.endTransaction();}
+                if(saved>0)prefs(c).edit().putLong(LIVE_LAST,now).remove(LIVE_STATUS).apply();
+            }catch(RuntimeException error){
+                prefs(c).edit().putString(LIVE_STATUS,"Couldn’t save a new notification on this phone.").apply();
+            }
+        }
+    }
 
     static boolean timedEnabled(Context c) {
         return !prefs(c).getBoolean(PAUSED,false)&&prefs(c).getBoolean(AUTO,false);
@@ -135,7 +171,7 @@ final class NotificationArchiveStore {
                     !allowed(c,trigger))return;
             if(rows==null){
                 SharedPreferences.Editor status=prefs(c).edit().putString(STATUS,
-                        trigger==MANUAL?"Couldn’t read Android history. Check Magisk access and try again.":(trigger==CONNECT
+                        trigger==MANUAL?"Couldn’t read Android history. You can use Live capture for new notifications.":(trigger==CONNECT
                                 ?"Power imports paused after a failed Android history read. Check Magisk access."
                                 :"Timed imports paused after a failed Android history read. Check Magisk access."));
                 if(trigger==TIMER)status.putBoolean(AUTO,false);
@@ -237,8 +273,9 @@ final class NotificationArchiveStore {
         synchronized(LOCK) {
             setAutomatic(c,false);
             setPower(c,false);
+            LiveNotificationArchive.set(c,false);
             try(SQLiteDatabase db=open(c)){db.execSQL("DELETE FROM history");}
-            prefs(c).edit().remove(LAST).remove(STATUS).remove(PAUSED).putBoolean(AUTO,false).commit();
+            prefs(c).edit().remove(LAST).remove(STATUS).remove(PAUSED).remove(LIVE_LAST).remove(LIVE_STATUS).putBoolean(AUTO,false).commit();
         }
     }
 
