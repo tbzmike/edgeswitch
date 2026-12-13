@@ -8,8 +8,8 @@ concurrency:
   group: edgeswitch-browser-recents-089
   cancel-in-progress: false
 env:
-  SOURCE: 7567b86e2e1bf12b1ec078096ba998de53fa3d37
-  SOURCE_TREE: 5741ac1f968e4814005694fccba9bebe4c825648
+  SOURCE: ec5ba154db11917ca32b5dd41ec1ecac6667c994
+  SOURCE_TREE: fa5c8bf7d3b7bc720898a8547163b9c413152eea
   APK_SHA256: a9e68d6ee3eebdd2dc5db07f424598560f5cc1924642d138944fac0ad7f93968
   BASELINE: f3e809d36218dbbb0a2ec50a6dabe25940d59d59
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
