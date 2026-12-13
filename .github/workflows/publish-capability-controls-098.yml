@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 673dcb48dd2803b19eca352291f1bb8894cdafc3
+          ref: e9696c1f1093ad8ad9454be6a30e34b621717dd9
           path: previous-verified-candidate
           persist-credentials: false
       - uses: actions/setup-java@v4
