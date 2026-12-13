@@ -91,6 +91,11 @@ a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 settings
 waitxy 'Set up EdgeSwitch' >/dev/null
 waitxy 'Shizuku first' >/dev/null
+dump | grep -F 'Scan 1 complete' >/dev/null
+tap 'Rescan device features'
+dump | grep -F 'Scan 2 complete' >/dev/null
+echo 'PASS: Rescan runs again with visible completion even without a privileged helper.'
+
 dump | grep -F 'No Shizuku manager installed · not connected' >/dev/null
 tap 'Download Shizuku Next on GitHub'
 if p=$(xy 'EdgeSwitch Test Browser');then a shell input tap $p;fi

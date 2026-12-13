@@ -461,8 +461,8 @@ public final class MainActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Window support")
                 .setMessage(split+"\n\n"+floating)
                 .setNegativeButton("Done",null)
-                .setNeutralButton(WindowControls.canCheckSplit()?"Test split screen":"Shizuku setup",(d,w)->{
-                    if(WindowControls.canCheckSplit())startActivity(PopupLaunchActivity.splitTest(this));
+                .setNeutralButton(WindowControls.canCheckSplit()||WindowControls.pixelReady(this)?"Test split screen":"Shizuku setup",(d,w)->{
+                    if(WindowControls.canCheckSplit()||WindowControls.pixelReady(this))startActivity(PopupLaunchActivity.splitTest(this));
                     else askRecentShizuku();
                 })
                 .setPositiveButton(WindowControls.canCheckSplit()?"Test native pop-up":"", (d,w)->{

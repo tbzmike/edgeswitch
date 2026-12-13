@@ -24,6 +24,8 @@ public final class PopupLaunchActivity extends Activity {
     private TextView status;
     private boolean opening,split;
     private Item first;
+    private boolean bridge;
+    private TextView yes,no;
     private static final class Item{
         final String title;final ComponentName component;
         Item(String title,ComponentName component){this.title=title;this.component=component;}
@@ -45,8 +47,9 @@ public final class PopupLaunchActivity extends Activity {
         TextView header=Ui.label(this,split?"Test split screen":"Native pop-up",25,p.text);Ui.place(this,screen,header,10);
         status=Ui.label(this,"Checking access…",15,p.sub);Ui.place(this,screen,status,6);
         setContentView(screen);
-        if(!WindowControls.canCheckSplit()){
-            status.setText("Set up and start Shizuku before trying a native pop-up.");
+        bridge=split&&!WindowControls.canCheckSplit()&&WindowControls.pixelReady(this);
+        if(!WindowControls.canCheckSplit()&&!bridge){
+            status.setText(split?"Start Shizuku or connect Pixel Swipe Bridge first.":"Set up and start Shizuku before trying a native pop-up.");
             return;
         }
         ComponentName requested=getIntent().getParcelableExtra("popup_target");
@@ -54,6 +57,22 @@ public final class PopupLaunchActivity extends Activity {
         if(requested!=null&&!test){open(requested,false);return;}
         if(!test){finish();return;}
         status.setText(split?"Choose the first of two apps.":"Choose an app to check. If your phone declines the window request, it may open fullscreen. EdgeSwitch will report that as a failure.");
+        if(bridge){
+            yes=Ui.action(this,"Yes, both apps opened side by side",true,p);
+            no=Ui.action(this,"No, try another pair",false,p);
+            yes.setVisibility(android.view.View.GONE);no.setVisibility(android.view.View.GONE);
+            yes.setOnClickListener(v->{
+                WindowControls.confirmPixelSplit(this);
+                Ui.prefs(this).edit().putLong(WindowControls.LAST_SCAN,System.currentTimeMillis()).apply();
+                finish();
+            });
+            no.setOnClickListener(v->{
+                first=null;opening=false;
+                yes.setVisibility(android.view.View.GONE);no.setVisibility(android.view.View.GONE);
+                list.setEnabled(true);status.setText("Choose the first of two apps.");refresh();
+            });
+            Ui.place(this,screen,yes,5);Ui.place(this,screen,no,5);
+        }
         filter=new EditText(this);filter.setSingleLine(true);filter.setHint("Find an app to test");
         filter.setTextColor(p.text);filter.setHintTextColor(p.sub);Ui.place(this,screen,filter,8);
         list=new ListView(this);screen.addView(list,new LinearLayout.LayoutParams(-1,0,1f));
@@ -116,6 +135,22 @@ public final class PopupLaunchActivity extends Activity {
         opening=true;
         final ComponentName top=first==null?null:first.component;
         status.setText(split?"Checking the actual split layout…":"Asking Android to open a pop-up…");
+        if(bridge){
+            NativeSplitRequest.send(this,new android.os.Handler(android.os.Looper.getMainLooper()),top,target,result->{
+                if(isDestroyed()||isFinishing())return;
+                opening=false;
+                if(result==RESULT_OK){
+                    list.setEnabled(false);
+                    status.setText("Did both apps open side by side? Confirm only if you saw both windows.");
+                    yes.setVisibility(android.view.View.VISIBLE);no.setVisibility(android.view.View.VISIBLE);
+                }else{
+                    first=null;
+                    status.setText("Pixel Swipe Bridge did not open this pair. Choose two apps to try again.");
+                    refresh();
+                }
+            });
+            return;
+        }
         new Thread(()->{
             int result=PlatformSplitPair.UNAVAILABLE;
             try(ShizukuRecents access=new ShizukuRecents(this,"popup")){
@@ -133,7 +168,7 @@ public final class PopupLaunchActivity extends Activity {
                         Toast.makeText(this,"Verified: both apps opened side by side.",Toast.LENGTH_LONG).show();
                         finish();
                     }else{
-                        status.setText("Split screen not verified. Shortcuts stay hidden. Try a different pair.");
+                        status.setText("That pair was not verified. Try a different pair.");
                         Toast.makeText(this,"Split screen not verified.",Toast.LENGTH_LONG).show();
                         refresh();
                     }

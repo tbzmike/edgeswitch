@@ -26,18 +26,35 @@ final class WindowControls {
         String now=key();
         if(now!=null&&value>=0){cacheKey=now;verified=value;}
     }
+    private static String firmware(){return Build.FINGERPRINT+":"+Build.VERSION.SDK_INT;}
+    private static final String SPLIT_VERIFIED="tested_split_firmware";
+    private static final String PIXEL_SPLIT_VERIFIED="confirmed_pixel_split_firmware";
     static boolean supportsAutomaticSplit(Context c){
-        String route=key();
-        return route!=null&&route.equals(Ui.prefs(c).getString("tested_split_firmware",""));
+        return nativeSplitVerified(c)||verifiedPixelReady(c);
+    }
+    static boolean nativeSplitVerified(Context c){
+        return canCheckSplit()&&firmware().equals(Ui.prefs(c).getString(SPLIT_VERIFIED,""));
+    }
+    static boolean verifiedPixelReady(Context c){
+        return pixelReady(c)&&firmware().equals(Ui.prefs(c).getString(PIXEL_SPLIT_VERIFIED,""));
+    }
+    static void confirmPixelSplit(Context c){
+        if(pixelReady(c))Ui.prefs(c).edit().putString(PIXEL_SPLIT_VERIFIED,firmware()).apply();
     }
     static void saveSplitTest(Context c,boolean passed){
-        String route=key();
-        if(passed&&route!=null)Ui.prefs(c).edit().putString("tested_split_firmware",route).apply();
-        else Ui.prefs(c).edit().remove("tested_split_firmware").apply();
+        // A single failed pair, temporary permission loss or a rescan is not proof
+        // that a previously verified device has lost split-screen support.
+        if(passed&&canCheckSplit())Ui.prefs(c).edit().putString(SPLIT_VERIFIED,firmware()).apply();
     }
     static String splitSummary(Context c){
-        return supportsAutomaticSplit(c)?"Verified on this device":splitProbe()==1
-                ?"Android controls found; split screen not verified":"Split screen not verified";
+        if(supportsAutomaticSplit(c))return "Verified on this device";
+        android.content.SharedPreferences p=Ui.prefs(c);
+        if(firmware().equals(p.getString(SPLIT_VERIFIED,"")))return "Previously verified · reconnect Shizuku";
+        if(firmware().equals(p.getString(PIXEL_SPLIT_VERIFIED,"")))return "Previously confirmed · waiting for Pixel Swipe Bridge";
+        if(pixelReady(c))return "Pixel Swipe Bridge ready; test two apps";
+        if(splitProbe()==1)return "Android controls found; split screen not verified";
+        return nativeSplitAdvertised(c)?"Android reports split-screen support; EdgeSwitch launch not verified":
+                "Not verified · Android did not report split screen";
     }
     static boolean pixelReady(Context c){return pixelVerified&&NativeSplitRequest.compatible(c);}
     static void rememberPixel(boolean ready){pixelVerified=ready;}

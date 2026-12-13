@@ -2535,7 +2535,7 @@ public final class SidebarService extends Service {
             Toast.makeText(this,"Restore the miniature or floating app to fullscreen first.",Toast.LENGTH_SHORT).show();
             return;
         }
-        if(WindowControls.supportsAutomaticSplit(this)||!WindowControls.pixelReady(this)){
+        if(!WindowControls.verifiedPixelReady(this)){
             platformSplit(first,second,fromSaved,owner,ticket,menu);
             return;
         }
