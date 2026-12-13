@@ -44,7 +44,8 @@ scrolltap(){
  echo "Missing after scrolling: $1" >&2;return 1
 }
 settings(){
- a shell am start -W -f 0x04000000 -n "$pkg/.MainActivity" >/dev/null
+ a shell input keyevent KEYCODE_HOME
+ a shell am start -W -f 0x10008000 -n "$pkg/.MainActivity"
 }
 contains(){
   for _ in {1..12}; do
