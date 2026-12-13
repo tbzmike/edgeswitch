@@ -133,7 +133,7 @@ public final class PopupLaunchActivity extends Activity {
                         Toast.makeText(this,"Verified: both apps opened side by side.",Toast.LENGTH_LONG).show();
                         finish();
                     }else{
-                        status.setText("Split screen not verified. Shortcuts stay hidden. Try a different pair.");
+                        status.setText("This pair did not open side by side. Try two different apps.");
                         Toast.makeText(this,"Split screen not verified.",Toast.LENGTH_LONG).show();
                         refresh();
                     }

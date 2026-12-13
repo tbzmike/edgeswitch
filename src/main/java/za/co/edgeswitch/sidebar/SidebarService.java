@@ -117,7 +117,7 @@ public final class SidebarService extends Service {
     private final Runnable recentTaskRefresh=this::refreshRecentTasks;
     private final Map<String,SearchAction> publisherRecents=new java.util.LinkedHashMap<>();
     private TextView recentSummary, recentUsageAccess;
-    private boolean probingWindows, triedWindowProbe, triedPixelProbe, windowFloatingReady, windowPopupReady, windowMiniatureReady, windowSplitReady, windowNativeSplit;
+    private boolean probingWindows, triedWindowProbe, triedPixelProbe, windowFloatingReady, windowPopupReady, windowMiniatureReady, windowSplitReady;
     private TextView empty, allTab, recentTab, pinnedTab, disabledTab, settingsTab;
     private List<Entry> catalog;
     private int selected, generation;
@@ -1172,8 +1172,7 @@ public final class SidebarService extends Service {
         windowMiniatureReady=WindowControls.floating(this);
         windowPopupReady=WindowControls.popup(this);
         windowFloatingReady=windowMiniatureReady||windowPopupReady;
-        windowSplitReady=WindowControls.supportsAutomaticSplit(this);
-        windowNativeSplit=false;
+        windowSplitReady=WindowControls.splitSupported(this);
     }
     private void checkWindowControls(boolean explicit){
         if(explicit)refreshWindowFlags();
@@ -1905,8 +1904,6 @@ public final class SidebarService extends Service {
         }
         if(app.name!=null&&windowSplitReady)
             menuButton("Split screen",()->beginSplit(app,false),true);
-        else if(app.name!=null&&windowNativeSplit)
-            menuButton("Use phone’s split screen",()->beginSplit(app,false),true);
         if(app.action!=null && app.action.contact) menuButton("Open",()->open(app),true);
         else {
             boolean pinned=AppOrder.decode(prefs.getString("pins","")).contains(app.key);
@@ -2405,7 +2402,7 @@ public final class SidebarService extends Service {
                 open.setMaxLines(2);
                 open.setEllipsize(TextUtils.TruncateAt.END);
                 open.setContentDescription("Open pair: "+title);
-                boolean canOpen=windowSplitReady||windowNativeSplit;
+                boolean canOpen=windowSplitReady;
                 if(canOpen)open.setOnClickListener(v->launchSplitPair(ComponentName.unflattenFromString(pair.first),
                         ComponentName.unflattenFromString(pair.second),true));
                 else{open.setContentDescription(title);open.setClickable(false);}
@@ -2505,9 +2502,9 @@ public final class SidebarService extends Service {
 
     private void platformSplit(ComponentName first,ComponentName second,boolean fromSaved,
                                Panel owner,int ticket,int menu){
-        if(!ShizukuEnable.allowed()||Build.VERSION.SDK_INT<35||Build.VERSION.SDK_INT>36){
+        if(!WindowControls.canCheckSplit()){
             splitLaunching=false;
-            Toast.makeText(this,"EdgeSwitch couldn’t open these apps side by side.",Toast.LENGTH_LONG).show();
+            phoneSplit(first,second);
             return;
         }
         foregroundWorker().submit(()->{
@@ -2517,13 +2514,27 @@ public final class SidebarService extends Service {
             }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
             final int delivered=result;
             main.post(()->{
+                WindowControls.saveSplitTest(this,delivered==PlatformSplitPair.OPEN);
                 if(panel!=owner||ticket!=splitTicket||!splitLaunching)return;
                 splitLaunching=false;
                 if(fromSaved&&menu!=menuGeneration)return;
                 if(delivered==PlatformSplitPair.OPEN){closePanel();return;}
-                Toast.makeText(this,"EdgeSwitch couldn’t open these apps side by side.",Toast.LENGTH_LONG).show();
+                phoneSplit(first,second);
             });
         });
+    }
+
+    private void phoneSplit(ComponentName first,ComponentName second){
+        if(!WindowControls.splitSupported(this)){
+            Toast.makeText(this,"EdgeSwitch couldn’t open these apps side by side.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        try{
+            startActivity(PhoneWindowActivity.intent(this,first,second,false));
+            closePanel();
+        }catch(RuntimeException unavailable){
+            Toast.makeText(this,"Couldn’t open your phone’s split-screen controls.",Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openFloatingApp(Entry item){

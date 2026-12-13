@@ -91,6 +91,10 @@ a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 settings
 waitxy 'Set up EdgeSwitch' >/dev/null
 waitxy 'Shizuku first' >/dev/null
+dump | grep -F 'Scan 1 complete' >/dev/null
+tap 'Rescan device features'
+dump | grep -F 'Scan 2 complete' >/dev/null
+echo 'PASS: Rescan reports a new run even without Shizuku authorization.'
 dump | grep -F 'No Shizuku manager installed · not connected' >/dev/null
 tap 'Download Shizuku Next on GitHub'
 if p=$(xy 'EdgeSwitch Test Browser');then a shell input tap $p;fi
@@ -141,7 +145,33 @@ tap 'Show keyboard'
 a shell input text Edge%sTest%sApp
 waitxy 'Edge Test App' >/dev/null
 absent 'Open Edge Test App in floating window'
-absent 'Split screen with Edge Test App'
+waitxy 'Split screen with Edge Test App' >/dev/null
+echo 'PASS: a supported phone exposes the row split shortcut before a launch is verified.'
+if [[ ${SCAN_SPLIT_ONLY:-0} == 1 ]]; then
+ a install -r --no-incremental build/emulator-split-fixture.apk
+ tap 'Split screen with Edge Test App'
+ tap 'Choose second app'
+ a shell input text Edge%sPair%sApp
+ tap 'Edge Pair App'
+ found=false
+ for _ in {1..18};do
+  a shell dumpsys activity activities > diagnostics/split-proof.txt
+  if grep -E 'Task\{.*za\.co\.edgeswitch\.testfixture.*mode=multi-window' diagnostics/split-proof.txt &&
+     grep -E 'Task\{.*za\.co\.edgeswitch\.splitfixture.*mode=multi-window' diagnostics/split-proof.txt;then
+    found=true
+    break
+  fi
+  sleep .55
+ done
+ [[ "$found" == true ]]
+ echo 'PASS: the restored sidebar split button opened both selected apps side by side.'
+ settings
+ tap 'Rescan device features'
+ waitxy 'Set up EdgeSwitch' >/dev/null
+ dump | grep -F 'Verified on this device' >/dev/null
+ echo 'PASS: the device remains verified after rescan.'
+ exit 0
+fi
 # Validate rendered pixels on the same icon before, during and after Android disables it.
 javac -d "$out" tests/IconPixel.java
 icon_pixel(){

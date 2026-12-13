@@ -26,18 +26,39 @@ final class WindowControls {
         String now=key();
         if(now!=null&&value>=0){cacheKey=now;verified=value;}
     }
+    private static final String SPLIT_VERIFIED="tested_split_firmware";
+    private static final String SPLIT_CONFIRMED="user_confirmed_split_firmware";
+    private static String firmware(){return Build.FINGERPRINT+":"+Build.VERSION.SDK_INT;}
+    private static boolean confirmed(Context c,String preference){
+        return firmware().equals(Ui.prefs(c).getString(preference,""));
+    }
     static boolean supportsAutomaticSplit(Context c){
-        String route=key();
-        return route!=null&&route.equals(Ui.prefs(c).getString("tested_split_firmware",""));
+        return canCheckSplit()&&confirmed(c,SPLIT_VERIFIED);
+    }
+    static boolean splitSupported(Context c){
+        return nativeSplitAdvertised(c)||splitProbe()==1||pixelReady(c)
+                ||confirmed(c,SPLIT_VERIFIED)||userConfirmedSplit(c);
+    }
+    static boolean userConfirmedSplit(Context c){return confirmed(c,SPLIT_CONFIRMED);}
+    static void confirmDeviceSplit(Context c,boolean enabled){
+        android.content.SharedPreferences.Editor p=Ui.prefs(c).edit();
+        if(enabled)p.putString(SPLIT_CONFIRMED,firmware());
+        else p.remove(SPLIT_CONFIRMED);
+        p.putLong(LAST_SCAN,System.currentTimeMillis()).apply();
     }
     static void saveSplitTest(Context c,boolean passed){
-        String route=key();
-        if(passed&&route!=null)Ui.prefs(c).edit().putString("tested_split_firmware",route).apply();
-        else Ui.prefs(c).edit().remove("tested_split_firmware").apply();
+        if(passed&&canCheckSplit())Ui.prefs(c).edit().putString(SPLIT_VERIFIED,firmware())
+                .putLong(LAST_SCAN,System.currentTimeMillis()).apply();
     }
     static String splitSummary(Context c){
-        return supportsAutomaticSplit(c)?"Verified on this device":splitProbe()==1
-                ?"Android controls found; split screen not verified":"Split screen not verified";
+        if(supportsAutomaticSplit(c))return "Verified on this device";
+        if(pixelReady(c))return "Pixel Swipe Bridge is ready";
+        if(confirmed(c,SPLIT_VERIFIED))return "Previously verified · reconnect Shizuku for automatic launch";
+        String support=userConfirmedSplit(c)?"Confirmed by you":nativeSplitAdvertised(c)?"Supported by Android":
+                splitProbe()==1?"Android split controls found":"Device support undetermined";
+        if(canCheckSplit())return support+(splitProbe()==0?" · automatic launch route unavailable":
+                " · automatic launch has yet to be verified");
+        return support+" · Shizuku permission needed to test automatic launch";
     }
     static boolean pixelReady(Context c){return pixelVerified&&NativeSplitRequest.compatible(c);}
     static void rememberPixel(boolean ready){pixelVerified=ready;}

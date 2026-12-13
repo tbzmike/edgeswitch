@@ -453,7 +453,7 @@ public final class MainActivity extends Activity {
 
     private void showWindowSupport(){
         String split=WindowControls.splitSummary(this)
-                +". The shortcut stays hidden until two apps actually open side by side.";
+                +". EdgeSwitch can use Shizuku or a compatible Pixel bridge for automatic launch.";
         String floating=WindowControls.popup(this)
                 ?"This device has opened a native pop-up through Shizuku. EdgeSwitch still checks each launch."
                 :WindowControls.floating(this)?"Custom EdgeSwitch windows are available with root."
