@@ -178,6 +178,40 @@ for _ in {1..14};do
 done
 [[ "$found" == true ]]
 echo 'PASS: the actual EdgeSwitch pop-up icon opened a freeform window after compatibility verification.'
+# Return from the popup and run the normal handle through repeated screen cycles.
+a shell am force-stop za.co.edgeswitch.testfixture
+handle_count(){
+ a shell dumpsys window windows | grep -cE '^ *Window #[0-9]+ .*EdgeSwitch handle\}' || true
+}
+wait_handle_count(){
+ for _ in {1..16};do
+  if [[ $(handle_count) == "$1" ]];then return;fi
+  sleep .5
+ done
+ echo "Expected $1 handle(s), found $(handle_count)" >&2;return 1
+}
+# Sleep on the normal, interactive launcher, not inside EdgeSwitch Settings.
+a shell input keyevent KEYCODE_HOME
+wait_handle_count 1
+for _ in {1..3};do
+ a shell input keyevent KEYCODE_SLEEP
+ wait_handle_count 0
+ a shell input keyevent KEYCODE_WAKEUP
+ a shell wm dismiss-keyguard
+ wait_handle_count 1
+done
+open_from_handle
+waitxy 'Show keyboard' >/dev/null
+tap Close
+settings
+tap 'Stop sidebar'
+a shell input keyevent KEYCODE_SLEEP
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+wait_handle_count 0
+echo 'PASS: three screen-off cycles restore one usable handle; an explicit Stop is respected.'
+tap 'Start sidebar'
+wait_handle_count 1
 a shell am force-stop za.co.edgeswitch.testfixture
 a install -r --no-incremental build/emulator-split-fixture.apk
 settings
