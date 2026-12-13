@@ -1,0 +1,61 @@
+name: Publish EdgeSwitch 0.1.104 Auto Freeze Providers
+on:
+  push:
+    branches: [release/publish-0.1.104-auto-freeze-providers]
+permissions:
+  contents: write
+concurrency:
+  group: publish-edgeswitch-0.1.104-auto-freeze-providers
+  cancel-in-progress: false
+env:
+  RELEASE_TAG: v0.1.104-auto-freeze-providers
+  SOURCE_COMMIT: 5f19b9d8076ba64eee24d62227adb23463db157e
+  BASELINE: baseline/0.1.104-auto-freeze-providers
+  APK: EdgeSwitch-0.1.104-auto-freeze-providers.apk
+  SOURCE_ZIP: EdgeSwitch-0.1.104-auto-freeze-providers-source.zip
+  APK_SHA256: 020673765fe0fe8d48a519956ff4c5ca2732f5ef18aebee4d7f4b3d749c84485
+  SOURCE_SHA256: 0ad0018c202c73fa23026c1103e3baebf578c7f1af06c9eea2bf4b9bf1e1268d
+jobs:
+  publish:
+    if: github.repository == 'tbzmike/edgeswitch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the signed build and matching source
+        run: |
+          mkdir dist
+          cat release-assets/auto-freeze-104/apk-* > "dist/$APK"
+          cat release-assets/auto-freeze-104/source-* > "dist/$SOURCE_ZIP"
+          printf '%s  %s\n' "$APK_SHA256" "$APK" "$SOURCE_SHA256" "$SOURCE_ZIP" > dist/SHA256SUMS.txt
+          (cd dist && sha256sum --strict -c SHA256SUMS.txt)
+          python3 - <<'PY'
+          import os
+          from zipfile import ZipFile
+          with ZipFile("dist/" + os.environ["SOURCE_ZIP"]) as source:
+              assert source.testzip() is None
+              assert source.comment.decode() == os.environ["SOURCE_COMMIT"]
+          PY
+      - name: Publish the baseline and verify its downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="$GITHUB_REPOSITORY"
+          baseline_commit=$(gh api "repos/$repo/git/ref/heads/$BASELINE" --jq .object.sha)
+          test "$baseline_commit" = "$SOURCE_COMMIT"
+          test "$(gh api "repos/$repo/actions/runs/49141716338" --jq .head_sha)" = "$SOURCE_COMMIT"
+          test "$(gh api "repos/$repo/actions/runs/49141716338" --jq .conclusion)" = success
+          if ! gh release view "$RELEASE_TAG" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" "dist/$APK" "dist/$SOURCE_ZIP" dist/SHA256SUMS.txt \
+              --repo "$repo" --target "$SOURCE_COMMIT" --latest=false \
+              --title 'EdgeSwitch 0.1.104 · Auto Freeze Providers Baseline' \
+              --notes-file release-assets/auto-freeze-104/notes.md
+          fi
+          test "$(gh api "repos/$repo/git/ref/tags/$RELEASE_TAG" --jq .object.sha)" = "$SOURCE_COMMIT"
+          mkdir downloaded
+          gh release download "$RELEASE_TAG" --repo "$repo" --dir downloaded
+          (cd downloaded && sha256sum --strict -c ../dist/SHA256SUMS.txt)
+          cmp dist/SHA256SUMS.txt downloaded/SHA256SUMS.txt
+          gh release view "$RELEASE_TAG" --repo "$repo" --json url,isDraft,assets
