@@ -152,6 +152,9 @@ public final class MainActivity extends Activity {
         TextView linkRouting=Ui.action(this,"Web and email link routing",false,colors);
         linkRouting.setOnClickListener(v->RouteSettings.show(this));
         Ui.place(this,controls,linkRouting,8);
+        TextView declaredLinks=Ui.action(this,"Supported links",false,colors);
+        declaredLinks.setOnClickListener(v->startActivity(new Intent(this,LinkSupportActivity.class)));
+        Ui.place(this,controls,declaredLinks,8);
         TextView clearFileChoices=Ui.action(this,"Clear Open and Share defaults",false,colors);
         clearFileChoices.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Clear remembered apps?")

@@ -1,0 +1,1 @@
+Browse supported links for your installed apps, including frozen apps. Refresh checks new and changed packages. Use the arrow beside a saved web search to fill Search phone and keep editing.

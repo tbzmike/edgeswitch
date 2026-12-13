@@ -134,3 +134,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Settings → Search history has separate, off-by-default switches for web and phone queries. Phone history saves submitted searches and queries used to choose a result; web history saves only browser dispatches. No raw keystroke recording.
 - Search history is separate from the Recents list and its 100-item limit. Distinct queries are searchable in Search phone with the latest use; repeated searches update their count. Choosing an archived phone query restores the query instead of opening a different app.
 - History stays in an app-private local database outside backups, with opt-in notice for private-tab queries. Turning a switch off hides that category and stops saving. Clear search history deletes both categories without changing Recents.
+
+## 0.1.91
+- Settings → Supported links lists locally indexed Android link declarations, including disabled apps. Refresh discovers new, changed and removed packages. Unchanged readable manifests are reused; installed split APKs are included.
+- Declared domains are distinct from Android verification or a promise that all paths open. Android still validates the exact incoming URL and target before routing, including after thawing. No browsing history or app-store descriptions are needed.
+- The arrow next to a saved web search fills Search phone and leaves the keyboard open for editing. Tapping the result itself still opens that search.

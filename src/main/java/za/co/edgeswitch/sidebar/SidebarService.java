@@ -788,7 +788,7 @@ public final class SidebarService extends Service {
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
                 | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
-        search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
+        search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(WebSearchPolicy.MAX_QUERY)});
         search.setPadding(dp(14),0,dp(10),0);
         search.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search,0,0,0);
         search.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(colors.sub));
@@ -1596,6 +1596,14 @@ public final class SidebarService extends Service {
     private void openWeb(String raw){
         if(!webEligible(list==null?0:list.getCount()))return;
         launchWebSearch(WebSearch.engine(prefs),raw);
+    }
+
+    private void editSavedWeb(Entry item){
+        if(panel==null||search==null||item.web==null||inSplitPicker())return;
+        if(item.archived?!SearchArchive.enabled(this,true):!WebRecents.enabled(this))return;
+        search.setText(item.web.query);
+        search.setSelection(search.length());
+        panel.openKeyboardOnce(search);
     }
 
     private void launchWebSearch(WebSearchPolicy.Engine engine,String raw){
@@ -3629,9 +3637,12 @@ public final class SidebarService extends Service {
                 });
             }
             boolean editTags=!pickingSplit && !searchKey.isEmpty() && e.web==null && !e.archived;
-            row.tagButton.setVisibility(editTags ? View.VISIBLE : View.GONE);
-            row.tagButton.setContentDescription(editTags ? "Tags for "+label : null);
-            row.tagButton.setOnClickListener(editTags ? v->showResultTagChoices(e) : null);
+            boolean editSaved=!pickingSplit && e.web!=null;
+            row.tagButton.setVisibility(editTags||editSaved ? View.VISIBLE : View.GONE);
+            row.tagButton.setText(editSaved?"↖":"Tags");
+            row.tagButton.setTextSize(editSaved?22:12);
+            row.tagButton.setContentDescription(editSaved?"Edit saved web search: "+label:editTags?"Tags for "+label:null);
+            row.tagButton.setOnClickListener(editSaved?v->editSavedWeb(e):editTags?v->showResultTagChoices(e):null);
             boolean first = index == 0, last = index == getCount()-1;
             int position = (first ? 1 : 0) | (last ? 2 : 0);
             boolean flush=panel!=null&&panel.compact&&!pickingSplit;

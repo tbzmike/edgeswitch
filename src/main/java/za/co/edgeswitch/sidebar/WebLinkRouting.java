@@ -47,12 +47,14 @@ final class WebLinkRouting {
             // The generic Android resolver may remove an unverified domain handler
             // before listing browsers. Check all installed packages, on demand in
             // the picker's worker. An exact exported filter is still required.
+            LinkSupportIndex.Snapshot index=LinkSupportIndex.read(c);
             for(ApplicationInfo app:pm.getInstalledApplications(PackageManager.MATCH_DISABLED_COMPONENTS
                     |PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS)){
                 if(Thread.currentThread().isInterrupted())break;
                 if(app.packageName==null||c.getPackageName().equals(app.packageName)
                         ||(app.flags&ApplicationInfo.FLAG_INSTALLED)==0)continue;
-                collect(c,pm,link,app.packageName,true,found);
+                if(LinkSupportIndex.needsExactLookup(index,app,link.getScheme(),link.getHost()))
+                    collect(c,pm,link,app.packageName,true,found);
             }
         }catch(RuntimeException unavailable){/* Keep ordinary resolver results. */}
         List<Choice> items=new ArrayList<>(found.values());

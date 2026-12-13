@@ -52,6 +52,12 @@ final class ManualData {
         cancel.throwIfCanceled();
         SidebarService.Catalog catalog=SidebarService.buildCatalog(c,full,cancel);
         cancel.throwIfCanceled();
+        if(full)try{LinkSupportIndex.refresh(c,cancel);}
+        catch(android.os.OperationCanceledException stop){throw stop;}
+        catch(RuntimeException unavailable){
+            android.util.Log.w("EdgeSwitch","App link inventory refresh unavailable");
+        }
+        cancel.throwIfCanceled();
         ContactSearch.Index contacts=ContactSearch.Index.EMPTY;
         boolean contactIssue=false;
         if(full&&ContactSearch.allowed(c)) {
