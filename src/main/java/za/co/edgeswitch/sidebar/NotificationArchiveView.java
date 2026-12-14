@@ -766,8 +766,8 @@ final class NotificationArchiveView extends LinearLayout {
         TextView v=Ui.action(getContext(),text,false,palette);
         v.setGravity(Gravity.CENTER);
         v.setPadding(Ui.dp(getContext(),6),0,Ui.dp(getContext(),6),0);
-        v.setMinHeight(Ui.dp(getContext(),48));
-        v.setTextSize(13);
+        v.setMinHeight(floating?PanelButtonSize.pixels(getContext(),48):Ui.dp(getContext(),48));
+        v.setTextSize(floating?12+PanelButtonSize.selected(getContext()):13);
         if(action!=null)v.setOnClickListener(view->action.run());
         return v;
     }

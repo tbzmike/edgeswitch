@@ -29,16 +29,16 @@ final class UndoBanner extends LinearLayout {
             dismiss();
             if(action!=null)action.run();
         });
-        addView(restore,new LayoutParams(-2,Ui.dp(c,44)));
+        addView(restore,new LayoutParams(-2,PanelButtonSize.pixels(c,44)));
         TextView cancel=button(c,"×",palette);
         cancel.setContentDescription("Dismiss undo");
         cancel.setOnClickListener(v->dismiss());
-        addView(cancel,new LayoutParams(Ui.dp(c,44),Ui.dp(c,44)));
+        addView(cancel,new LayoutParams(PanelButtonSize.pixels(c,44),PanelButtonSize.pixels(c,44)));
         setVisibility(GONE);
     }
 
     private static TextView button(Context c,String label,Ui.Palette palette) {
-        TextView button=Ui.action(c,label,false,palette);
+        TextView button=PanelButtonSize.action(c,label,false,palette);
         button.setMinHeight(0);
         button.setPadding(Ui.dp(c,8),0,Ui.dp(c,8),0);
         button.setSingleLine(true);

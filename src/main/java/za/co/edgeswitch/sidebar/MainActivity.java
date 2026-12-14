@@ -301,6 +301,18 @@ public final class MainActivity extends Activity {
         });
         Ui.pressMotion(appIconSize);
         Ui.place(this,staging,appIconSize,8);
+        TextView panelButtonSize=Ui.action(this,"Panel button size · "+PanelButtonSize.LABELS[PanelButtonSize.selected(this)],false,colors);
+        panelButtonSize.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
+                .setTitle("Panel button size")
+                .setSingleChoiceItems(PanelButtonSize.LABELS,PanelButtonSize.selected(this),(dialog,choice)->{
+                    Ui.prefs(this).edit().putInt(PanelButtonSize.PREF,choice).apply();
+                    panelButtonSize.setText("Panel button size · "+PanelButtonSize.LABELS[choice]);
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel",null)
+                .show());
+        Ui.pressMotion(panelButtonSize);
+        Ui.place(this,staging,panelButtonSize,8);
         TextView archive=Ui.action(this,"Notification import & archive",false,colors);
         archive.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_FROM_ARCHIVE));
         Ui.pressMotion(archive);
@@ -405,6 +417,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(savedShortcuts,2); finder.add(savedShortcuts,2,"Add or manage saved shortcuts","capture pin launcher home shortcuts",target->savedShortcuts.performClick());
         sectionByView.put(iconPacks,1); finder.add(iconPacks,1,"Icon pack","icon style native",target->iconPacks.performClick());
         sectionByView.put(appIconSize,1); finder.add(appIconSize,1,"App icon size","resize enlarge system apps shortcut icons 300%",target->appIconSize.performClick());
+        sectionByView.put(panelButtonSize,1); finder.add(panelButtonSize,1,"Panel button size","small medium large compact full controls scroll",target->panelButtonSize.performClick());
         sectionByView.put(archive,4); finder.add(archive,4,"Notification import & archive","notification history local archive",target->archive.performClick());
         sectionByView.put(liveNotifications,4); finder.add(liveNotifications,4,"Live notification capture",
                 "notification history without root fallback streaming new archive permission",

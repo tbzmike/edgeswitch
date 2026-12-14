@@ -94,7 +94,7 @@ final class FilePanel extends LinearLayout {
         checkingSavedFolder=state==null&&folders.size()>1;
         LinearLayout top=row();
         TextView folder=action("Storage",this::storage);
-        top.addView(folder,new LayoutParams(0,dp(38),1));
+        top.addView(folder,new LayoutParams(0,buttonPixels(38),1));
         add(top,"Defaults",this::defaults);
         if(!full) add(top,"Full screen",()->host.fullscreen(state()));
         addView(top,new LayoutParams(-1,-2));
@@ -125,21 +125,21 @@ final class FilePanel extends LinearLayout {
         type=action("",this::types);
         sort=action("",this::sorts);
         direction=action("",()->{ascending=!ascending; browse();});
-        filtering.addView(type,new LayoutParams(0,dp(38),1));
-        filtering.addView(sort,new LayoutParams(0,dp(38),1));
-        filtering.addView(direction,new LayoutParams(dp(49),dp(38)));
+        filtering.addView(type,new LayoutParams(0,buttonPixels(38),1));
+        filtering.addView(sort,new LayoutParams(0,buttonPixels(38),1));
+        filtering.addView(direction,new LayoutParams(buttonPixels(49),buttonPixels(38)));
         controls.addView(filtering);
         LinearLayout path=row();
         TextView home=action("⌂",this::storageHome);
         home.setTextSize(20);
         home.setContentDescription("Storage home");
         home.setTooltipText("Storage home");
-        path.addView(home,new LayoutParams(dp(38),dp(38)));
+        path.addView(home,new LayoutParams(buttonPixels(38),buttonPixels(38)));
         add(path,"Up",this::navigateUp);
         favoritesButton=action("Favorites",()->{
             hideIme(); favorites=!favorites;browse();
         });
-        path.addView(favoritesButton,new LayoutParams(-2,dp(38)));
+        path.addView(favoritesButton,new LayoutParams(-2,buttonPixels(38)));
         location=Ui.label(c,"",12,colors.sub);
         location.setSingleLine(true);
         location.setEllipsize(android.text.TextUtils.TruncateAt.START);
@@ -280,20 +280,21 @@ final class FilePanel extends LinearLayout {
         r.setGravity(Gravity.CENTER_VERTICAL);
         return r;
     }
+    private int buttonPixels(int usualDp){return PanelButtonSize.pixels(ctx,usualDp);}
     private TextView action(String label,Runnable task){
-        TextView b=Ui.action(ctx,label,false,colors);
-        b.setMinHeight(0);b.setTextSize(12);b.setPadding(dp(5),0,dp(5),0);
+        TextView b=PanelButtonSize.action(ctx,label,false,colors);
+        b.setMinHeight(0);b.setPadding(dp(5),0,dp(5),0);
         b.setSingleLine(true);
         b.setOnClickListener(v->task.run());
         return b;
     }
     private void add(LinearLayout parent,String label,Runnable task) {
-        LayoutParams p=new LayoutParams(-2,dp(38));p.setMarginStart(dp(3));
+        LayoutParams p=new LayoutParams(-2,buttonPixels(38));p.setMarginStart(dp(3));
         parent.addView(action(label,task),p);
     }
     private String backLabel(){return favorites?"Back to favorites":"Back to files";}
     private void option(String label,Runnable task) {
-        LayoutParams p=new LayoutParams(-1,dp(48));p.topMargin=dp(4);
+        LayoutParams p=new LayoutParams(-1,buttonPixels(48));p.topMargin=dp(4);
         detailContent.addView(action(label,task),p);
     }
     private void hideIme() {

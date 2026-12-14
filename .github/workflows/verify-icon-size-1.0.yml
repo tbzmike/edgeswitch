@@ -1,7 +1,7 @@
-name: Verify EdgeSwitch 1.0 panel
+name: Verify EdgeSwitch panel
 on:
   push:
-    branches: [fix/icon-size-1.0]
+    branches: [fix/icon-size-1.0, fix/panel-buttons-1.0.1]
 permissions:
   contents: read
 jobs:

@@ -84,6 +84,10 @@ dump
 read -r kx ky <<<"$(xy 'Show keyboard')"
 read -r cx cy <<<"$(xy 'Close EdgeSwitch panel')"
 [[ $cx -lt $kx && $ky -eq $cy ]]
+read -r sx sy <<<"$(xy 'Open EdgeSwitch settings')"
+read -r mx my <<<"$(xy 'Compact mode')"
+[[ $cx -lt $sx && $sx -lt $mx && $mx -lt $kx && $sy -eq $ky && $my -eq $ky ]]
+read -r _ small_height <<<"$(xy 'Show keyboard' size)"
 a shell input tap "$kx" "$ky"
 ime true
 a shell input text Edge%sTest%sApp
@@ -159,3 +163,40 @@ sleep 1
 dump
 xy 'Edge Test App opened'
 echo 'Both modes passed: Settings, mode switch, keyboard, close, 3× app artwork and launching.'
+
+# Apply each larger size from the actual panel Settings entry, then reopen the panel.
+choose_button_size(){
+ tap 'Open EdgeSwitch settings'
+ dump
+ if xy 'Clear settings search' >/dev/null; then
+  tap 'Clear settings search'
+  dump
+ fi
+ tap 'Search EdgeSwitch settings'
+ a shell input text button%ssize
+ dump
+ tap 'Panel button size'
+ dump
+ for size in Small Medium Large; do xy "$size"; done
+ tap "$1"
+ sleep 1
+ a shell input tap $p
+ sleep 2
+ dump
+}
+a shell input tap $p
+sleep 2
+dump
+choose_button_size Medium
+read -r _ medium_height <<<"$(xy 'Show keyboard' size)"
+choose_button_size Large
+read -r _ large_height <<<"$(xy 'Show keyboard' size)"
+[[ $small_height -lt $medium_height && $medium_height -lt $large_height ]]
+tap 'Full mode'
+dump
+read -r _ full_height <<<"$(xy 'Show keyboard' size)"
+[[ $full_height -eq $large_height ]]
+choose_button_size Small
+read -r _ reset_height <<<"$(xy 'Show keyboard' size)"
+[[ $reset_height -eq $small_height ]]
+echo "Panel button heights in pixels: Small $small_height, Medium $medium_height, Large $large_height. Both modes share the setting."
