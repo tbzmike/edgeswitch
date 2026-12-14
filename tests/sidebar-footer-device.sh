@@ -13,8 +13,13 @@ a install -r --no-incremental "${2:-build/emulator-fixture.apk}"
 a shell pm clear "$pkg"
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell settings put secure show_ime_with_hard_keyboard 1
-a shell ime enable com.android.inputmethod.latin/.LatinIME
-a shell ime set com.android.inputmethod.latin/.LatinIME
+keyboard_ime=$(a shell settings get secure default_input_method | tr -d '\r')
+if [[ -z "$keyboard_ime" || "$keyboard_ime" == null ]]; then
+ keyboard_ime=$(a shell ime list -s | tr -d '\r' | awk 'NR==1 { print; exit }')
+fi
+[[ -n "$keyboard_ime" && "$keyboard_ime" != null ]]
+a shell ime enable "$keyboard_ime"
+a shell ime set "$keyboard_ime"
 a shell am start -W -n "$pkg/.MainActivity"
 scratch=$(mktemp)
 trap 'rm -f "$scratch"' EXIT
@@ -58,7 +63,7 @@ ime(){
  return 1
 }
 mkdir -p diagnostics
-trap 'cp "$scratch" diagnostics/sidebar-footer.xml; a shell dumpsys window windows > diagnostics/sidebar-windows.txt; a shell logcat -d -s AndroidRuntime:E > diagnostics/sidebar-crash.txt' ERR
+trap 'echo "Failed at line $LINENO: $BASH_COMMAND" >&2; cp "$scratch" diagnostics/sidebar-footer.xml; a shell dumpsys window windows > diagnostics/sidebar-windows.txt; a shell logcat -d -s AndroidRuntime:E > diagnostics/sidebar-crash.txt' ERR
 dump
 tap 'Start sidebar'
 sleep 2
