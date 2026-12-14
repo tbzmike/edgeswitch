@@ -313,6 +313,23 @@ public final class MainActivity extends Activity {
                 .show());
         Ui.pressMotion(panelButtonSize);
         Ui.place(this,staging,panelButtonSize,8);
+        TextView rowLayout=Ui.action(this,"Panel row layout · "+PanelRowLayout.selected(this).label,false,colors);
+        rowLayout.setOnClickListener(v->{
+            PanelRowLayout[] layouts=PanelRowLayout.values();
+            String[] labels=new String[layouts.length];
+            for(int i=0;i<layouts.length;i++) labels[i]=layouts[i].label;
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Panel row layout")
+                    .setSingleChoiceItems(labels,PanelRowLayout.selected(this).ordinal(),(dialog,choice)->{
+                        Ui.prefs(this).edit().putInt(PanelRowLayout.PREF,choice).apply();
+                        rowLayout.setText("Panel row layout · "+labels[choice]);
+                        dialog.dismiss();
+                    })
+                    .setNegativeButton("Cancel",null)
+                    .show();
+        });
+        Ui.pressMotion(rowLayout);
+        Ui.place(this,staging,rowLayout,8);
         TextView archive=Ui.action(this,"Notification import & archive",false,colors);
         archive.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_FROM_ARCHIVE));
         Ui.pressMotion(archive);
@@ -418,6 +435,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(iconPacks,1); finder.add(iconPacks,1,"Icon pack","icon style native",target->iconPacks.performClick());
         sectionByView.put(appIconSize,1); finder.add(appIconSize,1,"App icon size","resize enlarge system apps shortcut icons 300%",target->appIconSize.performClick());
         sectionByView.put(panelButtonSize,1); finder.add(panelButtonSize,1,"Panel button size","small medium large compact full controls scroll",target->panelButtonSize.performClick());
+        sectionByView.put(rowLayout,1); finder.add(rowLayout,1,"Panel row layout","recents app icon right green dot split floating row style",target->rowLayout.performClick());
         sectionByView.put(archive,4); finder.add(archive,4,"Notification import & archive","notification history local archive",target->archive.performClick());
         sectionByView.put(liveNotifications,4); finder.add(liveNotifications,4,"Live notification capture",
                 "notification history without root fallback streaming new archive permission",

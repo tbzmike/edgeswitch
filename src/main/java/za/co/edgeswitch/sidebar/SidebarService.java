@@ -204,7 +204,7 @@ public final class SidebarService extends Service {
                 main.removeCallbacks(refreshHandle);
                 main.post(refreshHandle);
             }
-        } else if (AppIconSize.PREF.equals(key)&&panel!=null) {
+        } else if ((AppIconSize.PREF.equals(key)||PanelRowLayout.PREF.equals(key))&&panel!=null) {
             if(list!=null && list.getAdapter() instanceof Rows) {
                 ((Rows)list.getAdapter()).notifyDataSetChanged();
             }
@@ -1917,8 +1917,8 @@ public final class SidebarService extends Service {
         updatePanelBackButton();
     }
 
-    private void showItemMenu(Entry app){
-        if(app==null||itemMenu==null)return;
+    private boolean startItemMenu(Entry app){
+        if(app==null||itemMenu==null)return false;
         hideKeyboard();
         if(panel!=null)panel.requestFocus();
         dismissItemMenu();
@@ -1930,11 +1930,28 @@ public final class SidebarService extends Service {
         TextView title=Ui.label(windowContext,displayName(app),15,colors.text);
         Ui.emphasize(title);
         Ui.place(windowContext,itemMenu,title,3);
+        return true;
+    }
+
+    private void showWindowMenu(Entry app) {
+        if(!startItemMenu(app))return;
+        if(windowSplitReady)menuButton("Split screen",()->beginSplit(app,false),true);
+        if(canFloat(app))menuButton("Floating window",()->openFloatingApp(app),true);
+        menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private boolean canFloat(Entry app) {
+        return app.name!=null&&windowFloatingReady
+                &&(windowMiniatureReady||windowPopupReady&&WindowControls.popupAppNotBlocked(this,app.name));
+    }
+
+    private void showItemMenu(Entry app){
+        if(!startItemMenu(app))return;
         if(app.name!=null) menuButton("Rename app",()->editAppName(app),true);
         if(app.name!=null) menuButton("Create app pair",()->beginSplit(app,true),true);
         if(app.name!=null) addAppShortcutSection(app);
         if(app.name!=null||(app.action!=null&&app.action.bulkAction()==null)||app.page!=null||app.appPage!=null){
-            if(app.name!=null&&windowFloatingReady&&(windowMiniatureReady||windowPopupReady&&WindowControls.popupAppNotBlocked(this,app.name)))menuButton("Open in floating window",()->openFloatingApp(app),true);
+            if(canFloat(app))menuButton("Open in floating window",()->openFloatingApp(app),true);
             else if(windowMiniatureReady)menuButton("Open in floating window",()->open(app,FloatActivity.FLOATING),true);
             if(windowMiniatureReady)menuButton("Open as miniature",()->open(app,FloatActivity.MINIATURE),true);
         }
@@ -3836,8 +3853,10 @@ public final class SidebarService extends Service {
         @Override public View getView(int index,View recycled,ViewGroup parent) {
             boolean quick=getItemViewType(index)==1;
             int iconStep=AppIconSize.step(windowContext);
-            Row row = recycled instanceof Row && ((Row)recycled).quick==quick && ((Row)recycled).iconStep==iconStep
-                    ? (Row)recycled : new Row(quick,iconStep);
+            PanelRowLayout layout=PanelRowLayout.selected(windowContext);
+            Row row = recycled instanceof Row && ((Row)recycled).quick==quick
+                    && ((Row)recycled).iconStep==iconStep && ((Row)recycled).layout==layout
+                    ? (Row)recycled : new Row(quick,iconStep,layout);
             Entry e = getItem(index);
             String label=displayName(e);
             row.label.setText(label);
@@ -3848,7 +3867,7 @@ public final class SidebarService extends Service {
             long launched=selected==1&&!pickingSplit&&searchKey.isEmpty()
                     ?recentStamp(e):0;
             String launchTime=formatRecentLaunch(launched);
-            row.launchTime.setText(launchTime);
+            row.launchTime.setText(launchTime.replace('\n',' '));
             row.launchTime.setContentDescription(launchTime.isEmpty()?null
                     :getString(R.string.recent_launch_description,launchTime.replace('\n',' ')));
             row.launchTime.setVisibility(launchTime.isEmpty()?View.GONE:View.VISIBLE);
@@ -3869,8 +3888,7 @@ public final class SidebarService extends Service {
             if(kind==null)kind="Android Settings";
             int live=runningAt(index);
             String runningText=live==RecentTaskState.FOREGROUND?"In foreground":live==RecentTaskState.IN_MEMORY?"Running in background":"";
-            row.running.setVisibility(runningText.isEmpty()||disabled
-                    ?(quick&&!launchTime.isEmpty()?View.INVISIBLE:View.GONE):View.VISIBLE);
+            row.running.setVisibility(runningText.isEmpty()||disabled?View.GONE:View.VISIBLE);
             if(!runningText.isEmpty()&&!disabled)kind=runningText;
             if(pickingSplit && inSplitPicker()) {
                 String blocked=splitBlock(e);
@@ -3880,17 +3898,22 @@ public final class SidebarService extends Service {
             boolean pin = pins.contains(e.key);
             row.detail.setText(pin ? kind.isEmpty() ? "Pinned" : kind + " · Pinned" : kind);
             row.detail.setVisibility(!pin && kind.isEmpty() ? View.GONE : View.VISIBLE);
-            row.mark.setText(pin ? "●" : "");
             if(quick) {
-                row.mark.setVisibility(pin?View.VISIBLE:View.GONE);
                 boolean splitReady=windowSplitReady;
-                boolean floatingReady=windowFloatingReady&&(windowMiniatureReady||windowPopupReady&&WindowControls.popupAppNotBlocked(SidebarService.this,e.name));
-                row.split.setVisibility(splitReady?View.VISIBLE:View.GONE);
-                row.split.setContentDescription(splitReady?"Split screen with "+label:null);
-                row.split.setOnClickListener(splitReady?v->beginSplit(e,false):null);
-                row.floating.setVisibility(floatingReady?View.VISIBLE:View.GONE);
-                row.floating.setContentDescription(floatingReady?"Open "+label+" in floating window":null);
-                row.floating.setOnClickListener(floatingReady?v->openFloatingApp(e):null);
+                boolean floatingReady=canFloat(e);
+                if(layout==PanelRowLayout.MENU) {
+                    row.more.setVisibility(splitReady||floatingReady?View.VISIBLE:View.GONE);
+                    row.more.setContentDescription("Window actions for "+label);
+                    row.more.setOnClickListener(splitReady||floatingReady?v->showWindowMenu(e):null);
+                } else {
+                    row.split.setVisibility(splitReady?View.VISIBLE:View.GONE);
+                    row.split.setContentDescription(splitReady?"Split screen with "+label:null);
+                    row.split.setOnClickListener(splitReady?v->beginSplit(e,false):null);
+                    row.floating.setVisibility(floatingReady?View.VISIBLE:View.GONE);
+                    row.floating.setContentDescription(floatingReady?"Open "+label+" in floating window":null);
+                    row.floating.setOnClickListener(floatingReady?v->openFloatingApp(e):null);
+                    row.commands.setVisibility(splitReady||floatingReady?View.VISIBLE:View.GONE);
+                }
             }
             boolean editTags=!pickingSplit && !searchKey.isEmpty() && e.web==null && !e.archived;
             boolean editSaved=!pickingSplit && e.web!=null;
@@ -3926,12 +3949,6 @@ public final class SidebarService extends Service {
             boolean setting = e.page != null||e.web!=null||e.phoneHistory;
             row.icon.setBackground(setting ? Ui.shape(windowContext,colors.container,13) : null);
             int inset = setting ? AppIconSize.scaled(dp(8),iconStep) : 0;
-            if(row.commands!=row) {
-                boolean hasCommands=row.tagButton.getVisibility()==View.VISIBLE
-                        || row.launchTimes.getVisibility()==View.VISIBLE
-                        || (quick&&(row.split.getVisibility()==View.VISIBLE||row.floating.getVisibility()==View.VISIBLE));
-                row.commands.setVisibility(hasCommands?View.VISIBLE:View.GONE);
-            }
             row.icon.setPadding(inset,inset,inset,inset);
             return row;
         }
@@ -3996,100 +4013,124 @@ public final class SidebarService extends Service {
     }
 
     private final class Row extends LinearLayout {
-        final TextView label,detail,tags,mark,tagButton,running,launchTime,launchDuration;
-        final LinearLayout launchTimes;
-        final ImageView icon,split,floating;
+        final TextView label,detail,tags,tagButton,running,launchTime,launchDuration,more;
+        final LinearLayout launchTimes,commands;
+        final ImageView icon;
+        final View split,floating;
         final boolean quick;
         final int iconStep;
-        final LinearLayout commands;
+        final PanelRowLayout layout;
 
-        Row(boolean quick,int iconStep) {
+        Row(boolean quick,int iconStep,PanelRowLayout layout) {
             super(windowContext);
             this.quick=quick;
             this.iconStep=iconStep;
-            boolean enlarged=iconStep!=0;
-            LinearLayout identity=this;
-            if(enlarged) {
-                setOrientation(VERTICAL);
-                identity=new LinearLayout(windowContext);
-                identity.setGravity(Gravity.CENTER_VERTICAL);
-                addView(identity,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
-                commands=new LinearLayout(windowContext);
-                commands.setGravity(Gravity.CENTER_VERTICAL);
-                addView(commands,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
-            } else commands=this;
+            this.layout=layout;
+            boolean grouped=layout==PanelRowLayout.GROUPED;
+            int align=grouped?Gravity.LEFT:Gravity.RIGHT;
             int iconSize=AppIconSize.scaled(dp(34),iconStep);
-            setGravity(Gravity.CENTER_VERTICAL);
-            setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             int rowButton=PanelButtonSize.pixels(windowContext,48);
             int verticalPadding=dp(3+PanelButtonSize.selected(windowContext));
-            setPadding(dp(quick?8:12),verticalPadding,dp(quick?8:12),verticalPadding);
+            setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            setPadding(dp(8),verticalPadding,dp(8),verticalPadding);
             setMinimumHeight(Math.max(dp(44),rowButton+2*verticalPadding));
-            icon = new ImageView(windowContext);
-            split=quick?rowWindowAction(R.drawable.ic_row_split):null;
-            floating=quick?rowWindowAction(R.drawable.ic_row_floating):null;
-            if(quick) {
-                commands.addView(split,new LayoutParams(rowButton,rowButton));
-                commands.addView(floating,new LayoutParams(rowButton,rowButton));
-            } else identity.addView(icon,new LayoutParams(iconSize,iconSize));
-            LinearLayout copy = new LinearLayout(windowContext);
-            copy.setOrientation(LinearLayout.VERTICAL);
-            label = Ui.label(windowContext,"",13+PanelButtonSize.selected(windowContext),colors.text);
+
+            LinearLayout copy=new LinearLayout(windowContext);
+            copy.setOrientation(VERTICAL);
+            copy.setGravity(align);
+            LinearLayout title=new LinearLayout(windowContext);
+            title.setGravity(align|Gravity.CENTER_VERTICAL);
+            label=Ui.label(windowContext,"",13+PanelButtonSize.selected(windowContext),colors.text);
             Ui.emphasize(label);
             label.setMaxLines(2);
             label.setEllipsize(TextUtils.TruncateAt.END);
-            LayoutParams text = new LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1);
-            text.leftMargin = dp(10);
-            copy.addView(label);
-            detail = Ui.label(windowContext,"",12,colors.sub);
+            label.setGravity(align);
+            running=Ui.label(windowContext,"●",12,colors.night?0xff55ef91:0xff138341);
+            running.setGravity(Gravity.CENTER);
+            running.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            title.addView(running,new LayoutParams(dp(17),LayoutParams.WRAP_CONTENT));
+            title.addView(label,new LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT));
+            copy.addView(title,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
+
+            detail=Ui.label(windowContext,"",12,colors.sub);
+            detail.setGravity(align);
+            detail.setMaxLines(2);
+            detail.setEllipsize(TextUtils.TruncateAt.END);
             copy.addView(detail);
             tags=Ui.label(windowContext,"",11,colors.accent);
+            tags.setGravity(align);
             tags.setMaxLines(2);
             tags.setEllipsize(TextUtils.TruncateAt.END);
             copy.addView(tags);
-            if(quick) {
-                copy.setGravity(Gravity.RIGHT);
-                label.setGravity(Gravity.RIGHT);
-                detail.setGravity(Gravity.RIGHT);
-                tags.setGravity(Gravity.RIGHT);
-                detail.setMaxLines(2);
-                detail.setEllipsize(TextUtils.TruncateAt.END);
-                text.rightMargin=dp(8);
-            } else identity.addView(copy,text);
-            running=Ui.label(windowContext,"●",16,colors.night?0xff55ef91:0xff138341);
-            running.setGravity(Gravity.CENTER);
-            running.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            identity.addView(running,new LayoutParams(dp(24),ViewGroup.LayoutParams.WRAP_CONTENT));
-            mark = Ui.label(windowContext,"",11,colors.accent);
-            identity.addView(mark,new LayoutParams(dp(14),ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            launchTimes=new LinearLayout(windowContext);
+            launchTimes.setGravity(align|Gravity.TOP);
+            launchTime=Ui.label(windowContext,"",11,colors.sub);
+            launchTime.setMaxWidth(dp(110));
+            launchDuration=Ui.label(windowContext,"",11,colors.sub);
+            launchDuration.setMaxWidth(dp(85));
+            launchDuration.setPadding(dp(6),0,0,0);
+            launchDuration.setEllipsize(TextUtils.TruncateAt.END);
+            launchTimes.addView(launchTime,new LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT));
+            launchTimes.addView(launchDuration,new LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT));
+            copy.addView(launchTimes,new LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT));
+
             tagButton=PanelButtonSize.action(windowContext,"Tags",false,colors);
             tagButton.setSingleLine(true);
-            tagButton.setPadding(0,0,0,0);
+            tagButton.setPadding(dp(4),0,dp(4),0);
             tagButton.setFocusable(false);
-            commands.addView(tagButton,new LayoutParams(rowButton,rowButton));
-            launchTime=Ui.label(windowContext,"",11,colors.sub);
-            launchTime.setMaxLines(2);
-            launchTime.setEllipsize(TextUtils.TruncateAt.END);
-            launchTime.setGravity(Gravity.START);
-            LayoutParams timeSize=new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
-            timeSize.gravity=Gravity.TOP;
-            timeSize.topMargin=dp(2);
-            timeSize.setMarginStart(dp(4));
-            launchTime.setMaxWidth(dp(72));
-            launchTimes=new LinearLayout(windowContext);
-            launchTimes.setOrientation(LinearLayout.VERTICAL);
-            launchTimes.addView(launchTime);
-            launchDuration=Ui.label(windowContext,"",11,colors.sub);
-            launchDuration.setSingleLine(true);
-            launchDuration.setMaxWidth(dp(72));
-            launchDuration.setEllipsize(TextUtils.TruncateAt.END);
-            launchTimes.addView(launchDuration);
-            commands.addView(launchTimes,timeSize);
-            if(quick) {
-                identity.addView(copy,text);
-                identity.addView(icon,new LayoutParams(iconSize,iconSize));
+            if(quick)copy.addView(tagButton,new LayoutParams(LayoutParams.WRAP_CONTENT,rowButton));
+            else addView(tagButton,new LayoutParams(rowButton,rowButton));
+
+            commands=new LinearLayout(windowContext);
+            commands.setOrientation(grouped?HORIZONTAL:VERTICAL);
+            commands.setGravity(Gravity.CENTER_VERTICAL);
+            if(quick&&layout!=PanelRowLayout.MENU) {
+                split=grouped?labelledWindowAction(R.drawable.ic_row_split,"Split screen"):rowWindowAction(R.drawable.ic_row_split);
+                floating=grouped?labelledWindowAction(R.drawable.ic_row_floating,"Floating window"):rowWindowAction(R.drawable.ic_row_floating);
+                commands.addView(split,new LayoutParams(grouped?0:rowButton,rowButton,grouped?1:0));
+                LayoutParams second=new LayoutParams(grouped?0:rowButton,rowButton,grouped?1:0);
+                if(grouped)second.leftMargin=dp(4);
+                else second.topMargin=dp(5);
+                commands.addView(floating,second);
+                if(grouped)copy.addView(commands,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
+                else addView(commands,new LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT));
+            } else {
+                split=null;
+                floating=null;
             }
+            if(quick&&layout==PanelRowLayout.MENU) {
+                more=PanelButtonSize.action(windowContext,"⋯",false,colors);
+                more.setTextSize(20);
+                more.setPadding(0,0,0,0);
+                more.setFocusable(false);
+                addView(more,new LayoutParams(rowButton,rowButton));
+            } else more=null;
+
+            LayoutParams copySize=new LayoutParams(0,LayoutParams.WRAP_CONTENT,1);
+            if(!grouped||!quick)copySize.leftMargin=dp(6);
+            copySize.rightMargin=dp(8);
+            addView(copy,copySize);
+            icon=new ImageView(windowContext);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            addView(icon,new LayoutParams(iconSize,iconSize));
         }
+
+        private TextView labelledWindowAction(int drawable,String caption) {
+            TextView button=PanelButtonSize.action(windowContext,caption,false,colors);
+            button.setTextSize(11);
+            button.setSingleLine(true);
+            button.setEllipsize(TextUtils.TruncateAt.END);
+            button.setPadding(dp(4),0,dp(4),0);
+            button.setCompoundDrawablesRelativeWithIntrinsicBounds(drawable,0,0,0);
+            button.setCompoundDrawablePadding(dp(3));
+            button.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(colors.text));
+            button.setFocusable(false);
+            return button;
+        }
+
         private ImageView rowWindowAction(int drawable) {
             ImageView button=new ImageView(windowContext);
             button.setImageResource(drawable);

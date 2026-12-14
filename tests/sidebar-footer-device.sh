@@ -200,3 +200,65 @@ choose_button_size Small
 read -r _ reset_height <<<"$(xy 'Show keyboard' size)"
 [[ $reset_height -eq $small_height ]]
 echo "Panel button heights in pixels: Small $small_height, Medium $medium_height, Large $large_height. Both modes share the setting."
+
+search_fixture(){
+ tap 'Show keyboard'
+ ime true
+ a shell input text Edge%sTest%sApp
+ dump
+ tap 'Hide keyboard'
+ ime false
+ dump
+}
+choose_layout(){
+ tap 'Open EdgeSwitch settings'
+ dump
+ if xy 'Clear settings search' >/dev/null; then
+  tap 'Clear settings search'
+  dump
+ fi
+ tap 'Search EdgeSwitch settings'
+ a shell input text row%slayout
+ dump
+ tap 'Panel row layout'
+ dump
+ tap "$1"
+ sleep 1
+ a shell input tap $p
+ sleep 2
+ dump
+ search_fixture
+}
+assert_right_icon(){
+ # Match the app name node, rather than the search field containing the same text.
+ python3 - "$scratch" <<'PY'
+import re,sys,xml.etree.ElementTree as ET
+root=ET.parse(sys.argv[1])
+def bounds(node):
+    return tuple(map(int,re.findall(r'\d+',node.get('bounds'))))
+icon=next(n for n in root.iter('node') if n.get('content-desc')=='App icon: Edge Test App')
+name=next(n for n in root.iter('node') if n.get('text')=='Edge Test App' and n.get('class')=='android.widget.TextView')
+left,top,right,bottom=bounds(icon)
+assert right-left==bottom-top
+assert bounds(name)[2]<=left
+PY
+}
+search_fixture
+assert_right_icon
+read -r _ label_y <<<"$(xy 'App icon: Edge Test App')"
+read -r ax ay <<<"$(xy 'Split screen with Edge Test App')"
+read -r ix _ <<<"$(xy 'App icon: Edge Test App')"
+[[ $ax -lt $ix && $ay -gt $label_y ]]
+choose_layout 'B · Actions at the left edge'
+assert_right_icon
+read -r sx _ <<<"$(xy 'Split screen with Edge Test App')"
+read -r ix _ <<<"$(xy 'App icon: Edge Test App')"
+[[ $sx -lt $ax && $sx -lt $ix ]]
+choose_layout 'C · One menu on the left'
+assert_right_icon
+tap 'Window actions for Edge Test App'
+dump
+tap 'Split screen'
+dump
+xy 'Back'
+echo 'All row layouts retained the original artwork at 3× on the right. The menu invokes the existing split picker.'
