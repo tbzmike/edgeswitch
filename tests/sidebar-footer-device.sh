@@ -117,7 +117,7 @@ tap 'Open EdgeSwitch settings'
 dump
 xy 'Stop sidebar'
 tap 'Search EdgeSwitch settings'
-a shell input text App%sicon%ssize
+a shell input text icon%ssize
 dump
 tap 'App icon size'
 dump
@@ -154,7 +154,7 @@ dump
 tap 'Hide keyboard'
 ime false
 dump
-tap 'Edge Test App'
+tap 'App icon: Edge Test App'
 sleep 1
 dump
 xy 'Edge Test App opened'
