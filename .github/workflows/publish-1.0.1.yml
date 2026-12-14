@@ -1,0 +1,88 @@
+name: Publish verified EdgeSwitch 1.0.1
+on:
+  push:
+    branches: [release/publish-1.0.1]
+permissions:
+  contents: write
+concurrency:
+  group: edgeswitch-public-release
+  cancel-in-progress: false
+env:
+  SOURCE: 9fd312ce5882b992b7e0f52d5d6f89845d31bf86
+  SOURCE_TREE: 5019d7e4b25c42f786a30f0cbb0e7412268696e2
+  APK_SHA256: eea12f1d19d853b0478195119bfaa5c6d3cd4e5ec6cfbfe7e161b38e56c70bca
+  SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          path: verified-source
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          log-accepted-android-sdk-licenses: false
+      - name: Recover and verify the tested update
+        run: |
+          set -euo pipefail
+          sdkmanager 'build-tools;36.0.0'
+          mkdir dist
+          apk=dist/EdgeSwitch-1.0.1.apk
+          cat release-assets/apk-* > "$apk"
+          printf '%s  %s\n' "$APK_SHA256" "$apk" | sha256sum -c
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs "$apk" | grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER"
+          "$tools/zipalign" -c 4 "$apk"
+          "$tools/aapt2" dump badging "$apk" > dist/badging
+          grep -F "package: name='za.co.edgeswitch.sidebar' versionCode='115' versionName='1.0.1'" dist/badging
+          test "$(git -C verified-source rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          git -C verified-source archive --format=zip --prefix=EdgeSwitch-1.0.1/ -o ../dist/EdgeSwitch-1.0.1-source.zip HEAD
+          unzip -tq dist/EdgeSwitch-1.0.1-source.zip
+          (cd dist && sha256sum EdgeSwitch-1.0.1.apk EdgeSwitch-1.0.1-source.zip > SHA256SUMS.txt)
+      - name: Publish the stable release and verify the updater feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tag=v1.0.1
+          latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+          printf 'Previous latest stable release: %s\n' "$latest"
+          case "$latest" in
+            v0.1.104|v0.1.105|v0.1.106|v1.0|v1.0.0|v1.0.1) ;;
+            *) echo "Unexpected latest release $latest"; exit 1 ;;
+          esac
+          if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" dist/EdgeSwitch-1.0.1.apk dist/EdgeSwitch-1.0.1-source.zip dist/SHA256SUMS.txt \
+              --repo "$repo" --target "$SOURCE" --draft --title 'EdgeSwitch 1.0.1' \
+              --notes 'Smaller panel controls in Compact and Full modes, a single footer row, and Small, Medium and Large choices in Settings → Appearance → Panel button size. App icon size remains independent.'
+          fi
+          mkdir downloaded
+          gh release download "$tag" --repo "$repo" --dir downloaded
+          (cd downloaded && sha256sum -c ../dist/SHA256SUMS.txt)
+          draft=$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)
+          if [[ "$draft" == true ]]; then
+            gh release edit "$tag" --repo "$repo" --draft=false --prerelease=false --latest
+          fi
+          test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$SOURCE"
+          for attempt in {1..6}; do
+            if curl -fsS --max-time 15 -H 'Accept: application/vnd.github+json' -H 'User-Agent: EdgeSwitch-Android' \
+              "https://api.github.com/repos/$repo/releases/latest" > dist/updater.json &&
+              jq -e --arg tag "$tag" --arg digest "sha256:$APK_SHA256" '
+                .tag_name==$tag and .draft==false and .prerelease==false and
+                any(.assets[]; .name=="EdgeSwitch-1.0.1.apk" and .state=="uploaded" and .size==1324713 and .digest==$digest) and
+                any(.assets[]; .name=="EdgeSwitch-1.0.1-source.zip" and .state=="uploaded" and .size>0)
+              ' dist/updater.json; then
+              jq -r '"Public updater feed: " + .tag_name, (.assets[] | .browser_download_url)' dist/updater.json
+              exit 0
+            fi
+            sleep 8
+          done
+          echo 'The public updater feed did not return the expected release and assets.'
+          exit 1
