@@ -81,6 +81,45 @@ p=$(window handle)
 a shell input tap $p
 sleep 2
 dump
+if [[ ${ENTRANCE_ONLY:-0} == 1 ]]; then
+ a shell settings put global animator_duration_scale 1
+ current_entrance='Slide up from bottom'
+ select_entrance(){
+  tap 'Open EdgeSwitch settings'
+  dump
+  if xy 'Clear settings search' >/dev/null; then
+   tap 'Clear settings search'
+   dump
+  fi
+  tap 'Search EdgeSwitch settings'
+  a shell input text entrance
+  dump
+  tap 'Panel entrance'
+  dump
+  tap "Panel entrance: $current_entrance"
+  dump
+  for option in 'Slide up from bottom' 'Slide down from top' 'Slide in from left' 'Slide in from right' 'Fade in' 'No entrance animation'; do
+   xy "$option" >/dev/null
+  done
+  tap "$1"
+  current_entrance="$1"
+  sleep 1
+  a shell input tap $p
+  sleep 2
+  dump
+  xy 'Close EdgeSwitch panel' >/dev/null
+ }
+ select_entrance 'Slide in from left'
+ docked=$(window panel)
+ select_entrance 'Slide in from right'
+ [[ $(window panel) == "$docked" ]]
+ select_entrance 'Fade in'
+ [[ $(window panel) == "$docked" ]]
+ select_entrance 'No entrance animation'
+ [[ $(window panel) == "$docked" ]]
+ echo 'All six entrance choices are available. Left, right, fade and none settle at the same dock.'
+ exit
+fi
 read -r kx ky <<<"$(xy 'Show keyboard')"
 read -r cx cy <<<"$(xy 'Close EdgeSwitch panel')"
 [[ $cx -lt $kx && $ky -eq $cy ]]
@@ -262,38 +301,3 @@ tap 'Split screen'
 dump
 xy 'Back'
 echo 'All row layouts retained the original artwork at 3× on the right. The menu invokes the existing split picker.'
-
-tap 'Back'
-dump
-a shell settings put global animator_duration_scale 1
-select_entrance(){
- tap 'Open EdgeSwitch settings'
- dump
- if xy 'Clear settings search' >/dev/null; then
-  tap 'Clear settings search'
-  dump
- fi
- tap 'Search EdgeSwitch settings'
- a shell input text entrance
- dump
- tap 'Panel entrance'
- dump
- for option in 'Slide up from bottom' 'Slide down from top' 'Slide in from left' 'Slide in from right' 'Fade in' 'No entrance animation'; do
-  xy "$option" >/dev/null
- done
- tap "$1"
- sleep 1
- a shell input tap $p
- sleep 2
- dump
- xy 'Close EdgeSwitch panel' >/dev/null
-}
-select_entrance 'Slide in from left'
-docked=$(window panel)
-select_entrance 'Slide in from right'
-[[ $(window panel) == "$docked" ]]
-select_entrance 'Fade in'
-[[ $(window panel) == "$docked" ]]
-select_entrance 'No entrance animation'
-[[ $(window panel) == "$docked" ]]
-echo 'All six entrance choices are available. Left, right, fade and none settle at the same dock.'

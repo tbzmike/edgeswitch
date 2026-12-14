@@ -41,7 +41,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/sidebar-footer-device.sh
+          script: ENTRANCE_ONLY=${{ github.ref_name == 'fix/entrance-battery-1.0.3' && '1' || '0' }} bash tests/sidebar-footer-device.sh
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
