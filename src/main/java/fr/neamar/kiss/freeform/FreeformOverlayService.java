@@ -198,8 +198,8 @@ public final class FreeformOverlayService extends Service {
     private volatile boolean screenReady;
     private volatile long screenEpoch;
     public static final String KEEP_LIVE_SCREEN_OFF="keep_live_windows_screen_off";
-    private boolean keepLiveScreenOff(){
-        return getSharedPreferences("sidebar",Context.MODE_PRIVATE).getBoolean(KEEP_LIVE_SCREEN_OFF,true);
+    public static boolean keepLiveScreenOff(Context context){
+        return context.getSharedPreferences("sidebar",Context.MODE_PRIVATE).getBoolean(KEEP_LIVE_SCREEN_OFF,false);
     }
     private int dragging;
     private long lastOpen;
@@ -461,7 +461,7 @@ public final class FreeformOverlayService extends Service {
         if (displayManager != null) displayManager.registerDisplayListener(displayEvents, main);
         screenReady = isScreenReady();
         if(!screenReady)suspendScreenOverlays();
-        else LiveBubbleDisplays.windowScreenState(false,keepLiveScreenOff());
+        else LiveBubbleDisplays.windowScreenState(false,keepLiveScreenOff(this));
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -523,7 +523,7 @@ public final class FreeformOverlayService extends Service {
         if (ready) {
             checkingWake = false;
             if (!wasReady) {
-                LiveBubbleDisplays.windowScreenState(false, keepLiveScreenOff());
+                LiveBubbleDisplays.windowScreenState(false, keepLiveScreenOff(this));
                 framesRequired = true;
                 requestRefresh();
             }
@@ -760,7 +760,7 @@ public final class FreeformOverlayService extends Service {
     }
 
     private void suspendScreenOverlays(){
-        LiveBubbleDisplays.windowScreenState(true,keepLiveScreenOff());
+        LiveBubbleDisplays.windowScreenState(true,keepLiveScreenOff(this));
         for(LiveMiniWindow mini:miniatures.values()){
             mini.input.cancel();
             mini.screenSuspended=true;

@@ -395,7 +395,8 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         String miniInstance=instance(mini.id,mini.display,0);
         Rect miniFrame=window(mini.id,true);
         waitPixels(miniFrame,FIRST_COLOR);
-        sleepCycle(mini,miniInstance,true,true);
+        require(!FreeformOverlayService.keepLiveScreenOff(app),"Locked previews must be opt-in");
+        sleepCycle(mini,miniInstance,false,true);
         sameLiveTask(mini,first);
         Rect restoredMini=window(mini.id,true);
         require(miniFrame.equals(restoredMini),"Miniature moved after wake");
@@ -413,6 +414,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             Rect preview = frame("EdgeSwitch live window " + mini.id);
             return preview != null && !Rect.intersects(protectedArea, preview);
         });
+        settings.edit().putBoolean(FreeformOverlayService.KEEP_LIVE_SCREEN_OFF,true).commit();
         sleepCycle(mini, miniInstance, true, false);
         require(expanded.equals(nativeWindow(floating.id)), "Floating bounds changed after wake");
         sameLiveTask(mini, first);

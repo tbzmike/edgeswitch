@@ -142,7 +142,7 @@ a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
 ime true; windows
 above 'EdgeSwitch panel'
 above 'EdgeSwitch handle'
-refreshed 2
+refreshed 1
 a shell input keyevent KEYCODE_HOME
 a shell cmd window user-rotation free
 echo 'PASS: EdgeSwitch search and handle geometry after landscape rotation.'

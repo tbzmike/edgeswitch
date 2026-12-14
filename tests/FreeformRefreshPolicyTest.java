@@ -13,10 +13,10 @@ public final class FreeformRefreshPolicyTest {
         expect(0,false,false,true,false,false,false);  // Screen off, visible live preview before lock.
         expect(0,true,false,false,false,false,false);  // Dormant journal/icon bubbles only.
         expect(0,true,false,false,false,true,true);    // Stale IME/overlap hints cannot keep it alive.
-        expect(1800,true,true,false,false,false,false);
+        expect(3000,true,true,false,false,false,false);
         expect(750,true,true,true,false,true,false);
         expect(1200,true,true,false,false,false,true);
-        expect(4000,true,false,true,false,false,false);
+        expect(6500,true,false,true,false,false,false);
         expect(650,true,false,false,true,false,false);
         expect(650,true,false,true,true,false,false);
         System.out.println("Idle floating cadence: all 10 checks passed.");

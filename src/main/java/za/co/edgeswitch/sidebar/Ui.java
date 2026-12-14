@@ -91,6 +91,12 @@ final class Ui {
     static int dp(Context ctx,float px) {
         return Math.round(px * ctx.getResources().getDisplayMetrics().density);
     }
+    static int panelEntrance(Context ctx) {
+        SharedPreferences settings=prefs(ctx);
+        return PanelEntrance.selected(settings.getInt(PanelEntrance.PREF,-1),
+                settings.getBoolean(PanelEntrance.FROM_TOP,false));
+    }
+
     static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences("sidebar", Context.MODE_PRIVATE);
     }

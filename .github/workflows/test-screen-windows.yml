@@ -1,7 +1,7 @@
 name: EdgeSwitch screen-off windows candidate
 on:
   push:
-    branches: [stage/miniature-wake-068]
+    branches: [fix/entrance-battery-1.0.3, stage/miniature-wake-068]
 permissions:
   contents: read
 jobs:

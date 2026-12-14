@@ -112,7 +112,8 @@ public final class SidebarService extends Service {
     private java.util.Map<String,Integer> recentTasks=java.util.Collections.emptyMap();
     private Future<?> recentTaskWork;
     private ShizukuRecents recentShizuku;
-    private int recentTaskEpoch;
+    private int recentTaskEpoch, unchangedRecentReads;
+    private static long lastFullSearchRefresh=-1;
     private boolean watchingRecentTasks,recentSnapshotKnown;
     private final Runnable recentTaskRefresh=this::refreshRecentTasks;
     private final Map<String,SearchAction> publisherRecents=new java.util.LinkedHashMap<>();
@@ -253,6 +254,7 @@ public final class SidebarService extends Service {
     };
     private final BroadcastReceiver iconPackageChange=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
+            if(i!=null&&!Intent.ACTION_PACKAGE_CHANGED.equals(i.getAction()))lastFullSearchRefresh=-1;
             if(!destroyed&&panel!=null&&!inSplitPicker()&&catalog!=null)renderList();
         }
     };
@@ -286,6 +288,9 @@ public final class SidebarService extends Service {
         NotificationArchiveStore.prefs(this).registerOnSharedPreferenceChangeListener(archivePrefs);
         listenForArchivePower();
         IntentFilter packages=new IntentFilter(Intent.ACTION_PACKAGE_CHANGED);
+        packages.addAction(Intent.ACTION_PACKAGE_ADDED);
+        packages.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        packages.addAction(Intent.ACTION_PACKAGE_REPLACED);
         packages.addDataScheme("package");
         registerLocal(iconPackageChange,packages);
     }
@@ -1008,7 +1013,7 @@ public final class SidebarService extends Service {
         frame.footer=footer;
         Ui.place(windowContext,frame,footer,6);
         WindowManager.LayoutParams firstLayout=panelParams(frame);
-        if(keep==null)frame.prepareEntrance(firstLayout,prefs.getBoolean(PanelEntrance.FROM_TOP,false));
+        if(keep==null)frame.prepareEntrance(Ui.panelEntrance(this));
         try {
             wm.addView(frame,firstLayout);
         } catch (RuntimeException ex) {
@@ -1275,6 +1280,7 @@ public final class SidebarService extends Service {
                 }
                 ManualData.commit(this,revision,result,full);
                 if(full){
+                    lastFullSearchRefresh=android.os.SystemClock.elapsedRealtime();
                     tagSnapshot=tags.snapshot();
                     clearDescriptionIndex();
                 }
@@ -1591,11 +1597,12 @@ public final class SidebarService extends Service {
                 recentSnapshotKnown=observed!=null;
                 java.util.Map<String,Integer> confirmed=observed==null?java.util.Collections.emptyMap():observed;
                 if(!recentTasks.equals(confirmed)){
+                    unchangedRecentReads=0;
                     recentTasks=confirmed;
                     if(list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).notifyDataSetChanged();
-                }
-                // Do not repeatedly ask root if permission was denied or the ROM exposes no snapshot.
-                if(observed!=null)main.postDelayed(recentTaskRefresh,3500);
+                } else unchangedRecentReads=Math.min(4,unchangedRecentReads+1);
+                // Slow down privileged snapshots when the visible Recents list stays unchanged.
+                if(observed!=null)main.postDelayed(recentTaskRefresh,PanelRefreshPolicy.recentDelay(unchangedRecentReads));
                 else {watchingRecentTasks=false;closeRecentShizuku();}
                 updateRecentSummary();
             });
@@ -1605,6 +1612,7 @@ public final class SidebarService extends Service {
         if(recentShizuku!=null){recentShizuku.close();recentShizuku=null;}
     }
     private void stopRecentTasks(){
+        unchangedRecentReads=0;
         closeRecentShizuku();
         if(recentSummary!=null)recentSummary.setVisibility(View.GONE);
         recentSnapshotKnown=false;
@@ -3261,8 +3269,8 @@ public final class SidebarService extends Service {
         private final android.graphics.Paint resizeMarks=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private android.animation.ValueAnimator entrance;
         private Runnable finishKeyboard;
-        private int entryDistance, entryInner, entryBaseY;
-        private boolean entryTop, entryPrepared;
+        private int entryDirection=PanelEntrance.NONE;
+        private boolean entryPrepared;
         private EditText pendingEditor;
         private TextView keyboardButton,dismissButton,modeButton,archiveTimestamp,clearSearch,compactTitle;
         private boolean compactImeSeen;
@@ -3276,8 +3284,8 @@ public final class SidebarService extends Service {
                     || filesPanel!=null || hasViewer() || inSplitPicker()
                     || !ManualData.interactive(SidebarService.this)) return;
             refreshedForKeyboard=true;
-            // An explicit full refresh already underway satisfies this opening too.
-            refreshData(true,true);
+            if(PanelRefreshPolicy.keyboardDue(lastFullSearchRefresh,android.os.SystemClock.elapsedRealtime()))
+                refreshData(true,true);
         };
         private final Runnable fitKeyboard = () -> {
             if(panel!=this || !isAttachedToWindow() || normalHeight<=0 || Build.VERSION.SDK_INT<30) return;
@@ -3326,18 +3334,19 @@ public final class SidebarService extends Service {
         UndoBanner pinUndo;
         Panel(Context context) { super(context); }
 
-        void prepareEntrance(WindowManager.LayoutParams layout,boolean top) {
-            if(!Ui.motion(getContext())) return;
-            entryTop=top;
-            entryDistance=PanelEntrance.distance(safeSize().y,layout.height,dp(144));
-            // A nearly full-height landscape panel has little room to travel. Add a brief
-            // inward reveal there without adding an extra window or moving the handle.
-            entryInner=Math.max(0,dp(48)-entryDistance);
-            entryBaseY=layout.y;
-            layout.y=entryBaseY+PanelEntrance.offset(top,entryDistance,0);
-            setTranslationY(PanelEntrance.offset(top,entryInner,0));
-            setAlpha(0f);
+        void prepareEntrance(int direction) {
+            if(direction==PanelEntrance.NONE||!Ui.motion(getContext()))return;
+            entryDirection=direction;
+            applyEntrance(0f);
             entryPrepared=true;
+        }
+
+        private void applyEntrance(float progress) {
+            int distance=dp(64);
+            setTranslationX(PanelEntrance.offset(entryDirection,true,distance,progress));
+            setTranslationY(PanelEntrance.offset(entryDirection,false,distance,progress));
+            float visibility=Math.min(1f,progress/(entryDirection==PanelEntrance.FADE?1f:.53f));
+            setAlpha(1f-(1f-visibility)*(1f-visibility));
         }
 
         void reveal(Runnable onDone) {
@@ -3349,17 +3358,7 @@ public final class SidebarService extends Service {
             anim.setInterpolator(new android.view.animation.LinearInterpolator());
             anim.addUpdateListener(a->{
                 if (entrance!=anim || panel!=this || !isAttachedToWindow()) return;
-                float progress=(Float)a.getAnimatedValue();
-                WindowManager.LayoutParams lp=(WindowManager.LayoutParams)getLayoutParams();
-                int y=entryBaseY+PanelEntrance.offset(entryTop,entryDistance,progress);
-                if(lp.y!=y) {
-                    lp.y=y;
-                    try {wm.updateViewLayout(this,lp);}
-                    catch(IllegalArgumentException removed) {finishEntrance(false);return;}
-                }
-                setTranslationY(PanelEntrance.offset(entryTop,entryInner,progress));
-                float visibility=Math.min(1f,progress/.53f);
-                setAlpha(1f-(1f-visibility)*(1f-visibility));
+                applyEntrance((Float)a.getAnimatedValue());
             });
             anim.addListener(new android.animation.AnimatorListenerAdapter(){
                 @Override public void onAnimationEnd(android.animation.Animator a) {
@@ -3376,17 +3375,11 @@ public final class SidebarService extends Service {
             entrance=null;
             if(running!=null) {running.removeAllListeners();running.cancel();}
             setAlpha(1f);
+            setTranslationX(0f);
             setTranslationY(0f);
             Runnable callback=finishKeyboard;
             finishKeyboard=null;
-            if(panel!=this || !isAttachedToWindow()) return;
-            WindowManager.LayoutParams lp=(WindowManager.LayoutParams)getLayoutParams();
-            if(lp.y!=entryBaseY) {
-                lp.y=entryBaseY;
-                try {wm.updateViewLayout(this,lp);}
-                catch(IllegalArgumentException removed) {return;}
-            }
-            if(complete && callback!=null) callback.run();
+            if(complete&&panel==this&&isAttachedToWindow()&&callback!=null)callback.run();
         }
 
         String refreshLabel(boolean ready) {

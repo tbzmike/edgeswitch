@@ -1,15 +1,29 @@
 package za.co.edgeswitch.sidebar;
 public final class PanelAppearanceTest {
     public static void main(String[] args) {
-        eq(150,PanelEntrance.distance(860,560,160));
-        eq(120,PanelEntrance.distance(860,560,120));
-        eq(12,PanelEntrance.distance(410,386,144));
-        eq(0,PanelEntrance.distance(410,430,144));
-        eq(-120,PanelEntrance.offset(true,120,0));
-        eq(120,PanelEntrance.offset(false,120,0));
-        eq(0,PanelEntrance.offset(true,120,1));
-        eq(0,PanelEntrance.offset(false,120,1));
-        eq(0,PanelEntrance.offset(false,120,Float.NaN));
+        eq(PanelEntrance.BOTTOM,PanelEntrance.selected(-1,false));
+        eq(PanelEntrance.TOP,PanelEntrance.selected(-1,true));
+        eq(PanelEntrance.LEFT,PanelEntrance.selected(PanelEntrance.LEFT,true));
+        eq(PanelEntrance.NONE,PanelEntrance.selected(PanelEntrance.NONE,true));
+        eq(-64,(int)PanelEntrance.offset(PanelEntrance.LEFT,true,64,0));
+        eq(64,(int)PanelEntrance.offset(PanelEntrance.RIGHT,true,64,0));
+        eq(-64,(int)PanelEntrance.offset(PanelEntrance.TOP,false,64,0));
+        eq(64,(int)PanelEntrance.offset(PanelEntrance.BOTTOM,false,64,0));
+        eq(0,(int)PanelEntrance.offset(PanelEntrance.LEFT,false,64,0));
+        eq(0,(int)PanelEntrance.offset(PanelEntrance.TOP,true,64,0));
+        for (int direction : new int[]{PanelEntrance.FADE,PanelEntrance.NONE}) {
+            eq(0,(int)PanelEntrance.offset(direction,true,64,0));
+            eq(0,(int)PanelEntrance.offset(direction,false,64,0));
+        }
+        eq(0,(int)PanelEntrance.offset(PanelEntrance.RIGHT,true,64,1));
+        eq(0,(int)PanelEntrance.offset(PanelEntrance.BOTTOM,false,64,Float.NaN));
+        check(PanelRefreshPolicy.keyboardDue(-1,50));
+        check(!PanelRefreshPolicy.keyboardDue(100,120099));
+        check(PanelRefreshPolicy.keyboardDue(100,120100));
+        check(PanelRefreshPolicy.keyboardDue(101,100));
+        eq(3500,PanelRefreshPolicy.recentDelay(0));
+        eq(6000,PanelRefreshPolicy.recentDelay(2));
+        eq(10000,PanelRefreshPolicy.recentDelay(4));
         int base=0xff22282e, primary=0xffa9c7e8, text=0xffe0e6ed, secondary=0xffc5ced9;
         int tinted=PanelTones.tint(base,primary,.12,text,secondary);
         check(tinted!=base && PanelTones.contrast(tinted,text)>=4.5
@@ -20,7 +34,7 @@ public final class PanelAppearanceTest {
         int stress=PanelTones.tint(0xff232323,0xffffffff,.95,0xffffffff,0xffd5d5d5);
         check(PanelTones.contrast(stress,0xffd5d5d5)>=4.5);
         eq(0xff808080,PanelTones.blend(0xff000000,0xffffffff,.5));
-        System.out.println("Centred panel: 13 geometry, entrance direction and light/dark contrast checks passed.");
+        System.out.println("Panel entrance directions, preference migration, idle refresh cadence and contrast passed.");
     }
     private static void eq(int expected,int actual){ if(expected!=actual) throw new AssertionError(expected+" "+actual); }
     private static void check(boolean ok){if(!ok) throw new AssertionError();}

@@ -126,9 +126,8 @@ public final class MainActivity extends Activity {
         panelOpening=Ui.action(this,"",false,colors);
         panelOpening.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Panel entrance")
-                .setSingleChoiceItems(new String[]{"Slide up from bottom","Slide down from top"},
-                        Ui.prefs(this).getBoolean(PanelEntrance.FROM_TOP,false)?1:0,(dialog,which)->{
-                            Ui.prefs(this).edit().putBoolean(PanelEntrance.FROM_TOP,which==1).apply();
+                .setSingleChoiceItems(PanelEntrance.OPTIONS,Ui.panelEntrance(this),(dialog,which)->{
+                            Ui.prefs(this).edit().putInt(PanelEntrance.PREF,which).remove(PanelEntrance.FROM_TOP).apply();
                             dialog.dismiss();
                             refreshPanelSettings();
                         }).setNegativeButton("Cancel",null).show());
@@ -384,7 +383,7 @@ public final class MainActivity extends Activity {
         keepLive.setTextColor(colors.text);
         keepLive.setMinHeight(Ui.dp(this,48));
         String liveKey=fr.neamar.kiss.freeform.FreeformOverlayService.KEEP_LIVE_SCREEN_OFF;
-        keepLive.setChecked(Ui.prefs(this).getBoolean(liveKey,true));
+        keepLive.setChecked(fr.neamar.kiss.freeform.FreeformOverlayService.keepLiveScreenOff(this));
         keepLive.setOnCheckedChangeListener((view,checked)->Ui.prefs(this).edit().putBoolean(liveKey,checked).apply());
         Ui.place(this,staging,keepLive,6);
         Ui.place(this,staging,Ui.label(this,"Windows stay where you left them either way. Turning this on keeps live previews active while locked and may use more battery. Audio depends on the app and Android.",13,colors.sub),5);
@@ -400,7 +399,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(appearance,1); finder.add(appearance,1,"Appearance","theme colors palette styles dark light",target->appearance.performClick());
         sectionByView.put(edge,0); finder.add(edge,0,"Sidebar handle","handle position look size color style",target->edge.performClick());
         sectionByView.put(panelDock,0); finder.add(panelDock,0,"Panel position","left right centre center dock");
-        sectionByView.put(panelOpening,0); finder.add(panelOpening,0,"Panel entrance","animation slide from bottom top");
+        sectionByView.put(panelOpening,0); finder.add(panelOpening,0,"Panel entrance","animation slide from bottom top left right fade no animation");
         sectionByView.put(windowSupport,0); finder.add(windowSupport,0,"Window support",
                 "floating windows miniature split screen controls Shizuku permission compatibility",
                 target->windowSupport.performClick());
@@ -792,8 +791,7 @@ public final class MainActivity extends Activity {
         recentLimit.setText("Recents: show up to "+AppLaunch.recentLimit(Ui.prefs(this)));
         String[] placements={"Left","Centre","Right"};
         panelDock.setText("Panel position: "+placements[readPanelDock()]);
-        panelOpening.setText(Ui.prefs(this).getBoolean(PanelEntrance.FROM_TOP,false)
-                ? "Panel entrance: From top" : "Panel entrance: From bottom");
+        panelOpening.setText("Panel entrance: "+PanelEntrance.OPTIONS[Ui.panelEntrance(this)]);
     }
 
     private void refreshMotion() {
