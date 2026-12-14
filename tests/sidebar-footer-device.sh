@@ -8,6 +8,7 @@ a(){ timeout 65 "$adb" -s "$ev" "$@"; }
 a shell input keyevent KEYCODE_WAKEUP || true
 a shell svc power stayon true || true
 a shell wm dismiss-keyguard || true
+a shell wm size 1080x2400
 a install -r --no-incremental "${1:-build/emulator-app.apk}"
 a install -r --no-incremental "${2:-build/emulator-fixture.apk}"
 a shell pm clear "$pkg"
@@ -65,6 +66,15 @@ ime(){
 mkdir -p diagnostics
 trap 'echo "Failed at line $LINENO: $BASH_COMMAND" >&2; cp "$scratch" diagnostics/sidebar-footer.xml; a shell dumpsys window windows > diagnostics/sidebar-windows.txt; a shell logcat -d -s AndroidRuntime:E > diagnostics/sidebar-crash.txt' ERR
 dump
+if xy 'Set up EdgeSwitch' >/dev/null; then
+ for _ in {1..4}; do
+  if xy 'Continue to EdgeSwitch' >/dev/null; then break; fi
+  a shell input swipe 500 1600 500 700 350
+  dump
+ done
+ tap 'Continue to EdgeSwitch'
+ dump
+fi
 tap 'Start sidebar'
 sleep 2
 p=$(window handle)
