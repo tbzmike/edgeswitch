@@ -1065,7 +1065,8 @@ final class AppUsageView extends LinearLayout {
         LinearLayout row = new LinearLayout(parent.getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(64));
+        int iconSize=AppIconSize.pixels(getContext(),40);
+        row.setMinimumHeight(Math.max(dp(64),iconSize+dp(2)));
         row.setPadding(0, dp(1), dp(6), dp(1));
 
         TextView time = new TextView(parent.getContext());
@@ -1079,7 +1080,7 @@ final class AppUsageView extends LinearLayout {
         FrameLayout marker = new FrameLayout(parent.getContext());
         marker.setId(View.generateViewId());
         LinearLayout.LayoutParams markerLp = new LinearLayout.LayoutParams(
-                dp(50), ViewGroup.LayoutParams.MATCH_PARENT);
+                iconSize+dp(10), ViewGroup.LayoutParams.MATCH_PARENT);
         row.addView(marker, markerLp);
 
         View rail = new View(parent.getContext());
@@ -1092,9 +1093,10 @@ final class AppUsageView extends LinearLayout {
         icon.setId(View.generateViewId());
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         icon.setBackground(oval(Color.WHITE));
-        icon.setPadding(dp(3), dp(3), dp(3), dp(3));
+        int inset=AppIconSize.pixels(getContext(),3);
+        icon.setPadding(inset,inset,inset,inset);
         FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(
-                dp(40), dp(40), Gravity.CENTER);
+                iconSize, iconSize, Gravity.CENTER);
         marker.addView(icon, iconLp);
 
         TextView glyph = new TextView(parent.getContext());
@@ -1246,7 +1248,8 @@ final class AppUsageView extends LinearLayout {
         ImageView icon = new ImageView(parent.getContext());
         icon.setId(View.generateViewId());
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        row.addView(icon, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        int iconSize=AppIconSize.pixels(getContext(),52);
+        row.addView(icon, new LinearLayout.LayoutParams(iconSize,iconSize));
 
         LinearLayout body = new LinearLayout(parent.getContext());
         body.setOrientation(LinearLayout.VERTICAL);
@@ -1365,7 +1368,8 @@ final class AppUsageView extends LinearLayout {
 
         ImageView icon = new ImageView(parent.getContext());
         icon.setId(View.generateViewId());
-        root.addView(icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        int iconSize=AppIconSize.pixels(getContext(),44);
+        root.addView(icon, new LinearLayout.LayoutParams(iconSize,iconSize));
 
         LinearLayout body = new LinearLayout(parent.getContext());
         body.setOrientation(LinearLayout.VERTICAL);

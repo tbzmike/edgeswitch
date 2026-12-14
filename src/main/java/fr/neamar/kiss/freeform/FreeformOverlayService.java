@@ -1,5 +1,7 @@
 package fr.neamar.kiss.freeform;
 
+import za.co.edgeswitch.sidebar.AppIconSize;
+
 import android.annotation.SuppressLint;
 import android.app.AlertDialog;
 import android.app.KeyguardManager;
@@ -1124,7 +1126,8 @@ public final class FreeformOverlayService extends Service {
             bar.setBackgroundColor(0xff20252e);
             ImageView icon=new ImageView(windowContext);icon.setImageDrawable(nativeIcon(task));
             icon.setContentDescription(getString(R.string.freeform_move));
-            bar.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(36)));
+            int captionIcon=Math.min(AppIconSize.pixels(windowContext,20),dp(36));
+            bar.addView(icon,new LinearLayout.LayoutParams(captionIcon,dp(36)));
             TextView label=new TextView(windowContext);label.setText(nativeLabel(task));label.setTextColor(Color.WHITE);
             label.setSingleLine(true);label.setEllipsize(TextUtils.TruncateAt.END);
             bar.addView(label,new LinearLayout.LayoutParams(0,dp(36),1f));
@@ -1159,7 +1162,8 @@ public final class FreeformOverlayService extends Service {
                 }
             });
             content.addView(texture,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
-            content.addView(previewPlaceholder, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+            int placeholderSize=AppIconSize.pixels(windowContext,32);
+            content.addView(previewPlaceholder, new FrameLayout.LayoutParams(placeholderSize,placeholderSize,Gravity.CENTER));
             content.addOnLayoutChangeListener((v,left,top,right,bottom,ol,ot,or,ob)->{
                 int w=right-left,h=bottom-top;if(w<=0||h<=0)return;
                 float ratio=Math.min((float)w/size.getWidth(),(float)h/size.getHeight());
@@ -1513,7 +1517,9 @@ public final class FreeformOverlayService extends Service {
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         icon.setPadding(dp(4), dp(4), dp(4), dp(4));
         int buttonWidth = Math.min(dp(40), Math.max(1, title.width() / 6));
-        bar.addView(icon, new LinearLayout.LayoutParams(Math.min(dp(30), buttonWidth), title.height()));
+        // Reserve the caption buttons and label space on narrow floating windows.
+        int captionIcon=Math.min(AppIconSize.pixels(windowContext,30),buttonWidth);
+        bar.addView(icon, new LinearLayout.LayoutParams(captionIcon,title.height()));
         TextView label = new TextView(windowContext);
         label.setText(nativeLabel(task));
         label.setTextColor(Color.WHITE);
@@ -1564,16 +1570,18 @@ public final class FreeformOverlayService extends Service {
 
     private boolean addBubble(NativeTaskClient.Task task, FreeformSession.Entry entry,
                               Rect area, int index, boolean numbered) {
-        int size = dp(54);
+        int size = Math.min(AppIconSize.pixels(windowContext,54),Math.min(area.width(),area.height()));
+        if (size <= 0) return false;
         int x = entry.bubbleX < 0 ? area.right - size - dp(6) : entry.bubbleX;
-        int y = entry.bubbleY < 0 ? area.top + dp(64 + index * 62) : entry.bubbleY;
+        int y = entry.bubbleY < 0 ? area.top + dp(64) + index * (size + dp(8)) : entry.bubbleY;
         x = FreeformTaskPolicy.clamp(x, area.left, area.right - size);
         y = FreeformTaskPolicy.clamp(y, area.top, area.bottom - size);
         FrameLayout bubble = new FrameLayout(windowContext);
         bubble.setBackground(background(true));
         ImageView image = new ImageView(windowContext);
         image.setImageDrawable(nativeIcon(task)); // Exact activity icon, then package icon; no icon pack.
-        image.setPadding(dp(7), dp(7), dp(7), dp(7));
+        int inset = Math.min(AppIconSize.pixels(windowContext,7),size/4);
+        image.setPadding(inset,inset,inset,inset);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         bubble.addView(image, new FrameLayout.LayoutParams(size, size));
         if (numbered) {

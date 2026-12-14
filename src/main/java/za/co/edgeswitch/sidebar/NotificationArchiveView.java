@@ -680,7 +680,7 @@ final class NotificationArchiveView extends LinearLayout {
             addView(shell,new LinearLayout.LayoutParams(-1,-2));
             LinearLayout top=horizontal();
             icon=new ImageView(getContext());
-            int w=Ui.dp(getContext(),28);
+            int w=AppIconSize.pixels(getContext(),28);
             top.addView(icon,new LinearLayout.LayoutParams(w,w));
             name=label("",14,palette.sub);
             name.setPadding(Ui.dp(getContext(),8),0,0,0);

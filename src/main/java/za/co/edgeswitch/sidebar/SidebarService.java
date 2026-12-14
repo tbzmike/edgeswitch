@@ -204,6 +204,10 @@ public final class SidebarService extends Service {
                 main.removeCallbacks(refreshHandle);
                 main.post(refreshHandle);
             }
+        } else if (AppIconSize.PREF.equals(key)&&panel!=null) {
+            if(list!=null && list.getAdapter() instanceof Rows) {
+                ((Rows)list.getAdapter()).notifyDataSetChanged();
+            }
         } else if (Ui.COMPACT_PANEL.equals(key)&&panel!=null) {
             WindowManager.LayoutParams lp=(WindowManager.LayoutParams)panel.getLayoutParams();
             if(lp!=null) panel.reflow(panel.wide,lp.width);
@@ -971,18 +975,29 @@ public final class SidebarService extends Service {
         Ui.place(windowContext,frame,frame.pinUndo,3);
         // Outside the weighted result list: neither action scrolls away with the results.
         LinearLayout footer=new LinearLayout(windowContext);
-        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout panelActions=new LinearLayout(windowContext);
+        TextView settings=footerAction(getString(R.string.sidebar_settings),R.drawable.ic_tune,false);
+        settings.setContentDescription(getString(R.string.sidebar_open_settings));
+        settings.setOnClickListener(v->{
+            startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            closePanel();
+        });
+        TextView mode=footerAction(getString(R.string.sidebar_go_compact),0,false);
+        mode.setOnClickListener(v->prefs.edit().putBoolean(Ui.COMPACT_PANEL,!frame.compact).apply());
+        frame.modeButton=mode;
+        addFooterPair(panelActions,settings,mode,44);
+        footer.addView(panelActions,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout keyboardActions=new LinearLayout(windowContext);
         TextView keyboard=footerAction(getString(R.string.sidebar_show_keyboard),R.drawable.ic_sidebar_keyboard,true);
         TextView dismiss=footerAction(getString(R.string.sidebar_close),R.drawable.ic_sidebar_back,false);
         dismiss.setContentDescription(getString(R.string.sidebar_close_panel));
         keyboard.setOnClickListener(v -> frame.toggleKeyboard());
         dismiss.setOnClickListener(v -> { if(hasPanelSubpage()) backInPanel(); else closePanel(); });
-        LinearLayout.LayoutParams keyboardLp=new LinearLayout.LayoutParams(0,dp(48),1);
-        keyboardLp.rightMargin=dp(4);
-        LinearLayout.LayoutParams dismissLp=new LinearLayout.LayoutParams(0,dp(48),1);
-        dismissLp.leftMargin=dp(4);
-        footer.addView(keyboard,keyboardLp);
-        footer.addView(dismiss,dismissLp);
+        addFooterPair(keyboardActions,dismiss,keyboard,48);
+        LinearLayout.LayoutParams keyboardActionsLp=new LinearLayout.LayoutParams(-1,-2);
+        keyboardActionsLp.topMargin=dp(3);
+        footer.addView(keyboardActions,keyboardActionsLp);
         frame.keyboardButton=keyboard;
         frame.dismissButton=dismiss;
         frame.footer=footer;
@@ -1048,7 +1063,8 @@ public final class SidebarService extends Service {
             ImageView icon = new ImageView(windowContext);
             icon.setImageDrawable(item.icon);
             icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(26),dp(26));
+            int iconSize=AppIconSize.pixels(windowContext,26);
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize,iconSize);
             iconLp.setMarginEnd(dp(8));
             row.addView(icon,iconLp);
             TextView name = Ui.label(windowContext,item.label.toString(),15,colors.text);
@@ -1071,6 +1087,15 @@ public final class SidebarService extends Service {
         scroll.addView(entries,new ScrollView.LayoutParams(-1,-2));
         card.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(windows.size(),3)*dp(48)));
         return card;
+    }
+
+    private void addFooterPair(LinearLayout row,TextView left,TextView right,int height) {
+        LinearLayout.LayoutParams leftSize=new LinearLayout.LayoutParams(0,dp(height),1);
+        leftSize.rightMargin=dp(4);
+        row.addView(left,leftSize);
+        LinearLayout.LayoutParams rightSize=new LinearLayout.LayoutParams(0,dp(height),1);
+        rightSize.leftMargin=dp(4);
+        row.addView(right,rightSize);
     }
 
     private TextView footerAction(String text,int icon,boolean primary) {
@@ -3214,7 +3239,7 @@ public final class SidebarService extends Service {
         private int entryDistance, entryInner, entryBaseY;
         private boolean entryTop, entryPrepared;
         private EditText pendingEditor;
-        private TextView keyboardButton,dismissButton,archiveTimestamp,clearSearch,compactTitle;
+        private TextView keyboardButton,dismissButton,modeButton,archiveTimestamp,clearSearch,compactTitle;
         private boolean compactImeSeen;
         private android.window.OnBackInvokedDispatcher backDispatcher;
         private android.window.OnBackInvokedCallback backCallback;
@@ -3400,8 +3425,9 @@ public final class SidebarService extends Service {
             LinearLayout.LayoutParams k=(LinearLayout.LayoutParams)keyboardButton.getLayoutParams();
             LinearLayout.LayoutParams d=(LinearLayout.LayoutParams)dismissButton.getLayoutParams();
             k.weight=compact?1.6f:1f;
-            k.rightMargin=dp(compact?1:4);
-            d.leftMargin=dp(compact?0:4);
+            k.leftMargin=dp(compact?1:4);
+            d.rightMargin=dp(compact?0:4);
+            modeButton.setText(compact?R.string.sidebar_go_full:R.string.sidebar_go_compact);
             keyboardButton.setLayoutParams(k);
             dismissButton.setLayoutParams(d);
             updateCompactVisibility();
@@ -3437,7 +3463,7 @@ public final class SidebarService extends Service {
                 ScrollView rows = (ScrollView) hiddenPanel.getChildAt(1);
                 int count = ((LinearLayout)rows.getChildAt(0)).getChildCount();
                 ViewGroup.LayoutParams lp = rows.getLayoutParams();
-                lp.height = Math.min(Math.min(count,wide ? 2 : 3)*dp(48),
+                lp.height = Math.min(Math.min(count,wide ? 2 : 3)*Math.max(dp(48),AppIconSize.pixels(windowContext,26)),
                         Math.max(dp(48),MeasureSpec.getSize(h)/4));
             }
             super.onMeasure(w,h);
@@ -3806,8 +3832,9 @@ public final class SidebarService extends Service {
         }
         @Override public View getView(int index,View recycled,ViewGroup parent) {
             boolean quick=getItemViewType(index)==1;
-            Row row = recycled instanceof Row && ((Row)recycled).quick==quick
-                    ? (Row)recycled : new Row(quick);
+            int iconStep=AppIconSize.step(windowContext);
+            Row row = recycled instanceof Row && ((Row)recycled).quick==quick && ((Row)recycled).iconStep==iconStep
+                    ? (Row)recycled : new Row(quick,iconStep);
             Entry e = getItem(index);
             String label=displayName(e);
             row.label.setText(label);
@@ -3895,7 +3922,13 @@ public final class SidebarService extends Service {
             else row.icon.clearColorFilter();
             boolean setting = e.page != null||e.web!=null||e.phoneHistory;
             row.icon.setBackground(setting ? Ui.shape(windowContext,colors.container,13) : null);
-            int inset = setting ? dp(8) : 0;
+            int inset = setting ? AppIconSize.scaled(dp(8),iconStep) : 0;
+            if(row.commands!=row) {
+                boolean hasCommands=row.tagButton.getVisibility()==View.VISIBLE
+                        || row.launchTimes.getVisibility()==View.VISIBLE
+                        || (quick&&(row.split.getVisibility()==View.VISIBLE||row.floating.getVisibility()==View.VISIBLE));
+                row.commands.setVisibility(hasCommands?View.VISIBLE:View.GONE);
+            }
             row.icon.setPadding(inset,inset,inset,inset);
             return row;
         }
@@ -3964,9 +3997,25 @@ public final class SidebarService extends Service {
         final LinearLayout launchTimes;
         final ImageView icon,split,floating;
         final boolean quick;
-        Row(boolean quick) {
+        final int iconStep;
+        final LinearLayout commands;
+
+        Row(boolean quick,int iconStep) {
             super(windowContext);
             this.quick=quick;
+            this.iconStep=iconStep;
+            boolean enlarged=iconStep!=0;
+            LinearLayout identity=this;
+            if(enlarged) {
+                setOrientation(VERTICAL);
+                identity=new LinearLayout(windowContext);
+                identity.setGravity(Gravity.CENTER_VERTICAL);
+                addView(identity,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
+                commands=new LinearLayout(windowContext);
+                commands.setGravity(Gravity.CENTER_VERTICAL);
+                addView(commands,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
+            } else commands=this;
+            int iconSize=AppIconSize.scaled(dp(34),iconStep);
             setGravity(Gravity.CENTER_VERTICAL);
             setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             setPadding(dp(quick?8:12),dp(6),dp(quick?8:12),dp(6));
@@ -3975,9 +4024,9 @@ public final class SidebarService extends Service {
             split=quick?rowWindowAction(R.drawable.ic_row_split):null;
             floating=quick?rowWindowAction(R.drawable.ic_row_floating):null;
             if(quick) {
-                addView(split,new LayoutParams(dp(48),dp(48)));
-                addView(floating,new LayoutParams(dp(48),dp(48)));
-            } else addView(icon,new LayoutParams(dp(34),dp(34)));
+                commands.addView(split,new LayoutParams(dp(48),dp(48)));
+                commands.addView(floating,new LayoutParams(dp(48),dp(48)));
+            } else identity.addView(icon,new LayoutParams(iconSize,iconSize));
             LinearLayout copy = new LinearLayout(windowContext);
             copy.setOrientation(LinearLayout.VERTICAL);
             label = Ui.label(windowContext,"",15,colors.text);
@@ -4001,19 +4050,19 @@ public final class SidebarService extends Service {
                 detail.setMaxLines(2);
                 detail.setEllipsize(TextUtils.TruncateAt.END);
                 text.rightMargin=dp(8);
-            } else addView(copy,text);
+            } else identity.addView(copy,text);
             running=Ui.label(windowContext,"●",16,colors.night?0xff55ef91:0xff138341);
             running.setGravity(Gravity.CENTER);
             running.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            addView(running,new LayoutParams(dp(24),ViewGroup.LayoutParams.WRAP_CONTENT));
+            identity.addView(running,new LayoutParams(dp(24),ViewGroup.LayoutParams.WRAP_CONTENT));
             mark = Ui.label(windowContext,"",11,colors.accent);
-            addView(mark,new LayoutParams(dp(14),ViewGroup.LayoutParams.WRAP_CONTENT));
+            identity.addView(mark,new LayoutParams(dp(14),ViewGroup.LayoutParams.WRAP_CONTENT));
             tagButton=Ui.action(windowContext,"Tags",false,colors);
             tagButton.setSingleLine(true);
             tagButton.setTextSize(12);
             tagButton.setPadding(dp(6),0,dp(6),0);
             tagButton.setFocusable(false);
-            addView(tagButton,new LayoutParams(dp(48),dp(48)));
+            commands.addView(tagButton,new LayoutParams(dp(48),dp(48)));
             launchTime=Ui.label(windowContext,"",11,colors.sub);
             launchTime.setMaxLines(2);
             launchTime.setEllipsize(TextUtils.TruncateAt.END);
@@ -4031,10 +4080,10 @@ public final class SidebarService extends Service {
             launchDuration.setMaxWidth(dp(72));
             launchDuration.setEllipsize(TextUtils.TruncateAt.END);
             launchTimes.addView(launchDuration);
-            addView(launchTimes,timeSize);
+            commands.addView(launchTimes,timeSize);
             if(quick) {
-                addView(copy,text);
-                addView(icon,new LayoutParams(dp(34),dp(34)));
+                identity.addView(copy,text);
+                identity.addView(icon,new LayoutParams(iconSize,iconSize));
             }
         }
         private ImageView rowWindowAction(int drawable) {

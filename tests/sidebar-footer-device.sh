@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run only on a disposable emulator. Clears the installed test app's data.
-set -euo pipefail
+set -Eeuo pipefail
 adb=${ADB:-adb}; ev=${EV:-emulator-5554}
 pkg=za.co.edgeswitch.sidebar
 a(){ timeout 65 "$adb" -s "$ev" "$@"; }
@@ -8,7 +8,8 @@ a(){ timeout 65 "$adb" -s "$ev" "$@"; }
 a shell input keyevent KEYCODE_WAKEUP || true
 a shell svc power stayon true || true
 a shell wm dismiss-keyguard || true
-a install -r --no-incremental "${1:-build/EdgeSwitch-0.1.14.apk}"
+a install -r --no-incremental "${1:-build/emulator-app.apk}"
+a install -r --no-incremental "${2:-build/emulator-fixture.apk}"
 a shell pm clear "$pkg"
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell settings put secure show_ime_with_hard_keyboard 1
@@ -22,13 +23,16 @@ dump(){
  a exec-out cat /sdcard/edgeswitch-footer.xml > "$scratch"
 }
 xy(){
- python3 - "$scratch" "$1" <<'PY'
+ python3 - "$scratch" "$@" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
 for n in ET.parse(sys.argv[1]).iter('node'):
     if sys.argv[2] in (n.get('text'),n.get('content-desc')):
         x,y,X,Y=map(int,re.findall(r'\d+',n.get('bounds')))
         if X>x and Y>y:
-            print((x+X)//2,(y+Y)//2)
+            if len(sys.argv)>3:
+                print(X-x,Y-y)
+            else:
+                print((x+X)//2,(y+Y)//2)
             break
 else:
     sys.exit('Not visible: '+sys.argv[2])
@@ -53,6 +57,8 @@ ime(){
  done
  return 1
 }
+mkdir -p diagnostics
+trap 'cp "$scratch" diagnostics/sidebar-footer.xml; a shell dumpsys window windows > diagnostics/sidebar-windows.txt; a shell logcat -d -s AndroidRuntime:E > diagnostics/sidebar-crash.txt' ERR
 dump
 tap 'Start sidebar'
 sleep 2
@@ -62,17 +68,18 @@ sleep 2
 dump
 read -r kx ky <<<"$(xy 'Show keyboard')"
 read -r cx cy <<<"$(xy 'Close EdgeSwitch panel')"
-[[ $kx -lt $cx && $ky -eq $cy ]]
+[[ $cx -lt $kx && $ky -eq $cy ]]
 a shell input tap "$kx" "$ky"
 ime true
-a shell input text wifi
+a shell input text Edge%sTest%sApp
 dump
 xy 'Hide keyboard'
 xy 'Close EdgeSwitch panel'
 tap 'Hide keyboard'
 ime false
 dump
-xy wifi
+xy 'Edge Test App'
+read -r normal_width normal_height <<<"$(xy 'App icon: Edge Test App' size)"
 xy 'Show keyboard'
 tap 'Close EdgeSwitch panel'
 sleep 1
@@ -82,4 +89,58 @@ a shell input tap $p
 sleep 2
 dump
 xy 'Close EdgeSwitch panel'
-echo 'Sidebar footer passed: left keyboard toggles and retains query; right close hides the panel and leaves its handle working.'
+tap 'Compact mode'
+dump
+xy 'Full mode'
+read -r kx ky <<<"$(xy 'Show keyboard')"
+read -r cx cy <<<"$(xy 'Close EdgeSwitch panel')"
+[[ $cx -lt $kx && $ky -eq $cy ]]
+tap 'Full mode'
+dump
+xy 'Compact mode'
+tap 'Open EdgeSwitch settings'
+dump
+xy 'Stop sidebar'
+tap 'Search EdgeSwitch settings'
+a shell input text App%sicon%ssize
+dump
+tap 'App icon size'
+dump
+for size in 1× 1.4× 1.8× 2.2× 2.6× 3×; do xy "$size"; done
+tap '3×'
+sleep 1
+a shell input tap $p
+sleep 2
+dump
+tap 'Show keyboard'
+ime true
+a shell input text Edge%sTest%sApp
+dump
+tap 'Hide keyboard'
+ime false
+dump
+read -r width height <<<"$(xy 'App icon: Edge Test App' size)"
+[[ $width -eq $((3*normal_width)) && $height -eq $((3*normal_height)) ]]
+tap 'Compact mode'
+dump
+xy 'Full mode'
+xy 'App icon: Edge Test App'
+tap 'Open EdgeSwitch settings'
+dump
+xy 'Stop sidebar'
+a shell input tap $p
+sleep 2
+dump
+xy 'Full mode'
+tap 'Show keyboard'
+ime true
+a shell input text Edge%sTest%sApp
+dump
+tap 'Hide keyboard'
+ime false
+dump
+tap 'Edge Test App'
+sleep 1
+dump
+xy 'Edge Test App opened'
+echo 'Both modes passed: Settings, mode switch, keyboard, close, 3× app artwork and launching.'

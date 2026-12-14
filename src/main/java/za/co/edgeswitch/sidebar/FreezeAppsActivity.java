@@ -121,7 +121,8 @@ public final class FreezeAppsActivity extends Activity {
             setPadding(dp(10),dp(7),dp(8),dp(7));
             setMinimumHeight(dp(56));
             icon=new ImageView(FreezeAppsActivity.this);
-            addView(icon,new LayoutParams(dp(34),dp(34)));
+            int iconSize=AppIconSize.pixels(FreezeAppsActivity.this,34);
+            addView(icon,new LayoutParams(iconSize,iconSize));
             LinearLayout text=new LinearLayout(FreezeAppsActivity.this);
             text.setOrientation(LinearLayout.VERTICAL);
             text.setPadding(dp(12),0,0,0);

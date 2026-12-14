@@ -1,5 +1,7 @@
 package fr.neamar.kiss.freeform;
 
+import za.co.edgeswitch.sidebar.AppIconSize;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
@@ -123,9 +125,12 @@ public final class BubbleFolder {
     }
     private void expand() {
         if (panel != null || handle == null || members.isEmpty()) return;
-        int cols=Math.min(members.size(),Math.max(1,Math.min(3,area.width()/dp(76))));
-        int width=Math.min(area.width(),cols*dp(76)+dp(8));
-        int height=Math.min(Math.max(dp(78),area.height()-dp(64)),dp(82)*((members.size()+cols-1)/cols)+dp(8));
+        int iconSize=Math.min(AppIconSize.pixels(context,40),Math.max(1,area.width()-dp(8)));
+        int cellWidth=iconSize+dp(36);
+        int cellHeight=iconSize+dp(42);
+        int cols=Math.min(members.size(),Math.max(1,Math.min(3,area.width()/cellWidth)));
+        int width=Math.min(area.width(),cols*cellWidth+dp(8));
+        int height=Math.min(Math.max(dp(78),area.height()-dp(64)),cellHeight*((members.size()+cols-1)/cols)+dp(8));
         panel=new ScrollView(context);
         panel.setBackground(background(0xff202833));
         GridLayout grid=new GridLayout(context);
@@ -152,12 +157,12 @@ public final class BubbleFolder {
                 icon.setImageDrawable(info.loadIcon(context.getPackageManager()));
                 name=info.loadLabel(context.getPackageManager()).toString();
             } catch(android.content.pm.PackageManager.NameNotFoundException ignored) { icon.setImageDrawable(context.getPackageManager().getDefaultActivityIcon()); }
-            item.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(40)));
+            item.addView(icon,new LinearLayout.LayoutParams(iconSize,iconSize));
             TextView title=label(); title.setSingleLine(true); title.setTextSize(12); title.setEllipsize(TextUtils.TruncateAt.END);
             title.setText(name); item.addView(title,new LinearLayout.LayoutParams(-1,-2));
             item.setContentDescription(name);
             item.setOnClickListener(v->{ collapse(); actions.open(task); });
-            drag(item,task); grid.addView(item,(width-dp(8))/cols,dp(82));
+            drag(item,task); grid.addView(item,(width-dp(8))/cols,cellHeight);
         }
         TemporaryFloatingVisibility.add(wm,panel,p);
         TemporaryFloatingVisibility.mark(panel,true,"folder:"+key);

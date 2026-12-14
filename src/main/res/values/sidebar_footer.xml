@@ -8,4 +8,8 @@
     <string name="sidebar_archive_unavailable">Couldn’t open the notification archive.</string>
     <string name="sidebar_usage">App usage</string>
     <string name="sidebar_usage_unavailable">Couldn’t open usage history.</string>
+    <string name="sidebar_settings">Settings</string>
+    <string name="sidebar_open_settings">Open EdgeSwitch settings</string>
+    <string name="sidebar_go_compact">Compact mode</string>
+    <string name="sidebar_go_full">Full mode</string>
 </resources>

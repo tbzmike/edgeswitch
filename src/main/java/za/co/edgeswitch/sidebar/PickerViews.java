@@ -50,7 +50,8 @@ final class PickerViews {
         }
         if(origin!=null)icon.setImageDrawable(origin);
         else icon.setImageResource(android.R.drawable.ic_menu_view);
-        LinearLayout.LayoutParams image=new LinearLayout.LayoutParams(Ui.dp(c,30),Ui.dp(c,30));
+        int size=AppIconSize.pixels(c,30);
+        LinearLayout.LayoutParams image=new LinearLayout.LayoutParams(size,size);
         image.setMarginEnd(Ui.dp(c,11));
         row.addView(icon,image);
         TextView title=Ui.label(c,label,15,colors.text);

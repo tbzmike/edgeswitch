@@ -85,7 +85,7 @@ PY
 if [[ -n "${SIGNING_KEYSTORE:-}" ]]; then
     : "${SIGNING_PASSWORD_FILE:?Set SIGNING_PASSWORD_FILE to a local secret file}"
     version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("src/main/AndroidManifest.xml").getroot().get("{http://schemas.android.com/apk/res/android}versionName"))')
-    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
     "$BUILD_TOOLS/apksigner" sign --ks "$SIGNING_KEYSTORE" --ks-key-alias "${SIGNING_ALIAS:-edgeswitch}" \
       --ks-pass "file:$SIGNING_PASSWORD_FILE" --out "$out/EdgeSwitch-${version}.apk" "$out/unsigned.apk"
     "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/EdgeSwitch-${version}.apk"
