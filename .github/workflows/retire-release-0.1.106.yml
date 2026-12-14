@@ -1,0 +1,34 @@
+name: Retire EdgeSwitch 0.1.106 from stable updates
+on:
+  push:
+    branches: [maintenance/retire-0.1.106]
+permissions:
+  contents: write
+jobs:
+  retire:
+    if: github.repository == 'tbzmike/edgeswitch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Mark 0.1.106 as a prerelease and verify the stable feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tag=v0.1.106
+          release=$(gh api "repos/$repo/releases/tags/$tag")
+          jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false' <<< "$release"
+          id=$(jq -r .id <<< "$release")
+          gh api --method PATCH "repos/$repo/releases/$id" -F prerelease=true -f make_latest=false |
+            jq -e --arg tag "$tag" '.tag_name == $tag and .prerelease == true'
+          for attempt in {1..8}; do
+            stable=$(gh api -H 'Cache-Control: no-cache' "repos/$repo/releases/latest?check=$attempt")
+            if jq -e --arg tag "$tag" '.tag_name != $tag and .prerelease == false and .draft == false and (.tag_name | test("^v?[0-9]+[.][0-9]+[.][0-9]+$"))' <<< "$stable"; then
+              jq '{tag_name, draft, prerelease, html_url}' <<< "$stable"
+              exit 0
+            fi
+            sleep 3
+          done
+          jq '{tag_name, draft, prerelease, html_url}' <<< "$stable"
+          exit 1
