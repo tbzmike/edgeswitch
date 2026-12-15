@@ -657,7 +657,7 @@ final class FilePanel extends LinearLayout {
         final long token=revision;
         final String pkg=choice.component.getPackageName();
         option("Cancel",this::browse);
-        if(Ui.prefs(ctx).getBoolean(ShizukuEnable.OPT_IN,false)&&ShizukuEnable.allowed()) {
+        if(ShizukuEnable.automaticAllowed(ctx)) {
             fileEnable=new ShizukuEnable(ctx,pkg,ok->{
                 fileEnable=null;
                 if(closed||token!=revision)return;

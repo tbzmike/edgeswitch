@@ -376,7 +376,7 @@ public final class MainActivity extends Activity {
         Ui.place(this,staging,rootOff,8);
         shizukuOff = Ui.action(this,"Turn off automatic enable with Shizuku",false,colors);
         shizukuOff.setOnClickListener(v -> {
-            Ui.prefs(this).edit().remove(ShizukuEnable.OPT_IN).apply();
+            Ui.prefs(this).edit().putBoolean(ShizukuEnable.OPT_IN,false).apply();
             refresh();
         });
         Ui.place(this,staging,shizukuOff,8);
@@ -828,7 +828,7 @@ public final class MainActivity extends Activity {
         summary.setText(SidebarService.running ? "Sidebar is on" : "Sidebar is off");
         enable.setText(SidebarService.running ? "Stop sidebar" : allowed ? "Start sidebar" : "Allow display over other apps");
         edge.setText("Sidebar handle");
-        shizukuOff.setVisibility(Ui.prefs(this).getBoolean(ShizukuEnable.OPT_IN,false)
+        shizukuOff.setVisibility(ShizukuEnable.automaticOptIn(this)
                 ? View.VISIBLE : View.GONE);
         rootOff.setVisibility(Ui.prefs(this).getBoolean(AppLaunch.ROOT_OPT_IN,false) ? View.VISIBLE : View.GONE);
         notifications.setVisibility(Build.VERSION.SDK_INT >= 33

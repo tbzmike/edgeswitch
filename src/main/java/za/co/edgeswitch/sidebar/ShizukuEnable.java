@@ -46,6 +46,15 @@ final class ShizukuEnable implements ServiceConnection {
         catch (RuntimeException e) { return false; }
     }
 
+    static boolean automaticOptIn(Context context) {
+        android.content.SharedPreferences prefs=Ui.prefs(context);
+        return prefs.getBoolean(OPT_IN,prefs.getBoolean(AppLaunch.ROOT_OPT_IN,false));
+    }
+
+    static boolean automaticAllowed(Context context) {
+        return automaticOptIn(context)&&allowed();
+    }
+
     static boolean shellMode() {
         try { return available() && Shizuku.getUid()==2000; }
         catch (RuntimeException e) { return false; }

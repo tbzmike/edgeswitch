@@ -120,7 +120,7 @@ public final class EnableActivity extends Activity {
         shizuku = Ui.action(this,"Allow one-tap enable with Shizuku",true,p);
         shizuku.setOnClickListener(v -> askShizuku());
         Ui.place(this,screen,shizuku,14);
-        root = Ui.action(this,"Allow one-tap enable with root",true,p);
+        root = Ui.action(this,"Allow one-tap enable with root",false,p);
         root.setOnClickListener(v -> runRoot(true));
         Ui.place(this,screen,root,20);
         manual = Ui.action(this,"Enable manually in Android Settings",false,p);
@@ -135,7 +135,7 @@ public final class EnableActivity extends Activity {
         if (!waitingForSettings && !openIfReady()) {
             if(DhizukuFreezer.owns(this,targetPackage())){
                 defrostWithDhizuku();
-            } else if (Ui.prefs(this).getBoolean(ShizukuEnable.OPT_IN,false) && ShizukuEnable.allowed()) {
+            } else if (ShizukuEnable.automaticAllowed(this)) {
                 runShizuku();
             } else if (Ui.prefs(this).getBoolean(AppLaunch.ROOT_OPT_IN,false)) {
                 runRoot(false);

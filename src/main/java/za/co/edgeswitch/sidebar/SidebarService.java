@@ -35,6 +35,7 @@ import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.util.Log;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -3267,7 +3268,8 @@ public final class SidebarService extends Service {
         private float resizeX,resizeY;
         private boolean resizing;
         private final android.graphics.Paint resizeMarks=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private android.animation.ValueAnimator entrance;
+        private final Choreographer.FrameCallback entranceFrame=this::advanceEntrance;
+        private long entranceStart, entranceDuration;
         private Runnable finishKeyboard;
         private int entryDirection=PanelEntrance.NONE;
         private boolean entryPrepared;
@@ -3335,7 +3337,7 @@ public final class SidebarService extends Service {
         Panel(Context context) { super(context); }
 
         void prepareEntrance(int direction) {
-            if(direction==PanelEntrance.NONE||!Ui.motion(getContext()))return;
+            if(direction==PanelEntrance.NONE||prefs.getBoolean(Ui.REDUCE_MOTION,false))return;
             entryDirection=direction;
             applyEntrance(0f);
             entryPrepared=true;
@@ -3352,28 +3354,25 @@ public final class SidebarService extends Service {
         void reveal(Runnable onDone) {
             if(!entryPrepared) {onDone.run();return;}
             finishKeyboard=onDone;
-            android.animation.ValueAnimator anim=android.animation.ValueAnimator.ofFloat(0,1);
-            entrance=anim;
-            anim.setDuration(PanelEntrance.durationMs(Ui.panelEntranceSpeed(getContext())));
-            anim.setInterpolator(new android.view.animation.LinearInterpolator());
-            anim.addUpdateListener(a->{
-                if (entrance!=anim || panel!=this || !isAttachedToWindow()) return;
-                applyEntrance((Float)a.getAnimatedValue());
-            });
-            anim.addListener(new android.animation.AnimatorListenerAdapter(){
-                @Override public void onAnimationEnd(android.animation.Animator a) {
-                    if(entrance==anim) finishEntrance(true);
-                }
-            });
-            anim.start();
+            entranceStart=-1L;
+            entranceDuration=PanelEntrance.durationMs(Ui.panelEntranceSpeed(getContext()))*1_000_000L;
+            Choreographer.getInstance().postFrameCallback(entranceFrame);
+        }
+
+        private void advanceEntrance(long frameTimeNanos) {
+            if(!entryPrepared)return;
+            if(panel!=this||!isAttachedToWindow()){finishEntrance(false);return;}
+            if(entranceStart<0)entranceStart=frameTimeNanos;
+            long elapsed=frameTimeNanos-entranceStart;
+            if(elapsed>=entranceDuration){finishEntrance(true);return;}
+            applyEntrance((float)elapsed/entranceDuration);
+            Choreographer.getInstance().postFrameCallback(entranceFrame);
         }
 
         void finishEntrance(boolean complete) {
             if(!entryPrepared) return;
             entryPrepared=false;
-            android.animation.ValueAnimator running=entrance;
-            entrance=null;
-            if(running!=null) {running.removeAllListeners();running.cancel();}
+            Choreographer.getInstance().removeFrameCallback(entranceFrame);
             setAlpha(1f);
             setTranslationX(0f);
             setTranslationY(0f);

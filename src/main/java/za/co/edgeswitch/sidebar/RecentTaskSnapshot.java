@@ -21,7 +21,10 @@ final class RecentTaskSnapshot {
         return shizukuAllowed(c)||rootAllowed(c);
     }
     static boolean shizukuAllowed(Context c){
-        return Ui.prefs(c).getBoolean(SHIZUKU_ALLOWED,false)&&ShizukuEnable.allowed();
+        return prefersShizuku(c)&&ShizukuEnable.allowed();
+    }
+    static boolean prefersShizuku(Context c){
+        return Ui.prefs(c).getBoolean(SHIZUKU_ALLOWED,rootAllowed(c));
     }
     static boolean rootAllowed(Context c){
         return Ui.prefs(c).getBoolean(ROOT_ALLOWED,false);

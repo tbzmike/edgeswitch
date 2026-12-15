@@ -85,7 +85,7 @@ final class EnableRuleRun {
     }
 
     private boolean shizukuAllowed(){
-        return Ui.prefs(context).getBoolean(ShizukuEnable.OPT_IN,false)&&ShizukuEnable.allowed();
+        return ShizukuEnable.automaticAllowed(context);
     }
 
     private void next(){
