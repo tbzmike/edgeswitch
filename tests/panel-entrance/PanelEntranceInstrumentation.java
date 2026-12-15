@@ -152,12 +152,12 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
 
     private Seen record(Probe probe,boolean relayout) throws Exception {
         Rect handle=bounds(HANDLE);
+        FutureTask<Void> reflow=relayout?queueConfigurationCheck():null;
         FutureTask<Void> open=new FutureTask<>(()->{tap(handle);return null;});
         new Thread(open,"EdgeSwitch test tap").start();
         long start=SystemClock.uptimeMillis();
         long firstVisible=-1;
         int intermediate=0;
-        boolean reflowed=false;
         List<Integer> samples=new ArrayList<>();
         while(SystemClock.uptimeMillis()-start<5500){
             Bitmap frame=screenshot();
@@ -167,7 +167,7 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
             long captured=SystemClock.uptimeMillis();
             samples.add((int)Math.round(amount*100));
             if(amount>=.92){
-                require(!relayout||reflowed,"No intermediate frame for configuration test");
+                if(reflow!=null)reflow.get(3,TimeUnit.SECONDS);
                 open.get(3,TimeUnit.SECONDS);
                 closePanel();
                 SystemClock.sleep(230);
@@ -176,46 +176,48 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
             if(amount>=.15){
                 if(firstVisible<0)firstVisible=captured;
                 intermediate++;
-                if(relayout&&!reflowed){
-                    assertConfigurationPreservesEntrance();
-                    reflowed=true;
-                }
             }
             Thread.sleep(12);
         }
         throw new AssertionError("Panel never reached its settled appearance. Pixel coverage "+samples);
     }
 
-    private void assertConfigurationPreservesEntrance() {
-        AtomicReference<Throwable> failure=new AtomicReference<>();
-        runOnMainSync(()->{
-            try {
-                View panel=findWindow(PANEL);
-                require(panel!=null,"Panel vanished before configuration change");
-                Field outer=panel.getClass().getDeclaredField("this$0");
-                outer.setAccessible(true);
-                SidebarService service=(SidebarService)outer.get(panel);
-                Object motion=activeEntrance(panel);
-                require(motion!=null,"Entrance ended before configuration change");
-                Field reflowField=SidebarService.class.getDeclaredField("resizeOverlays");
-                reflowField.setAccessible(true);
-                Runnable reflow=(Runnable)reflowField.get(service);
-                Field mainField=SidebarService.class.getDeclaredField("main");
-                mainField.setAccessible(true);
-                android.os.Handler main=(android.os.Handler)mainField.get(service);
-                float opacity=((WindowManager.LayoutParams)panel.getLayoutParams()).alpha;
-                service.onConfigurationChanged(new Configuration(panel.getResources().getConfiguration()));
-                // Execute the actual queued callback before the clock can finish on a
-                // different message. This checks relayout, not scheduling latency.
-                main.removeCallbacks(reflow);
-                reflow.run();
-                require(findWindow(PANEL)==panel,"Configuration replaced the panel mid-motion");
-                require(activeEntrance(panel)==motion,"Relayout finished or restarted the entrance");
-                require(((WindowManager.LayoutParams)panel.getLayoutParams()).alpha==opacity,
-                        "Relayout reset the panel opacity");
-            } catch (Throwable problem) { failure.set(problem); }
+    private FutureTask<Void> queueConfigurationCheck() {
+        android.os.Handler ui=new android.os.Handler(android.os.Looper.getMainLooper());
+        FutureTask<Void> verify=new FutureTask<>(()->{
+            View panel=findWindow(PANEL);
+            require(panel!=null,"Panel vanished before configuration change");
+            Field outer=panel.getClass().getDeclaredField("this$0");
+            outer.setAccessible(true);
+            SidebarService service=(SidebarService)outer.get(panel);
+            Object motion=activeEntrance(panel);
+            require(motion!=null,"Entrance ended before configuration change");
+            Field reflowField=SidebarService.class.getDeclaredField("resizeOverlays");
+            reflowField.setAccessible(true);
+            Runnable reflow=(Runnable)reflowField.get(service);
+            float opacity=((WindowManager.LayoutParams)panel.getLayoutParams()).alpha;
+            service.onConfigurationChanged(new Configuration(panel.getResources().getConfiguration()));
+            // Run the real relayout in the same main-thread turn as the check.
+            ui.removeCallbacks(reflow);
+            reflow.run();
+            require(findWindow(PANEL)==panel,"Configuration replaced the panel mid-motion");
+            require(activeEntrance(panel)==motion,"Relayout finished or restarted the entrance");
+            require(((WindowManager.LayoutParams)panel.getLayoutParams()).alpha==opacity,
+                    "Relayout reset the panel opacity");
+            return null;
         });
-        require(failure.get()==null,"Configuration regression: "+failure.get());
+        long deadline=SystemClock.uptimeMillis()+2500;
+        ui.post(new Runnable(){
+            @Override public void run(){
+                View panel=findWindow(PANEL);
+                if(panel!=null&&panel.isAttachedToWindow()&&panel.getWidth()>0){
+                    verify.run();
+                }else if(SystemClock.uptimeMillis()<deadline){
+                    ui.postDelayed(this,8);
+                }else verify.run();
+            }
+        });
+        return verify;
     }
 
     private static Object activeEntrance(View panel) throws ReflectiveOperationException {
