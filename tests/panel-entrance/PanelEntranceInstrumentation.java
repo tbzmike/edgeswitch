@@ -18,6 +18,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inspector.WindowInspector;
+import android.widget.FrameLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 
@@ -35,6 +36,7 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
     private Activity activity;
     private SharedPreferences settings;
     private UiAutomation automation;
+    private View backdrop;
 
     @Override public void onCreate(Bundle args){super.onCreate(args);start();}
 
@@ -87,9 +89,9 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
     }
 
     private void selectSpeed(String label,int stored) throws Exception {
-        View content=activity.findViewById(android.R.id.content);
+        FrameLayout content=activity.findViewById(android.R.id.content);
         runOnMainSync(()->{
-            content.setVisibility(View.VISIBLE);
+            if(backdrop!=null)backdrop.setVisibility(View.GONE);
             TextView control=(TextView)findText(content,"Panel entrance speed:");
             require(control!=null&&control.performClick(),"Couldn't open Panel entrance speed");
         });
@@ -110,8 +112,13 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
         while(Ui.panelEntranceSpeed(app)!=stored&&SystemClock.uptimeMillis()<deadline)Thread.sleep(20);
         require(Ui.panelEntranceSpeed(app)==stored,"Settings didn't save "+label);
         runOnMainSync(()->{
-            activity.getWindow().getDecorView().setBackgroundColor(BACKDROP);
-            content.setVisibility(View.INVISIBLE);
+            if(backdrop==null){
+                backdrop=new View(activity);
+                backdrop.setBackgroundColor(BACKDROP);
+                content.addView(backdrop,new FrameLayout.LayoutParams(-1,-1));
+            }
+            backdrop.setVisibility(View.VISIBLE);
+            backdrop.bringToFront();
         });
         SystemClock.sleep(260);
     }
