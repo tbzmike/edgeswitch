@@ -65,7 +65,7 @@ public final class DescriptionDownloadInstrumentation extends Instrumentation {
             waitFor("both scopes",()->state().scope==DescriptionScope.BOTH&&state().total==24);
             waitFor("both complete",()->state().phase==AppDescriptionDownloadService.Phase.FINISHED);
             assertReport(null,24,true);
-            check(notification()==null,"Completion left a running notification");
+            waitFor("Android removes the completed notification",()->notification()==null);
             result.putString("stream","PASS: all three scopes, minimized and screen-off progress, notification Pause/Resume/Stop, retained results.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
