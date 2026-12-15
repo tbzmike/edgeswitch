@@ -26,12 +26,13 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
         app=getTargetContext();
         settings=Ui.prefs(app);
         try {
-            require(!android.animation.ValueAnimator.areAnimatorsEnabled(),"Android animations must be disabled");
             checkProviderPreferences();
             settings.edit().putBoolean(Ui.KEYBOARD_ON_LAUNCH,false).apply();
             activity=startActivitySync(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(()->app.startForegroundService(new Intent(app,SidebarService.class)));
             waitFor("sidebar handle",()->view("EdgeSwitch handle")!=null);
+            waitFor("Android animator scale to reach this process",
+                    ()->!android.animation.ValueAnimator.areAnimatorsEnabled());
             long slow=exercise(PanelEntrance.LEFT,1,false);
             long fast=exercise(PanelEntrance.LEFT,6,false);
             require(slow>=580&&fast>=85&&slow-fast>=300,
