@@ -3341,7 +3341,10 @@ public final class SidebarService extends Service {
         Panel(Context context) { super(context); }
 
         void prepareEntrance(int direction,int width,int height) {
-            if(direction==PanelEntrance.NONE||prefs.getBoolean(Ui.REDUCE_MOTION,false))return;
+            int speed=Ui.panelEntranceSpeed(SidebarService.this);
+            if(direction==PanelEntrance.NONE||PanelEntrance.opensImmediately(speed)
+                    ||prefs.getBoolean(Ui.REDUCE_MOTION,false))return;
+            entranceDuration=PanelEntrance.durationMs(speed)*1_000_000L;
             entryDirection=direction;
             entranceTravelX=PanelEntrance.travel(width);
             entranceTravelY=PanelEntrance.travel(height);
@@ -3355,7 +3358,8 @@ public final class SidebarService extends Service {
             }
             float x=PanelEntrance.offset(entryDirection,true,entranceTravelX,entranceProgress);
             float y=PanelEntrance.offset(entryDirection,false,entranceTravelY,entranceProgress);
-            int opacity=Math.round(255*PanelEntrance.opacity(entryDirection,entranceProgress));
+            int opacity=entryDirection==PanelEntrance.FADE
+                    ?Math.round(255*PanelEntrance.fadeOpacity(entranceProgress)):255;
             // Overlay roots can be software-rendered. Draw the motion into the window itself.
             int checkpoint=canvas.save();
             canvas.translate(x,y);
@@ -3372,7 +3376,6 @@ public final class SidebarService extends Service {
             if(!entryPrepared) {onDone.run();return;}
             finishKeyboard=onDone;
             entranceStart=-1L;
-            entranceDuration=PanelEntrance.durationMs(Ui.panelEntranceSpeed(SidebarService.this))*1_000_000L;
         }
 
         private void advanceEntrance(long frameTimeNanos) {

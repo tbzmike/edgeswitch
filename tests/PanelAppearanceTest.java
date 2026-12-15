@@ -23,8 +23,10 @@ public final class PanelAppearanceTest {
         for(int i=0;i<durations.length;i++)eq(durations[i],PanelEntrance.durationMs(i+1));
         eq(240,PanelEntrance.travel(400));
         eq(120,(int)PanelEntrance.offset(PanelEntrance.RIGHT,true,240,.5f));
-        check(PanelEntrance.opacity(PanelEntrance.RIGHT,0f)>=.65f);
-        check(PanelEntrance.opacity(PanelEntrance.FADE,.5f)==.5f);
+        check(PanelEntrance.fadeOpacity(.5f)==.5f);
+        check(PanelEntrance.opensImmediately(20));
+        check(!PanelEntrance.opensImmediately(1));
+        check(!PanelEntrance.opensImmediately(19));
         for(int i=1;i<100;i++) {
             float before=PanelEntrance.offset(PanelEntrance.RIGHT,true,240,(i-1)/100f);
             float after=PanelEntrance.offset(PanelEntrance.RIGHT,true,240,i/100f);

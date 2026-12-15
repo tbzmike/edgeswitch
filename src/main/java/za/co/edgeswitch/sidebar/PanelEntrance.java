@@ -18,6 +18,11 @@ final class PanelEntrance {
     // Store twice the speed as an integer, so backup validation can use exact values.
     static boolean validSpeed(int speed) { return speed>=1 && speed<=SPEEDS.length; }
 
+    static boolean opensImmediately(int speed) {
+        // Avoid holding a partial frame at the fastest setting when a redraw misses its deadline.
+        return speed==20;
+    }
+
     static int durationMs(int speed) {
         return Math.round(BASE_DURATION_MS * 2f / (validSpeed(speed)?speed:NORMAL_SPEED));
     }
@@ -32,9 +37,8 @@ final class PanelEntrance {
         return Math.round(Math.max(0,panelExtent)*.60f);
     }
 
-    static float opacity(int direction, float progress) {
-        float eased=easedProgress(progress);
-        return direction==FADE?eased:.68f+.32f*eased;
+    static float fadeOpacity(float progress) {
+        return easedProgress(progress);
     }
 
     static float offset(int direction, boolean horizontal, int distance, float progress) {
