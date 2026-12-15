@@ -44,8 +44,7 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
         settings=Ui.prefs(app);
         automation=getUiAutomation();
         try {
-            settings.edit().putBoolean(Ui.KEYBOARD_ON_LAUNCH,false)
-                    .putInt(HandleSettings.OPEN,HandleSettings.TAP_ONLY).apply();
+            settings.edit().putBoolean(Ui.KEYBOARD_ON_LAUNCH,false).apply();
             activity=startActivitySync(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(()->app.startForegroundService(new Intent(app,SidebarService.class)));
             waitForWindow(HANDLE,true);
