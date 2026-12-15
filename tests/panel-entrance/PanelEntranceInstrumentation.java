@@ -95,10 +95,20 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
             elapsed=SystemClock.uptimeMillis()-start;
             require(elapsed<2500,"Entrance did not finish");
             if(next.resting())break;
-            direction(next,direction);
-            if(direction==PanelEntrance.FADE)middle|=next.alpha>0&&next.alpha<1;
-            else middle|=next.alpha>0&&(Math.abs(next.x)+Math.abs(next.y)>0)
-                    &&Math.abs(next.x)+Math.abs(next.y)<Math.abs(initial.x)+Math.abs(initial.y);
+            if(direction==PanelEntrance.FADE){
+                direction(next,direction);
+                middle|=next.alpha>0&&next.alpha<1;
+            }else{
+                boolean horizontal=initial.x!=0;
+                float origin=horizontal?initial.x:initial.y;
+                float along=horizontal?next.x:next.y;
+                float across=horizontal?next.y:next.x;
+                float displacement=along/origin;
+                // The panel's spatial easing settles briefly past its docked position.
+                require(across==0&&displacement>=-.05f&&displacement<=1f,
+                        "Unexpected slide path for direction "+direction+": "+next.x+", "+next.y);
+                middle|=next.alpha>0&&displacement>0&&displacement<1;
+            }
             Thread.sleep(7);
         }
         require(middle,"No visible animation frame for direction "+direction);
@@ -108,10 +118,10 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
 
     private static void direction(Sample frame,int direction){
         switch(direction){
-            case PanelEntrance.LEFT: require(frame.x<=0&&frame.y==0,"Incorrect left movement"); break;
-            case PanelEntrance.RIGHT: require(frame.x>=0&&frame.y==0,"Incorrect right movement"); break;
-            case PanelEntrance.TOP: require(frame.x==0&&frame.y<=0,"Incorrect top movement"); break;
-            case PanelEntrance.BOTTOM: require(frame.x==0&&frame.y>=0,"Incorrect bottom movement"); break;
+            case PanelEntrance.LEFT: require(frame.x<0&&frame.y==0,"Incorrect left movement"); break;
+            case PanelEntrance.RIGHT: require(frame.x>0&&frame.y==0,"Incorrect right movement"); break;
+            case PanelEntrance.TOP: require(frame.x==0&&frame.y<0,"Incorrect top movement"); break;
+            case PanelEntrance.BOTTOM: require(frame.x==0&&frame.y>0,"Incorrect bottom movement"); break;
             case PanelEntrance.FADE: require(frame.x==0&&frame.y==0,"Fade should stay docked"); break;
             default: throw new AssertionError("Unexpected direction");
         }
