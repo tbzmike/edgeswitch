@@ -19,6 +19,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
@@ -3273,6 +3274,8 @@ public final class SidebarService extends Service {
         private Runnable finishKeyboard;
         private int entryDirection=PanelEntrance.NONE;
         private int entranceTravelX,entranceTravelY;
+        private float entranceProgress;
+        private boolean entranceFrameQueued;
         private boolean entryPrepared;
         private EditText pendingEditor;
         private TextView keyboardButton,dismissButton,modeButton,archiveTimestamp,clearSearch,compactTitle;
@@ -3342,22 +3345,34 @@ public final class SidebarService extends Service {
             entryDirection=direction;
             entranceTravelX=PanelEntrance.travel(width);
             entranceTravelY=PanelEntrance.travel(height);
-            applyEntrance(0f);
             entryPrepared=true;
         }
 
-        private void applyEntrance(float progress) {
-            setTranslationX(PanelEntrance.offset(entryDirection,true,entranceTravelX,progress));
-            setTranslationY(PanelEntrance.offset(entryDirection,false,entranceTravelY,progress));
-            setAlpha(PanelEntrance.opacity(entryDirection,progress));
+        @Override public void draw(Canvas canvas) {
+            if(!entryPrepared) {
+                super.draw(canvas);
+                return;
+            }
+            float x=PanelEntrance.offset(entryDirection,true,entranceTravelX,entranceProgress);
+            float y=PanelEntrance.offset(entryDirection,false,entranceTravelY,entranceProgress);
+            int opacity=Math.round(255*PanelEntrance.opacity(entryDirection,entranceProgress));
+            // Overlay roots can be software-rendered. Draw the motion into the window itself.
+            int checkpoint=canvas.save();
+            canvas.translate(x,y);
+            if(opacity<255)canvas.saveLayerAlpha(0,0,getWidth(),getHeight(),opacity);
+            super.draw(canvas);
+            canvas.restoreToCount(checkpoint);
+            if(!entranceFrameQueued&&finishKeyboard!=null) {
+                entranceFrameQueued=true;
+                Choreographer.getInstance().postFrameCallback(entranceFrame);
+            }
         }
 
         void reveal(Runnable onDone) {
             if(!entryPrepared) {onDone.run();return;}
             finishKeyboard=onDone;
             entranceStart=-1L;
-            entranceDuration=PanelEntrance.durationMs(Ui.panelEntranceSpeed(getContext()))*1_000_000L;
-            if(isAttachedToWindow())Choreographer.getInstance().postFrameCallback(entranceFrame);
+            entranceDuration=PanelEntrance.durationMs(Ui.panelEntranceSpeed(SidebarService.this))*1_000_000L;
         }
 
         private void advanceEntrance(long frameTimeNanos) {
@@ -3366,7 +3381,8 @@ public final class SidebarService extends Service {
             if(entranceStart<0)entranceStart=frameTimeNanos;
             long elapsed=frameTimeNanos-entranceStart;
             if(elapsed>=entranceDuration){finishEntrance(true);return;}
-            applyEntrance((float)elapsed/entranceDuration);
+            entranceProgress=(float)elapsed/entranceDuration;
+            invalidate();
             Choreographer.getInstance().postFrameCallback(entranceFrame);
         }
 
@@ -3374,9 +3390,7 @@ public final class SidebarService extends Service {
             if(!entryPrepared) return;
             entryPrepared=false;
             Choreographer.getInstance().removeFrameCallback(entranceFrame);
-            setAlpha(1f);
-            setTranslationX(0f);
-            setTranslationY(0f);
+            if(isAttachedToWindow())invalidate();
             Runnable callback=finishKeyboard;
             finishKeyboard=null;
             if(complete&&panel==this&&isAttachedToWindow()&&callback!=null)callback.run();
@@ -3558,7 +3572,6 @@ public final class SidebarService extends Service {
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
-            if(entryPrepared&&finishKeyboard!=null)Choreographer.getInstance().postFrameCallback(entranceFrame);
             if(Build.VERSION.SDK_INT>=33) {
                 backDispatcher=findOnBackInvokedDispatcher();
                 if(backDispatcher!=null) {
@@ -3636,10 +3649,10 @@ public final class SidebarService extends Service {
 
         @Override public boolean onInterceptTouchEvent(MotionEvent e) {
             // Reserve only the padded rim; never take an ongoing list scroll, tab, or text gesture.
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN && panel==this)finishEntrance(true);
             if(e.getActionMasked()==MotionEvent.ACTION_DOWN && panel==this && !keyboardVisible()) {
                 resizeEdges=SidebarResize.hit(e.getX(),e.getY(),getWidth(),getHeight(),dp(compact?4:11),dp(compact?16:32));
                 if(resizeEdges!=0) {
-                    finishEntrance(true);
                     WindowManager.LayoutParams lp=(WindowManager.LayoutParams)getLayoutParams();
                     originalGravity=lp.gravity; originalX=lp.x; originalY=lp.y;
                     originalW=lp.width; originalH=lp.height;

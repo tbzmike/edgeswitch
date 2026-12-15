@@ -15,4 +15,4 @@ a install -r --no-incremental build/emulator-panel-entrance.apk
 a shell pm clear "$pkg"
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell am instrument -w za.co.edgeswitch.entrancetest/za.co.edgeswitch.sidebar.PanelEntranceInstrumentation | tee diagnostics/entrance-test.txt
-grep -F 'PASS: independent panel motion at system scale 0' diagnostics/entrance-test.txt
+grep -F 'PASS: screen pixels distinguish 0.5× and 10×' diagnostics/entrance-test.txt
