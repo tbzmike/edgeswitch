@@ -58,7 +58,7 @@ final class BackupData {
                     case PanelPreferences.BACK_NAVIGATION:
                     case SidebarStartupReceiver.OPT_IN: case PixelSwipePolicy.PREF: case PanelEntrance.FROM_TOP: case Ui.COMPACT_PANEL:
                         return Kind.BOOLEAN;
-                    case "handle_y": case SidebarPlacement.PREF: case "tab": case RecentLimit.PREF: case AppIconSize.PREF: case PanelButtonSize.PREF: case PanelRowLayout.PREF: case PanelEntrance.PREF:
+                    case "handle_y": case SidebarPlacement.PREF: case "tab": case RecentLimit.PREF: case AppIconSize.PREF: case PanelButtonSize.PREF: case PanelRowLayout.PREF: case PanelEntrance.PREF: case PanelEntrance.SPEED_PREF:
                     case "panel_portrait_width": case "panel_portrait_height": case "panel_portrait_dock":
                     case "panel_portrait_x": case "panel_portrait_y":
                     case "panel_landscape_width": case "panel_landscape_height": case "panel_landscape_dock":
@@ -179,6 +179,7 @@ final class BackupData {
                 if (key.equals(PanelButtonSize.PREF)) return PanelButtonSize.valid(n);
                 if (key.equals(PanelRowLayout.PREF)) return PanelRowLayout.valid(n);
                 if (key.equals(PanelEntrance.PREF)) return PanelEntrance.valid(n);
+                if (key.equals(PanelEntrance.SPEED_PREF)) return PanelEntrance.validSpeed(n);
                 if (key.equals(FloatingHoldTimes.MENU_KEY)) return n>=1&&n<=9;
                 if (key.equals(FloatingHoldTimes.HIDE_KEY)) return n>=2&&n<=10;
                 return n>=-65536&&n<=65536;

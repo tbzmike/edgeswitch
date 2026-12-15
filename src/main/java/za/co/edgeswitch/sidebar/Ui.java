@@ -97,6 +97,11 @@ final class Ui {
                 settings.getBoolean(PanelEntrance.FROM_TOP,false));
     }
 
+    static int panelEntranceSpeed(Context ctx) {
+        int speed=prefs(ctx).getInt(PanelEntrance.SPEED_PREF,PanelEntrance.NORMAL_SPEED);
+        return PanelEntrance.validSpeed(speed)?speed:PanelEntrance.NORMAL_SPEED;
+    }
+
     static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences("sidebar", Context.MODE_PRIVATE);
     }

@@ -3354,7 +3354,7 @@ public final class SidebarService extends Service {
             finishKeyboard=onDone;
             android.animation.ValueAnimator anim=android.animation.ValueAnimator.ofFloat(0,1);
             entrance=anim;
-            anim.setDuration(310);
+            anim.setDuration(PanelEntrance.durationMs(Ui.panelEntranceSpeed(getContext())));
             anim.setInterpolator(new android.view.animation.LinearInterpolator());
             anim.addUpdateListener(a->{
                 if (entrance!=anim || panel!=this || !isAttachedToWindow()) return;

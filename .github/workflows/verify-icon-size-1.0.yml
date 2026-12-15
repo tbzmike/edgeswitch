@@ -1,7 +1,7 @@
 name: Verify EdgeSwitch panel
 on:
   push:
-    branches: [fix/icon-size-1.0, fix/panel-buttons-1.0.1, fix/row-layouts-1.0.2, fix/entrance-battery-1.0.3]
+    branches: [fix/icon-size-1.0, fix/panel-buttons-1.0.1, fix/row-layouts-1.0.2, fix/entrance-battery-1.0.3, fix/entrance-speed-1.0.4]
 permissions:
   contents: read
 jobs:
@@ -41,7 +41,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: ENTRANCE_ONLY=${{ github.ref_name == 'fix/entrance-battery-1.0.3' && '1' || '0' }} bash tests/sidebar-footer-device.sh
+          script: ENTRANCE_ONLY=${{ startsWith(github.ref_name, 'fix/entrance-') && '1' || '0' }} bash tests/sidebar-footer-device.sh
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

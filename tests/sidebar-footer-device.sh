@@ -118,6 +118,33 @@ if [[ ${ENTRANCE_ONLY:-0} == 1 ]]; then
  select_entrance 'No entrance animation'
  [[ $(window panel) == "$docked" ]]
  echo 'All six entrance choices are available. Left, right, fade and none settle at the same dock.'
+ open_speed(){
+  tap 'Open EdgeSwitch settings'
+  dump
+  if xy 'Clear settings search' >/dev/null; then
+   tap 'Clear settings search'
+   dump
+  fi
+  tap 'Search EdgeSwitch settings'
+  a shell input text animation%sspeed
+  dump
+  tap 'Panel entrance speed'
+  dump
+ }
+ open_speed
+ for speed in 0.5× 1× 1.5× 2× 2.5× 3×; do xy "$speed" >/dev/null; done
+ tap '3×'
+ a shell input tap $p
+ sleep 2
+ dump
+ [[ $(window panel) == "$docked" ]]
+ open_speed
+ python3 - "$scratch" <<'XMLTEST'
+import sys, xml.etree.ElementTree as ET
+assert any(n.get('text')=='3×' and n.get('checked')=='true' for n in ET.parse(sys.argv[1]).iter('node'))
+XMLTEST
+ tap '0.5×'
+ echo 'All six speed choices are selectable and the saved speed is restored.'
  exit
 fi
 read -r kx ky <<<"$(xy 'Show keyboard')"

@@ -7,7 +7,19 @@ final class PanelEntrance {
     static final int BOTTOM=0, TOP=1, LEFT=2, RIGHT=3, FADE=4, NONE=5;
     static final String[] OPTIONS={"Slide up from bottom","Slide down from top","Slide in from left",
             "Slide in from right","Fade in","No entrance animation"};
+    static final String SPEED_PREF="panel_entrance_speed";
+    static final int NORMAL_SPEED=2;
+    static final String[] SPEEDS={"0.5×","1×","1.5×","2×","2.5×","3×"};
+    private static final int BASE_DURATION_MS=310;
+
     private PanelEntrance() {}
+
+    // Store twice the speed as an integer, so backup validation can use exact values.
+    static boolean validSpeed(int speed) { return speed>=1 && speed<=SPEEDS.length; }
+
+    static int durationMs(int speed) {
+        return Math.round(BASE_DURATION_MS * 2f / (validSpeed(speed)?speed:NORMAL_SPEED));
+    }
 
     static boolean valid(int choice) { return choice>=BOTTOM && choice<=NONE; }
 

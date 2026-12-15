@@ -24,7 +24,7 @@ import rikka.shizuku.Shizuku;
 public final class MainActivity extends Activity {
     private static final int EXPORT_APP_LIST=6159;
     private TextView summary, enable, edge, notifications, rootOff, shizukuOff, windows;
-    private TextView motion, iconPacks, panelDock, panelOpening, recentRoot, recentShizuku, recentLimit;
+    private TextView motion, iconPacks, panelDock, panelOpening, panelSpeed, recentRoot, recentShizuku, recentLimit;
     private static final int REQUEST_RECENTS_SHIZUKU=671;
     private boolean requestingRecentShizuku;
     private Thread recentAccessWork;
@@ -132,6 +132,15 @@ public final class MainActivity extends Activity {
                             refreshPanelSettings();
                         }).setNegativeButton("Cancel",null).show());
         Ui.place(this,staging,panelOpening,8);
+        panelSpeed=Ui.action(this,"",false,colors);
+        panelSpeed.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                .setTitle("Panel entrance speed")
+                .setSingleChoiceItems(PanelEntrance.SPEEDS,Ui.panelEntranceSpeed(this)-1,(dialog,which)->{
+                    Ui.prefs(this).edit().putInt(PanelEntrance.SPEED_PREF,which+1).apply();
+                    dialog.dismiss();
+                    refreshPanelSettings();
+                }).setNegativeButton("Cancel",null).show());
+        Ui.place(this,staging,panelSpeed,8);
         TextView windowSupport=Ui.action(this,"Window support",false,colors);
         windowSupport.setOnClickListener(v->showWindowSupport());
         Ui.place(this,staging,windowSupport,8);
@@ -400,6 +409,8 @@ public final class MainActivity extends Activity {
         sectionByView.put(edge,0); finder.add(edge,0,"Sidebar handle","handle position look size color style",target->edge.performClick());
         sectionByView.put(panelDock,0); finder.add(panelDock,0,"Panel position","left right centre center dock");
         sectionByView.put(panelOpening,0); finder.add(panelOpening,0,"Panel entrance","animation slide from bottom top left right fade no animation");
+        sectionByView.put(panelSpeed,0); finder.add(panelSpeed,0,"Panel entrance speed","animation speed duration slower faster",
+                target->panelSpeed.performClick());
         sectionByView.put(windowSupport,0); finder.add(windowSupport,0,"Window support",
                 "floating windows miniature split screen controls Shizuku permission compatibility",
                 target->windowSupport.performClick());
@@ -792,12 +803,13 @@ public final class MainActivity extends Activity {
         String[] placements={"Left","Centre","Right"};
         panelDock.setText("Panel position: "+placements[readPanelDock()]);
         panelOpening.setText("Panel entrance: "+PanelEntrance.OPTIONS[Ui.panelEntrance(this)]);
+        panelSpeed.setText("Panel entrance speed: "+PanelEntrance.SPEEDS[Ui.panelEntranceSpeed(this)-1]);
     }
 
     private void refreshMotion() {
         boolean reduce = Ui.prefs(this).getBoolean(Ui.REDUCE_MOTION,false);
         motion.setText(reduce ? "Reduce motion: On" : "Reduce motion: Off");
-        for (TextView view : new TextView[]{enable,edge,notifications,rootOff,motion,windows,panelDock,panelOpening}) Ui.pressMotion(view);
+        for (TextView view : new TextView[]{enable,edge,notifications,rootOff,motion,windows,panelDock,panelOpening,panelSpeed}) Ui.pressMotion(view);
     }
 
     private void refresh() {
