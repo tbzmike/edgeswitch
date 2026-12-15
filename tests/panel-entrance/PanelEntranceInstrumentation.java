@@ -44,7 +44,10 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
         settings=Ui.prefs(app);
         automation=getUiAutomation();
         try {
-            settings.edit().putBoolean(Ui.KEYBOARD_ON_LAUNCH,false).apply();
+            settings.edit().putBoolean(Ui.KEYBOARD_ON_LAUNCH,false)
+                    .putString(AppearanceSpec.KEY,
+                            new AppearanceSpec(2,0,0,AppearanceSpec.DEFAULT_SEED).encode())
+                    .apply();
             activity=startActivitySync(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(()->app.startForegroundService(new Intent(app,SidebarService.class)));
             waitForWindow(HANDLE,true);
@@ -270,13 +273,13 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
         final List<Pixel> pixels=new ArrayList<>();
 
         Probe(Rect area,Bitmap closed,Bitmap open){
-            // Sample within the header and footer-free part of the settled window.
-            for(int row=1;row<=4;row++){
-                int y=area.top+area.height()*row/20;
+            // Include the body so a wallpaper that resembles the header cannot hide the motion.
+            for(int row=1;row<=10;row++){
+                int y=area.top+area.height()*row/13;
                 for(int col=1;col<30;col++){
                     int x=area.left+area.width()*col/30;
                     Pixel pixel=new Pixel(x,y,closed.getPixel(x,y),open.getPixel(x,y));
-                    if(pixel.distance>=6400)pixels.add(pixel);
+                    if(pixel.distance>=900)pixels.add(pixel);
                 }
             }
         }
