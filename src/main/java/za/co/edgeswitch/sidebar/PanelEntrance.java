@@ -9,7 +9,8 @@ final class PanelEntrance {
             "Slide in from right","Fade in","No entrance animation"};
     static final String SPEED_PREF="panel_entrance_speed";
     static final int NORMAL_SPEED=2;
-    static final String[] SPEEDS={"0.5×","1×","1.5×","2×","2.5×","3×"};
+    static final String[] SPEEDS={"0.5×","1×","1.5×","2×","2.5×","3×","3.5×","4×","4.5×","5×",
+            "5.5×","6×","6.5×","7×","7.5×","8×","8.5×","9×","9.5×","10×"};
     private static final int BASE_DURATION_MS=360;
 
     private PanelEntrance() {}

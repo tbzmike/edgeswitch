@@ -17,7 +17,9 @@ public final class PanelAppearanceTest {
         }
         eq(0,(int)PanelEntrance.offset(PanelEntrance.RIGHT,true,64,1));
         eq(0,(int)PanelEntrance.offset(PanelEntrance.BOTTOM,false,64,Float.NaN));
-        int[] durations={720,360,240,180,144,120};
+        int[] durations={720,360,240,180,144,120,103,90,80,72,65,60,55,51,48,45,42,40,38,36};
+        eq(durations.length,PanelEntrance.SPEEDS.length);
+        check(PanelEntrance.SPEEDS[19].equals("10×"));
         for(int i=0;i<durations.length;i++)eq(durations[i],PanelEntrance.durationMs(i+1));
         eq(240,PanelEntrance.travel(400));
         eq(120,(int)PanelEntrance.offset(PanelEntrance.RIGHT,true,240,.5f));
@@ -29,9 +31,9 @@ public final class PanelAppearanceTest {
             check(before>after&&after>0f);
         }
         check(!PanelEntrance.validSpeed(0));
-        check(!PanelEntrance.validSpeed(7));
+        check(!PanelEntrance.validSpeed(21));
         eq(360,PanelEntrance.durationMs(0));
-        eq(360,PanelEntrance.durationMs(7));
+        eq(360,PanelEntrance.durationMs(21));
         check(PanelRefreshPolicy.keyboardDue(-1,50));
         check(!PanelRefreshPolicy.keyboardDue(100,120099));
         check(PanelRefreshPolicy.keyboardDue(100,120100));

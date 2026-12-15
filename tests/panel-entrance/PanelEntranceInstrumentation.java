@@ -89,11 +89,16 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
     private void compareSpeeds(int direction,String label,StringBuilder report) throws InterruptedException {
         Motion slow=exercise(direction,1,false);
         Motion fast=exercise(direction,6,false);
+        int maximum=PanelEntrance.SPEEDS.length;
+        Motion fastest=exercise(direction,maximum,false);
         require(slow.stillMoving>=3&&slow.visibleUntilMs>=270,
                 label+" moved visibly for too little of 0.5×: "+slow);
         require(fast.stillMoving>=1&&slow.durationMs-fast.durationMs>=300,
                 label+" did not visibly distinguish 0.5× from 3×: "+slow+" vs "+fast);
-        report.append(label).append(" 0.5× ").append(slow).append(", 3× ").append(fast).append(". ");
+        require(slow.durationMs-fastest.durationMs>=300,
+                label+" did not finish promptly at 10×: "+slow+" vs "+fastest);
+        report.append(label).append(" 0.5× ").append(slow).append(", 3× ").append(fast)
+                .append(", 10× ").append(fastest).append(". ");
     }
 
     private Motion exercise(int direction,int speed,boolean instant) throws InterruptedException {
@@ -138,7 +143,9 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
                 }
             }
         }
-        require(visibleFrames>0,"No visible moving frame for direction "+direction);
+        // At 10× a slow display can draw only the opening and settled frames.
+        if(speed<PanelEntrance.SPEEDS.length)
+            require(visibleFrames>0,"No visible moving frame for direction "+direction);
         return new Motion(frames.get(frames.size()-1).time-first,visibleUntil,visibleFrames);
     }
 
