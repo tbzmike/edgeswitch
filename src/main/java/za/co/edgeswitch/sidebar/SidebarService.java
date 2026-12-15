@@ -29,6 +29,7 @@ import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.OperationCanceledException;
 import android.os.IBinder;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.text.Editable;
@@ -36,7 +37,6 @@ import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.util.Log;
-import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -183,6 +183,11 @@ public final class SidebarService extends Service {
     private int descriptionEpoch;
     private CancellationSignal refreshSignal;
     private final Handler main = new Handler(android.os.Looper.getMainLooper());
+    private final PanelMotion.Clock panelClock=new PanelMotion.Clock() {
+        @Override public long now(){return SystemClock.uptimeMillis();}
+        @Override public void postAt(Runnable task,long uptimeMs){main.postAtTime(task,uptimeMs);}
+        @Override public void remove(Runnable task){main.removeCallbacks(task);}
+    };
     private Tags tags;
     private EditText tagEditor;
     private boolean editingResultTags;
@@ -1025,7 +1030,6 @@ public final class SidebarService extends Service {
         }
         panel = frame;
         refreshWindowFlags();
-        checkWindowControls(false);
         registerHomeReceiver();
         boolean showKeyboard=keep!=null?keep.keyboard:
                 forceKeyboard || (hidden.isEmpty() && prefs.getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
@@ -1041,10 +1045,15 @@ public final class SidebarService extends Service {
         updateContactSearch();
         renderList();
         if(keep!=null&&list!=null&&keep.row<list.getCount())list.setSelectionFromTop(keep.row,keep.rowOffset);
-        if(catalog==null&&!initialRequested) {
-            initialRequested=true;
-            refreshData(false);
-        } else applySelectedIconPack();
+        // The window can paint its cached content before starting background refresh and probes.
+        frame.openWork=()->{
+            if(panel!=frame)return;
+            checkWindowControls(false);
+            if(catalog==null&&!initialRequested) {
+                initialRequested=true;
+                refreshData(false);
+            } else applySelectedIconPack();
+        };
     }
 
     private LinearLayout hiddenMiniaturesCard(List<FreeformOverlayService.HiddenMiniature> windows) {
@@ -3269,14 +3278,12 @@ public final class SidebarService extends Service {
         private float resizeX,resizeY;
         private boolean resizing;
         private final android.graphics.Paint resizeMarks=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final Choreographer.FrameCallback entranceFrame=this::advanceEntrance;
-        private long entranceStart, entranceDuration;
+        private PanelMotion entrance;
         private Runnable finishKeyboard;
+        private Runnable openWork;
         private int entryDirection=PanelEntrance.NONE;
         private int entranceTravelX,entranceTravelY;
         private float entranceProgress;
-        private boolean entranceFrameQueued;
-        private boolean entryPrepared;
         private EditText pendingEditor;
         private TextView keyboardButton,dismissButton,modeButton,archiveTimestamp,clearSearch,compactTitle;
         private boolean compactImeSeen;
@@ -3344,37 +3351,31 @@ public final class SidebarService extends Service {
             int speed=Ui.panelEntranceSpeed(SidebarService.this);
             if(direction==PanelEntrance.NONE||PanelEntrance.opensImmediately(speed)
                     ||prefs.getBoolean(Ui.REDUCE_MOTION,false))return;
-            entranceDuration=PanelEntrance.durationMs(speed)*1_000_000L;
+            entrance=new PanelMotion(panelClock,PanelEntrance.durationMs(speed),this::drawEntranceFrame);
             entryDirection=direction;
             entranceTravelX=PanelEntrance.travel(layout.width);
             entranceTravelY=PanelEntrance.travel(layout.height);
-            if(direction==PanelEntrance.FADE)layout.alpha=0f;
-            entryPrepared=true;
+            if(direction==PanelEntrance.FADE)layout.alpha=.01f;
         }
 
         @Override public void draw(Canvas canvas) {
-            if(!entryPrepared||entryDirection==PanelEntrance.FADE) {
+            if(entrance!=null&&entryDirection!=PanelEntrance.FADE) {
+                int checkpoint=canvas.save();
+                canvas.translate(PanelEntrance.offset(entryDirection,true,entranceTravelX,entranceProgress),
+                        PanelEntrance.offset(entryDirection,false,entranceTravelY,entranceProgress));
                 super.draw(canvas);
-                return;
-            }
-            // Overlay roots can be software-rendered. Draw the slide into the window itself.
-            int checkpoint=canvas.save();
-            canvas.translate(PanelEntrance.offset(entryDirection,true,entranceTravelX,entranceProgress),
-                    PanelEntrance.offset(entryDirection,false,entranceTravelY,entranceProgress));
-            super.draw(canvas);
-            canvas.restoreToCount(checkpoint);
-            if(!entranceFrameQueued&&finishKeyboard!=null) {
-                entranceFrameQueued=true;
-                Choreographer.getInstance().postFrameCallback(entranceFrame);
+                canvas.restoreToCount(checkpoint);
+            } else super.draw(canvas);
+            if(entrance!=null)entrance.start();
+            else if(openWork!=null) {
+                main.post(openWork);
+                openWork=null;
             }
         }
 
         void reveal(Runnable onDone) {
-            if(!entryPrepared) {onDone.run();return;}
-            finishKeyboard=onDone;
-            entranceStart=-1L;
-            if(entryDirection==PanelEntrance.FADE&&isAttachedToWindow())
-                Choreographer.getInstance().postFrameCallback(entranceFrame);
+            if(entrance==null)onDone.run();
+            else finishKeyboard=onDone;
         }
 
         private void setEntranceOpacity(float alpha) {
@@ -3384,27 +3385,23 @@ public final class SidebarService extends Service {
             wm.updateViewLayout(this,layout);
         }
 
-        private void advanceEntrance(long frameTimeNanos) {
-            if(!entryPrepared)return;
+        private void drawEntranceFrame(float progress) {
             if(panel!=this||!isAttachedToWindow()){finishEntrance(false);return;}
-            if(entranceStart<0)entranceStart=frameTimeNanos;
-            long elapsed=frameTimeNanos-entranceStart;
-            if(elapsed>=entranceDuration){finishEntrance(true);return;}
-            entranceProgress=(float)elapsed/entranceDuration;
+            if(progress>=1f){finishEntrance(true);return;}
+            entranceProgress=progress;
             if(entryDirection==PanelEntrance.FADE) {
-                // Move only the surface opacity. The panel contents do not need a redraw for a fade.
-                setEntranceOpacity(PanelEntrance.fadeOpacity(entranceProgress));
+                // Apply our opacity directly to the surface without repainting the panel content.
+                setEntranceOpacity(Math.max(.01f,PanelEntrance.fadeOpacity(progress)));
             } else invalidate();
-            Choreographer.getInstance().postFrameCallback(entranceFrame);
         }
 
         void finishEntrance(boolean complete) {
-            if(!entryPrepared) return;
-            entryPrepared=false;
-            Choreographer.getInstance().removeFrameCallback(entranceFrame);
+            if(entrance==null)return;
+            entrance.cancel();
+            entrance=null;
             if(panel==this&&isAttachedToWindow()) {
                 if(entryDirection==PanelEntrance.FADE)setEntranceOpacity(1f);
-                else invalidate();
+                invalidate();
             }
             Runnable callback=finishKeyboard;
             finishKeyboard=null;
@@ -3587,8 +3584,6 @@ public final class SidebarService extends Service {
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
-            if(entryPrepared&&entryDirection==PanelEntrance.FADE&&finishKeyboard!=null)
-                Choreographer.getInstance().postFrameCallback(entranceFrame);
             if(Build.VERSION.SDK_INT>=33) {
                 backDispatcher=findOnBackInvokedDispatcher();
                 if(backDispatcher!=null) {
@@ -3626,6 +3621,7 @@ public final class SidebarService extends Service {
             }
             cancelResize(false);
             finishEntrance(false);
+            openWork=null;
             pendingEditor = null;
             removeCallbacks(showLaunchKeyboard);
             if(Build.VERSION.SDK_INT<30 && getViewTreeObserver().isAlive())

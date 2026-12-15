@@ -1,6 +1,47 @@
 package za.co.edgeswitch.sidebar;
 public final class PanelAppearanceTest {
+    private static final class Clock implements PanelMotion.Clock {
+        long now, due;
+        Runnable queued;
+        public long now(){return now;}
+        public void postAt(Runnable task,long time){
+            check(queued==null);
+            queued=task;
+            due=time;
+        }
+        public void remove(Runnable task){if(queued==task)queued=null;}
+        void deliverAt(long time){
+            check(queued!=null&&time>=due);
+            now=time;
+            Runnable task=queued;
+            queued=null;
+            task.run();
+        }
+    }
+
+    private static void clockDrivenEntrance(){
+        Clock clock=new Clock();
+        java.util.ArrayList<Float> frames=new java.util.ArrayList<>();
+        PanelMotion motion=new PanelMotion(clock,PanelEntrance.durationMs(1),frames::add);
+        motion.start();
+        motion.start();
+        check(clock.due==16);
+        clock.deliverAt(160);
+        check(frames.size()==1&&Math.abs(frames.get(0)-160f/720f)<.0001f);
+        check(clock.due==176);
+        clock.deliverAt(720);
+        check(frames.size()==2&&frames.get(1)==1f&&clock.queued==null);
+
+        PanelMotion cancelled=new PanelMotion(clock,PanelEntrance.durationMs(6),frames::add);
+        cancelled.start();
+        check(clock.queued!=null);
+        cancelled.cancel();
+        cancelled.start();
+        check(clock.queued==null&&frames.size()==2);
+    }
+
     public static void main(String[] args) {
+        clockDrivenEntrance();
         eq(PanelEntrance.BOTTOM,PanelEntrance.selected(-1,false));
         eq(PanelEntrance.TOP,PanelEntrance.selected(-1,true));
         eq(PanelEntrance.LEFT,PanelEntrance.selected(PanelEntrance.LEFT,true));
