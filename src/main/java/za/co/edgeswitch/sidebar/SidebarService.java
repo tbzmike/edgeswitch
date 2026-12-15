@@ -1014,7 +1014,7 @@ public final class SidebarService extends Service {
         frame.footer=footer;
         Ui.place(windowContext,frame,footer,6);
         WindowManager.LayoutParams firstLayout=panelParams(frame);
-        if(keep==null)frame.prepareEntrance(Ui.panelEntrance(this));
+        if(keep==null)frame.prepareEntrance(Ui.panelEntrance(this),firstLayout.width,firstLayout.height);
         try {
             wm.addView(frame,firstLayout);
         } catch (RuntimeException ex) {
@@ -3272,6 +3272,7 @@ public final class SidebarService extends Service {
         private long entranceStart, entranceDuration;
         private Runnable finishKeyboard;
         private int entryDirection=PanelEntrance.NONE;
+        private int entranceTravelX,entranceTravelY;
         private boolean entryPrepared;
         private EditText pendingEditor;
         private TextView keyboardButton,dismissButton,modeButton,archiveTimestamp,clearSearch,compactTitle;
@@ -3336,19 +3337,19 @@ public final class SidebarService extends Service {
         UndoBanner pinUndo;
         Panel(Context context) { super(context); }
 
-        void prepareEntrance(int direction) {
+        void prepareEntrance(int direction,int width,int height) {
             if(direction==PanelEntrance.NONE||prefs.getBoolean(Ui.REDUCE_MOTION,false))return;
             entryDirection=direction;
+            entranceTravelX=PanelEntrance.travel(width);
+            entranceTravelY=PanelEntrance.travel(height);
             applyEntrance(0f);
             entryPrepared=true;
         }
 
         private void applyEntrance(float progress) {
-            int distance=dp(64);
-            setTranslationX(PanelEntrance.offset(entryDirection,true,distance,progress));
-            setTranslationY(PanelEntrance.offset(entryDirection,false,distance,progress));
-            float visibility=Math.min(1f,progress/(entryDirection==PanelEntrance.FADE?1f:.53f));
-            setAlpha(1f-(1f-visibility)*(1f-visibility));
+            setTranslationX(PanelEntrance.offset(entryDirection,true,entranceTravelX,progress));
+            setTranslationY(PanelEntrance.offset(entryDirection,false,entranceTravelY,progress));
+            setAlpha(PanelEntrance.opacity(entryDirection,progress));
         }
 
         void reveal(Runnable onDone) {

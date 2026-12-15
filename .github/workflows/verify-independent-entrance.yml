@@ -1,7 +1,7 @@
-name: Verify independent panel entrance
+name: Verify visible panel entrance
 on:
   push:
-    branches: [fix/independent-entrance-1.0.6]
+    branches: [fix/visible-entrance-speed-1.0.7]
 permissions:
   contents: read
 jobs:
@@ -33,7 +33,7 @@ jobs:
           bash tests/share-with-host.sh
           bash build.sh
           TEST_PANEL_ENTRANCE=1 bash tests/build-test-apks.sh
-      - name: Verify panel movement and timing with Android animations disabled
+      - name: Verify drawn panel frames with Android animations disabled
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36

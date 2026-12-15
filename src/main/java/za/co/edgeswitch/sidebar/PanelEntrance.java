@@ -10,7 +10,7 @@ final class PanelEntrance {
     static final String SPEED_PREF="panel_entrance_speed";
     static final int NORMAL_SPEED=2;
     static final String[] SPEEDS={"0.5×","1×","1.5×","2×","2.5×","3×"};
-    private static final int BASE_DURATION_MS=310;
+    private static final int BASE_DURATION_MS=360;
 
     private PanelEntrance() {}
 
@@ -27,11 +27,25 @@ final class PanelEntrance {
         return valid(choice)?choice:legacyTop?TOP:BOTTOM;
     }
 
+    static int travel(int panelExtent) {
+        return Math.round(Math.max(0,panelExtent)*.60f);
+    }
+
+    static float opacity(int direction, float progress) {
+        float eased=easedProgress(progress);
+        return direction==FADE?eased:.68f+.32f*eased;
+    }
+
     static float offset(int direction, boolean horizontal, int distance, float progress) {
         if(!Float.isFinite(progress))return 0f;
         int sign=horizontal?(direction==LEFT?-1:direction==RIGHT?1:0)
                 :(direction==TOP?-1:direction==BOTTOM?1:0);
-        float remaining=1f-ExpressiveMotion.spatial(Math.max(0f,Math.min(1f,progress)));
+        float remaining=1f-easedProgress(progress);
         return sign*Math.max(0,distance)*remaining;
+    }
+
+    private static float easedProgress(float progress) {
+        float t=Math.max(0f,Math.min(1f,progress));
+        return t*t*(3f-2f*t);
     }
 }

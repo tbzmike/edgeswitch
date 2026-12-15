@@ -8,8 +8,13 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.view.inspector.WindowInspector;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
@@ -33,10 +38,13 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
             waitFor("sidebar handle",()->view("EdgeSwitch handle")!=null);
             waitFor("Android animator scale to reach this process",
                     ()->!android.animation.ValueAnimator.areAnimatorsEnabled());
-            long slow=exercise(PanelEntrance.LEFT,1,false);
-            long fast=exercise(PanelEntrance.LEFT,6,false);
-            require(slow>=580&&fast>=85&&slow-fast>=300,
-                    "Measured timing did not follow the selected speed: "+slow+" ms vs "+fast+" ms");
+            StringBuilder timing=new StringBuilder();
+            for(boolean compact:new boolean[]{false,true}){
+                settings.edit().putBoolean(Ui.COMPACT_PANEL,compact).apply();
+                String mode=compact?"Compact":"Full";
+                compareSpeeds(PanelEntrance.LEFT,mode+" slide",timing);
+                compareSpeeds(PanelEntrance.FADE,mode+" fade",timing);
+            }
             exercise(PanelEntrance.RIGHT,2,false);
             exercise(PanelEntrance.TOP,2,false);
             exercise(PanelEntrance.BOTTOM,2,false);
@@ -50,7 +58,7 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
             SystemClock.sleep(750);
             require(view("EdgeSwitch panel")==null,"An old frame reopened a closed panel");
             result.putString("stream","PASS: independent panel motion at system scale 0, all directions, fade, instant, Reduce motion, and cancellation. "
-                    +"0.5× "+slow+" ms, 3× "+fast+" ms. Shizuku-first preferences verified.\n");
+                    +timing+"Shizuku-first preferences verified.\n");
             code=Activity.RESULT_OK;
         } catch(Throwable failure) {
             result.putString("stream",android.util.Log.getStackTraceString(failure));
@@ -78,42 +86,73 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
                 .remove(ShizukuEnable.OPT_IN).remove(RecentTaskSnapshot.SHIZUKU_ALLOWED).apply();
     }
 
-    private long exercise(int direction,int speed,boolean instant) throws InterruptedException {
-        Sample initial=begin(direction,speed);
+    private void compareSpeeds(int direction,String label,StringBuilder report) throws InterruptedException {
+        Motion slow=exercise(direction,1,false);
+        Motion fast=exercise(direction,6,false);
+        require(slow.stillMoving>=3&&slow.visibleUntilMs>=270,
+                label+" moved visibly for too little of 0.5×: "+slow);
+        require(fast.stillMoving>=1&&slow.durationMs-fast.durationMs>=300,
+                label+" did not visibly distinguish 0.5× from 3×: "+slow+" vs "+fast);
+        report.append(label).append(" 0.5× ").append(slow).append(", 3× ").append(fast).append(". ");
+    }
+
+    private Motion exercise(int direction,int speed,boolean instant) throws InterruptedException {
+        List<Sample> frames=new ArrayList<>();
+        CountDownLatch ended=new CountDownLatch(1);
+        Sample initial=begin(direction,speed,frames,ended);
         if(instant){
             require(initial.resting(),"Expected instant panel");
-            close();
-            return 0;
+        }else{
+            direction(initial,direction);
+            if(direction!=PanelEntrance.FADE){
+                require(initial.alpha>=.65f,"The slider should be visible as it enters");
+                float travel=Math.abs(initial.x)+Math.abs(initial.y);
+                int extent=initial.x!=0?initial.width:initial.height;
+                require(travel>=extent*.5f,"The slide covers too little of the panel");
+            }
+            require(ended.await(6,TimeUnit.SECONDS),"Entrance never reached its final drawn frame");
         }
-        require(initial.alpha==0,"Entrance was already visible before its first frame");
-        direction(initial,direction);
-        boolean middle=false;
-        long start=SystemClock.uptimeMillis();
-        long elapsed;
-        for(;;){
-            Sample next=sample();
-            elapsed=SystemClock.uptimeMillis()-start;
-            require(elapsed<2500,"Entrance did not finish");
+        close();
+        if(instant)return new Motion(0,0,0);
+        long first=frames.get(0).time;
+        long visibleUntil=0;
+        int visibleFrames=0;
+        for(Sample next:frames){
             if(next.resting())break;
             if(direction==PanelEntrance.FADE){
                 direction(next,direction);
-                middle|=next.alpha>0&&next.alpha<1;
+                if(next.alpha<.95f&&next.alpha>.10f){
+                    visibleFrames++;
+                    visibleUntil=next.time-first;
+                }
             }else{
                 boolean horizontal=initial.x!=0;
-                float origin=horizontal?initial.x:initial.y;
                 float along=horizontal?next.x:next.y;
                 float across=horizontal?next.y:next.x;
-                float displacement=along/origin;
-                // The panel's spatial easing settles briefly past its docked position.
-                require(across==0&&displacement>=-.05f&&displacement<=1f,
+                float displacement=along/(horizontal?initial.x:initial.y);
+                require(across==0&&displacement>=0&&displacement<=1,
                         "Unexpected slide path for direction "+direction+": "+next.x+", "+next.y);
-                middle|=next.alpha>0&&displacement>0&&displacement<1;
+                if(next.alpha>=.65f&&displacement>.08f&&displacement<.94f){
+                    visibleFrames++;
+                    visibleUntil=next.time-first;
+                }
             }
-            Thread.sleep(7);
         }
-        require(middle,"No visible animation frame for direction "+direction);
-        close();
-        return elapsed;
+        require(visibleFrames>0,"No visible moving frame for direction "+direction);
+        return new Motion(frames.get(frames.size()-1).time-first,visibleUntil,visibleFrames);
+    }
+
+    private static final class Motion {
+        final long durationMs,visibleUntilMs;
+        final int stillMoving;
+        Motion(long durationMs,long visibleUntilMs,int stillMoving) {
+            this.durationMs=durationMs;
+            this.visibleUntilMs=visibleUntilMs;
+            this.stillMoving=stillMoving;
+        }
+        @Override public String toString() {
+            return durationMs+" ms total, "+stillMoving+" visible intermediate frames";
+        }
     }
 
     private static void direction(Sample frame,int direction){
@@ -127,7 +166,11 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
         }
     }
 
-    private Sample begin(int direction,int speed){
+    private void begin(int direction,int speed) {
+        begin(direction,speed,null,null);
+    }
+
+    private Sample begin(int direction,int speed,List<Sample> frames,CountDownLatch ended){
         AtomicReference<Sample> initial=new AtomicReference<>();
         runOnMainSync(()->{
             settings.edit().putInt(PanelEntrance.PREF,direction).putInt(PanelEntrance.SPEED_PREF,speed).apply();
@@ -136,6 +179,19 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
             View panel=find("EdgeSwitch panel");
             require(panel!=null,"Panel was not added");
             initial.set(new Sample(panel));
+            if(frames!=null&&!initial.get().resting()){
+                panel.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        Sample current=new Sample(panel);
+                        frames.add(current);
+                        if(current.resting()){
+                            panel.getViewTreeObserver().removeOnPreDrawListener(this);
+                            ended.countDown();
+                        }
+                        return true;
+                    }
+                });
+            }
         });
         return initial.get();
     }
@@ -160,18 +216,17 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
         }
         return null;
     }
-    private Sample sample(){
-        AtomicReference<Sample> result=new AtomicReference<>();
-        runOnMainSync(()->{
-            View panel=find("EdgeSwitch panel");
-            require(panel!=null,"Panel disappeared while opening");
-            result.set(new Sample(panel));
-        });
-        return result.get();
-    }
     private static final class Sample{
         final float x,y,alpha;
-        Sample(View view){x=view.getTranslationX();y=view.getTranslationY();alpha=view.getAlpha();}
+        final int width,height;
+        final long time=SystemClock.uptimeMillis();
+        Sample(View view){
+            x=view.getTranslationX();
+            y=view.getTranslationY();
+            alpha=view.getAlpha();
+            width=view.getLayoutParams().width;
+            height=view.getLayoutParams().height;
+        }
         boolean resting(){return x==0&&y==0&&alpha==1;}
     }
     private void waitFor(String label,BooleanSupplier test) throws InterruptedException{
