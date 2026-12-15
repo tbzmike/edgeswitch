@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="118" android:versionName="1.0.4">
+    package="za.co.edgeswitch.sidebar" android:versionCode="119" android:versionName="1.0.5">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -135,6 +137,8 @@
             </intent-filter>
         </activity>
         <activity android:name=".AppearanceActivity" android:exported="false" />
+        <service android:name=".AppDescriptionDownloadService" android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <activity android:name=".AppDescriptionsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
         <activity android:name=".EnableRulesActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
         <activity android:name=".OpenWithActivity" android:enableOnBackInvokedCallback="false" android:exported="true"

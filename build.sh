@@ -40,12 +40,18 @@ for jar in "${shizuku_jars[@]}"; do classpath="$classpath:$jar"; done
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest src/main/AndroidManifest.xml \
     --java "$out" -o "$out/resources.apk" "$out/resources.zip"
 mapfile -t sources < <(find src/main/java "$out" -name '*.java' \
-    ! -name FreeformTestTransport.java | sort)
+    ! -name FreeformTestTransport.java ! -name DescriptionDownloadTransport.java | sort)
 if [[ "${TEST_WINDOW_ENGINE:-0}" == 1 ]]; then
     [[ -z "${SIGNING_KEYSTORE:-}" ]] || { echo "Release signing is disabled in test builds." >&2; exit 1; }
     sources+=(tests/window-engine/FreeformTestTransport.java)
 else
     sources+=(src/main/java/fr/neamar/kiss/freeform/FreeformTestTransport.java)
+fi
+if [[ "${TEST_DESCRIPTION_DOWNLOAD:-0}" == 1 ]]; then
+    [[ -z "${SIGNING_KEYSTORE:-}" ]] || { echo "Release signing is disabled in test builds." >&2; exit 1; }
+    sources+=(tests/description-download/DescriptionDownloadTransport.java)
+else
+    sources+=(src/main/java/za/co/edgeswitch/sidebar/DescriptionDownloadTransport.java)
 fi
 if [[ "${TEST_SPLIT_THAW:-0}" == 1 ]]; then
     [[ "${TEST_WINDOW_ENGINE:-0}" == 1 && -z "${SIGNING_KEYSTORE:-}" ]] || exit 1
