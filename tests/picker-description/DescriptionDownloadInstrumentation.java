@@ -79,7 +79,7 @@ public final class DescriptionDownloadInstrumentation extends Instrumentation {
 
     private void bringActivityBack() throws Exception {
         activity=startActivitySync(new Intent(app,AppDescriptionsActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
         waitForIdleSync();
     }
     private void choose(String label) throws Exception {
@@ -92,7 +92,7 @@ public final class DescriptionDownloadInstrumentation extends Instrumentation {
             AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
             if(root==null)return false;
             for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(label)){
-                if(!label.contentEquals(node.getText()==null?"":node.getText())||!node.isEnabled())continue;
+                if(!label.equalsIgnoreCase(node.getText()==null?"":node.getText().toString())||!node.isEnabled())continue;
                 AccessibilityNodeInfo target=node;
                 while(target!=null&&!target.isClickable())target=target.getParent();
                 if(target!=null&&target.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
