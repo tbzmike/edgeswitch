@@ -682,7 +682,7 @@ public final class SidebarService extends Service {
     private void rethemePanel() {
         Panel current=panel;
         if(destroyed||!panelAppearanceDirty||current==null||!current.isAttachedToWindow()
-                ||current.resizing||hasPanelSubpage()||!ManualData.interactive(this))return;
+                ||current.resizing||current.entrance!=null||hasPanelSubpage()||!ManualData.interactive(this))return;
         AppearanceSpec requested=Ui.appearance(windowContext);
         if(panelAppearance.encode().equals(requested.encode())&&colors.night==Ui.dark(windowContext)
                 &&current.buttonSize==PanelButtonSize.selected(windowContext)){
@@ -728,10 +728,12 @@ public final class SidebarService extends Service {
         }
         if (panel != null) {
             if (forceKeyboard && search != null) {
-                panel.finishEntrance(false);
                 if(hasViewer()) leaveViewer();
                 if(filesPanel!=null) leaveFiles();
-                panel.openKeyboardOnce(search);
+                Panel current=panel;
+                current.reveal(() -> {
+                    if(panel==current&&search!=null)current.openKeyboardOnce(search);
+                });
             }
             return;
         }
@@ -3163,8 +3165,11 @@ public final class SidebarService extends Service {
         if(panel!=null&&panel.isAttachedToWindow()) {
             try {
                 panel.cancelResize(false);
-                panel.finishEntrance(true);
-                wm.updateViewLayout(panel,panelParams(panel));
+                // A configuration dispatch can resize the overlay during its first
+                // frames. Preserve the same timeline and its fade through the relayout.
+                WindowManager.LayoutParams layout=panelParams(panel);
+                panel.updateEntranceLayout(layout);
+                wm.updateViewLayout(panel,layout);
                 if(Build.VERSION.SDK_INT>=30)panel.fitAfterInsets();
                 if(inSplitPicker()) renderSplit();
             }
@@ -3353,9 +3358,18 @@ public final class SidebarService extends Service {
                     ||prefs.getBoolean(Ui.REDUCE_MOTION,false))return;
             entrance=new PanelMotion(panelClock,PanelEntrance.durationMs(speed),this::drawEntranceFrame);
             entryDirection=direction;
+            updateEntranceLayout(layout);
+        }
+
+        private void updateEntranceLayout(WindowManager.LayoutParams layout) {
+            if(entrance==null)return;
             entranceTravelX=PanelEntrance.travel(layout.width);
             entranceTravelY=PanelEntrance.travel(layout.height);
-            if(direction==PanelEntrance.FADE)layout.alpha=.01f;
+            if(entryDirection==PanelEntrance.FADE)layout.alpha=entranceOpacity();
+        }
+
+        private float entranceOpacity() {
+            return Math.max(.01f,PanelEntrance.fadeOpacity(entranceProgress));
         }
 
         @Override public void draw(Canvas canvas) {
@@ -3391,7 +3405,7 @@ public final class SidebarService extends Service {
             entranceProgress=progress;
             if(entryDirection==PanelEntrance.FADE) {
                 // Apply our opacity directly to the surface without repainting the panel content.
-                setEntranceOpacity(Math.max(.01f,PanelEntrance.fadeOpacity(progress)));
+                setEntranceOpacity(entranceOpacity());
             } else invalidate();
         }
 
@@ -3405,7 +3419,13 @@ public final class SidebarService extends Service {
             }
             Runnable callback=finishKeyboard;
             finishKeyboard=null;
-            if(complete&&panel==this&&isAttachedToWindow()&&callback!=null)callback.run();
+            if(complete&&panel==this&&isAttachedToWindow()) {
+                if(callback!=null)callback.run();
+                if(panelAppearanceDirty) {
+                    main.removeCallbacks(applyPanelAppearance);
+                    main.post(applyPanelAppearance);
+                }
+            }
         }
 
         String refreshLabel(boolean ready) {

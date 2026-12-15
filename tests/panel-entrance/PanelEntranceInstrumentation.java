@@ -6,6 +6,7 @@ import android.app.UiAutomation;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
@@ -21,6 +22,7 @@ import android.view.inspector.WindowInspector;
 import android.widget.ListView;
 import android.widget.TextView;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.FutureTask;
@@ -60,6 +62,9 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
                 settings.edit().putBoolean(Ui.COMPACT_PANEL,compact).apply();
                 compare(compact?"Compact slide":"Full slide",PanelEntrance.LEFT,report);
             }
+            compare("Compact right slide",PanelEntrance.RIGHT,report);
+            compare("Compact top slide",PanelEntrance.TOP,report);
+            compare("Compact bottom slide",PanelEntrance.BOTTOM,report);
             compare("Compact fade",PanelEntrance.FADE,report);
             result.putString("stream","PASS: screen pixels distinguish 0.5× and 10× with Android animation scale off. "+report+"\n");
             code=Activity.RESULT_OK;
@@ -78,11 +83,11 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
         selectSpeed("0.5×",1);
         Probe probe=calibrate(label);
         settings.edit().putInt(PanelEntrance.PREF,direction).apply();
-        Seen slow=record(probe);
+        Seen slow=record(probe,true);
         require(slow.intermediate>=1&&slow.visibleMs>=100,
                 label+" at 0.5× skipped visible motion. "+slow);
         selectSpeed("10×",20);
-        Seen fast=record(probe);
+        Seen fast=record(probe,false);
         require(slow.visibleMs-fast.visibleMs>=90,
                 label+" looked equally fast on screen. 0.5× "+slow+", 10× "+fast);
         report.append(label).append(" 0.5× ").append(slow).append(", 10× ").append(fast).append(". ");
@@ -145,13 +150,14 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
         }finally{closed.recycle();}
     }
 
-    private Seen record(Probe probe) throws Exception {
+    private Seen record(Probe probe,boolean relayout) throws Exception {
         Rect handle=bounds(HANDLE);
         FutureTask<Void> open=new FutureTask<>(()->{tap(handle);return null;});
         new Thread(open,"EdgeSwitch test tap").start();
         long start=SystemClock.uptimeMillis();
         long firstVisible=-1;
         int intermediate=0;
+        boolean reflowed=false;
         List<Integer> samples=new ArrayList<>();
         while(SystemClock.uptimeMillis()-start<5500){
             Bitmap frame=screenshot();
@@ -161,6 +167,7 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
             long captured=SystemClock.uptimeMillis();
             samples.add((int)Math.round(amount*100));
             if(amount>=.92){
+                require(!relayout||reflowed,"No intermediate frame for configuration test");
                 open.get(3,TimeUnit.SECONDS);
                 closePanel();
                 SystemClock.sleep(230);
@@ -169,10 +176,46 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
             if(amount>=.15){
                 if(firstVisible<0)firstVisible=captured;
                 intermediate++;
+                if(relayout&&!reflowed){
+                    assertConfigurationPreservesEntrance();
+                    reflowed=true;
+                }
             }
             Thread.sleep(12);
         }
         throw new AssertionError("Panel never reached its settled appearance. Pixel coverage "+samples);
+    }
+
+    private void assertConfigurationPreservesEntrance() {
+        AtomicReference<View> root=new AtomicReference<>();
+        AtomicReference<Object> motion=new AtomicReference<>();
+        AtomicReference<Throwable> failure=new AtomicReference<>();
+        runOnMainSync(()->{
+            try {
+                View panel=findWindow(PANEL);
+                require(panel!=null,"Panel vanished before configuration change");
+                root.set(panel);
+                Field outer=panel.getClass().getDeclaredField("this$0");
+                outer.setAccessible(true);
+                SidebarService service=(SidebarService)outer.get(panel);
+                motion.set(activeEntrance(panel));
+                require(motion.get()!=null,"Entrance ended before configuration change");
+                service.onConfigurationChanged(new Configuration(panel.getResources().getConfiguration()));
+            } catch (Throwable problem) { failure.set(problem); }
+        });
+        runOnMainSync(()->{
+            try {
+                require(findWindow(PANEL)==root.get(),"Configuration replaced the panel mid-motion");
+                require(activeEntrance(root.get())==motion.get(),"Configuration finished or restarted the entrance");
+            } catch (Throwable problem) { failure.set(problem); }
+        });
+        require(failure.get()==null,"Configuration regression: "+failure.get());
+    }
+
+    private static Object activeEntrance(View panel) throws ReflectiveOperationException {
+        Field field=panel.getClass().getDeclaredField("entrance");
+        field.setAccessible(true);
+        return field.get(panel);
     }
 
     private Bitmap screenshot(){
