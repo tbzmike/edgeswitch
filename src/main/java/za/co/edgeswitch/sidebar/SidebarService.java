@@ -3356,7 +3356,7 @@ public final class SidebarService extends Service {
             finishKeyboard=onDone;
             entranceStart=-1L;
             entranceDuration=PanelEntrance.durationMs(Ui.panelEntranceSpeed(getContext()))*1_000_000L;
-            Choreographer.getInstance().postFrameCallback(entranceFrame);
+            if(isAttachedToWindow())Choreographer.getInstance().postFrameCallback(entranceFrame);
         }
 
         private void advanceEntrance(long frameTimeNanos) {
@@ -3557,6 +3557,7 @@ public final class SidebarService extends Service {
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
+            if(entryPrepared&&finishKeyboard!=null)Choreographer.getInstance().postFrameCallback(entranceFrame);
             if(Build.VERSION.SDK_INT>=33) {
                 backDispatcher=findOnBackInvokedDispatcher();
                 if(backDispatcher!=null) {
