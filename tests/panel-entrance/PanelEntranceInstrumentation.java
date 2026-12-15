@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class PanelEntranceInstrumentation extends Instrumentation {
     private static final String PANEL="EdgeSwitch panel";
     private static final String HANDLE="EdgeSwitch handle";
+    private static final int BACKDROP=0xffd824a2;
     private Context app;
     private Activity activity;
     private SharedPreferences settings;
@@ -73,7 +74,7 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
 
     private void compare(String label,int direction,StringBuilder report) throws Exception {
         selectSpeed("0.5×",1);
-        Probe probe=calibrate();
+        Probe probe=calibrate(label);
         settings.edit().putInt(PanelEntrance.PREF,direction).apply();
         Seen slow=record(probe);
         require(slow.intermediate>=1&&slow.visibleMs>=100,
@@ -109,27 +110,53 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
         while(Ui.panelEntranceSpeed(app)!=stored&&SystemClock.uptimeMillis()<deadline)Thread.sleep(20);
         require(Ui.panelEntranceSpeed(app)==stored,"Settings didn't save "+label);
         runOnMainSync(()->{
-            activity.getWindow().getDecorView().setBackgroundColor(0xffd824a2);
+            activity.getWindow().getDecorView().setBackgroundColor(BACKDROP);
             content.setVisibility(View.INVISIBLE);
         });
         SystemClock.sleep(260);
     }
 
-    private Probe calibrate() throws Exception {
+    private Probe calibrate(String label) throws Exception {
         settings.edit().putInt(PanelEntrance.PREF,PanelEntrance.NONE).apply();
+        Bitmap closed=awaitBackdrop();
         tapHandle();
         waitForWindow(PANEL,true);
-        SystemClock.sleep(320);
         Rect area=bounds(PANEL);
-        Bitmap open=screenshot();
-        closePanel();
-        SystemClock.sleep(250);
-        Bitmap closed=screenshot();
-        try{return new Probe(area,closed,open);}
-        finally{closed.recycle();open.recycle();}
+        try {
+            long deadline=SystemClock.uptimeMillis()+4500;
+            while(SystemClock.uptimeMillis()<deadline){
+                Bitmap open=screenshot();
+                try{
+                    Probe probe=new Probe(area,closed,open);
+                    if(probe.pixels.size()>=32){
+                        closePanel();
+                        return probe;
+                    }
+                }finally{open.recycle();}
+                Thread.sleep(30);
+            }
+            throw new AssertionError(label+" never appeared on screen at "+area);
+        }finally{closed.recycle();}
+    }
+
+    private Bitmap awaitBackdrop() throws InterruptedException {
+        long deadline=SystemClock.uptimeMillis()+5000;
+        int lastColor=0;
+        while(SystemClock.uptimeMillis()<deadline){
+            Bitmap frame=screenshot();
+            lastColor=frame.getPixel(frame.getWidth()/2,frame.getHeight()/2);
+            if(Math.abs(Color.red(lastColor)-Color.red(BACKDROP))<12
+                    &&Math.abs(Color.green(lastColor)-Color.green(BACKDROP))<12
+                    &&Math.abs(Color.blue(lastColor)-Color.blue(BACKDROP))<12)return frame;
+            frame.recycle();
+            Thread.sleep(35);
+        }
+        throw new AssertionError("Test backdrop wasn't visible. Center pixel "+Integer.toHexString(lastColor));
     }
 
     private Seen record(Probe probe) throws Exception {
+        Bitmap backdrop=awaitBackdrop();
+        backdrop.recycle();
         Rect handle=bounds(HANDLE);
         FutureTask<Void> open=new FutureTask<>(()->{tap(handle);return null;});
         new Thread(open,"EdgeSwitch test tap").start();
@@ -258,7 +285,6 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
                     if(pixel.distance>=6400)pixels.add(pixel);
                 }
             }
-            require(pixels.size()>=32,"The settled panel didn't differ from its backdrop");
         }
 
         double coverage(Bitmap frame){

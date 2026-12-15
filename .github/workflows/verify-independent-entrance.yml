@@ -6,20 +6,10 @@ permissions:
   contents: read
 jobs:
   verify:
-    strategy:
-      fail-fast: false
-      matrix:
-        app: [candidate, previous-release]
-    continue-on-error: ${{ matrix.app == 'previous-release' }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        if: matrix.app == 'previous-release'
-        with:
-          ref: v1.0.8
-          path: baseline
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -43,14 +33,6 @@ jobs:
           bash tests/share-with-host.sh
           bash build.sh
           TEST_PANEL_ENTRANCE=1 bash tests/build-test-apks.sh
-      - name: Rebuild the previous release for the same pixel test
-        if: matrix.app == 'previous-release'
-        run: |
-          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
-          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
-          (cd baseline && bash build.sh)
-          cp baseline/build/unsigned.apk build/unsigned.apk
-          TEST_PANEL_ENTRANCE=1 bash tests/build-test-apks.sh
       - name: Verify drawn panel frames with Android animations disabled
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -61,7 +43,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
           script: bash tests/panel-entrance-device.sh
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
         with:
-          name: panel-entrance-${{ matrix.app }}
+          name: panel-entrance-diagnostics
           path: diagnostics/
