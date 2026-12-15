@@ -187,26 +187,32 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
     }
 
     private void assertConfigurationPreservesEntrance() {
-        AtomicReference<View> root=new AtomicReference<>();
-        AtomicReference<Object> motion=new AtomicReference<>();
         AtomicReference<Throwable> failure=new AtomicReference<>();
         runOnMainSync(()->{
             try {
                 View panel=findWindow(PANEL);
                 require(panel!=null,"Panel vanished before configuration change");
-                root.set(panel);
                 Field outer=panel.getClass().getDeclaredField("this$0");
                 outer.setAccessible(true);
                 SidebarService service=(SidebarService)outer.get(panel);
-                motion.set(activeEntrance(panel));
-                require(motion.get()!=null,"Entrance ended before configuration change");
+                Object motion=activeEntrance(panel);
+                require(motion!=null,"Entrance ended before configuration change");
+                Field reflowField=SidebarService.class.getDeclaredField("resizeOverlays");
+                reflowField.setAccessible(true);
+                Runnable reflow=(Runnable)reflowField.get(service);
+                Field mainField=SidebarService.class.getDeclaredField("main");
+                mainField.setAccessible(true);
+                android.os.Handler main=(android.os.Handler)mainField.get(service);
+                float opacity=((WindowManager.LayoutParams)panel.getLayoutParams()).alpha;
                 service.onConfigurationChanged(new Configuration(panel.getResources().getConfiguration()));
-            } catch (Throwable problem) { failure.set(problem); }
-        });
-        runOnMainSync(()->{
-            try {
-                require(findWindow(PANEL)==root.get(),"Configuration replaced the panel mid-motion");
-                require(activeEntrance(root.get())==motion.get(),"Configuration finished or restarted the entrance");
+                // Execute the actual queued callback before the clock can finish on a
+                // different message. This checks relayout, not scheduling latency.
+                main.removeCallbacks(reflow);
+                reflow.run();
+                require(findWindow(PANEL)==panel,"Configuration replaced the panel mid-motion");
+                require(activeEntrance(panel)==motion,"Relayout finished or restarted the entrance");
+                require(((WindowManager.LayoutParams)panel.getLayoutParams()).alpha==opacity,
+                        "Relayout reset the panel opacity");
             } catch (Throwable problem) { failure.set(problem); }
         });
         require(failure.get()==null,"Configuration regression: "+failure.get());
