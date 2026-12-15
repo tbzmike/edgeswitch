@@ -18,7 +18,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inspector.WindowInspector;
-import android.widget.FrameLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 
@@ -31,12 +30,10 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class PanelEntranceInstrumentation extends Instrumentation {
     private static final String PANEL="EdgeSwitch panel";
     private static final String HANDLE="EdgeSwitch handle";
-    private static final int BACKDROP=0xffd824a2;
     private Context app;
     private Activity activity;
     private SharedPreferences settings;
     private UiAutomation automation;
-    private View backdrop;
 
     @Override public void onCreate(Bundle args){super.onCreate(args);start();}
 
@@ -89,9 +86,13 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
     }
 
     private void selectSpeed(String label,int stored) throws Exception {
-        FrameLayout content=activity.findViewById(android.R.id.content);
+        runOnMainSync(()->activity.startActivity(new Intent(activity,MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
+        long focusDeadline=SystemClock.uptimeMillis()+5000;
+        while(!activity.hasWindowFocus()&&SystemClock.uptimeMillis()<focusDeadline)Thread.sleep(20);
+        require(activity.hasWindowFocus(),"Could not return to Settings");
+        View content=activity.findViewById(android.R.id.content);
         runOnMainSync(()->{
-            if(backdrop!=null)backdrop.setVisibility(View.GONE);
             TextView control=(TextView)findText(content,"Panel entrance speed:");
             require(control!=null&&control.performClick(),"Couldn't open Panel entrance speed");
         });
@@ -111,21 +112,16 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
         long deadline=SystemClock.uptimeMillis()+3000;
         while(Ui.panelEntranceSpeed(app)!=stored&&SystemClock.uptimeMillis()<deadline)Thread.sleep(20);
         require(Ui.panelEntranceSpeed(app)==stored,"Settings didn't save "+label);
-        runOnMainSync(()->{
-            if(backdrop==null){
-                backdrop=new View(activity);
-                backdrop.setBackgroundColor(BACKDROP);
-                content.addView(backdrop,new FrameLayout.LayoutParams(-1,-1));
-            }
-            backdrop.setVisibility(View.VISIBLE);
-            backdrop.bringToFront();
-        });
-        SystemClock.sleep(260);
+        press(KeyEvent.KEYCODE_HOME);
+        long homeDeadline=SystemClock.uptimeMillis()+5000;
+        while(activity.hasWindowFocus()&&SystemClock.uptimeMillis()<homeDeadline)Thread.sleep(20);
+        require(!activity.hasWindowFocus(),"Could not return to the home screen");
+        SystemClock.sleep(350);
     }
 
     private Probe calibrate(String label) throws Exception {
         settings.edit().putInt(PanelEntrance.PREF,PanelEntrance.NONE).apply();
-        Bitmap closed=awaitBackdrop();
+        Bitmap closed=screenshot();
         tapHandle();
         waitForWindow(PANEL,true);
         Rect area=bounds(PANEL);
@@ -146,24 +142,7 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
         }finally{closed.recycle();}
     }
 
-    private Bitmap awaitBackdrop() throws InterruptedException {
-        long deadline=SystemClock.uptimeMillis()+5000;
-        int lastColor=0;
-        while(SystemClock.uptimeMillis()<deadline){
-            Bitmap frame=screenshot();
-            lastColor=frame.getPixel(frame.getWidth()/2,frame.getHeight()/2);
-            if(Math.abs(Color.red(lastColor)-Color.red(BACKDROP))<12
-                    &&Math.abs(Color.green(lastColor)-Color.green(BACKDROP))<12
-                    &&Math.abs(Color.blue(lastColor)-Color.blue(BACKDROP))<12)return frame;
-            frame.recycle();
-            Thread.sleep(35);
-        }
-        throw new AssertionError("Test backdrop wasn't visible. Center pixel "+Integer.toHexString(lastColor));
-    }
-
     private Seen record(Probe probe) throws Exception {
-        Bitmap backdrop=awaitBackdrop();
-        backdrop.recycle();
         Rect handle=bounds(HANDLE);
         FutureTask<Void> open=new FutureTask<>(()->{tap(handle);return null;});
         new Thread(open,"EdgeSwitch test tap").start();
@@ -202,8 +181,16 @@ public final class PanelEntranceInstrumentation extends Instrumentation {
     private void tapHandle(){tap(bounds(HANDLE));}
 
     private void closePanel() throws InterruptedException {
-        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        press(KeyEvent.KEYCODE_BACK);
         waitForWindow(PANEL,false);
+    }
+
+    private void press(int code){
+        long down=SystemClock.uptimeMillis();
+        for(int action:new int[]{KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP}){
+            KeyEvent event=new KeyEvent(down,SystemClock.uptimeMillis(),action,code,0);
+            require(automation.injectInputEvent(event,true),"Couldn't send key "+code);
+        }
     }
 
     private void tap(Rect target){
