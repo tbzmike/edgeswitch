@@ -1015,7 +1015,7 @@ public final class SidebarService extends Service {
         frame.footer=footer;
         Ui.place(windowContext,frame,footer,6);
         WindowManager.LayoutParams firstLayout=panelParams(frame);
-        if(keep==null)frame.prepareEntrance(Ui.panelEntrance(this),firstLayout.width,firstLayout.height);
+        if(keep==null)frame.prepareEntrance(Ui.panelEntrance(this),firstLayout);
         try {
             wm.addView(frame,firstLayout);
         } catch (RuntimeException ex) {
@@ -3340,30 +3340,27 @@ public final class SidebarService extends Service {
         UndoBanner pinUndo;
         Panel(Context context) { super(context); }
 
-        void prepareEntrance(int direction,int width,int height) {
+        void prepareEntrance(int direction,WindowManager.LayoutParams layout) {
             int speed=Ui.panelEntranceSpeed(SidebarService.this);
             if(direction==PanelEntrance.NONE||PanelEntrance.opensImmediately(speed)
                     ||prefs.getBoolean(Ui.REDUCE_MOTION,false))return;
             entranceDuration=PanelEntrance.durationMs(speed)*1_000_000L;
             entryDirection=direction;
-            entranceTravelX=PanelEntrance.travel(width);
-            entranceTravelY=PanelEntrance.travel(height);
+            entranceTravelX=PanelEntrance.travel(layout.width);
+            entranceTravelY=PanelEntrance.travel(layout.height);
+            if(direction==PanelEntrance.FADE)layout.alpha=0f;
             entryPrepared=true;
         }
 
         @Override public void draw(Canvas canvas) {
-            if(!entryPrepared) {
+            if(!entryPrepared||entryDirection==PanelEntrance.FADE) {
                 super.draw(canvas);
                 return;
             }
-            float x=PanelEntrance.offset(entryDirection,true,entranceTravelX,entranceProgress);
-            float y=PanelEntrance.offset(entryDirection,false,entranceTravelY,entranceProgress);
-            int opacity=entryDirection==PanelEntrance.FADE
-                    ?Math.round(255*PanelEntrance.fadeOpacity(entranceProgress)):255;
-            // Overlay roots can be software-rendered. Draw the motion into the window itself.
+            // Overlay roots can be software-rendered. Draw the slide into the window itself.
             int checkpoint=canvas.save();
-            canvas.translate(x,y);
-            if(opacity<255)canvas.saveLayerAlpha(0,0,getWidth(),getHeight(),opacity);
+            canvas.translate(PanelEntrance.offset(entryDirection,true,entranceTravelX,entranceProgress),
+                    PanelEntrance.offset(entryDirection,false,entranceTravelY,entranceProgress));
             super.draw(canvas);
             canvas.restoreToCount(checkpoint);
             if(!entranceFrameQueued&&finishKeyboard!=null) {
@@ -3376,6 +3373,15 @@ public final class SidebarService extends Service {
             if(!entryPrepared) {onDone.run();return;}
             finishKeyboard=onDone;
             entranceStart=-1L;
+            if(entryDirection==PanelEntrance.FADE&&isAttachedToWindow())
+                Choreographer.getInstance().postFrameCallback(entranceFrame);
+        }
+
+        private void setEntranceOpacity(float alpha) {
+            WindowManager.LayoutParams layout=(WindowManager.LayoutParams)getLayoutParams();
+            if(layout.alpha==alpha)return;
+            layout.alpha=alpha;
+            wm.updateViewLayout(this,layout);
         }
 
         private void advanceEntrance(long frameTimeNanos) {
@@ -3385,7 +3391,10 @@ public final class SidebarService extends Service {
             long elapsed=frameTimeNanos-entranceStart;
             if(elapsed>=entranceDuration){finishEntrance(true);return;}
             entranceProgress=(float)elapsed/entranceDuration;
-            invalidate();
+            if(entryDirection==PanelEntrance.FADE) {
+                // Move only the surface opacity. The panel contents do not need a redraw for a fade.
+                setEntranceOpacity(PanelEntrance.fadeOpacity(entranceProgress));
+            } else invalidate();
             Choreographer.getInstance().postFrameCallback(entranceFrame);
         }
 
@@ -3393,7 +3402,10 @@ public final class SidebarService extends Service {
             if(!entryPrepared) return;
             entryPrepared=false;
             Choreographer.getInstance().removeFrameCallback(entranceFrame);
-            if(isAttachedToWindow())invalidate();
+            if(panel==this&&isAttachedToWindow()) {
+                if(entryDirection==PanelEntrance.FADE)setEntranceOpacity(1f);
+                else invalidate();
+            }
             Runnable callback=finishKeyboard;
             finishKeyboard=null;
             if(complete&&panel==this&&isAttachedToWindow()&&callback!=null)callback.run();
@@ -3575,6 +3587,8 @@ public final class SidebarService extends Service {
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
+            if(entryPrepared&&entryDirection==PanelEntrance.FADE&&finishKeyboard!=null)
+                Choreographer.getInstance().postFrameCallback(entranceFrame);
             if(Build.VERSION.SDK_INT>=33) {
                 backDispatcher=findOnBackInvokedDispatcher();
                 if(backDispatcher!=null) {
