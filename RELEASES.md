@@ -148,3 +148,4 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 1.0.13
 
 - Sidebar handle settings separate height/length, thickness, and left/right and up/down placement. The painted handle can sit flush against either side without shrinking its touch target.
+- Handle opacity adjusts from invisible to fully visible without changing its touch area.

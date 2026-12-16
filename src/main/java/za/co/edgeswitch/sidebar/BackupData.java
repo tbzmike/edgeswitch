@@ -62,7 +62,7 @@ final class BackupData {
                         return Kind.BOOLEAN;
                     case "sidebar_handle_x": case "sidebar_handle_y": case "sidebar_handle_length":
                     case "sidebar_handle_thickness": case "sidebar_handle_style": case "sidebar_handle_open":
-                    case "sidebar_handle_color":
+                    case "sidebar_handle_color": case "sidebar_handle_opacity":
                     case "handle_y": case SidebarPlacement.PREF: case "tab": case RecentLimit.PREF: case AppIconSize.PREF: case PanelButtonSize.PREF: case PanelRowLayout.PREF: case PanelEntrance.PREF: case PanelEntrance.SPEED_PREF:
                     case "panel_portrait_width": case "panel_portrait_height": case "panel_portrait_dock":
                     case "panel_portrait_x": case "panel_portrait_y":
@@ -178,6 +178,7 @@ final class BackupData {
                     case "sidebar_handle_style": return n>=0&&n<=3;
                     case "sidebar_handle_open": return n>=0&&n<=2;
                     case "sidebar_handle_color": return n==0||(n>>>24)==255;
+                    case "sidebar_handle_opacity": return n>=0&&n<=100;
                     default: break;
                 }
                 if (key.equals("handle_y")) return n>=-1000&&n<=1000;

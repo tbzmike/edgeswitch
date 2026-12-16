@@ -464,7 +464,7 @@ public final class MainActivity extends Activity {
                 "Colors|colour palette wallpaper lagoon jade ember orchid graphite","Custom|hex custom colour");
         sub(edge,0,t->HandleSettings.show(this,t),"Position|move bottom top left right","Orientation|vertical horizontal",
                 "Left/right position|distance from edge inset flush","Up/down position|raise lower vertical placement",
-                "Style|pill grip dots bar","Handle height / length|handle size height","Thickness|handle width",
+                "Style|pill grip dots bar","Handle height / length|handle size height","Thickness|handle width","Handle opacity|transparency visibility fade alpha",
                 "Colour|color hex","Open with|tap swipe behavior","Snap to left or right edge|dock",
                 "Lock handle position|drag lock","Vibrate when ready to drag|haptic vibration");
         sub(webSearch,2,this::showWebSearch,"Offer web search when there are no local matches|fallback",

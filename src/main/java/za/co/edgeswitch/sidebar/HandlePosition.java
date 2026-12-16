@@ -38,5 +38,6 @@ final class HandlePosition {
         if(right<taper)return touchWidth/2f+padding*(1-right/taper);
         return touchWidth/2f;
     }
+    static int markAlpha(int colorAlpha,int opacity) {return Math.round(colorAlpha*bound(opacity,0,100)/100f);}
     static int legacyY(int perMille) {return (bound(perMille,-1000,1000)+1000)/2;}
 }

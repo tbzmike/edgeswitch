@@ -80,12 +80,44 @@ open_handle
 tap 'Left/right position' max
 tap 'Up/down position' mid
 tap 'Handle height / length' min
+tap 'Handle opacity' min
 tap Save
 a shell input keyevent KEYCODE_HOME
 sleep 1
 read -r l2 t2 r2 b2 <<<"$(wait_frame)"
 displayWidth=$(a shell wm size | tail -n 1 | grep -oE '[0-9]+x[0-9]+' | cut -dx -f1)
 [[ "$r2" == "$displayWidth" && "$t2" -gt "$t" && $((b2-t2)) -lt $((b-t)) ]]
+# Zero opacity must affect only drawing: the saved handle still opens the panel.
+a exec-out screencap -p >diagnostics/handle-transparent.png
+a shell input tap "$(((l2+r2)/2))" "$(((t2+b2)/2))"
+tap Close
+a shell am start -W -n "$app/.MainActivity" >/dev/null
+open_handle
+tap 'Handle opacity' max
+tap Save
+a shell input keyevent KEYCODE_HOME
+sleep .5
+[[ "$(wait_frame)" == "$l2 $t2 $r2 $b2" ]]
+a exec-out screencap -p >diagnostics/handle-opaque.png
+cat >diagnostics/OpacityPixels.java <<'JAVA'
+import java.io.File;
+import javax.imageio.ImageIO;
+class OpacityPixels {
+    public static void main(String[] args) throws Exception {
+        var clear=ImageIO.read(new File("diagnostics/handle-transparent.png"));
+        var opaque=ImageIO.read(new File("diagnostics/handle-opaque.png"));
+        int y=Integer.parseInt(args[0]),x=opaque.getWidth()-1, changed=0;
+        for(int i=y-8;i<=y+8;i++) {
+            int p=opaque.getRGB(x,i), q=clear.getRGB(x,i), delta=0;
+            for(int k=0;k<3;k++)delta+=Math.abs((p>>>(8*k)&255)-(q>>>(8*k)&255));
+            if(delta>15)changed++;
+        }
+        if(changed<6)throw new AssertionError("Opacity did not change visible pixels at the screen edge: "+changed);
+        System.out.println("PASS: opacity changed visible pixels at the final screen column without changing touch bounds.");
+    }
+}
+JAVA
+java diagnostics/OpacityPixels.java "$(((t2+b2)/2))"
 a shell input keyevent KEYCODE_SLEEP
 sleep 1
 a shell input keyevent KEYCODE_WAKEUP

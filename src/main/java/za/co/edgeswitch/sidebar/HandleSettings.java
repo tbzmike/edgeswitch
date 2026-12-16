@@ -23,10 +23,10 @@ final class HandleSettings {
     private static final String PREFIX="sidebar_handle_";
     private static final String X=PREFIX+"x", Y=PREFIX+"y", LENGTH=PREFIX+"length", THICKNESS=PREFIX+"thickness",
             STYLE=PREFIX+"style", ORIENTATION=PREFIX+"horizontal", OPEN=PREFIX+"open", LOCK=PREFIX+"lock",
-            SNAP=PREFIX+"snap", HAPTIC=PREFIX+"haptic", COLOR=PREFIX+"color";
+            SNAP=PREFIX+"snap", HAPTIC=PREFIX+"haptic", COLOR=PREFIX+"color", OPACITY=PREFIX+"opacity";
     static final int TAP_ONLY=0, TAP_OR_SWIPE=1, SWIPE_ONLY=2;
     final boolean placed,horizontal,locked,snap,haptic,legacyLeft;
-    final int x,y,length,thickness,style,swipe,color;
+    final int x,y,length,thickness,style,swipe,color,opacity;
 
     HandleSettings(SharedPreferences p) {
         placed=p.contains(X);
@@ -38,6 +38,7 @@ final class HandleSettings {
         style=HandlePosition.bound(p.getInt(STYLE,0),0,3);
         swipe=HandlePosition.bound(p.getInt(OPEN,TAP_ONLY),TAP_ONLY,SWIPE_ONLY);
         color=p.getInt(COLOR,0);
+        opacity=HandlePosition.bound(p.getInt(OPACITY,100),0,100);
         horizontal=p.getBoolean(ORIENTATION,false);
         snap=p.getBoolean(SNAP,false);
         locked=p.getBoolean(LOCK,false);
@@ -81,6 +82,7 @@ final class HandleSettings {
             }
             if(adjustable)cx=HandlePosition.markCenter(position,available,getWidth(),paintedWidth);
             paint.setColor(accent);
+            paint.setAlpha(HandlePosition.markAlpha(Color.alpha(accent),options.opacity));
             if(options.style==2) {
                 canvas.drawCircle(cx,cy,Math.min(rw,rh)/2f,paint);
                 return;
@@ -120,8 +122,10 @@ final class HandleSettings {
         Spinner orientation=choice(activity,column,colors,"Orientation",current.horizontal?1:0,
                 "Vertical","Horizontal");
         Spinner shape=choice(activity,column,colors,"Style",current.style,"Pill","Rounded bar","Dot","Grip dots");
-        SeekBar length=slider(activity,column,colors,"Handle height / length",20,110,current.length);
-        SeekBar thickness=slider(activity,column,colors,"Thickness",3,22,current.thickness);
+        SeekBar length=slider(activity,column,colors,"Handle height / length",20,110,current.length," dp");
+        SeekBar thickness=slider(activity,column,colors,"Thickness",3,22,current.thickness," dp");
+        SeekBar opacity=slider(activity,column,colors,"Handle opacity",0,100,current.opacity,"%");
+        Ui.place(activity,column,Ui.label(activity,"0% hides the mark. The handle still responds to touch.",13,colors.sub),0);
         Ui.place(activity,column,Ui.label(activity,"Colour (blank uses your phone’s accent)",14,colors.text),12);
         EditText color=new EditText(activity);
         color.setSingleLine(true);
@@ -148,7 +152,7 @@ final class HandleSettings {
         AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("Sidebar handle").setView(scroll)
                 .setNegativeButton("Cancel",null).setNeutralButton("Reset",(d,w)->{
                     SharedPreferences.Editor editor=prefs.edit();
-                    for(String key:new String[]{X,Y,LENGTH,THICKNESS,STYLE,ORIENTATION,OPEN,LOCK,SNAP,HAPTIC,COLOR,
+                    for(String key:new String[]{X,Y,LENGTH,THICKNESS,STYLE,ORIENTATION,OPEN,LOCK,SNAP,HAPTIC,COLOR,OPACITY,
                             "left","handle_y"})editor.remove(key);
                     editor.apply();
                 }).setPositiveButton("Save",null).create();
@@ -168,7 +172,7 @@ final class HandleSettings {
             boolean movedX=x!=current.leftRightPosition();
             SharedPreferences.Editor editor=prefs.edit().putBoolean(ORIENTATION,orientation.getSelectedItemPosition()==1)
                     .putInt(STYLE,shape.getSelectedItemPosition()).putInt(LENGTH,20+length.getProgress())
-                    .putInt(THICKNESS,3+thickness.getProgress()).putInt(COLOR,picked)
+                    .putInt(THICKNESS,3+thickness.getProgress()).putInt(COLOR,picked).putInt(OPACITY,opacity.getProgress())
                     .putInt(OPEN,behavior.getSelectedItemPosition())
                     .putBoolean(SNAP,snap.isChecked())
                     .putBoolean(LOCK,locked.isChecked()).putBoolean(HAPTIC,haptic.isChecked());
@@ -191,8 +195,8 @@ final class HandleSettings {
         return spinner;
     }
 
-    private static SeekBar slider(Activity a,LinearLayout column,Ui.Palette c,String label,int min,int max,int value) {
-        TextView title=Ui.label(a,label+": "+value+" dp",14,c.text);
+    private static SeekBar slider(Activity a,LinearLayout column,Ui.Palette c,String label,int min,int max,int value,String unit) {
+        TextView title=Ui.label(a,label+": "+value+unit,14,c.text);
         Ui.place(a,column,title,12);
         SeekBar slider=new SeekBar(a);
         slider.setContentDescription(label);
@@ -200,7 +204,7 @@ final class HandleSettings {
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar s){}
             public void onStopTrackingTouch(SeekBar s){}
-            public void onProgressChanged(SeekBar s,int progress,boolean user){title.setText(label+": "+(progress+min)+" dp");}
+            public void onProgressChanged(SeekBar s,int progress,boolean user){title.setText(label+": "+(progress+min)+unit);}
         });
         Ui.place(a,column,slider,0);
         return slider;
