@@ -1,0 +1,111 @@
+name: Test signed EdgeSwitch and publish stable 1.0.13
+on:
+  push:
+    branches: [release/publish-1.0.13]
+permissions:
+  contents: read
+concurrency:
+  group: edgeswitch-publish-1013
+  cancel-in-progress: true
+env:
+  SOURCE: 834f4fadd00cd2f459e9648554bfbbcb61f80a3a
+  APK_SHA: 8fbe7544ab2979b0163c62d27e2bdf2cb5054d940fe8c7801e2966fd46313bf4
+  ZIP_SHA: e4e079953b18b777e0107b2cc7a7177500612e6785c9d45fa9f834c5ce46e3ef
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify release signature and exact source
+        run: |
+          git checkout --detach "$SOURCE" --quiet
+          # Recover the public release payload from this workflow's commit, not from an outside download.
+          mkdir -p dist
+          for asset in apk source; do
+            case "$asset" in
+              apk) file=dist/EdgeSwitch-1.0.13.apk ;;
+              source) file=dist/EdgeSwitch-1.0.13-source.zip ;;
+            esac
+            while IFS= read -r path; do
+              git show "$GITHUB_SHA:$path"
+            done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets | grep "/$asset-") > "$file"
+          done
+          printf '%s  %s\n' "$APK_SHA" dist/EdgeSwitch-1.0.13.apk "$ZIP_SHA" dist/EdgeSwitch-1.0.13-source.zip | sha256sum -c
+          sdkmanager 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs dist/EdgeSwitch-1.0.13.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+          badging=$("$tools/aapt2" dump badging dist/EdgeSwitch-1.0.13.apk)
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='127' versionName='1.0.13'" <<<"$badging"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          python3 - <<'PY'
+          import pathlib, subprocess, zipfile
+          paths=set(subprocess.check_output(["git","ls-files","-z"]).decode().split("\0"))-{""}
+          with zipfile.ZipFile("dist/EdgeSwitch-1.0.13-source.zip") as z:
+              names={k.removeprefix("EdgeSwitch-1.0.13/"):k for k in z.namelist() if not k.endswith("/")}
+              assert paths==set(names), sorted(paths^set(names))
+              for path in paths:
+                  assert pathlib.Path(path).read_bytes()==z.read(names[path]), path
+          PY
+      - name: Test the exact signed APK on Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/handle-adjust-device.sh dist/EdgeSwitch-1.0.13.apk
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: handle-adjust-diagnostics
+          path: diagnostics/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: verify
+    if: github.repository == 'tbzmike/edgeswitch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-release
+          path: dist
+      - name: Publish stable and verify both downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$APK_SHA" dist/EdgeSwitch-1.0.13.apk "$ZIP_SHA" dist/EdgeSwitch-1.0.13-source.zip | sha256sum -c
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$latest" == v1.0.12 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/publish-1.0.13" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          gh release create v1.0.13 dist/EdgeSwitch-1.0.13.apk dist/EdgeSwitch-1.0.13-source.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$SOURCE" --latest --title 'EdgeSwitch 1.0.13' \
+            --notes 'Sidebar handle settings now separate height, thickness, left/right position, up/down position, and opacity. Drag the handle or position it exactly; it can sit flush with either side. At 0% opacity, the handle is invisible but still responds to touch.'
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name' | grep -Fx v1.0.13
+          mkdir downloaded
+          gh release download v1.0.13 --repo "$GITHUB_REPOSITORY" --dir downloaded
+          (cd downloaded; printf '%s  %s\n' "$APK_SHA" EdgeSwitch-1.0.13.apk "$ZIP_SHA" EdgeSwitch-1.0.13-source.zip | sha256sum -c)
