@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -32,29 +32,21 @@ jobs:
           echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          git checkout --detach HEAD^
+          git checkout --detach f7b681f9f037174b1a6f9d0624adec7ef38397be
           git rev-parse HEAD > source-sha
-      - name: Run regression tests and sign the production build
-        env:
-          RELEASE_KEY_B64: ${{ secrets.EDGESWITCH_KEYSTORE_BASE64 }}
-          RELEASE_PASSWORD: ${{ secrets.EDGESWITCH_KEYSTORE_PASSWORD }}
-          SIGNING_ALIAS: ${{ vars.EDGESWITCH_KEY_ALIAS || 'edgeswitch' }}
+      - name: Run regressions and verify the signed production build
         run: |
           bash tests/host-checks.sh
           bash tests/backup/host-check.sh
           d=src/main/java/za/co/edgeswitch/sidebar
           javac -d "$RUNNER_TEMP/freezer" "$d"/{AutoFreezePolicy,EnableCommand}.java tests/auto-freeze/PolicyTest.java
           java -cp "$RUNNER_TEMP/freezer" za.co.edgeswitch.sidebar.PolicyTest
-          test -n "$RELEASE_KEY_B64"
-          test -n "$RELEASE_PASSWORD"
-          umask 077
-          keydir=$(mktemp -d)
-          trap 'rm -rf "$keydir"' EXIT
-          printf '%s' "$RELEASE_KEY_B64" | base64 -d > "$keydir/release.keystore"
-          printf '%s\n' "$RELEASE_PASSWORD" > "$keydir/password"
-          SIGNING_KEYSTORE="$keydir/release.keystore" SIGNING_PASSWORD_FILE="$keydir/password" bash build.sh
           mkdir -p dist
-          cp build/EdgeSwitch-1.0.18.apk source-sha dist/
+          while IFS= read -r path; do
+            git show "$GITHUB_SHA:$path"
+          done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets | grep '/apk-') > dist/EdgeSwitch-1.0.18.apk
+          printf '%s  %s\n' 67f55157cab7852d51ce24adc660dda359149fdb2fc6e8721312fb824eb875eb dist/EdgeSwitch-1.0.18.apk | sha256sum -c
+          cp source-sha dist/
           git archive --format=zip --prefix=EdgeSwitch-1.0.18/ --output=dist/EdgeSwitch-1.0.18-source.zip HEAD
           "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.18.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
           badging=$("$BUILD_TOOLS/aapt2" dump badging dist/EdgeSwitch-1.0.18.apk)
