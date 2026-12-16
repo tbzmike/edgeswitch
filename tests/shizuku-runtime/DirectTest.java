@@ -105,7 +105,7 @@ public final class DirectTest extends Instrumentation {
         prefs.edit().remove("user_captured_shortcuts").commit();
         shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
         require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"Fixture not frozen");
-        tapShortcutSearch("Vaultmarker");
+        tapShortcutSearch("Vaultmark","Vaultmarker");
         awaitShortcut("static-exact", ".ExactShortcutActivity");
         require(prefs.getString("user_captured_shortcuts","").contains("fixture-vault"),"Static shortcut identity not saved");
         status("PASS: first panel search discovered a frozen app's published shortcut and opened its exact target.");
@@ -136,16 +136,16 @@ public final class DirectTest extends Instrumentation {
         android.content.pm.LauncherApps launcher=getTargetContext().getSystemService(android.content.pm.LauncherApps.class);
         require(!launcher.hasShortcutHostPermission(),"Usual Home not restored");
         require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"Fixture not re-frozen");
-        tapShortcutSearch("Feedmarker");
+        tapShortcutSearch("Feedmark","Feedmarker");
         awaitShortcut("dynamic-private",".PrivateShortcutActivity");
         require(!launcher.hasShortcutHostPermission(),"Dynamic shortcut must work after restoring the usual Home");
         status("PASS: saved dynamic shortcut survived freezing and the Home switch, then opened the exact private target with Shizuku.");
     }
 
-    private void tapShortcutSearch(String keyword) throws Exception{
+    private void tapShortcutSearch(String query,String keyword) throws Exception{
         shell("am start -W -a "+EDGE+".action.OPEN_SEARCH -n "+EDGE+"/.OpenSearchActivity");
         require(tapText("Search apps & settings"),"Panel search field unavailable");
-        shell("input text "+keyword);
+        shell("input text "+query);
         long end=SystemClock.elapsedRealtime()+24000;
         do{
             AccessibilityNodeInfo row=lookup(ui.getRootInActiveWindow(),EDGE,keyword,false);
