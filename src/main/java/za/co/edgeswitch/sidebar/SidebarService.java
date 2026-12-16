@@ -483,6 +483,8 @@ public final class SidebarService extends Service {
                 watching = true;
             }
             running = !searchOnly;
+            if(running&&bluetoothRules==null)bluetoothRules=new BluetoothRuleReceiver(this);
+            if(!running&&bluetoothRules!=null){bluetoothRules.close();bluetoothRules=null;}
             if(running){
                 idleScreenOffAt=ManualData.interactive(this)?0:System.currentTimeMillis();
                 noteSidebarUse();
@@ -2796,6 +2798,7 @@ public final class SidebarService extends Service {
     }
 
     private EnableRuleRun enableRuleRun;
+    private BluetoothRuleReceiver bluetoothRules;
 
     private void runQuickFreezer(FreezerBulkAction action){
         if(panel==null||inSplitPicker()||filesPanel!=null||hasViewer())return;
@@ -3341,6 +3344,7 @@ public final class SidebarService extends Service {
     }
     @Override public void onDestroy() {
         destroyed = true;
+        if(bluetoothRules!=null){bluetoothRules.close();bluetoothRules=null;}
         main.removeCallbacks(applyPanelAppearance);
         main.removeCallbacks(resizeOverlays);
         if(running)AutoFreeze.cancel(this);

@@ -25,13 +25,14 @@ public final class DirectTest extends Instrumentation {
     private static final String FIXTURE_ACTION="Edge Test App opened";
     private UiAutomation ui;
     private SharedPreferences prefs;
-    private boolean browserTest,rulesTest;
+    private boolean browserTest,rulesTest,bluetoothTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         browserTest=args!=null&&"true".equals(args.getString("browserTest"));
         rulesTest=args!=null&&"true".equals(args.getString("rulesTest"));
+        bluetoothTest=args!=null&&"true".equals(args.getString("bluetoothTest"));
         start();
     }
 
@@ -72,6 +73,7 @@ public final class DirectTest extends Instrumentation {
             assertOpened("second");
             if(browserTest)verifyFrozenSearchBrowser();
             if(rulesTest)verifyEnableRule();
+            if(bluetoothTest)verifyBluetoothRules();
             status("PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.");
             out.putString("stream","\nPASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.\n");
             finish(Activity.RESULT_OK,out);
@@ -80,6 +82,83 @@ public final class DirectTest extends Instrumentation {
             out.putString("stream","\nFAIL: "+ t + "\n"+android.util.Log.getStackTraceString(t));
             finish(Activity.RESULT_CANCELED,out);
         }
+    }
+
+    private void verifyBluetoothRules() throws Exception {
+        String id="A0:B1:C2:D3:E4:F5", chrome="com.android.chrome";
+        shell("pm grant "+EDGE+" android.permission.BLUETOOTH_CONNECT");
+        shell("cmd battery unplug");
+        android.content.Context context=getTargetContext();
+        SharedPreferences rulePrefs=context.getSharedPreferences("bluetooth_enable_rules",0);
+        // Isolate the restore behavior; charging remains protected, and the
+        // foreground exception is disabled only in this disposable test.
+        context.getSharedPreferences("auto_freeze",0).edit()
+                .putBoolean("skip_foreground_apps",false).putBoolean("skip_charging",true).commit();
+        Class<?> receiver=context.getClassLoader().loadClass(EDGE+".BluetoothRuleReceiver");
+        java.lang.reflect.Constructor<?> ctor=receiver.getDeclaredConstructor(android.content.Context.class);
+        java.lang.reflect.Method event=receiver.getDeclaredMethod("onLink",String.class,int.class,boolean.class);
+        java.lang.reflect.Method close=receiver.getDeclaredMethod("close");
+        ctor.setAccessible(true);event.setAccessible(true);close.setAccessible(true);
+        Object[] instance=new Object[1];
+        runOnMainSync(()->{
+            try{instance[0]=ctor.newInstance(context);}
+            catch(ReflectiveOperationException failed){throw new AssertionError(failed);}
+        });
+        try{
+            shell("pm disable-user --user 0 "+BROWSER);
+            shell("pm enable --user 0 "+chrome);
+            rulePrefs.edit().putString("device:"+id,"1|"+BROWSER+","+chrome+"|").commit();
+            waitForIdleSync();
+            bluetoothEvent(event,instance[0],"AA:AA:AA:AA:AA:AA",1,true);
+            SystemClock.sleep(250);
+            require(shell("pm list packages -d").contains("package:"+BROWSER),"Unconfigured address changed an app");
+            bluetoothEvent(event,instance[0],id,1,true);
+            bluetoothEvent(event,instance[0],id,2,true);
+            awaitBluetooth(rulePrefs,id,"Connected: 1 enabled");
+            bluetoothEvent(event,instance[0],id,1,false);
+            require(shell("pm list packages -e").contains("package:"+BROWSER),"First transport prematurely refroze app");
+            bluetoothEvent(event,instance[0],id,2,false);
+            awaitBluetooth(rulePrefs,id,"Disconnected: 1 refrozen");
+            require(shell("pm list packages -d").contains("package:"+BROWSER),"The rule did not refreeze its helper");
+            require(shell("pm list packages -e").contains("package:"+chrome),"Already enabled app was frozen");
+
+            bluetoothEvent(event,instance[0],id,1,true);
+            awaitBluetooth(rulePrefs,id,"Connected: 1 enabled");
+            shell("cmd battery set usb 1");
+            bluetoothEvent(event,instance[0],id,1,false);
+            awaitBluetooth(rulePrefs,id,"Disconnected: 0 refrozen");
+            require(shell("pm list packages -e").contains("package:"+BROWSER),"Charging must prevent refreeze");
+            shell("cmd battery unplug");
+
+            shell("pm disable-user --user 0 "+chrome);
+            rulePrefs.edit().putString("device:"+id,"2|"+BROWSER+"|"+chrome)
+                    .remove("status:"+id).commit();
+            waitForIdleSync();
+            bluetoothEvent(event,instance[0],id,1,true);
+            awaitBluetooth(rulePrefs,id,"Connected: 0 enabled");
+            bluetoothEvent(event,instance[0],id,1,false);
+            awaitBluetooth(rulePrefs,id,"Disconnected: 1 enabled");
+            require(shell("pm list packages -e").contains("package:"+chrome),"Separate disconnect app was not enabled");
+            status("PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app with non-root Shizuku.");
+        }finally{
+            runOnMainSync(()->{try{close.invoke(instance[0]);}
+                catch(ReflectiveOperationException failed){throw new AssertionError(failed);}});
+            shell("cmd battery reset");
+        }
+    }
+
+    private void bluetoothEvent(java.lang.reflect.Method event,Object receiver,String id,int transport,boolean connect){
+        runOnMainSync(()->{try{event.invoke(receiver,id,transport,connect);}
+            catch(ReflectiveOperationException failed){throw new AssertionError(failed);}});
+    }
+
+    private void awaitBluetooth(SharedPreferences prefs,String id,String prefix){
+        long end=SystemClock.elapsedRealtime()+50_000L;
+        while(SystemClock.elapsedRealtime()<end){
+            if(prefs.getString("status:"+id,"").startsWith(prefix))return;
+            SystemClock.sleep(150);
+        }
+        throw new AssertionError("Expected "+prefix+", got "+prefs.getString("status:"+id,""));
     }
 
     private void verifyEnableRule() throws Exception {

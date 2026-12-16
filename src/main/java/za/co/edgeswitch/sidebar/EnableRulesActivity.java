@@ -1,6 +1,10 @@
 package za.co.edgeswitch.sidebar;
 
 import android.app.Activity;
+import android.Manifest;
+import android.bluetooth.BluetoothDevice;
+import android.widget.RadioGroup;
+import android.widget.RadioButton;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.ComponentName;
@@ -41,6 +45,22 @@ public final class EnableRulesActivity extends Activity {
     private AlertDialog dialog;
 
     private IconPacks.Pack iconPack;
+    private static final int NEARBY_REQUEST=309;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener bluetoothStatus=(prefs,key)->{
+        if(!isFinishing()&&!isDestroyed()&&(dialog==null||!dialog.isShowing()))render();
+    };
+
+    @Override protected void onStart(){
+        super.onStart();
+        BluetoothRules.prefs(this).registerOnSharedPreferenceChangeListener(bluetoothStatus);
+        if(ready)render();
+    }
+
+    @Override protected void onStop(){
+        BluetoothRules.prefs(this).unregisterOnSharedPreferenceChangeListener(bluetoothStatus);
+        super.onStop();
+    }
+
     private static final class App {
         final String label,nativeLabel,pkg;
         final ComponentName component;
@@ -202,8 +222,181 @@ public final class EnableRulesActivity extends Activity {
             edit.setOnClickListener(v->pick(owner));
             Ui.place(this,content,edit,5);
         }
-        if(EnableRules.targets(this).isEmpty()&&ready)
-            Ui.place(this,content,Ui.label(this,"No rules yet.",14,colors.sub),10);
+        if(EnableRules.targets(this).isEmpty())
+            Ui.place(this,content,Ui.label(this,"No app-launch rules yet.",14,colors.sub),10);
+        showBluetoothRules();
+    }
+
+    private static final String[] DISCONNECT={"Do nothing","Refreeze apps this device enabled","Enable a different set of apps"};
+
+    private Map<String,String> pairedNames(){
+        Map<String,String> out=new java.util.TreeMap<>();
+        for(BluetoothDevice device:BluetoothRules.paired(this))try{
+            String address=BluetoothRulePolicy.address(device.getAddress());
+            if(address!=null)out.put(address,device.getName()==null?"Paired device":device.getName());
+        }catch(SecurityException denied){}
+        return out;
+    }
+    private void showBluetoothRules(){
+        Ui.place(this,content,Ui.label(this,"Bluetooth rules",22,colors.text),18);
+        Ui.place(this,content,Ui.label(this,
+                "Runs on connection changes while the EdgeSwitch handle is on. No scanning or polling.",14,colors.sub),6);
+        action("Add Bluetooth rule",this::chooseBluetoothDevice);
+        Map<String,String> names=pairedNames();
+        for(String id:BluetoothRules.addresses(this)){
+            BluetoothRules.Rule r=BluetoothRules.load(this,id);
+            if(r==null)continue;
+            String device=names.getOrDefault(id,"Saved Bluetooth device");
+            Ui.place(this,content,Ui.label(this,device+" · "+id,15,colors.text),10);
+            Ui.place(this,content,Ui.label(this,"On connection",13,colors.sub),3);
+            for(String app:r.connect)Ui.place(this,content,appRow(app(app),false,false),2);
+            Ui.place(this,content,Ui.label(this,"On disconnect: "+DISCONNECT[r.disconnect],13,colors.sub),3);
+            if(r.disconnect==BluetoothRulePolicy.ENABLE_OTHER)
+                for(String app:r.other)Ui.place(this,content,appRow(app(app),false,false),2);
+            String status=BluetoothRules.status(this,id);
+            if(!status.isEmpty())Ui.place(this,content,Ui.label(this,status,13,colors.sub),3);
+            action("Edit Bluetooth rule: "+device,()->editBluetoothRule(id,device));
+        }
+    }
+
+    private void chooseBluetoothDevice(){
+        if(!BluetoothRules.permitted(this)&&android.os.Build.VERSION.SDK_INT>=31){
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},NEARBY_REQUEST);
+            return;
+        }
+        Map<String,String> names=pairedNames();
+        if(names.isEmpty()){
+            Toast.makeText(this,"Pair a device in Android Bluetooth settings first.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        List<String> addresses=new ArrayList<>(names.keySet());
+        addresses.sort(Comparator.comparing((String id)->names.get(id),String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(id->id));
+        CharSequence[] rows=new CharSequence[addresses.size()];
+        for(int i=0;i<rows.length;i++)rows[i]=names.get(addresses.get(i))+" · "+addresses.get(i);
+        dialog=new AlertDialog.Builder(this).setTitle("Choose a paired Bluetooth device")
+                .setItems(rows,(d,i)->editBluetoothRule(addresses.get(i),names.get(addresses.get(i))))
+                .setNegativeButton("Cancel",null).show();
+    }
+
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(request,permissions,grants);
+        if(request==NEARBY_REQUEST&&BluetoothRules.permitted(this))chooseBluetoothDevice();
+    }
+
+    private void editBluetoothRule(String id,String name){
+        BluetoothRules.Rule prior=BluetoothRules.load(this,id);
+        LinkedHashSet<String> connect=new LinkedHashSet<>(), other=new LinkedHashSet<>();
+        if(prior!=null){connect.addAll(prior.connect);other.addAll(prior.other);}
+        ScrollView panel=new ScrollView(this);
+        LinearLayout form=new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad=Ui.dp(this,14);
+        form.setPadding(pad,0,pad,0);
+        panel.addView(form);
+        form.addView(Ui.label(this,id,13,colors.sub));
+        LinearLayout onPreview=new LinearLayout(this), offPreview=new LinearLayout(this);
+        onPreview.setOrientation(LinearLayout.VERTICAL);
+        offPreview.setOrientation(LinearLayout.VERTICAL);
+        TextView on=Ui.action(this,"",false,colors);
+        TextView off=Ui.action(this,"",false,colors);
+        Runnable refresh=()->{
+            on.setText("Apps to enable on connection ("+connect.size()+")");
+            off.setText("Apps to enable on disconnect ("+other.size()+")");
+            onPreview.removeAllViews();
+            offPreview.removeAllViews();
+            for(String pkg:connect)onPreview.addView(appRow(app(pkg),false,false));
+            for(String pkg:other)offPreview.addView(appRow(app(pkg),false,false));
+        };
+        on.setOnClickListener(v->pickBluetoothApps("Apps to enable on connection",connect,refresh));
+        off.setOnClickListener(v->pickBluetoothApps("Apps to enable on disconnect",other,refresh));
+        Ui.place(this,form,on,8);form.addView(onPreview);
+        Ui.place(this,form,Ui.label(this,"On disconnect",15,colors.text),12);
+        RadioGroup modes=new RadioGroup(this);
+        for(int i=0;i<DISCONNECT.length;i++){
+            RadioButton mode=new RadioButton(this);
+            mode.setId(5000+i);mode.setText(DISCONNECT[i]);mode.setTextColor(colors.text);modes.addView(mode);
+        }
+        modes.check(5000+(prior==null?0:prior.disconnect));
+        form.addView(modes);
+        Ui.place(this,form,off,6);form.addView(offPreview);
+        TextView safety=Ui.label(this,"Refreeze skips protected apps and system apps.",13,colors.sub);
+        form.addView(safety);
+        Runnable visibility=()->{
+            int mode=modes.getCheckedRadioButtonId()-5000;
+            off.setVisibility(mode==BluetoothRulePolicy.ENABLE_OTHER?View.VISIBLE:View.GONE);
+            offPreview.setVisibility(off.getVisibility());
+            safety.setVisibility(mode==BluetoothRulePolicy.RESTORE?View.VISIBLE:View.GONE);
+        };
+        modes.setOnCheckedChangeListener((group,checked)->visibility.run());
+        refresh.run();visibility.run();
+        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(name)
+                .setView(panel).setNegativeButton("Cancel",null).setPositiveButton("Save rule",null);
+        if(prior!=null)builder.setNeutralButton("Remove rule",(d,w)->{BluetoothRules.remove(this,id);render();});
+        dialog=builder.show();
+        AlertDialog editor=dialog;
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int mode=modes.getCheckedRadioButtonId()-5000;
+            if(!BluetoothRules.save(this,id,mode,new ArrayList<>(connect),new ArrayList<>(other))){
+                Toast.makeText(this,"Choose apps for each enable action. Up to 12 devices are supported.",Toast.LENGTH_LONG).show();
+                return;
+            }
+            editor.dismiss();render();
+        });
+    }
+
+    private void pickBluetoothApps(String title,LinkedHashSet<String> selection,Runnable changed){
+        LinkedHashSet<String> pending=new LinkedHashSet<>(selection);
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad=Ui.dp(this,14);box.setPadding(pad,0,pad,0);
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint("Search name, package or tags");
+        box.addView(search);
+        TextView count=Ui.label(this,"",13,colors.sub);
+        box.addView(count);
+        ListView list=new ListView(this);
+        box.addView(list,new LinearLayout.LayoutParams(-1,Ui.dp(this,300)));
+        List<App> shown=new ArrayList<>();
+        BaseAdapter adapter=new BaseAdapter(){
+            public int getCount(){return shown.size();}
+            public App getItem(int position){return shown.get(position);}
+            public long getItemId(int position){return position;}
+            public View getView(int i,View recycled,ViewGroup parent){
+                App row=getItem(i);return appRow(row,true,pending.contains(row.pkg));
+            }
+        };
+        Runnable tally=()->count.setText(pending.size()+" of "+BluetoothRules.MAX_APPS+" apps selected");
+        Runnable filter=()->{
+            shown.clear();
+            String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
+            for(App app:apps)if(app.matches(q))shown.add(app);
+            for(String pkg:pending){App item=app(pkg);if(item.info==null&&item.component==null&&item.matches(q)
+                    &&shown.stream().noneMatch(existing->existing.pkg.equals(pkg)))shown.add(item);}
+            adapter.notifyDataSetChanged();
+            tally.run();
+        };
+        list.setAdapter(adapter);
+        list.setOnItemClickListener((a,v,i,unused)->{
+            String pkg=shown.get(i).pkg;
+            if(!pending.remove(pkg)){
+                if(pending.size()<BluetoothRules.MAX_APPS)pending.add(pkg);
+                else Toast.makeText(this,"Choose up to 8 apps.",Toast.LENGTH_SHORT).show();
+            }
+            tally.run();adapter.notifyDataSetChanged();
+        });
+        search.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){filter.run();}
+            public void afterTextChanged(Editable s){}
+        });
+        filter.run();
+        AlertDialog picker=new AlertDialog.Builder(this).setTitle(title).setView(box)
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Done",(d,w)->{selection.clear();selection.addAll(pending);changed.run();})
+                .create();
+        picker.show();
+        if(picker.getWindow()!=null)
+            picker.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
     }
 
     private App app(String pkg){

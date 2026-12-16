@@ -207,6 +207,10 @@ public final class AutoFreeze extends BroadcastReceiver {
         }
         return new ExceptionSnapshot(foreground,notifications,null);
     }
+    static ExceptionSnapshot ruleExceptions(Context c,Set<String> candidates,ShizukuRecents access,
+            long deadline,java.util.function.BooleanSupplier current) throws InterruptedException {
+        return exceptions(c,candidates,System.currentTimeMillis(),access,deadline,current);
+    }
     static boolean blocksIdle(Context c,long foregroundAt){
         if(!safeState(c))return true;
         Set<String> active=scheduled(c);

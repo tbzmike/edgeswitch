@@ -156,3 +156,6 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 1.0.19
 - Show app icons, package names, tags and enabled state in the Enable rules list and pickers. Search by a name, package, or tag.
 - Reuse one Shizuku connection for the whole rule and verify helper state before finishing the launch.
+
+## 1.0.20
+- Run local enable rules when a paired Bluetooth device connects. Each device can do nothing, enable a different app list, or refreeze only apps this connection thawed. No scans, polling, new foreground service, or cloud data.
