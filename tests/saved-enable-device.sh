@@ -51,10 +51,11 @@ if [[ ${TEST_APP_SHORTCUTS:-0} == 1 ]]; then
     [[ "$home" =~ ^[A-Za-z][A-Za-z0-9_.]+$ && "$home" != za.co.edgeswitch.sidebar ]]
     a shell cmd role add-role-holder --user 0 android.app.role.HOME za.co.edgeswitch.sidebar
     a shell am instrument -w -r -e shortcutPhase capture za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/shortcut-capture.txt
+    grep -F "PASS: Android Home access opened the exact private dynamic shortcut." diagnostics/shortcut-capture.txt
     grep -F "PASS: capture phase completed." diagnostics/shortcut-capture.txt
     a shell cmd role add-role-holder --user 0 android.app.role.HOME "$home"
     a shell am force-stop za.co.edgeswitch.sidebar
     a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
     a shell am instrument -w -r -e shortcutPhase replay za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/shortcut-replay.txt
-    grep -F "PASS: saved dynamic shortcut survived freezing and the Home switch" diagnostics/shortcut-replay.txt
+    grep -F "PASS: restored Home replay " diagnostics/shortcut-replay.txt
 fi

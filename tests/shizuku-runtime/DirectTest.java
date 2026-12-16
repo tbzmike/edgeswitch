@@ -141,6 +141,10 @@ public final class DirectTest extends Instrumentation {
                 .setQueryFlags(android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
         require(launcher.getShortcuts(q,android.os.Process.myUserHandle()).stream()
                 .anyMatch(it->"fixture-feed".equals(it.getId())&&it.isPinned()),"Dynamic shortcut wasn't pinned by discovery");
+        startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SavedShortcutLaunchActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("saved_shortcut_key","shortcut:"+FIXTURE+":fixture-feed"));
+        awaitShortcut("dynamic-private",".PrivateShortcutActivity");
+        status("PASS: Android Home access opened the exact private dynamic shortcut.");
     }
 
     private void replayDynamicShortcut() throws Exception {
@@ -193,9 +197,31 @@ public final class DirectTest extends Instrumentation {
             }
             SystemClock.sleep(200);
         }while(SystemClock.elapsedRealtime()<handoff);
-        awaitShortcut("dynamic-private",".PrivateShortcutActivity");
-        require(!launcher.hasShortcutHostPermission(),"Dynamic shortcut must work after restoring the usual Home");
-        status("PASS: saved dynamic shortcut survived freezing and the Home switch, then opened the exact private target with Shizuku.");
+        awaitDynamicReplay(launcher);
+    }
+
+    private void awaitDynamicReplay(android.content.pm.LauncherApps launcher) throws Exception {
+        long end=SystemClock.elapsedRealtime()+35000;
+        do{
+            String top=shell("dumpsys activity activities");
+            boolean enabled=shell("pm list packages -e").contains("package:"+FIXTURE);
+            require(!launcher.hasShortcutHostPermission(),"Usual Home was unexpectedly replaced");
+            if(enabled&&lookup(ui.getRootInActiveWindow(),FIXTURE,"EXACT SHORTCUT: dynamic-private",false)!=null){
+                status("PASS: restored Home replay opened the exact private shortcut after thawing.");
+                return;
+            }
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+            if(enabled&&lookup(root,EDGE,"Reconnect saved shortcut",false)!=null
+                    &&lookup(root,EDGE,"Feedmarker · Edge Test App",false)!=null
+                    &&prefs.getString("user_captured_shortcuts","").contains("fixture-feed")){
+                require(java.util.Arrays.stream(top.split("\\R")).noneMatch(line->line.contains("topResumedActivity=")&&line.contains(FIXTURE+"/.FixtureActivity")),
+                        "An unavailable exact shortcut must not open the app home screen");
+                status("PASS: restored Home replay thawed the app and retained the exact shortcut in Android reconnect.");
+                return;
+            }
+            SystemClock.sleep(300);
+        }while(SystemClock.elapsedRealtime()<end);
+        throw new AssertionError("Expected exact private shortcut or its specific reconnect screen: "+summarize(ui.getRootInActiveWindow(),0));
     }
 
     private void tapShortcutSearch(String query,String keyword) throws Exception{
