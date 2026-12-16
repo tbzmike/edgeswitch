@@ -171,8 +171,21 @@ public final class DirectTest extends Instrumentation {
         }
         require(matches,"Saved dynamic shortcut missing from cold search results for a frozen app");
         status("Verified frozen dynamic shortcut is searchable after restoring Home and restarting EdgeSwitch.");
+        Class<?> shizuku=cl.loadClass("rikka.shizuku.Shizuku");
+        status("Before cold replay, Shizuku authorization="+shizuku.getMethod("checkSelfPermission").invoke(null));
         startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SavedShortcutLaunchActivity"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("saved_shortcut_key",key));
+        long handoff=SystemClock.elapsedRealtime()+8000;
+        do{
+            if(lookup(ui.getRootInActiveWindow(),FIXTURE,"EXACT SHORTCUT: dynamic-private",false)!=null)break;
+            AccessibilityNodeInfo control=lookup(ui.getRootInActiveWindow(),EDGE,"Allow one-tap enable with Shizuku",false);
+            if(control!=null&&control.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+                if((Integer)shizuku.getMethod("checkSelfPermission").invoke(null)!=PackageManager.PERMISSION_GRANTED)
+                    clickGrantOrFail();
+                break;
+            }
+            SystemClock.sleep(200);
+        }while(SystemClock.elapsedRealtime()<handoff);
         awaitShortcut("dynamic-private",".PrivateShortcutActivity");
         require(!launcher.hasShortcutHostPermission(),"Dynamic shortcut must work after restoring the usual Home");
         status("PASS: saved dynamic shortcut survived freezing and the Home switch, then opened the exact private target with Shizuku.");

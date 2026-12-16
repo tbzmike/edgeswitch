@@ -175,11 +175,27 @@ public final class EnableActivity extends Activity {
         else switch(method(this)) {
             case SHIZUKU:
                 if(ShizukuEnable.allowed())runShizuku();
-                else failure("Shizuku is unavailable. Start it and grant EdgeSwitch access.");
+                else waitForSavedShizuku();
                 break;
             case ROOT: runRoot(false); break;
             default: showChooser();
         }
+    }
+
+    // The binder and permission reply can arrive just after a cold app start.
+    // Wait briefly for the saved choice, then keep the exact request open
+    // with the normal permission/manual controls instead of dismissing it.
+    private void waitForSavedShizuku() {
+        long until=android.os.SystemClock.uptimeMillis()+2500;
+        main.post(new Runnable(){
+            @Override public void run(){
+                if(isFinishing()||isDestroyed()||finished||working)return;
+                if(ShizukuEnable.allowed()){runShizuku();return;}
+                if(android.os.SystemClock.uptimeMillis()<until){main.postDelayed(this,175);return;}
+                showChooser();
+                status("Shizuku is not ready. Start or authorize it, then retry. The selected shortcut will be kept.");
+            }
+        });
     }
 
     private void showChooser() {
