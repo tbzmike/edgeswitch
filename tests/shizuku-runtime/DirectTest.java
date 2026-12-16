@@ -25,8 +25,14 @@ public final class DirectTest extends Instrumentation {
     private static final String FIXTURE_ACTION="Edge Test App opened";
     private UiAutomation ui;
     private SharedPreferences prefs;
+    private boolean browserTest;
+    private static final String BROWSER="za.co.edgeswitch.filehandler";
 
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        browserTest=args!=null&&"true".equals(args.getString("browserTest"));
+        start();
+    }
 
     @Override public void onStart() {
         Bundle out = new Bundle();
@@ -63,6 +69,7 @@ public final class DirectTest extends Instrumentation {
             });
             status("Verified the second launch never attached a chooser.");
             assertOpened("second");
+            if(browserTest)verifyFrozenSearchBrowser();
             status("PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.");
             out.putString("stream","\nPASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.\n");
             finish(Activity.RESULT_OK,out);
@@ -71,6 +78,86 @@ public final class DirectTest extends Instrumentation {
             out.putString("stream","\nFAIL: "+ t + "\n"+android.util.Log.getStackTraceString(t));
             finish(Activity.RESULT_CANCELED,out);
         }
+    }
+
+    private void verifyFrozenSearchBrowser() throws Exception {
+        prefs.edit().putBoolean("web_search_account_session",true)
+                .remove("web_search_browser_default").commit();
+        require(shell("pm list packages -d").contains("package:"+BROWSER),"Browser fixture must start frozen");
+        startPicker("frozen browser first");
+        require(tapText("Set as default search browser"),"Remember browser option missing");
+        require(tapText("Fixture Text Reader"),"Frozen browser missing from picker");
+        assertWebOpened("frozen+browser+first");
+        require(BROWSER.equals(prefs.getString("web_search_browser_default",null)),
+                "Remembered frozen browser was not saved after opening");
+        shell("pm disable-user --user 0 "+BROWSER);
+
+        ClassLoader loader=getTargetContext().getClassLoader();
+        Class<?> search=loader.loadClass(EDGE+".WebSearch");
+        Class<?> engine=loader.loadClass(EDGE+".WebSearchPolicy$Engine");
+        java.lang.reflect.Method launch=search.getDeclaredMethod("launch",android.content.Context.class,
+                engine,String.class,boolean.class);
+        launch.setAccessible(true);
+        Object[] result=new Object[1];
+        runOnMainSync(()->{
+            try{
+                result[0]=launch.invoke(null,getTargetContext(),engine.getEnumConstants()[0],
+                        "frozen browser remembered",true);
+            }catch(ReflectiveOperationException failure){throw new AssertionError(failure);}
+        });
+        require("ENABLING_BROWSER".equals(String.valueOf(result[0])),
+                "Remembered frozen browser should dispatch directly: "+result[0]);
+        assertWebOpened("frozen+browser+remembered");
+        startPicker(null);
+        require(tapText("Clear default browser"),"Clear default option missing");
+        require(!prefs.contains("web_search_browser_default"),"Clear default did not clear the search browser");
+        status("PASS: frozen browser picked, thawed, opened the exact query, remembered, thawed again, and cleared.");
+    }
+
+    private void startPicker(String query){
+        Intent request=new Intent().setComponent(new ComponentName(EDGE,EDGE+".WebBrowserPickerActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if(query!=null)request.putExtra("browser_search_query",query).putExtra("browser_search_engine","google");
+        startActivitySync(request);
+    }
+
+    private boolean tapText(String label){
+        long until=SystemClock.elapsedRealtime()+14000;
+        while(SystemClock.elapsedRealtime()<until){
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+            AccessibilityNodeInfo node=lookup(root,EDGE,label,false);
+            if(node==null)for(int j=0;root!=null&&j<root.getChildCount();j++){
+                node=description(root.getChild(j),label);
+                if(node!=null)break;
+            }
+            if(node!=null&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+            SystemClock.sleep(150);
+        }
+        return false;
+    }
+
+    private AccessibilityNodeInfo description(AccessibilityNodeInfo node,String label){
+        if(node==null)return null;
+        if(EDGE.contentEquals(String.valueOf(node.getPackageName()))
+                &&label.contentEquals(String.valueOf(node.getContentDescription())))return node;
+        for(int j=0;j<node.getChildCount();j++){
+            AccessibilityNodeInfo nested=description(node.getChild(j),label);
+            if(nested!=null)return nested;
+        }
+        return null;
+    }
+
+    private void assertWebOpened(String encodedQuery) throws Exception {
+        long until=SystemClock.elapsedRealtime()+22000;
+        while(SystemClock.elapsedRealtime()<until){
+            String current=summarize(ui.getRootInActiveWindow(),0);
+            if(current.contains("WEB_OPEN_OK")&&(current.contains(encodedQuery)
+                    ||current.contains(encodedQuery.replace("+","%20")))
+                    &&shell("pm list packages -e").contains("package:"+BROWSER))return;
+            SystemClock.sleep(200);
+        }
+        throw new AssertionError("Search did not reach the thawed browser with the same query: "
+                +summarize(ui.getRootInActiveWindow(),0));
     }
 
     private Activity openEnable() {

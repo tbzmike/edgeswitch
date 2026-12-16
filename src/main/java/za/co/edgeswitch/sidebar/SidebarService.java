@@ -1798,7 +1798,7 @@ public final class SidebarService extends Service {
             closePanel();
             return;
         }
-        if(result==WebSearch.LaunchResult.CHOOSER_SHOWN){closePanel();return;}
+        if(result==WebSearch.LaunchResult.CHOOSER_SHOWN||result==WebSearch.LaunchResult.ENABLING_BROWSER){closePanel();return;}
         if(result==WebSearch.LaunchResult.PRIVATE_BROWSER_UNAVAILABLE) {
             Toast.makeText(this,"No compatible private browser. Turn on browser account use in Web search settings, or use a compatible browser.",Toast.LENGTH_LONG).show();
         } else if(result==WebSearch.LaunchResult.NO_BROWSER) {

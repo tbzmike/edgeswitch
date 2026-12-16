@@ -11,7 +11,8 @@ import java.util.List;
 
 /** Explicit, foreground picker. Its default is independent of the Android browser role. */
 public final class WebBrowserPickerActivity extends Activity {
-    static final String QUERY="browser_search_query",ENGINE="browser_search_engine";
+    static final String QUERY="browser_search_query",ENGINE="browser_search_engine",
+            REMEMBER="remember_search_browser";
     private Thread lookup;
     private LinearLayout rows;
     private TextView status;
@@ -19,7 +20,7 @@ public final class WebBrowserPickerActivity extends Activity {
     private WebSearchPolicy.Engine engine;
     private String query,url;
     private boolean settingsOnly;
-    private boolean handled;
+    private boolean handled, rememberSelection;
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
@@ -69,31 +70,44 @@ public final class WebBrowserPickerActivity extends Activity {
         CheckBox remember=new CheckBox(this);
         remember.setText("Set as default search browser");
         remember.setTextColor(palette.text);
+        remember.setChecked(rememberSelection);
+        remember.setOnCheckedChangeListener((v,on)->rememberSelection=on);
         if(!settingsOnly)Ui.place(this,rows,remember,5);
         boolean eligible=false;
         for(WebSearch.Browser browser:choices){
             boolean usable=accounts||browser.privateTabs;
             eligible|=usable;
-            TextView button=Ui.action(this,browser.label+(usable?"":" · No private tabs"),usable,palette);
+            TextView button=Ui.action(this,browser.label+(browser.frozen?" · Frozen":"")
+                    +(usable?"":" · No private tabs"),usable,palette);
             button.setContentDescription(browser.label+(usable?"":", private tabs unavailable"));
             button.setEnabled(usable);
             button.setOnClickListener(v->{
                 if(handled)return;
                 if(settingsOnly){WebSearch.setBrowserDefault(this,browser.pkg);handled=true;finish();return;}
-                // Re-read the privacy setting at dispatch. Do not silently use a normal tab.
-                if(!WebSearch.openBrowser(this,url,browser.pkg,
-                    Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false))){
+                WebSearch.LaunchResult result=WebSearch.dispatch(this,engine,query,browser.pkg,
+                        Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false),remember.isChecked());
+                if(result!=WebSearch.LaunchResult.OPENED&&result!=WebSearch.LaunchResult.ENABLING_BROWSER){
                     status.setText("Couldn’t open that browser in the selected mode.");return;
                 }
                 handled=true;
-                if(remember.isChecked())WebSearch.setBrowserDefault(this,browser.pkg);
-                WebRecents.remember(this,engine,query,System.currentTimeMillis());
+                if(result==WebSearch.LaunchResult.OPENED){
+                    if(remember.isChecked())WebSearch.setBrowserDefault(this,browser.pkg);
+                    WebRecents.remember(this,engine,query,System.currentTimeMillis());
+                }
                 finish();
             });
             Ui.place(this,rows,button,6);
         }
-        if(choices.isEmpty())status.setText("No enabled web browser found.");
-        else if(!eligible)status.setText("These browsers cannot open private search tabs. To use normal tabs, turn on browser account sessions in EdgeSwitch Settings → Web search.");
+        if(choices.isEmpty())status.setText("No compatible web browser installed.");
+        else if(!eligible){
+            status.setText("These browsers cannot open private search tabs.");
+            TextView normal=Ui.action(this,"Allow normal browser tabs",false,palette);
+            normal.setOnClickListener(v->{
+                Ui.prefs(this).edit().putBoolean(WebSearch.ACCOUNT_SESSION,true).apply();
+                render(choices);
+            });
+            Ui.place(this,rows,normal,8);
+        }
         else status.setText(accounts?"Uses the browser’s normal session.":"Only browsers with private tabs can be selected.");
         if(WebSearch.browserDefault(this)!=null){
             TextView clear=Ui.action(this,"Clear default browser",false,palette);

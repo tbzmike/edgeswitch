@@ -44,6 +44,8 @@ public final class EnableActivity extends Activity {
     private FilesOpener.Choice chosenOpener;
     private ShareRouting.Payload chosenShare;
     private java.net.URI chosenLink, chosenMail;
+    private WebSearchPolicy.Engine searchEngine;
+    private String browserQuery;
     private String incomingEntry;
 
     static Intent forFile(android.content.Context context,FilesOpener.File file,
@@ -133,7 +135,14 @@ public final class EnableActivity extends Activity {
         if ((target==null&&shortcut==null)||getPackageName().equals(targetPackage())) { finish(); return; }
         incomingEntry=getIntent().getStringExtra("incoming_route_entry");
         if(!routeStillAllowed()){finish();return;}
-        if(getIntent().getBooleanExtra(MailLinkRouting.PRIVATE_REQUEST,false)){
+        if(getIntent().hasExtra(WebBrowserPickerActivity.QUERY)){
+            if(target==null||saved!=null||getIntent().getData()!=null){finish();return;}
+            browserQuery=WebSearchPolicy.query(getIntent().getStringExtra(WebBrowserPickerActivity.QUERY));
+            searchEngine=WebSearchPolicy.Engine.from(getIntent().getStringExtra(WebBrowserPickerActivity.ENGINE));
+            if(WebSearchPolicy.resultUrl(searchEngine,browserQuery)==null||!browserStillAvailable()){
+                finish();return;
+            }
+        } else if(getIntent().getBooleanExtra(MailLinkRouting.PRIVATE_REQUEST,false)){
             if(target==null||saved!=null||!Intent.ACTION_SENDTO.equals(getIntent().getAction())){finish();return;}
             chosenMail=RouteInput.mail(getIntent().getDataString());
             if(chosenMail==null||MailLinkRouting.find(this,chosenMail,target)==null){finish();return;}
@@ -232,6 +241,17 @@ public final class EnableActivity extends Activity {
         try {
             ApplicationInfo app = pm.getApplicationInfo(targetPackage(),AppLaunch.MATCH_INACTIVE);
             if (AppLaunch.isDisabled(pm,app)) return false;
+            if(browserQuery!=null){
+                boolean accounts=Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false);
+                if(!WebSearch.openBrowser(this,WebSearchPolicy.resultUrl(searchEngine,browserQuery),targetPackage(),accounts)){
+                    failure("Enabled, but this browser cannot open the search in the selected mode.");
+                    return true;
+                }
+                if(getIntent().getBooleanExtra(WebBrowserPickerActivity.REMEMBER,false))
+                    WebSearch.setBrowserDefault(this,targetPackage());
+                WebRecents.remember(this,searchEngine,browserQuery,System.currentTimeMillis());
+                finished=true;setResult(RESULT_OK);finish();return true;
+            }
             if(chosenMail!=null){
                 if(!MailLinkRouting.open(this,chosenMail,getIntent(),target)){
                     failure("Enabled, but this app can no longer compose the email.");
@@ -405,9 +425,19 @@ public final class EnableActivity extends Activity {
                 &&RoutePrefs.enabled(this,incomingEntry));
     }
 
+    private boolean browserStillAvailable(){
+        WebSearch.Browser browser=WebSearch.browser(this,targetPackage());
+        return browser!=null&&(browser.privateTabs||Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false));
+    }
+
     private boolean fileStillAvailable() {
         if(!routeStillAllowed()){
             finish();
+            return false;
+        }
+        if(browserQuery!=null){
+            if(browserStillAvailable())return true;
+            failure("This browser can no longer open the search in the selected mode.");
             return false;
         }
         if(chosenMail!=null){

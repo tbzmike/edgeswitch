@@ -13,5 +13,15 @@ done
 a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
 a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/shizuku-start.txt
 a shell pm disable-user --user 0 za.co.edgeswitch.testfixture
-a shell am instrument -w -r za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
+instrument_args=()
+if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
+    a install --no-incremental -r build/emulator-file-handler.apk
+    a shell pm disable-user --user 0 com.android.chrome
+    a shell pm disable-user --user 0 za.co.edgeswitch.filehandler
+    instrument_args=(-e browserTest true)
+fi
+a shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
 grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
+if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
+    grep -F 'PASS: frozen browser picked, thawed, opened the exact query, remembered, thawed again, and cleared.' diagnostics/saved-enable.txt
+fi

@@ -1,5 +1,6 @@
 package za.co.edgeswitch.sidebar;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -26,7 +27,7 @@ final class WebSearch {
         SESSION="android.support.customtabs.extra.SESSION",
         EPHEMERAL="androidx.browser.customtabs.extra.ENABLE_EPHEMERAL_BROWSING";
     private static final int MAX_BYTES=48*1024,MAX_SUGGESTIONS=5;
-    enum LaunchResult {OPENED,CHOOSER_SHOWN,PRIVATE_BROWSER_UNAVAILABLE,NO_BROWSER,INVALID_QUERY}
+    enum LaunchResult {OPENED,CHOOSER_SHOWN,ENABLING_BROWSER,PRIVATE_BROWSER_UNAVAILABLE,NO_BROWSER,INVALID_QUERY}
     static WebSearchPolicy.Engine engine(SharedPreferences p){
         return WebSearchPolicy.Engine.from(p.getString(ENGINE,"google"));
     }
@@ -34,7 +35,8 @@ final class WebSearch {
         String url=WebSearchPolicy.resultUrl(engine,raw);
         if(url==null)return LaunchResult.INVALID_QUERY;
         String remembered=browserDefault(context);
-        if(openBrowser(context,url,remembered,useAccountSession))return LaunchResult.OPENED;
+        LaunchResult result=dispatch(context,engine,raw,remembered,useAccountSession,false);
+        if(result==LaunchResult.OPENED||result==LaunchResult.ENABLING_BROWSER)return result;
         try {
             context.startActivity(new Intent(context,WebBrowserPickerActivity.class)
                     .putExtra(WebBrowserPickerActivity.QUERY,WebSearchPolicy.query(raw))
@@ -44,9 +46,30 @@ final class WebSearch {
         }catch(RuntimeException unavailable){return LaunchResult.NO_BROWSER;}
     }
 
+    static LaunchResult dispatch(Context c,WebSearchPolicy.Engine engine,String query,String pkg,
+                                 boolean accounts,boolean remember){
+        String url=WebSearchPolicy.resultUrl(engine,query);
+        if(url==null)return LaunchResult.INVALID_QUERY;
+        Browser choice=browser(c,pkg);
+        if(choice==null)return LaunchResult.NO_BROWSER;
+        if(!accounts&&!choice.privateTabs)return LaunchResult.PRIVATE_BROWSER_UNAVAILABLE;
+        if(!choice.frozen)return openBrowser(c,url,pkg,accounts)?LaunchResult.OPENED:LaunchResult.NO_BROWSER;
+        try{
+            c.startActivity(new Intent(c,EnableActivity.class)
+                    .putExtra(EnableActivity.TARGET,choice.component.flattenToString())
+                    .putExtra(WebBrowserPickerActivity.QUERY,WebSearchPolicy.query(query))
+                    .putExtra(WebBrowserPickerActivity.ENGINE,engine.id)
+                    .putExtra(WebBrowserPickerActivity.REMEMBER,remember)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return LaunchResult.ENABLING_BROWSER;
+        }catch(RuntimeException unavailable){return LaunchResult.NO_BROWSER;}
+    }
+
     private static final String BROWSER_DEFAULT="web_search_browser_default";
     private static final int BROWSER_FLAGS=PackageManager.MATCH_DEFAULT_ONLY|PackageManager.GET_RESOLVED_FILTER
             |PackageManager.MATCH_ALL;
+    private static final int DISABLED_FLAGS=PackageManager.MATCH_DISABLED_COMPONENTS
+            |PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
 
     static String browserDefault(Context c){return Ui.prefs(c).getString(BROWSER_DEFAULT,null);}
     static void setBrowserDefault(Context c,String pkg){
@@ -55,10 +78,12 @@ final class WebSearch {
     }
 
     static final class Browser {
+        final ComponentName component;
         final String pkg,label;
-        final boolean privateTabs;
-        Browser(String pkg,String label,boolean privateTabs){
-            this.pkg=pkg;this.label=label;this.privateTabs=privateTabs;
+        final boolean privateTabs,frozen;
+        Browser(ComponentName component,String label,boolean privateTabs,boolean frozen){
+            this.component=component;this.pkg=component.getPackageName();this.label=label;
+            this.privateTabs=privateTabs;this.frozen=frozen;
         }
     }
     private static Intent browserProbe(String pkg){
@@ -66,61 +91,74 @@ final class WebSearch {
                 .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(pkg);
     }
     private static boolean isBrowser(Context c,ResolveInfo r) {
-        return r.activityInfo!=null&&r.activityInfo.exported&&r.activityInfo.enabled
-                &&r.activityInfo.applicationInfo!=null&&r.activityInfo.applicationInfo.enabled
+        return r.activityInfo!=null&&r.activityInfo.exported
+                &&r.activityInfo.applicationInfo!=null
                 &&!c.getPackageName().equals(r.activityInfo.packageName)
                 &&(r.activityInfo.permission==null||c.checkSelfPermission(r.activityInfo.permission)==PackageManager.PERMISSION_GRANTED)
                 &&r.filter!=null&&r.filter.hasDataScheme("https")
                 &&r.filter.countDataAuthorities()==0&&r.filter.countDataPaths()==0&&r.filter.countDataSchemeSpecificParts()==0;
     }
-    private static boolean privateTabs(PackageManager pm,String pkg){
-        for(ResolveInfo r:pm.queryIntentServices(new Intent(SERVICE).setPackage(pkg),PackageManager.GET_RESOLVED_FILTER)){
+    private static boolean privateTabs(PackageManager pm,String pkg,boolean includeFrozen){
+        int flags=PackageManager.GET_RESOLVED_FILTER|(includeFrozen?DISABLED_FLAGS:0);
+        for(ResolveInfo r:pm.queryIntentServices(new Intent(SERVICE).setPackage(pkg),flags)){
             if(r.serviceInfo!=null&&pkg.equals(r.serviceInfo.packageName)&&r.serviceInfo.exported
-                    &&r.filter!=null&&r.filter.hasCategory(CATEGORY))return true;
+                    &&r.filter!=null&&r.filter.hasCategory(CATEGORY)
+                    &&FileOpenPolicy.enabled(r.serviceInfo.enabled,pm.getComponentEnabledSetting(
+                    new ComponentName(pkg,r.serviceInfo.name))))return true;
         }
         return false;
     }
 
     static List<Browser> browsers(Context c) {
         PackageManager pm=c.getPackageManager();
-        java.util.LinkedHashMap<String,ResolveInfo> matches=new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String,Browser> matches=new java.util.LinkedHashMap<>();
+        collect(c,null,matches);
         try{
-            // MATCH_ALL prevents Android narrowing this list to the browser role holder.
-            for(ResolveInfo r:pm.queryIntentActivities(browserProbe(null),BROWSER_FLAGS))
-                addBrowser(c,r,matches);
-            // Some ROM resolvers still filter the global list. Recover explicitly, only on demand.
-            if(matches.size()<2)for(android.content.pm.ApplicationInfo app:pm.getInstalledApplications(0)){
+            // Resolve each installed package: some ROMs narrow the global result to the browser role.
+            for(android.content.pm.ApplicationInfo app:pm.getInstalledApplications(DISABLED_FLAGS)){
                 if(Thread.currentThread().isInterrupted())break;
-                if(!app.enabled||c.getPackageName().equals(app.packageName)||matches.containsKey(app.packageName))continue;
-                for(ResolveInfo r:pm.queryIntentActivities(browserProbe(app.packageName),BROWSER_FLAGS))
-                    addBrowser(c,r,matches);
+                if(c.getPackageName().equals(app.packageName)||matches.containsKey(app.packageName)
+                        ||(app.flags&android.content.pm.ApplicationInfo.FLAG_INSTALLED)==0)continue;
+                collect(c,app.packageName,matches);
             }
         }catch(RuntimeException ignored){/* Keep already discovered browsers. */}
-        List<Browser> browsers=new ArrayList<>();
-        for(java.util.Map.Entry<String,ResolveInfo> e:matches.entrySet()){
-            if(Thread.currentThread().isInterrupted())break;
-            try{
-                CharSequence label=e.getValue().activityInfo.applicationInfo.loadLabel(pm);
-                boolean ephemeral=false;
-                try{ephemeral=privateTabs(pm,e.getKey());}catch(RuntimeException ignored){}
-                browsers.add(new Browser(e.getKey(),label==null?e.getKey():label.toString(),ephemeral));
-            }catch(RuntimeException gone){/* Ignore uninstalled packages. */}
-        }
+        List<Browser> browsers=new ArrayList<>(matches.values());
         browsers.sort(java.util.Comparator.comparing(x->x.label,String.CASE_INSENSITIVE_ORDER));
         return browsers;
     }
-    private static void addBrowser(Context c,ResolveInfo r,java.util.Map<String,ResolveInfo> matches){
-        if(isBrowser(c,r))matches.putIfAbsent(r.activityInfo.packageName,r);
+
+    static Browser browser(Context c,String pkg){
+        if(pkg==null||pkg.equals(c.getPackageName()))return null;
+        java.util.LinkedHashMap<String,Browser> matches=new java.util.LinkedHashMap<>();
+        collect(c,pkg,matches);
+        return matches.get(pkg);
+    }
+
+    private static void collect(Context c,String pkg,java.util.Map<String,Browser> matches){
+        PackageManager pm=c.getPackageManager();
+        try{
+            for(ResolveInfo r:pm.queryIntentActivities(browserProbe(pkg),BROWSER_FLAGS|DISABLED_FLAGS)){
+                if(!isBrowser(c,r))continue;
+                android.content.pm.ActivityInfo info=r.activityInfo;
+                if(matches.containsKey(info.packageName))continue;
+                try{
+                    ComponentName component=new ComponentName(info.packageName,info.name);
+                    if(!FileOpenPolicy.enabled(info.enabled,pm.getComponentEnabledSetting(component)))continue;
+                    boolean frozen=AppLaunch.isDisabled(pm,info.applicationInfo)
+                            ||DhizukuFreezer.owns(c,info.packageName);
+                    CharSequence label=info.applicationInfo.loadLabel(pm);
+                    matches.put(info.packageName,new Browser(component,label==null?info.packageName:label.toString(),
+                            privateTabs(pm,info.packageName,frozen),frozen));
+                }catch(RuntimeException gone){/* Ignore packages removed during lookup. */}
+            }
+        }catch(RuntimeException unavailable){/* Keep other matches. */}
     }
 
     static boolean openBrowser(Context c,String url,String pkg,boolean useAccountSession){
         if(url==null||pkg==null||pkg.equals(c.getPackageName()))return false;
-        PackageManager pm=c.getPackageManager();
         try{
-            boolean browser=false;
-            for(ResolveInfo r:pm.queryIntentActivities(browserProbe(pkg),BROWSER_FLAGS))
-                if(isBrowser(c,r)&&pkg.equals(r.activityInfo.packageName)){browser=true;break;}
-            if(!browser||!useAccountSession&&!privateTabs(pm,pkg))return false;
+            Browser browser=browser(c,pkg);
+            if(browser==null||browser.frozen||!useAccountSession&&!browser.privateTabs)return false;
             Intent view=new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
                     .setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             if(!useAccountSession){
