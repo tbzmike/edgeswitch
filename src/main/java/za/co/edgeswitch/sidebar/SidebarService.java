@@ -763,7 +763,7 @@ public final class SidebarService extends Service {
     private static final class PanelCopy {
         final int row, rowOffset, cursor;
         final String query;
-        final boolean keyboard, refreshed;
+        final boolean keyboard, refreshed, runningFirst;
         final UndoBanner undo;
         PanelCopy(Panel panel,ListView list,EditText search){
             row=list==null?0:list.getFirstVisiblePosition();
@@ -773,6 +773,7 @@ public final class SidebarService extends Service {
             cursor=search==null?0:Math.max(0,search.getSelectionEnd());
             keyboard=panel.hasWindowFocus()&&panel.keyboardVisible()&&search!=null&&search.hasFocus();
             refreshed=panel.refreshedForKeyboard;
+            runningFirst=panel.runningFirst;
             undo=panel.pinUndo;
         }
     }
@@ -919,6 +920,7 @@ public final class SidebarService extends Service {
             search.setText(keep.query);
             search.setSelection(Math.min(keep.cursor,search.length()));
             frame.refreshedForKeyboard=keep.refreshed;
+            frame.runningFirst=keep.runningFirst;
         }
         clear.setVisibility(search.length()==0?View.GONE:View.VISIBLE);
         LinearLayout.LayoutParams clearLp = new LinearLayout.LayoutParams(dp(56),buttonHeight);
@@ -1623,7 +1625,7 @@ public final class SidebarService extends Service {
                     java.util.Map<String,Integer> now=new HashMap<>(recentTasks);
                     now.remove(pkg);
                     recentTasks=now;
-                    if(list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).notifyDataSetChanged();
+                    if(list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).updateRunningOrder();
                     list.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
                     updateRecentSummary();
                 } else Toast.makeText(this,result==0?"No background task to close.":"Couldn’t close the background task.",Toast.LENGTH_SHORT).show();
@@ -1640,19 +1642,34 @@ public final class SidebarService extends Service {
         boolean show=recentTaskListVisible();
         recentSummary.setVisibility(show?View.VISIBLE:View.GONE);
         if(!show)return;
-        boolean needsCheck=!RecentTaskSnapshot.allowed(this)||(!recentSnapshotKnown&&!watchingRecentTasks);
+        boolean allowed=RecentTaskSnapshot.allowed(this);
+        boolean needsCheck=!allowed||(!recentSnapshotKnown&&!watchingRecentTasks);
+        Rows rows=list.getAdapter() instanceof Rows?(Rows)list.getAdapter():null;
+        int count=rows==null?0:rows.runningCount();
+        boolean canSort=allowed&&recentSnapshotKnown&&rows!=null&&(count>0||panel.runningFirst);
         recentSummary.setOnClickListener(needsCheck?v->{
             Intent intent=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(intent);
             closePanel();
+        }:canSort?v->{
+            panel.runningFirst=!panel.runningFirst;
+            rows.updateRunningOrder();
+            list.setSelection(0);
+            updateRecentSummary();
         }:null);
-        if(!RecentTaskSnapshot.allowed(this)){
+        recentSummary.setClickable(needsCheck||canSort);
+        recentSummary.setFocusable(needsCheck||canSort);
+        recentSummary.setTextColor(canSort&&panel.runningFirst?colors.accent:colors.sub);
+        recentSummary.setContentDescription(null);
+        if(!allowed){
             recentSummary.setText("Set up Live Recents with Shizuku · Open settings");
         }else if(!recentSnapshotKnown){
             recentSummary.setText(watchingRecentTasks?"Checking running apps…":"Running count unavailable · Open settings");
-        }else if(list.getAdapter() instanceof Rows){
-            int count=((Rows)list.getAdapter()).runningCount();
-            recentSummary.setText(count==1?"1 app running":count+" apps running");
+        }else if(rows!=null){
+            String summary=count==1?"1 app running":count+" apps running";
+            recentSummary.setText(panel.runningFirst?summary+" · Running first":summary);
+            if(canSort)recentSummary.setContentDescription(summary+(panel.runningFirst
+                    ?", running first. Show normal timeline.":". Show running apps first."));
         }
     }
     private void syncRecentTasks(){
@@ -1677,7 +1694,7 @@ public final class SidebarService extends Service {
                 if(!recentTasks.equals(confirmed)){
                     unchangedRecentReads=0;
                     recentTasks=confirmed;
-                    if(list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).notifyDataSetChanged();
+                    if(list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).updateRunningOrder();
                 } else unchangedRecentReads=Math.min(4,unchangedRecentReads+1);
                 // Slow down privileged snapshots when the visible Recents list stays unchanged.
                 if(observed!=null)main.postDelayed(recentTaskRefresh,PanelRefreshPolicy.recentDelay(unchangedRecentReads));
@@ -1700,6 +1717,7 @@ public final class SidebarService extends Service {
         main.removeCallbacks(recentTaskRefresh);
         if(recentTaskWork!=null){recentTaskWork.cancel(true);recentTaskWork=null;}
         recentTasks=java.util.Collections.emptyMap();
+        if(list!=null&&list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).updateRunningOrder();
     }
 
     private void clearDescriptionIndex(){
@@ -3361,6 +3379,7 @@ public final class SidebarService extends Service {
         private boolean compactImeSeen;
         private android.window.OnBackInvokedDispatcher backDispatcher;
         private android.window.OnBackInvokedCallback backCallback;
+        private boolean runningFirst;
         private int normalHeight;
         private boolean refreshedForKeyboard;
         private final Runnable refreshForKeyboard = () -> {
@@ -3921,28 +3940,40 @@ public final class SidebarService extends Service {
         }
     }
     private final class Rows extends BaseAdapter {
-        private final List<Entry> entries;
+        private final List<Entry> timeline;
+        private List<Entry> entries;
         private List<String> pins;
         private final boolean pickingSplit;
+        private final Map<Entry,Integer> runningRows=new HashMap<>();
         Rows(List<Entry> e,List<String> p) { this(e,p,false); }
-        Rows(List<Entry> e,List<String> p,boolean split) { entries=e; pins=p; pickingSplit=split; }
-        void updatePins(List<String> p) { pins=p; notifyDataSetChanged(); }
-        int runningCount(){
-            java.util.Set<String> targets=new java.util.HashSet<>();
-            for(Entry entry:entries){
-                String target=AppLaunch.recentTarget(prefs,entry.key);
-                if(target!=null&&recentTasks.containsKey(target))targets.add(target);
-            }
-            return targets.size();
+        Rows(List<Entry> e,List<String> p,boolean split) {
+            timeline=e; pins=p; pickingSplit=split;
+            rebuildRecentOrder();
         }
-        int runningAt(int index){
-            if(!RecentTaskSnapshot.enabled(SidebarService.this)||pickingSplit||selected!=1||!searchKey.isEmpty())return RecentTaskState.NOT_RUNNING;
-            String target=AppLaunch.recentTarget(prefs,entries.get(index).key);
-            if(target==null||!recentTasks.containsKey(target))return RecentTaskState.NOT_RUNNING;
-            for(int i=0;i<index;i++){
-                if(target.equals(AppLaunch.recentTarget(prefs,entries.get(i).key)))return RecentTaskState.NOT_RUNNING;
+        void updatePins(List<String> p) { pins=p; notifyDataSetChanged(); }
+        int runningCount(){return runningRows.size();}
+        int runningAt(int index){return runningRows.getOrDefault(getItem(index),RecentTaskState.NOT_RUNNING);}
+        void updateRunningOrder(){
+            rebuildRecentOrder();
+            notifyDataSetChanged();
+        }
+        private void rebuildRecentOrder(){
+            entries=timeline;
+            runningRows.clear();
+            if(pickingSplit||!recentTaskListVisible()||recentTasks.isEmpty())return;
+            java.util.Set<String> marked=new java.util.HashSet<>();
+            List<Entry> first=panel.runningFirst?new ArrayList<>():null;
+            for(Entry entry:timeline){
+                String target=AppLaunch.recentTarget(prefs,entry.key);
+                Integer live=target==null?null:recentTasks.get(target);
+                if(live==null||live==RecentTaskState.NOT_RUNNING||currentlyDisabled(entry)||!marked.add(target))continue;
+                runningRows.put(entry,live);
+                if(first!=null)first.add(entry);
             }
-            return recentTasks.get(target);
+            if(first!=null&&!first.isEmpty()){
+                for(Entry entry:timeline)if(!runningRows.containsKey(entry))first.add(entry);
+                entries=first;
+            }
         }
         @Override public int getCount() { return entries.size(); }
         @Override public Entry getItem(int index) { return entries.get(index); }

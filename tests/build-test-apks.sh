@@ -72,7 +72,8 @@ fi
 
 if [[ "${TEST_PANEL_ENTRANCE:-0}" == 1 ]]; then
     build_test tests/panel-entrance/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-panel-entrance.apk \
-        tests/panel-entrance/PanelEntranceInstrumentation.java tests/panel-entrance/SidebarIdleInstrumentation.java
+        tests/panel-entrance/PanelEntranceInstrumentation.java tests/panel-entrance/SidebarIdleInstrumentation.java \
+        tests/panel-entrance/RunningRecentsInstrumentation.java
 fi
 if [[ "${TEST_PICKER_DESCRIPTION:-0}" == 1 ]]; then
     build_test tests/picker-description/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-picker-description.apk \

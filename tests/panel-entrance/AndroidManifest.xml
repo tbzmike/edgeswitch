@@ -5,4 +5,6 @@
         android:targetPackage="za.co.edgeswitch.sidebar" />
     <instrumentation android:name="za.co.edgeswitch.sidebar.SidebarIdleInstrumentation"
         android:targetPackage="za.co.edgeswitch.sidebar" />
+    <instrumentation android:name="za.co.edgeswitch.sidebar.RunningRecentsInstrumentation"
+        android:targetPackage="za.co.edgeswitch.sidebar" />
 </manifest>
