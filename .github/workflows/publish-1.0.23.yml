@@ -1,0 +1,116 @@
+name: Verify and publish EdgeSwitch 1.0.23
+on:
+  push:
+    branches: [release/publish-1.0.23]
+permissions:
+  contents: read
+concurrency:
+  group: edgeswitch-publish-1023
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Prepare the Android SDK and release source
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          git checkout --detach cd41055f2619778f28f2ac597e1ee7a333920e72
+          git rev-parse HEAD > source-sha
+      - name: Run regressions and verify the signed production build
+        run: |
+          bash tests/host-checks.sh
+          bash tests/backup/host-check.sh
+          d=src/main/java/za/co/edgeswitch/sidebar
+          javac -d "$RUNNER_TEMP/freezer" "$d"/{AutoFreezePolicy,EnableCommand}.java tests/auto-freeze/PolicyTest.java
+          java -cp "$RUNNER_TEMP/freezer" za.co.edgeswitch.sidebar.PolicyTest
+          mkdir -p dist
+          while IFS= read -r path; do
+            git show "$GITHUB_SHA:$path"
+          done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets | grep '/apk-') > dist/EdgeSwitch-1.0.23.apk
+          printf '%s  %s\n' 7d96772a23a35995fafc324313e3d18ef9ca8d5cb2ecfb177b550cc065bc93ee dist/EdgeSwitch-1.0.23.apk | sha256sum -c
+          cp source-sha dist/
+          git archive --format=zip --prefix=EdgeSwitch-1.0.23/ --output=dist/EdgeSwitch-1.0.23-source.zip HEAD
+          "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.23.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+          badging=$("$BUILD_TOOLS/aapt2" dump badging dist/EdgeSwitch-1.0.23.apk)
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='137' versionName='1.0.23'" <<<"$badging"
+          (cd dist && sha256sum EdgeSwitch-1.0.23.apk EdgeSwitch-1.0.23-source.zip > SHA256SUMS)
+      - name: Build shortcut test fixtures using the verified release APK
+        run: |
+          bash tests/enable-rules-host.sh
+          d=src/main/java/za/co/edgeswitch/sidebar
+          javac -d "$RUNNER_TEMP/bluetooth" "$d/BluetoothRulePolicy.java" tests/BluetoothRulePolicyTest.java
+          java -cp "$RUNNER_TEMP/bluetooth" za.co.edgeswitch.sidebar.BluetoothRulePolicyTest
+          TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=dist/EdgeSwitch-1.0.23.apk TEST_SAVED_ENABLE=1 bash tests/build-test-apks.sh
+          for entry in classes.dex AndroidManifest.xml resources.arsc; do
+            cmp <(unzip -p dist/EdgeSwitch-1.0.23.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
+          done
+          curl -fsSL --retry 3 https://github.com/rushiranpise/Shizuku-Next/releases/download/v14.0.43-next/shizuku-next.apk -o build/shizuku-next.apk
+          echo '9b4745bfebc16714c14a30b2aac6639a87948a9eb8c6ac03d3afa777b512520b  build/shizuku-next.apk' | sha256sum -c
+          curl -fsSL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.22/EdgeSwitch-1.0.22.apk -o build/previous-stable.apk
+          echo 'c075e69524b1cdf6f11969c1995a320ce4ca15407f7fa4cbd2dacaca0a7d96de  build/previous-stable.apk' | sha256sum -c
+      - name: Verify in-place upgrade and frozen app shortcuts on Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb install --no-incremental build/previous-stable.apk
+            adb install --no-incremental -r dist/EdgeSwitch-1.0.23.apk
+            adb uninstall za.co.edgeswitch.sidebar
+            TEST_APP_SHORTCUTS=1 bash tests/saved-enable-device.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: app-shortcut-diagnostics
+          path: diagnostics/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release-1023
+          path: dist/
+          if-no-files-found: error
+  publish:
+    if: github.repository == 'tbzmike/edgeswitch'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-release-1023
+          path: dist
+      - name: Publish the verified signed APK and source ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS)
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.22 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/publish-1.0.23" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          gh release create v1.0.23 dist/EdgeSwitch-1.0.23.apk dist/EdgeSwitch-1.0.23-source.zip dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$(cat dist/source-sha)" --latest --title "EdgeSwitch 1.0.23" \
+            --notes "Discover app shortcuts on the first search, retain exact launcher shortcuts when Android grants Home access, and re-enable frozen apps before opening the selected shortcut."
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name | grep -Fx v1.0.23
+          gh release download v1.0.23 --repo "$GITHUB_REPOSITORY" --dir downloaded
+          (cd downloaded && sha256sum -c SHA256SUMS)
