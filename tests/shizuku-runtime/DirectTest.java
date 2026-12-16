@@ -127,9 +127,12 @@ public final class DirectTest extends Instrumentation {
             require(shell("cmd notification list").contains("|"+companion+"|801|"),"Fixture notification missing");
             assertFreezeCase(freezer,wall,timer,companion,"With notifications kept: 1",false);
             status("PASS: Auto Freeze kept the app with an active notification enabled.");
-            shell("am start -W -n "+companion+"/.StubActivity --ez dismiss_notification true");
+            shell("am start -W -n "+companion+"/.StubActivity -f 0x20000000 --ez dismiss_notification true");
             shell("input keyevent KEYCODE_HOME");
             SystemClock.sleep(700);
+            long clearDeadline=SystemClock.elapsedRealtime()+5000;
+            while(shell("cmd notification list").contains("|"+companion+"|801|")
+                    &&SystemClock.elapsedRealtime()<clearDeadline)SystemClock.sleep(200);
             require(!shell("cmd notification list").contains("|"+companion+"|801|"),"Fixture notification remained active");
             assertFreezeCase(freezer,wall,timer,companion,"Last run: 1 frozen.",true);
             status("PASS: Auto Freeze froze the selected app after the notification was dismissed.");
