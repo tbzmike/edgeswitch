@@ -55,7 +55,12 @@ public final class DirectTest extends Instrumentation {
             String disabled=shell("pm disable-user --user 0 "+FIXTURE);
             require(disabled.contains("disabled-user"),"Fixture could not be disabled again");
             checkDisabled();
-            openEnable();
+            Activity automatic=openEnable();
+            runOnMainSync(()->{
+                ViewGroup content=automatic.findViewById(android.R.id.content);
+                require(content==null||content.getChildCount()==0,
+                        "Saved Shizuku launch attached a chooser screen");
+            });
             assertOpened("second");
             status("PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.");
             out.putString("stream","\nPASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.\n");

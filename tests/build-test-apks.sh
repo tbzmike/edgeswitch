@@ -51,6 +51,10 @@ PY
 if [[ "${TEST_FIXTURES_ONLY:-0}" != 1 ]]; then sign build/unsigned.apk build/emulator-app.apk; fi
 build_test tests/fixture/src/main/AndroidManifest.xml "$ANDROID_JAR" build/emulator-fixture.apk \
     tests/fixture/src/main/java/za/co/edgeswitch/testfixture/*.java
+if [[ "${TEST_SAVED_ENABLE:-0}" == 1 ]]; then
+    build_test tests/shizuku-runtime/AndroidManifest.xml "$ANDROID_JAR" build/emulator-saved-enable.apk \
+        tests/shizuku-runtime/DirectTest.java
+fi
 if [[ "${TEST_WINDOW_ENGINE:-0}" == 1 ]]; then
     build_test tests/window-engine/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-window-test.apk \
         tests/window-engine/WindowEngineInstrumentation.java

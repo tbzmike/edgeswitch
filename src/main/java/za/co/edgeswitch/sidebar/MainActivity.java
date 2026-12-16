@@ -23,7 +23,7 @@ import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
     private static final int EXPORT_APP_LIST=6159;
-    private TextView summary, enable, edge, notifications, rootOff, shizukuOff, windows;
+    private TextView summary, enable, edge, notifications, enableMethod, windows;
     private TextView motion, iconPacks, panelDock, panelOpening, panelSpeed, recentRoot, recentShizuku, recentLimit;
     private static final int REQUEST_RECENTS_SHIZUKU=671;
     private boolean requestingRecentShizuku;
@@ -368,18 +368,15 @@ public final class MainActivity extends Activity {
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},101);
         });
         Ui.place(this,staging,notifications,8);
-        rootOff = Ui.action(this,"Turn off automatic enable with root",false,colors);
-        rootOff.setOnClickListener(v -> {
-            Ui.prefs(this).edit().remove(AppLaunch.ROOT_OPT_IN).apply();
-            refresh();
-        });
-        Ui.place(this,staging,rootOff,8);
-        shizukuOff = Ui.action(this,"Turn off automatic enable with Shizuku",false,colors);
-        shizukuOff.setOnClickListener(v -> {
-            Ui.prefs(this).edit().putBoolean(ShizukuEnable.OPT_IN,false).apply();
-            refresh();
-        });
-        Ui.place(this,staging,shizukuOff,8);
+        enableMethod=Ui.action(this,"",false,colors);
+        enableMethod.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
+                .setTitle("Frozen app launch method")
+                .setSingleChoiceItems(EnableActivity.METHODS,EnableActivity.method(this),(dialog,which)->{
+                    EnableActivity.saveMethod(this,which);
+                    dialog.dismiss();
+                    refresh();
+                }).setNegativeButton("Cancel",null).show());
+        Ui.place(this,staging,enableMethod,8);
         motion = Ui.action(this,"",false,colors);
         motion.setOnClickListener(v -> {
             boolean reduce = !Ui.prefs(this).getBoolean(Ui.REDUCE_MOTION,false);
@@ -455,8 +452,8 @@ public final class MainActivity extends Activity {
         sectionByView.put(exportApps,5); finder.add(exportApps,5,"Export app list","installed packages versions frozen status");
         sectionByView.put(updates,5); finder.add(updates,5,"Check for updates","github updater version update apk");
         sectionByView.put(notifications,0); finder.add(notifications,0,"Allow sidebar notification","foreground notification permission");
-        sectionByView.put(rootOff,3); finder.add(rootOff,3,"Turn off automatic enable with root","root permissions magisk");
-        sectionByView.put(shizukuOff,3); finder.add(shizukuOff,3,"Turn off automatic enable with Shizuku","shizuku permission unfrozen");
+        sectionByView.put(enableMethod,3); finder.add(enableMethod,3,"Frozen app launch method",
+                "enable defrost shizuku root magisk manual permissions");
         sectionByView.put(motion,1); finder.add(motion,1,"Reduce motion","animations accessibility");
         sectionByView.put(keepLive,0); finder.add(keepLive,0,"Keep live windows running with screen off","miniature background video audio");
         sectionByView.put(windows,0); finder.add(windows,0,"Recover floating windows","restore lost missing miniature");
@@ -810,7 +807,7 @@ public final class MainActivity extends Activity {
     private void refreshMotion() {
         boolean reduce = Ui.prefs(this).getBoolean(Ui.REDUCE_MOTION,false);
         motion.setText(reduce ? "Reduce motion: On" : "Reduce motion: Off");
-        for (TextView view : new TextView[]{enable,edge,notifications,rootOff,motion,windows,panelDock,panelOpening,panelSpeed}) Ui.pressMotion(view);
+        for (TextView view : new TextView[]{enable,edge,notifications,enableMethod,motion,windows,panelDock,panelOpening,panelSpeed}) Ui.pressMotion(view);
     }
 
     private void refresh() {
@@ -829,9 +826,7 @@ public final class MainActivity extends Activity {
         summary.setText(SidebarService.running ? "Sidebar is on" : "Sidebar is off");
         enable.setText(SidebarService.running ? "Stop sidebar" : allowed ? "Start sidebar" : "Allow display over other apps");
         edge.setText("Sidebar handle");
-        shizukuOff.setVisibility(ShizukuEnable.automaticOptIn(this)
-                ? View.VISIBLE : View.GONE);
-        rootOff.setVisibility(Ui.prefs(this).getBoolean(AppLaunch.ROOT_OPT_IN,false) ? View.VISIBLE : View.GONE);
+        enableMethod.setText("Frozen app launch method: "+EnableActivity.METHODS[EnableActivity.method(this)]);
         notifications.setVisibility(Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 ? View.VISIBLE : View.GONE);
