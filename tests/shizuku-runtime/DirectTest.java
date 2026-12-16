@@ -95,13 +95,17 @@ public final class DirectTest extends Instrumentation {
         context.getSharedPreferences("auto_freeze",0).edit()
                 .putBoolean("skip_foreground_apps",false).putBoolean("skip_charging",true).commit();
         Class<?> receiver=context.getClassLoader().loadClass(EDGE+".BluetoothRuleReceiver");
-        java.lang.reflect.Constructor<?> ctor=receiver.getDeclaredConstructor(android.content.Context.class);
+        java.lang.reflect.Constructor<?> ctor=receiver.getDeclaredConstructor(android.content.Context.class,Runnable.class);
         java.lang.reflect.Method event=receiver.getDeclaredMethod("onLink",String.class,int.class,boolean.class);
         java.lang.reflect.Method close=receiver.getDeclaredMethod("close");
+        java.lang.reflect.Method adapter=receiver.getDeclaredMethod("setAdapterState",int.class);
+        java.lang.reflect.Method blocks=receiver.getDeclaredMethod("blocksSleep");
+        java.lang.reflect.Field listening=receiver.getDeclaredField("registered");
         ctor.setAccessible(true);event.setAccessible(true);close.setAccessible(true);
+        adapter.setAccessible(true);blocks.setAccessible(true);listening.setAccessible(true);
         Object[] instance=new Object[1];
         runOnMainSync(()->{
-            try{instance[0]=ctor.newInstance(context);}
+            try{instance[0]=ctor.newInstance(context,(Runnable)()->{});}
             catch(ReflectiveOperationException failed){throw new AssertionError(failed);}
         });
         try{
@@ -109,15 +113,19 @@ public final class DirectTest extends Instrumentation {
             shell("pm enable --user 0 "+chrome);
             rulePrefs.edit().putString("device:"+id,"1|"+BROWSER+","+chrome+"|").commit();
             waitForIdleSync();
+            bluetoothAdapter(adapter,instance[0],android.bluetooth.BluetoothAdapter.STATE_ON);
+            require(listening.getBoolean(instance[0]),"Expected an active device listener while Bluetooth is on");
             bluetoothEvent(event,instance[0],"AA:AA:AA:AA:AA:AA",1,true);
             SystemClock.sleep(250);
             require(shell("pm list packages -d").contains("package:"+BROWSER),"Unconfigured address changed an app");
             bluetoothEvent(event,instance[0],id,1,true);
             bluetoothEvent(event,instance[0],id,2,true);
+            require((Boolean)blocks.invoke(instance[0]),"Connected rule device should prevent idle sleep");
             awaitBluetooth(rulePrefs,id,"Connected: 1 enabled");
             bluetoothEvent(event,instance[0],id,1,false);
             require(shell("pm list packages -e").contains("package:"+BROWSER),"First transport prematurely refroze app");
             bluetoothEvent(event,instance[0],id,2,false);
+            require(!(Boolean)blocks.invoke(instance[0]),"Last disconnect should release the idle sleep exception");
             awaitBluetooth(rulePrefs,id,"Disconnected: 1 refrozen");
             require(shell("pm list packages -d").contains("package:"+BROWSER),"The rule did not refreeze its helper");
             require(shell("pm list packages -e").contains("package:"+chrome),"Already enabled app was frozen");
@@ -136,7 +144,9 @@ public final class DirectTest extends Instrumentation {
             waitForIdleSync();
             bluetoothEvent(event,instance[0],id,1,true);
             awaitBluetooth(rulePrefs,id,"Connected: 0 enabled");
-            bluetoothEvent(event,instance[0],id,1,false);
+            bluetoothAdapter(adapter,instance[0],android.bluetooth.BluetoothAdapter.STATE_OFF);
+            require(!listening.getBoolean(instance[0]),"Bluetooth off must remove the device listener");
+            require(!(Boolean)blocks.invoke(instance[0]),"Bluetooth off should release the idle sleep exception");
             awaitBluetooth(rulePrefs,id,"Disconnected: 1 enabled");
             require(shell("pm list packages -e").contains("package:"+chrome),"Separate disconnect app was not enabled");
             status("PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app with non-root Shizuku.");
@@ -145,6 +155,11 @@ public final class DirectTest extends Instrumentation {
                 catch(ReflectiveOperationException failed){throw new AssertionError(failed);}});
             shell("cmd battery reset");
         }
+    }
+
+    private void bluetoothAdapter(java.lang.reflect.Method event,Object receiver,int state){
+        runOnMainSync(()->{try{event.invoke(receiver,state);}
+            catch(ReflectiveOperationException failed){throw new AssertionError(failed);}});
     }
 
     private void bluetoothEvent(java.lang.reflect.Method event,Object receiver,String id,int transport,boolean connect){
@@ -174,7 +189,21 @@ public final class DirectTest extends Instrumentation {
         shell("am start -W -a "+EDGE+".action.OPEN_SEARCH -n "+EDGE+"/.OpenSearchActivity");
         require(tapText("Search apps & settings"),"Panel search field unavailable");
         shell("input text Edge%sTest%sApp");
-        require(tapText("Edge Test App"),"Could not select rule owner from the panel");
+        long until=SystemClock.elapsedRealtime()+22000;
+        boolean tapped=false;
+        while(SystemClock.elapsedRealtime()<until){
+            AccessibilityNodeInfo row=lookup(ui.getRootInActiveWindow(),EDGE,"Edge Test App",false);
+            if(row!=null){
+                android.graphics.Rect bounds=new android.graphics.Rect();
+                row.getBoundsInScreen(bounds);
+                if(!bounds.isEmpty()){
+                    shell("input tap "+bounds.centerX()+" "+bounds.centerY());
+                    tapped=true;break;
+                }
+            }
+            SystemClock.sleep(180);
+        }
+        require(tapped,"Could not tap the visible app row from the panel");
         assertOpened("rule");
         String enabled=shell("pm list packages -e");
         require(enabled.contains("package:"+chrome)&&enabled.contains("package:"+BROWSER),
@@ -313,6 +342,7 @@ public final class DirectTest extends Instrumentation {
         if (n==null) return null;
         String value=String.valueOf(n.getText());
         if (pkg.contentEquals(String.valueOf(n.getPackageName())) &&
+            !("Edge Test App".equals(text)&&"android.widget.EditText".contentEquals(String.valueOf(n.getClassName()))) &&
             ((!partial && value.equals(text)) || (partial && n.isClickable() && value.startsWith(text))))
             return n;
         for(int j=0;j<n.getChildCount();j++){
