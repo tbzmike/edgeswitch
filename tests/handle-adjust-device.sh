@@ -10,7 +10,7 @@ point(){
 import sys, re, xml.etree.ElementTree as E
 label,part=sys.argv[1:]
 for n in E.parse(sys.stdin).iter("node"):
-    if label not in (n.get("text"),n.get("content-desc")): continue
+    if label.casefold() not in (n.get("text","").casefold(),n.get("content-desc","").casefold()): continue
     l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
     if l==r or t==b: continue
     print({"min":l+4,"mid":(l+r)//2,"max":r-4}[part],(t+b)//2)

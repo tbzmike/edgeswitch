@@ -8,9 +8,9 @@ concurrency:
   group: edgeswitch-publish-1013
   cancel-in-progress: true
 env:
-  SOURCE: 834f4fadd00cd2f459e9648554bfbbcb61f80a3a
+  SOURCE: cf6ac09d167c6ab5faf65ccd5b030032cf529f79
   APK_SHA: 8fbe7544ab2979b0163c62d27e2bdf2cb5054d940fe8c7801e2966fd46313bf4
-  ZIP_SHA: e4e079953b18b777e0107b2cc7a7177500612e6785c9d45fa9f834c5ce46e3ef
+  ZIP_SHA: be8260da2b65f3024060dd99baaf3466fe1f87a89a6cb587019cdcf9a6a6e584
 jobs:
   verify:
     runs-on: ubuntu-latest
