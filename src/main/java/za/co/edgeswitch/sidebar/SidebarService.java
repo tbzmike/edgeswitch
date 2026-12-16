@@ -1470,7 +1470,7 @@ public final class SidebarService extends Service {
     }
 
     static Catalog buildCatalog(Context context,boolean full,CancellationSignal cancel) {
-        return buildCatalog(context,full,full,cancel);
+        return buildCatalog(context,true,full,cancel);
     }
 
     private static Catalog buildCatalog(Context context,boolean includeShortcuts,boolean full,
@@ -1524,11 +1524,11 @@ public final class SidebarService extends Service {
         for(FreezerBulkAction action:FreezerBulkAction.values())
             apps.add(new Entry(SearchAction.freezer(context,action)));
         Map<String,Boolean> frozenShortcuts=new HashMap<>();
-        List<SearchAction> actions=includeShortcuts?ShortcutSearch.collect(context,shortcutSources):
+        List<SearchAction> actions=includeShortcuts?ShortcutSearch.collect(context,shortcutSources,cancel):
                 SavedShortcuts.actions(context,labels);
         for(SearchAction action:actions) {
             cancel.throwIfCanceled();
-            boolean frozen=action.savedPin&&frozenShortcuts.computeIfAbsent(action.packageName,pkg->SearchAction.frozen(context,pkg));
+            boolean frozen=action.shortcutId()!=null&&frozenShortcuts.computeIfAbsent(action.packageName,pkg->SearchAction.frozen(context,pkg));
             apps.add(new Entry(action,frozen));
         }
         for(SearchAction action:appFeatures) {
@@ -2336,9 +2336,32 @@ public final class SidebarService extends Service {
             ShortcutMenuRequest.send(this,main,pkg,null,(code,data)->{
                 if(panel!=owner || menuGeneration!=generation || code!=android.app.Activity.RESULT_OK || data==null) return;
                 List<String> ids=data.getStringArrayList("ids"), labels=data.getStringArrayList("labels");
-                published.putAll(ShortcutMenuPolicy.published(ids,labels));
+                Map<String,String> reported=ShortcutMenuPolicy.published(ids,labels);
+                published.putAll(reported);
+                rememberPublisherResults(pkg,app.label,reported);
                 paint.run();
             });
+    }
+
+    private void rememberPublisherResults(String pkg,String owner,Map<String,String> results){
+        if(results.isEmpty())return;
+        Map<String,SearchAction> discovered=new java.util.LinkedHashMap<>();
+        for(Map.Entry<String,String> result:results.entrySet()){
+            String key=ShortcutSearch.key(pkg,result.getKey());
+            discovered.put(key,SearchAction.hosted(key,result.getValue(),owner,pkg,result.getKey(),android.os.Process.myUserHandle()));
+        }
+        SavedShortcuts.remember(this,discovered);
+        ManualData.Snapshot previous=ManualData.current;
+        if(previous.catalog==null)return;
+        List<Entry> rows=new ArrayList<>(previous.catalog.items);
+        java.util.Set<String> keys=new java.util.HashSet<>();
+        for(Entry entry:rows)keys.add(entry.key);
+        for(SearchAction action:discovered.values())if(keys.add(action.key))rows.add(new Entry(action));
+        Catalog updated=new Catalog(rows,previous.catalog.labels,previous.catalog.deepSettings,
+                previous.catalog.appFeatures,previous.catalog.searchIndexUpdated);
+        ManualData.current=new ManualData.Snapshot(updated,previous.contacts,previous.iconKey,
+                previous.icons,previous.contactIssue);
+        adoptSnapshot();
     }
 
     private static Map<String,String> shortcutLabels(Map<String,SearchAction> actions) {

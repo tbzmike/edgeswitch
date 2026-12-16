@@ -25,7 +25,8 @@ public final class DirectTest extends Instrumentation {
     private static final String FIXTURE_ACTION="Edge Test App opened";
     private UiAutomation ui;
     private SharedPreferences prefs;
-    private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps;
+    private String shortcutPhase;
+    private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
@@ -34,6 +35,8 @@ public final class DirectTest extends Instrumentation {
         rulesTest=args!=null&&"true".equals(args.getString("rulesTest"));
         bluetoothTest=args!=null&&"true".equals(args.getString("bluetoothTest"));
         bluetoothManyApps=args!=null&&"true".equals(args.getString("bluetoothManyApps"));
+        appShortcutsTest=args!=null&&"true".equals(args.getString("appShortcutsTest"));
+        shortcutPhase=args==null?null:args.getString("shortcutPhase");
         start();
     }
 
@@ -43,13 +46,22 @@ public final class DirectTest extends Instrumentation {
             ui=getUiAutomation();
             Class<?> bridge=getTargetContext().getClassLoader().loadClass("rikka.shizuku.Shizuku");
             prefs=getTargetContext().getSharedPreferences("sidebar",0);
-            prefs.edit().remove("root_app_enable").remove("enable_shizuku").commit();
+            if(shortcutPhase==null)prefs.edit().remove("root_app_enable").remove("enable_shizuku").commit();
             long end=SystemClock.elapsedRealtime()+90000;
             while (!(Boolean)bridge.getMethod("pingBinder").invoke(null) && SystemClock.elapsedRealtime()<end)
                 SystemClock.sleep(250);
             require((Boolean)bridge.getMethod("pingBinder").invoke(null),"Shizuku binder not delivered to EdgeSwitch");
             require((Integer)bridge.getMethod("getUid").invoke(null)==2000,"Shizuku is not using non-root shell mode");
             status("EdgeSwitch received Shizuku binder with UID 2000.");
+            if(shortcutPhase!=null){
+                require(prefs.getBoolean("enable_shizuku",false),"Saved Shizuku choice missing");
+                if("capture".equals(shortcutPhase))captureDynamicShortcut();
+                else if("replay".equals(shortcutPhase))replayDynamicShortcut();
+                else throw new AssertionError("Unknown test phase "+shortcutPhase);
+                out.putString("stream","\nPASS: "+shortcutPhase+" phase completed.\n");
+                finish(Activity.RESULT_OK,out);
+                return;
+            }
             checkDisabled();
             Activity first=openEnable();
             AtomicBoolean clicked=new AtomicBoolean(false);
@@ -75,6 +87,7 @@ public final class DirectTest extends Instrumentation {
             if(browserTest)verifyFrozenSearchBrowser();
             if(rulesTest)verifyEnableRule();
             if(bluetoothTest)verifyBluetoothRules();
+            if(appShortcutsTest)verifyAppShortcuts();
             status("PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.");
             out.putString("stream","\nPASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.\n");
             finish(Activity.RESULT_OK,out);
@@ -83,6 +96,82 @@ public final class DirectTest extends Instrumentation {
             out.putString("stream","\nFAIL: "+ t + "\n"+android.util.Log.getStackTraceString(t));
             finish(Activity.RESULT_CANCELED,out);
         }
+    }
+
+    private void verifyAppShortcuts() throws Exception {
+        android.content.Context context=getTargetContext();
+        android.content.pm.LauncherApps launcher=context.getSystemService(android.content.pm.LauncherApps.class);
+        require(!launcher.hasShortcutHostPermission(),"Static search must start with the usual launcher");
+        prefs.edit().remove("user_captured_shortcuts").commit();
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"Fixture not frozen");
+        tapShortcutSearch("Vaultmarker");
+        awaitShortcut("static-exact", ".ExactShortcutActivity");
+        require(prefs.getString("user_captured_shortcuts","").contains("fixture-vault"),"Static shortcut identity not saved");
+        status("PASS: first panel search discovered a frozen app's published shortcut and opened its exact target.");
+
+        context.getPackageManager().setComponentEnabledSetting(new ComponentName(EDGE,EDGE+".ShortcutCaptureHome"),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,PackageManager.DONT_KILL_APP);
+    }
+
+    private void captureDynamicShortcut() throws Exception {
+        android.content.Context context=getTargetContext();
+        android.content.pm.LauncherApps launcher=context.getSystemService(android.content.pm.LauncherApps.class);
+        require(launcher.hasShortcutHostPermission(),"EdgeSwitch did not get temporary Home access");
+        shell("am start -W -a "+FIXTURE+".PUBLISH_SHORTCUT -n "+FIXTURE+"/.FixtureActivity");
+        ClassLoader cl=context.getClassLoader();
+        Class<?> manual=cl.loadClass(EDGE+".ManualData");
+        java.lang.reflect.Method collect=manual.getDeclaredMethod("collect",android.content.Context.class,
+                boolean.class,android.os.CancellationSignal.class);
+        collect.setAccessible(true);
+        collect.invoke(null,context,false,new android.os.CancellationSignal());
+        require(prefs.getString("user_captured_shortcuts","").contains("fixture-feed"),"Dynamic shortcut identity not saved");
+        android.content.pm.LauncherApps.ShortcutQuery q=new android.content.pm.LauncherApps.ShortcutQuery().setPackage(FIXTURE)
+                .setQueryFlags(android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
+        require(launcher.getShortcuts(q,android.os.Process.myUserHandle()).stream()
+                .anyMatch(it->"fixture-feed".equals(it.getId())&&it.isPinned()),"Dynamic shortcut wasn't pinned by discovery");
+    }
+
+    private void replayDynamicShortcut() throws Exception {
+        android.content.pm.LauncherApps launcher=getTargetContext().getSystemService(android.content.pm.LauncherApps.class);
+        require(!launcher.hasShortcutHostPermission(),"Usual Home not restored");
+        require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"Fixture not re-frozen");
+        tapShortcutSearch("Feedmarker");
+        awaitShortcut("dynamic-private",".PrivateShortcutActivity");
+        require(!launcher.hasShortcutHostPermission(),"Dynamic shortcut must work after restoring the usual Home");
+        status("PASS: saved dynamic shortcut survived freezing and the Home switch, then opened the exact private target with Shizuku.");
+    }
+
+    private void tapShortcutSearch(String keyword) throws Exception{
+        shell("am start -W -a "+EDGE+".action.OPEN_SEARCH -n "+EDGE+"/.OpenSearchActivity");
+        require(tapText("Search apps & settings"),"Panel search field unavailable");
+        shell("input text "+keyword);
+        long end=SystemClock.elapsedRealtime()+24000;
+        do{
+            AccessibilityNodeInfo row=lookup(ui.getRootInActiveWindow(),EDGE,keyword,false);
+            if(row!=null){
+                android.graphics.Rect bounds=new android.graphics.Rect();
+                row.getBoundsInScreen(bounds);
+                if(!bounds.isEmpty()){
+                    shell("input tap "+bounds.centerX()+" "+bounds.centerY());
+                    return;
+                }
+            }
+            SystemClock.sleep(180);
+        }while(SystemClock.elapsedRealtime()<end);
+        throw new AssertionError("No searchable shortcut "+keyword+": "+summarize(ui.getRootInActiveWindow(),0));
+    }
+
+    private void awaitShortcut(String marker,String activity) throws Exception{
+        long end=SystemClock.elapsedRealtime()+35000;
+        do{
+            String text=summarize(ui.getRootInActiveWindow(),0);
+            if(text.contains("EXACT SHORTCUT: "+marker)
+                    &&shell("pm list packages -e").contains("package:"+FIXTURE)
+                    &&shell("dumpsys activity activities").contains(FIXTURE+"/"+activity))return;
+            SystemClock.sleep(220);
+        }while(SystemClock.elapsedRealtime()<end);
+        throw new AssertionError("Exact route "+marker+" did not open: "+summarize(ui.getRootInActiveWindow(),0));
     }
 
     private void verifyBluetoothRules() throws Exception {

@@ -294,8 +294,7 @@ public final class EnableActivity extends Activity {
                 if(mode==FloatActivity.NORMAL) {
                     if(!shortcut.open(this)) {
                         finished=true;
-                        startActivity(ShortcutCaptureActivity.repairIntent(this,shortcut.key));
-                        finish();
+                        ShortcutMenuRequest.openOrRepair(this,shortcut);
                         return true;
                     }
                     AppLaunch.remember(this,shortcut.key,shortcut.packageName);

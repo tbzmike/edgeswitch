@@ -32,6 +32,7 @@ if [[ ${TEST_BLUETOOTH_MANY_APPS:-0} == 1 ]]; then
     for n in {1..11}; do a install --no-incremental -r "build/bluetooth-fixture-$n.apk"; done
     instrument_args+=(-e bluetoothManyApps true)
 fi
+if [[ ${TEST_APP_SHORTCUTS:-0} == 1 ]]; then instrument_args+=(-e appShortcutsTest true); fi
 a shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
 grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
 if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
@@ -43,3 +44,17 @@ if [[ ${TEST_ENABLE_RULES:-0} == 1 ]]; then grep -F "PASS: the panel enabled two
 if [[ ${TEST_BLUETOOTH_RULES:-0} == 1 ]]; then grep -F "PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app" diagnostics/saved-enable.txt; fi
 
 if [[ ${TEST_BLUETOOTH_MANY_APPS:-0} == 1 ]]; then grep -F "PASS: 12 mixed apps enabled on both Bluetooth events" diagnostics/saved-enable.txt; fi
+
+if [[ ${TEST_APP_SHORTCUTS:-0} == 1 ]]; then
+    grep -F "PASS: first panel search discovered a frozen app's published shortcut" diagnostics/saved-enable.txt
+    home=$(a shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | tail -1 | cut -d/ -f1)
+    [[ "$home" =~ ^[A-Za-z][A-Za-z0-9_.]+$ && "$home" != za.co.edgeswitch.sidebar ]]
+    a shell cmd role add-role-holder --user 0 android.app.role.HOME za.co.edgeswitch.sidebar
+    a shell am instrument -w -r -e shortcutPhase capture za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/shortcut-capture.txt
+    grep -F "PASS: capture phase completed." diagnostics/shortcut-capture.txt
+    a shell cmd role add-role-holder --user 0 android.app.role.HOME "$home"
+    a shell am force-stop za.co.edgeswitch.sidebar
+    a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
+    a shell am instrument -w -r -e shortcutPhase replay za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/shortcut-replay.txt
+    grep -F "PASS: saved dynamic shortcut survived freezing and the Home switch" diagnostics/shortcut-replay.txt
+fi

@@ -135,7 +135,7 @@ final class SearchAction {
 
     private Intent route(Context c) {
         if(appFeature)return AppFeatureSearch.revalidate(c,intent);
-        return intent!=null?intent:savedPin?
+        return intent!=null?intent:shortcutId!=null?
                 ShortcutSearch.staticIntent(c,packageName,shortcutId):null;
     }
 

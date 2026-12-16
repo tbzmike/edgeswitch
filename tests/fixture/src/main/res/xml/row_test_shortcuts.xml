@@ -5,4 +5,12 @@
             android:targetPackage="za.co.edgeswitch.testfixture"
             android:targetClass="za.co.edgeswitch.testfixture.FixtureActivity" />
     </shortcut>
+    <shortcut android:shortcutId="fixture-vault" android:enabled="true"
+        android:shortcutShortLabel="@string/row_test_vault">
+        <intent android:action="za.co.edgeswitch.testfixture.OPEN_STATIC"
+            android:targetPackage="za.co.edgeswitch.testfixture"
+            android:targetClass="za.co.edgeswitch.testfixture.ExactShortcutActivity">
+            <extra android:name="marker" android:value="static-exact" />
+        </intent>
+    </shortcut>
 </shortcuts>

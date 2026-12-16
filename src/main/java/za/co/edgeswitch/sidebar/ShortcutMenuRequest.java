@@ -11,6 +11,32 @@ import android.os.SystemClock;
 final class ShortcutMenuRequest {
     interface Reply {void received(int code,Bundle data);}
     private ShortcutMenuRequest() {}
+    static void openOrRepair(android.app.Activity screen,SearchAction shortcut) {
+        Runnable repair=()->{
+            if(screen.isFinishing()||screen.isDestroyed())return;
+            screen.startActivity(ShortcutCaptureActivity.repairIntent(screen,shortcut.key));
+            screen.finish();
+        };
+        if(!shortcut.key.startsWith("shortcut:")||shortcut.shortcutId()==null
+                ||!NativeSplitRequest.compatible(screen)){repair.run();return;}
+        Handler main=new Handler(android.os.Looper.getMainLooper());
+        final boolean[] finished={false};
+        Runnable fail=()->{
+            if(!finished[0]){finished[0]=true;repair.run();}
+        };
+        main.postDelayed(fail,3100);
+        send(screen,main,shortcut.packageName,shortcut.shortcutId(),(code,data)->{
+            if(finished[0])return;
+            main.removeCallbacks(fail);
+            if(code!=android.app.Activity.RESULT_OK){fail.run();return;}
+            finished[0]=true;
+            if(!screen.isFinishing()&&!screen.isDestroyed()){
+                AppLaunch.remember(screen,shortcut.key,shortcut.packageName);
+                screen.finish();
+            }
+        });
+    }
+
     static void send(Context c,Handler main,String publisher,String id,Reply reply) {
         long issued=SystemClock.elapsedRealtime();
         try {

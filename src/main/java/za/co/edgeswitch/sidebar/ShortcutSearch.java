@@ -11,6 +11,7 @@ import android.content.pm.ShortcutInfo;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
 import android.os.Process;
+import android.os.CancellationSignal;
 import android.util.Xml;
 
 import org.xmlpull.v1.XmlPullParser;
@@ -25,10 +26,11 @@ final class ShortcutSearch {
     private static final String METADATA="android.app.shortcuts";
     private ShortcutSearch() {}
 
-    static List<SearchAction> collect(Context c,Map<ActivityInfo,String> launchers) {
+    static List<SearchAction> collect(Context c,Map<ActivityInfo,String> launchers,CancellationSignal cancel) {
         Map<String,SearchAction> result=new LinkedHashMap<>();
         Map<String,String> owners=new LinkedHashMap<>();
         for(Map.Entry<ActivityInfo,String> entry:launchers.entrySet()) {
+            cancel.throwIfCanceled();
             if(Thread.currentThread().isInterrupted()) break;
             ActivityInfo a=entry.getKey();
             owners.put(a.packageName,entry.getValue());
@@ -38,27 +40,13 @@ final class ShortcutSearch {
             }
             catch(Exception ignored) { /* Malformed or stale shortcut metadata is app-specific. */ }
         }
-        LauncherApps api=c.getSystemService(LauncherApps.class);
-        if (api!=null && !Thread.currentThread().isInterrupted()) {
-            try {
-                if(api.hasShortcutHostPermission()) {
-                    LauncherApps.ShortcutQuery query=new LauncherApps.ShortcutQuery().setQueryFlags(
-                            LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST|LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC
-                                    |LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
-                    List<ShortcutInfo> entries=api.getShortcuts(query,Process.myUserHandle());
-                    if(entries!=null) for(ShortcutInfo s:entries) {
-                        String owner=owners.get(s.getPackage());
-                        if(!s.isEnabled()||s.getShortLabel()==null||c.getPackageName().equals(s.getPackage())) continue;
-                        if(owner==null) owner=SavedShortcuts.owner(c,s.getPackage(),owners);
-                        String key=key(s.getPackage(),s.getId());
-                        result.putIfAbsent(key,SearchAction.hosted(key,s.getShortLabel().toString(),owner,s.getPackage(),
-                                s.getId(),Process.myUserHandle()));
-                    }
-                }
-            }catch(RuntimeException ignored) { /* Launcher role can change mid-query. */ }
-        }
+        cancel.throwIfCanceled();
+        List<ShortcutInfo> platform=published(c,null);
+        addPublished(c,platform,owners,result);
+        cancel.throwIfCanceled();
         if(!Thread.currentThread().isInterrupted()) {
             SavedShortcuts.remember(c,result);
+            SavedShortcuts.retainPublished(c,platform,cancel);
             for(SearchAction saved:SavedShortcuts.actions(c,owners)) result.putIfAbsent(saved.key,saved);
         }
         return new ArrayList<>(result.values());
@@ -132,22 +120,49 @@ final class ShortcutSearch {
             try { readStatic(context,match.activityInfo,owner,result,frozen); }
             catch(Exception ignored) { /* Unavailable publisher metadata. */ }
         }
-        try {
-            LauncherApps api=context.getSystemService(LauncherApps.class);
-            if(!frozen && api!=null && api.hasShortcutHostPermission()) {
-                LauncherApps.ShortcutQuery query=new LauncherApps.ShortcutQuery().setPackage(pkg)
-                        .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST|LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC);
-                List<ShortcutInfo> found=api.getShortcuts(query,Process.myUserHandle());
-                if(found!=null) for(ShortcutInfo shortcut:found) if(shortcut.isEnabled()
-                        && pkg.equals(shortcut.getPackage()) && shortcut.getShortLabel()!=null) {
-                    String id=shortcut.getId();
-                    String key=key(pkg,id);
-                    result.putIfAbsent(key,SearchAction.hosted(key,shortcut.getShortLabel().toString(),
-                            owner,pkg,id,Process.myUserHandle()));
-                }
-            }
-        } catch(RuntimeException unavailable) { /* EdgeSwitch may not be the current launcher. */ }
+        List<ShortcutInfo> platform=frozen?java.util.Collections.emptyList():published(context,pkg);
+        addPublished(context,platform,java.util.Collections.singletonMap(pkg,owner),result);
+        if(!Thread.currentThread().isInterrupted()&&!result.isEmpty()) {
+            SavedShortcuts.remember(context,result);
+            SavedShortcuts.retainPublished(context,platform,new CancellationSignal());
+        }
         return new ArrayList<>(result.values());
+    }
+
+    /** Manual freeze captures the publisher while it is still visible to Android. */
+    static void beforeManualFreeze(Context c,String pkg) {
+        if(Thread.currentThread().isInterrupted())return;
+        forApp(c,pkg,SavedShortcuts.owner(c,pkg,java.util.Collections.emptyMap()));
+    }
+
+    private static List<ShortcutInfo> published(Context c,String pkg) {
+        if(Thread.currentThread().isInterrupted())return java.util.Collections.emptyList();
+        LauncherApps api=c.getSystemService(LauncherApps.class);
+        try {
+            if(api!=null&&api.hasShortcutHostPermission()) {
+                LauncherApps.ShortcutQuery q=new LauncherApps.ShortcutQuery().setQueryFlags(
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST|LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC
+                        |LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
+                if(pkg!=null)q.setPackage(pkg);
+                List<ShortcutInfo> rows=api.getShortcuts(q,Process.myUserHandle());
+                if(rows!=null)return rows;
+            }
+        }catch(RuntimeException unavailable){/* Another launcher may be active. */}
+        return java.util.Collections.emptyList();
+    }
+
+    private static void addPublished(Context c,List<ShortcutInfo> rows,Map<String,String> owners,
+                                     Map<String,SearchAction> actions) {
+        Map<String,String> labels=new LinkedHashMap<>(owners);
+        for(ShortcutInfo row:rows) {
+            if(Thread.currentThread().isInterrupted())return;
+            SavedShortcuts.Item item=SavedShortcuts.indexed(row);
+            if(item==null||c.getPackageName().equals(item.pkg))continue;
+            String owner=labels.computeIfAbsent(item.pkg,pkg->SavedShortcuts.owner(c,pkg,owners));
+            // Prefer Android's exact ID, including multi-intent and private
+            // targets that the publisher assigned to that shortcut.
+            actions.put(item.key,SearchAction.hosted(item.key,item.label,owner,item.pkg,item.id,Process.myUserHandle()));
+        }
     }
 
     static void refreshProtected(Context c) {

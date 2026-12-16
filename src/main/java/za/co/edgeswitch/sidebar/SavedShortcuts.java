@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.Collections;
 import android.os.Process;
+import android.os.CancellationSignal;
 import android.util.Base64;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -37,9 +38,15 @@ final class SavedShortcuts {
     }
 
     static Item of(ShortcutInfo info) {
+        return fromPlatform(info,true);
+    }
+
+    static Item indexed(ShortcutInfo info) {return fromPlatform(info,false);}
+
+    private static Item fromPlatform(ShortcutInfo info,boolean captured) {
         if(info==null||!info.isEnabled()||info.getShortLabel()==null||
                 !Process.myUserHandle().equals(info.getUserHandle())) return null;
-        return checked(info.getPackage(),info.getId(),info.getShortLabel().toString(),true);
+        return checked(info.getPackage(),info.getId(),info.getShortLabel().toString(),captured);
     }
 
     private static Item checked(String pkg,String id,String label,boolean captured) {
@@ -182,6 +189,46 @@ final class SavedShortcuts {
             result.add(action(c,item,labels));
         }
         return result;
+    }
+
+    /**
+     * Persist the real Android bindings when EdgeSwitch has Home access.
+     * These are private to EdgeSwitch: no home-screen icons are added.
+     * pinShortcuts replaces a package's pins, so preserve every existing pin.
+     */
+    static void retainPublished(Context c,List<ShortcutInfo> found,CancellationSignal cancel) {
+        if(found.isEmpty()||Thread.currentThread().isInterrupted())return;
+        Map<String,Set<String>> keep=new LinkedHashMap<>();
+        Set<String> requested=new HashSet<>();
+        Set<String> saved=new HashSet<>();
+        for(Item item:list(c))if(!item.captured)saved.add(item.key);
+        for(ShortcutInfo info:found){
+            if(info==null||c.getPackageName().equals(info.getPackage())
+                    ||!Process.myUserHandle().equals(info.getUserHandle())) continue;
+            String pkg=info.getPackage();
+            Item row=indexed(info);
+            boolean wanted=row!=null&&saved.contains(row.key);
+            if(info.isPinned()||wanted)keep.computeIfAbsent(pkg,k->new java.util.LinkedHashSet<>()).add(info.getId());
+            if(wanted&&!info.isPinned())requested.add(pkg);
+        }
+        LauncherApps api=c.getSystemService(LauncherApps.class);
+        if(api==null)return;
+        for(String pkg:requested) {
+            cancel.throwIfCanceled();
+            if(Thread.currentThread().isInterrupted())return;
+            try {
+                if(!api.hasShortcutHostPermission())return;
+                // Re-read pins before replacing them, including pins captured
+                // after the discovery query.
+                LauncherApps.ShortcutQuery q=new LauncherApps.ShortcutQuery().setPackage(pkg)
+                        .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
+                List<ShortcutInfo> pins=api.getShortcuts(q,Process.myUserHandle());
+                if(pins==null)continue;
+                Set<String> ids=keep.get(pkg);
+                for(ShortcutInfo pin:pins)if(pin.isPinned())ids.add(pin.getId());
+                api.pinShortcuts(pkg,new ArrayList<>(ids),Process.myUserHandle());
+            }catch(RuntimeException unavailable){/* Keep the local record when Android cannot bind it. */}
+        }
     }
 
     /** Explicit user action while EdgeSwitch is temporarily the Home app. */

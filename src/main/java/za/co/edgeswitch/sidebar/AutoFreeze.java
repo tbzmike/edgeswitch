@@ -299,6 +299,10 @@ public final class AutoFreeze extends BroadcastReceiver {
                     && (!systemTarget || (allowSystem && FreezerSystemTargets.canChange(c,pkg,freeze)));
             if(!manageable(c,info)||!stillAllowed.getAsBoolean())return false;
             if(SearchAction.frozen(c,pkg)==freeze)return true;
+            if(freeze) {
+                try {ShortcutSearch.beforeManualFreeze(c,pkg);}
+                catch(RuntimeException unavailable) {/* Optional discovery must not block freezing. */}
+            }
             boolean useDhizuku=provider(c)==Provider.DHIZUKU;
             boolean changed=change(c,session,pkg,freeze,stillAllowed,combinedShortcut&&allowSystem);
             boolean confirmed=useDhizuku?changed:SearchAction.frozen(c,pkg)==freeze;

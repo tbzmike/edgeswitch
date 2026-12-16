@@ -35,6 +35,16 @@ public class FixtureActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if("za.co.edgeswitch.testfixture.PUBLISH_SHORTCUT".equals(getIntent().getAction())){
+            android.content.Intent route=new android.content.Intent("za.co.edgeswitch.testfixture.OPEN_PRIVATE")
+                    .setClass(this,PrivateShortcutActivity.class).putExtra("marker","dynamic-private");
+            android.content.pm.ShortcutInfo shortcut=new android.content.pm.ShortcutInfo.Builder(this,"fixture-feed")
+                    .setShortLabel("Feedmarker")
+                    .setActivity(new android.content.ComponentName(this,FixtureActivity.class))
+                    .setIntent(route).build();
+            getSystemService(android.content.pm.ShortcutManager.class)
+                    .setDynamicShortcuts(java.util.Collections.singletonList(shortcut));
+        }
         if("za.co.edgeswitch.testfixture.EXACT_ACTION".equals(getIntent().getAction()))
             android.util.Log.i("EdgeSwitchFixture","exact-action:"+getIntent().getDataString()+":"+getIntent().getStringExtra("marker"));
         pane = new LinearLayout(this);

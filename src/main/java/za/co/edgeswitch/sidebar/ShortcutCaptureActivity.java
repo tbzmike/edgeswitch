@@ -106,7 +106,7 @@ public final class ShortcutCaptureActivity extends Activity {
         String original=Ui.prefs(this).getString(ORIGINAL,"your usual launcher");
         addText("Saved shortcuts",27);
         if(home) {
-            addText("EdgeSwitch is temporarily your Home app. Open the app that creates the shortcut, then use its Add to Home or Create shortcut command. Confirm saving the item in EdgeSwitch.",15);
+            addText("EdgeSwitch can now scan launcher shortcuts and save their exact Android bindings without adding icons to your home screen. You can also capture individual shortcuts created through Add to Home.",15);
             if(getPackageManager().getLaunchIntentForPackage(SOLID)!=null)
                 button("Open Solid Explorer",()->openApp(SOLID));
             button("Open an app to create a shortcut",this::chooseApp);
@@ -147,7 +147,7 @@ public final class ShortcutCaptureActivity extends Activity {
             });
             button("Restore "+original,this::restore);
         } else {
-            addText("Index launcher-only app shortcuts, or capture a folder or other shortcut sent through Add to Home. Android will ask you to select EdgeSwitch Shortcut Capture temporarily. Your current launcher and its layout stay installed. Switch it back after capturing. No root needed.",15);
+            addText("Published app shortcuts are searchable automatically. To scan more, Android requires temporary Home access for launcher-only shortcuts. Choose EdgeSwitch Shortcut Capture, tap Index and save launcher shortcuts, then restore your usual launcher. No root needed for discovery.",15);
             button(active?"Choose EdgeSwitch Shortcut Capture":"Start shortcut capture",this::requestCapture);
             if(active) button("Cancel capture",()->{endCapture();draw();});
         }
