@@ -14,4 +14,4 @@ a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
 a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/shizuku-start.txt
 a shell pm disable-user --user 0 za.co.edgeswitch.testfixture
 a shell am instrument -w -r za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
-rg -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
+grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt

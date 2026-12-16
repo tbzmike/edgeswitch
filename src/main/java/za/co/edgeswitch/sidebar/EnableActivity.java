@@ -1,14 +1,19 @@
 package za.co.edgeswitch.sidebar;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.WindowInsets;
@@ -76,6 +81,48 @@ public final class EnableActivity extends Activity {
     };
     private boolean waitingForSettings, working, finished;
     private Thread worker;
+
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private boolean watchingPackage, packageChanged;
+    private Runnable pendingLaunch;
+    private final Runnable deliverLaunch=()->{
+        Runnable launch=pendingLaunch;
+        stopWatchingPackage();
+        if(launch!=null&&!isFinishing()&&!isDestroyed())launch.run();
+    };
+    private final BroadcastReceiver packageChange=new BroadcastReceiver() {
+        @Override public void onReceive(Context context,Intent intent) {
+            if(intent.getData()==null||!targetPackage().equals(intent.getData().getSchemeSpecificPart()))return;
+            packageChanged=true;
+            if(pendingLaunch!=null)deliverLaunch.run();
+        }
+    };
+
+    private void watchPackage() {
+        packageChanged=false;
+        IntentFilter filter=new IntentFilter(Intent.ACTION_PACKAGE_CHANGED);
+        filter.addDataScheme("package");
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(packageChange,filter,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(packageChange,filter);
+        watchingPackage=true;
+    }
+
+    private void stopWatchingPackage() {
+        main.removeCallbacks(deliverLaunch);
+        if(watchingPackage)unregisterReceiver(packageChange);
+        watchingPackage=false;
+        pendingLaunch=null;
+    }
+
+    private void finishEnable(boolean enabled,String message) {
+        pendingLaunch=()->{
+            setWorking(false);
+            if(!openIfReady())failure(message);
+        };
+        // Android may still be killing the old process after the enable command exits.
+        if(enabled&&!packageChanged)main.postDelayed(deliverLaunch,2500);
+        else deliverLaunch.run();
+    }
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -307,6 +354,7 @@ public final class EnableActivity extends Activity {
     private void defrostWithDhizuku(){
         setWorking(true);
         status("Defrosting with Dhizuku…");
+        watchPackage();
         final String pkg=targetPackage();
         worker=new Thread(()->{
             boolean changed=DhizukuFreezer.change(this,pkg,null,false,
@@ -315,8 +363,7 @@ public final class EnableActivity extends Activity {
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 worker=null;
-                setWorking(false);
-                if(!openIfReady())failure("Couldn’t defrost this app. Check your connection in Dhizuku freezer.");
+                finishEnable(changed,"Couldn’t defrost this app. Check your connection in Dhizuku freezer.");
             });
         },"EdgeSwitch Dhizuku defrost");
         worker.start();
@@ -359,7 +406,10 @@ public final class EnableActivity extends Activity {
     }
 
     private boolean fileStillAvailable() {
-        if(!routeStillAllowed())return false;
+        if(!routeStillAllowed()){
+            finish();
+            return false;
+        }
         if(chosenMail!=null){
             if(MailLinkRouting.find(this,chosenMail,target)!=null)return true;
             failure("This app no longer handles this email link.");
@@ -384,12 +434,11 @@ public final class EnableActivity extends Activity {
         if (working || finished || openIfReady() || !fileStillAvailable()) return;
         setWorking(true);
         status("Enabling with Shizuku…");
+        watchPackage();
         shizukuJob = new ShizukuEnable(this,targetPackage(),enabled -> {
             shizukuJob = null;
             if (isFinishing() || isDestroyed()) return;
-            setWorking(false);
-            if (openIfReady()) return;
-            failure("Could not enable with Shizuku. Check Shizuku or change the method in EdgeSwitch Settings.");
+            finishEnable(enabled,"Could not enable with Shizuku. Check Shizuku or change the method in EdgeSwitch Settings.");
         });
         shizukuJob.start();
     }
@@ -401,6 +450,7 @@ public final class EnableActivity extends Activity {
         catch (IllegalArgumentException ex) { failure("Cannot enable this package."); return; }
         setWorking(true);
         status("Waiting for your root manager. Approve only if you want EdgeSwitch to enable apps you tap.");
+        watchPackage();
         worker = new Thread(() -> {
             boolean success = false;
             java.lang.Process process = null;
@@ -413,15 +463,15 @@ public final class EnableActivity extends Activity {
             final boolean authorized = success;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                setWorking(false);
                 if (authorized && saveOnSuccess) saveMethod(this,ROOT);
-                if (!openIfReady()) failure("Could not enable with root. Use Android Settings or check your root manager.");
+                finishEnable(authorized,"Could not enable with root. Check your root manager or change the method in EdgeSwitch Settings.");
             });
         },"EdgeSwitch enable");
         worker.start();
     }
 
     @Override protected void onDestroy() {
+        stopWatchingPackage();
         if(note!=null)Shizuku.removeRequestPermissionResultListener(shizukuPermission);
         if (shizukuJob != null) shizukuJob.close();
         if (worker != null) worker.interrupt();

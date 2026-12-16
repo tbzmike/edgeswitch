@@ -61,6 +61,7 @@ public final class DirectTest extends Instrumentation {
                 require(content==null||content.getChildCount()==0,
                         "Saved Shizuku launch attached a chooser screen");
             });
+            status("Verified the second launch never attached a chooser.");
             assertOpened("second");
             status("PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.");
             out.putString("stream","\nPASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.\n");
@@ -88,7 +89,8 @@ public final class DirectTest extends Instrumentation {
         while (SystemClock.elapsedRealtime()<end) {
             boolean resumed=false;
             for (String line:shell("dumpsys activity activities").split("\n"))
-                if (line.contains("topResumedActivity=") && line.contains(FIXTURE+"/.FixtureActivity"))
+                if ((line.contains("topResumedActivity")||line.contains("mResumedActivity"))
+                        &&line.contains(FIXTURE+"/.FixtureActivity"))
                     resumed=true;
             if (resumed && shell("pm list packages -e").contains("package:"+FIXTURE)) {
                 require(prefs.getBoolean("enable_shizuku",false),"Shizuku preference was not saved");
