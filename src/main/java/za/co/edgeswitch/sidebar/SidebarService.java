@@ -136,6 +136,11 @@ public final class SidebarService extends Service {
     private HandleDrag handleDrag;
     private long lastSidebarUse=-1;
     private boolean sidebarSleeping, idleCheckQueued, watchingPackages;
+    private Thread idleProbe;
+    private long idleScreenOffAt;
+    private final SharedPreferences.OnSharedPreferenceChangeListener idleFreezePrefs=(p,key)->{
+        if(!AutoFreeze.LAST.equals(key))reevaluateIdle();
+    };
     private final Runnable idleCheck=this::checkIdle;
     private final Runnable refreshHandle=this::replaceHandle;
     private boolean screenRegistered, homeRegistered, watching, destroyed;
@@ -202,8 +207,7 @@ public final class SidebarService extends Service {
     private List<ContactSearch.Result> contactMatches=java.util.Collections.emptyList();
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener=(p,key)->{
         if(SidebarIdle.PREF.equals(key)){
-            if(idleMinutes()==0&&sidebarSleeping)wakeSidebar();
-            checkIdle();
+            reevaluateIdle();
         } else if(WindowControls.LAST_SCAN.equals(key)){
             if(panel!=null){
                 refreshWindowFlags();
@@ -247,6 +251,7 @@ public final class SidebarService extends Service {
             clearDescriptionIndex();
             if(panel!=null)renderList();
         } else if(RecentTaskSnapshot.ENABLED.equals(key)||RecentTaskSnapshot.ROOT_ALLOWED.equals(key)||RecentTaskSnapshot.SHIZUKU_ALLOWED.equals(key)){
+            reevaluateIdle();
             if(panel!=null)renderList();
         } else if (panel!=null&&("pins".equals(key)||(("recent".equals(key)||RecentLaunchTime.isKey(key))&&selected==1&&searchKey.isEmpty()))) {
             updateContactSearch();
@@ -277,11 +282,17 @@ public final class SidebarService extends Service {
                 closePanel();
                 detach(handle);
                 handle=null;
+                idleScreenOffAt=System.currentTimeMillis();
                 if(running)AutoFreeze.arm(SidebarService.this);
+                reevaluateIdle();
             } else if(Intent.ACTION_SCREEN_ON.equals(i.getAction())&&running) {
+                idleScreenOffAt=0;
                 AutoFreeze.cancel(SidebarService.this);
-                checkIdle();
+                reevaluateIdle();
                 if(ManualData.interactive(SidebarService.this)&&!addHandle())stopSelf();
+            } else if(Intent.ACTION_POWER_CONNECTED.equals(i.getAction())
+                    ||Intent.ACTION_POWER_DISCONNECTED.equals(i.getAction())){
+                reevaluateIdle();
             }
         }
     };
@@ -299,6 +310,7 @@ public final class SidebarService extends Service {
         } else windowContext = this;
         wm = windowContext.getSystemService(WindowManager.class);
         prefs.registerOnSharedPreferenceChangeListener(prefListener);
+        AutoFreeze.prefs(this).registerOnSharedPreferenceChangeListener(idleFreezePrefs);
         NotificationArchiveStore.prefs(this).registerOnSharedPreferenceChangeListener(archivePrefs);
         listenForArchivePower();
         watchPackages(true);
@@ -334,15 +346,60 @@ public final class SidebarService extends Service {
         Log.i("EdgeSwitch","Sidebar woke from idle sleep");
     }
 
+    private void cancelIdleProbe(){
+        if(idleProbe==null)return;
+        idleProbe.interrupt();
+        idleProbe=null;
+    }
+
+    private void reevaluateIdle(){
+        if(!running||destroyed)return;
+        cancelIdleProbe();
+        if(sidebarSleeping&&(idleMinutes()==0||!AutoFreeze.safeState(this)))wakeSidebar();
+        checkIdle();
+    }
+
     private void checkIdle(){
         main.removeCallbacks(idleCheck);
         idleCheckQueued=false;
-        if(!running||destroyed||sidebarSleeping)return;
+        if(!running||destroyed||sidebarSleeping||idleProbe!=null)return;
         long remaining=SidebarIdle.remaining(idleMinutes(),lastSidebarUse,SystemClock.elapsedRealtime());
         if(remaining<0)return;
         if(remaining>0){
             // A handler message does not wake a suspended phone.
             idleCheckQueued=main.postDelayed(idleCheck,remaining);
+            return;
+        }
+        // Wait for the power broadcast instead of polling while plugged in.
+        if(AutoFreeze.powerException(this))return;
+        // Run data/privilege queries off the UI thread and discard stale results on interaction.
+        final long checkedUse=lastSidebarUse;
+        final long foregroundAt=idleScreenOffAt>0?idleScreenOffAt:System.currentTimeMillis();
+        idleProbe=new Thread(()->{
+            final Thread probe=Thread.currentThread();
+            boolean protectedState=true;
+            try{protectedState=AutoFreeze.blocksIdle(this,foregroundAt);}
+            catch(RuntimeException unavailable){Log.w("EdgeSwitch","Could not verify idle exceptions",unavailable);}
+            final boolean blocked=protectedState;
+            main.post(()->finishIdleCheck(probe,checkedUse,blocked));
+        },"EdgeSwitch idle exceptions");
+        idleProbe.start();
+    }
+
+    private void finishIdleCheck(Thread probe,long checkedUse,boolean blocked){
+        if(idleProbe!=probe)return;
+        idleProbe=null;
+        if(!running||destroyed||sidebarSleeping)return;
+        if(lastSidebarUse!=checkedUse||SidebarIdle.remaining(idleMinutes(),lastSidebarUse,
+                SystemClock.elapsedRealtime())!=0){
+            checkIdle();
+            return;
+        }
+        if(blocked||!AutoFreeze.safeState(this)){
+            if(AutoFreeze.powerException(this))return;
+            // One deferred retry, without an alarm or wakelock. The phone can suspend.
+            // A power or screen transition reevaluates immediately.
+            idleCheckQueued=main.postDelayed(idleCheck,SidebarIdle.BLOCKED_RECHECK_MS);
             return;
         }
         sidebarSleeping=true;
@@ -416,6 +473,8 @@ public final class SidebarService extends Service {
             }
             IntentFilter screen=new IntentFilter(Intent.ACTION_SCREEN_OFF);
             screen.addAction(Intent.ACTION_SCREEN_ON);
+            screen.addAction(Intent.ACTION_POWER_CONNECTED);
+            screen.addAction(Intent.ACTION_POWER_DISCONNECTED);
             registerLocal(screenReceiver,screen);
             screenRegistered=true;
             ops = getSystemService(AppOpsManager.class);
@@ -424,7 +483,10 @@ public final class SidebarService extends Service {
                 watching = true;
             }
             running = !searchOnly;
-            if(running)noteSidebarUse();
+            if(running){
+                idleScreenOffAt=ManualData.interactive(this)?0:System.currentTimeMillis();
+                noteSidebarUse();
+            }
             if (searchOnly) {
                 showPanel(openSearch && !fromFiles);
                 if(fromFiles) showFiles(filesState);
@@ -3282,7 +3344,9 @@ public final class SidebarService extends Service {
         if (watching) ops.stopWatchingMode(opListener);
         if (screenRegistered) unregisterReceiver(screenReceiver);
         main.removeCallbacks(idleCheck);
+        cancelIdleProbe();
         watchPackages(false);
+        AutoFreeze.prefs(this).unregisterOnSharedPreferenceChangeListener(idleFreezePrefs);
         prefs.unregisterOnSharedPreferenceChangeListener(prefListener);
         NotificationArchiveStore.prefs(this).unregisterOnSharedPreferenceChangeListener(archivePrefs);
         listenForArchivePower();

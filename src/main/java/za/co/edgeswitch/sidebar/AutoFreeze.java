@@ -146,13 +146,85 @@ public final class AutoFreeze extends BroadcastReceiver {
             if(process!=null)process.destroyForcibly();
         }
     }
-    private static boolean safeState(Context c){
+    private static boolean powered(Context c){
+        Intent b=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        return b==null||b.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0;
+    }
+    static boolean powerException(Context c){
+        return prefs(c).getBoolean(CHARGE,true)&&powered(c);
+    }
+    static boolean safeState(Context c){
         AudioManager a=c.getSystemService(AudioManager.class);
         if(a==null)return false;
-        Intent b=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        boolean charging=b==null||b.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0;
-        return AutoFreezePolicy.safe(charging,prefs(c).getBoolean(CHARGE,true),
+        return AutoFreezePolicy.safe(powered(c),prefs(c).getBoolean(CHARGE,true),
                 a.isMusicActive()||a.getMode()!=AudioManager.MODE_NORMAL,FreeformOverlayService.hasManaged(c));
+    }
+    static final class ExceptionSnapshot {
+        final Set<String> foreground, notifications;
+        final String error;
+        ExceptionSnapshot(Set<String> foreground,Set<String> notifications,String error){
+            this.foreground=foreground;this.notifications=notifications;this.error=error;
+        }
+        boolean blocks(Set<String> candidates){
+            return AutoFreezePolicy.blocksIdle(error!=null,candidates,foreground,notifications);
+        }
+    }
+    private static ExceptionSnapshot blocked(String reason){
+        return new ExceptionSnapshot(Collections.emptySet(),Collections.emptySet(),reason);
+    }
+    private static ExceptionSnapshot exceptions(Context c,Set<String> candidates,long foregroundAt,
+            ShizukuRecents access,long deadline,java.util.function.BooleanSupplier current)
+            throws InterruptedException {
+        if(!safeState(c))return blocked("Skipped: charging, media, a call, or floating windows.");
+        if(candidates.isEmpty())return new ExceptionSnapshot(Collections.emptySet(),Collections.emptySet(),null);
+        SharedPreferences settings=prefs(c);
+        boolean keepForeground=settings.getBoolean(KEEP_FOREGROUND,true);
+        Set<String> foreground=keepForeground?recentForeground(c,foregroundAt):Collections.emptySet();
+        if(foreground==null)return blocked("Skipped: couldn’t verify foreground apps. Check Usage Access.");
+        if(!current.getAsBoolean())return blocked("Skipped: interrupted.");
+        if(keepForeground&&RecentTaskSnapshot.enabled(c)){
+            Set<String> recent=AppLaunch.recentPackages(c);
+            if(!Collections.disjoint(recent,candidates)){
+                Map<String,Integer> live=access==null?null:access.read(2000);
+                if(live==null&&RecentTaskSnapshot.rootAllowed(c))live=RecentTaskSnapshot.readRoot();
+                if(live==null)return blocked("Skipped: couldn’t verify live recent apps. Check Live Recents access.");
+                recent.retainAll(live.keySet());
+                foreground.addAll(recent);
+            }
+        }
+        if(!current.getAsBoolean())return blocked("Skipped: interrupted.");
+        if(access!=null&&SystemClock.elapsedRealtime()<deadline)
+            access.connected(Math.max(0,Math.min(2500,deadline-SystemClock.elapsedRealtime())));
+        if(!current.getAsBoolean())return blocked("Skipped: interrupted.");
+        Set<String> notifications=Collections.emptySet();
+        if(settings.getBoolean(KEEP_NOTIFICATIONS,false)){
+            notifications=access==null?null:access.notificationPackages(0);
+            if(notifications==null)notifications=LiveNotificationArchive.activePackages(c);
+            if(notifications==null&&rootFallback(c))notifications=activeNotifications(
+                    new String[]{"su","-c","exec /system/bin/cmd notification list"},
+                    android.os.Process.myUid()/100000);
+            if(notifications==null)return blocked("Skipped: couldn’t check active notifications. Check Freezer access.");
+        }
+        return new ExceptionSnapshot(foreground,notifications,null);
+    }
+    static boolean blocksIdle(Context c,long foregroundAt){
+        if(!safeState(c))return true;
+        Set<String> active=scheduled(c);
+        PackageManager pm=c.getPackageManager();
+        active.removeIf(pkg->{
+            try{
+                ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
+                return AppLaunch.isDisabled(pm,info)||DhizukuFreezer.owns(c,pkg)||!manageable(c,info)
+                        ||!stillSelected(c,info)||(system(info)&&(provider(c)==Provider.DHIZUKU
+                        ||!FreezerSystemTargets.canAutoFreeze(c,pkg)));
+            }catch(PackageManager.NameNotFoundException missing){return true;}
+        });
+        if(active.isEmpty())return false;
+        try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(c,"idle"):null){
+            return exceptions(c,active,foregroundAt,access,SystemClock.elapsedRealtime()+6000L,
+                    ()->!Thread.currentThread().isInterrupted()).blocks(active);
+        }catch(InterruptedException stopped){Thread.currentThread().interrupt();return true;}
+        catch(RuntimeException unavailable){return true;}
     }
     static boolean system(ApplicationInfo info){
         return (info.flags&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0;
@@ -278,34 +350,14 @@ public final class AutoFreeze extends BroadcastReceiver {
             long deadline=SystemClock.elapsedRealtime()+6_000L;
             try (ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"auto"):null) {
                 final Set<String> candidates=scheduled(app);
-                if(!safeState(app)){status(app,"Skipped: charging, media, a call, or floating windows.");return;}
-                Set<String> foreground=prefs(app).getBoolean(KEEP_FOREGROUND,true)
-                        ?recentForeground(app,offTime):Collections.emptySet();
-                if(foreground==null){status(app,"Skipped: couldn’t verify foreground apps. Check Usage Access.");return;}
-                if(!stillDue(app,token,delay))return;
-                if(RecentTaskSnapshot.enabled(app)&&prefs(app).getBoolean(KEEP_FOREGROUND,true)){
-                    Set<String> recent=AppLaunch.recentPackages(app);
-                    if(!Collections.disjoint(recent,candidates)){
-                        Map<String,Integer> live=access==null?null:access.read(2000);
-                        if(live==null&&RecentTaskSnapshot.rootAllowed(app))live=RecentTaskSnapshot.readRoot();
-                        if(live==null){status(app,"Skipped: couldn’t verify live recent apps. Check Live Recents access.");return;}
-                        recent.retainAll(live.keySet());
-                        foreground.addAll(recent);
-                    }
+                ExceptionSnapshot protections=exceptions(app,candidates,offTime,access,deadline,
+                        ()->stillDue(app,token,delay));
+                if(protections.error!=null){
+                    if(stillDue(app,token,delay))status(app,protections.error);
+                    return;
                 }
                 if(!stillDue(app,token,delay))return;
-                if(access!=null&&SystemClock.elapsedRealtime()<deadline)
-                    access.connected(Math.max(0,Math.min(2500,deadline-SystemClock.elapsedRealtime())));
-                if(!stillDue(app,token,delay))return;
-                Set<String> notifications=Collections.emptySet();
-                if(prefs(app).getBoolean(KEEP_NOTIFICATIONS,false)){
-                    notifications=access==null?null:access.notificationPackages(0);
-                    if(notifications==null)notifications=LiveNotificationArchive.activePackages(app);
-                    if(notifications==null&&rootFallback(app))notifications=activeNotifications(
-                            new String[]{"su","-c","exec /system/bin/cmd notification list"},
-                            android.os.Process.myUid()/100000);
-                    if(notifications==null){status(app,"Skipped: couldn’t check active notifications. Check Freezer access.");return;}
-                }
+                Set<String> foreground=protections.foreground, notifications=protections.notifications;
                 int count=0, failed=0, keptForeground=0, keptNotifications=0;
                 boolean expired=false;
                 PackageManager pm=app.getPackageManager();

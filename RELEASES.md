@@ -149,3 +149,6 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 - Sidebar handle settings separate height/length, thickness, and left/right and up/down placement. The painted handle can sit flush against either side without shrinking its touch target.
 - Handle opacity adjusts from invisible to fully visible without changing its touch area.
+
+## 1.0.18
+- Idle sleep and Auto Freeze use the same configured exceptions, with independent timers. Idle sleep defers while an exception applies rather than changing freezer selections.

@@ -25,6 +25,12 @@ final class AutoFreezePolicy {
         if(notifications.contains(pkg))return ExceptionRule.NOTIFICATIONS;
         return ExceptionRule.NONE;
     }
+    static boolean blocksIdle(boolean unknown, Set<String> candidates, Set<String> foreground,
+            Set<String> notifications) {
+        if(unknown)return true;
+        for(String pkg:candidates)if(exceptionFor(pkg,foreground,notifications)!=ExceptionRule.NONE)return true;
+        return false;
+    }
     static boolean validDelay(int delay) {
         for(int value:MINUTES) if(delay==value)return true;
         return false;

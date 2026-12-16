@@ -3,6 +3,7 @@ package za.co.edgeswitch.sidebar;
 final class SidebarIdle {
     static final String PREF="sidebar_idle_sleep";
     static final int DEFAULT_MINUTES=30;
+    static final long BLOCKED_RECHECK_MS=60_000L;
     static final int[] MINUTES={15,20,25,30,45,60,120,0};
     static final String[] LABELS={"15 minutes","20 minutes","25 minutes","30 minutes","45 minutes",
             "1 hour","2 hours","No sleep"};

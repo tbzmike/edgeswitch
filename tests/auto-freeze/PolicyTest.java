@@ -42,6 +42,12 @@ public final class PolicyTest {
             check(AutoFreezePolicy.exceptionFor(pkg,empty,match)==AutoFreezePolicy.ExceptionRule.NOTIFICATIONS);
             check(AutoFreezePolicy.exceptionFor(pkg,empty,empty)==AutoFreezePolicy.ExceptionRule.NONE);
         }
+        Set<String> both=AutoFreezePolicy.scheduled(users,systems);
+        check(AutoFreezePolicy.blocksIdle(false,both,users,empty));
+        check(AutoFreezePolicy.blocksIdle(false,both,empty,systems));
+        check(AutoFreezePolicy.blocksIdle(true,both,empty,empty));
+        check(!AutoFreezePolicy.blocksIdle(false,both,Collections.singleton(other),empty));
+        check(!AutoFreezePolicy.blocksIdle(false,both,empty,empty));
         System.out.println("PASS: scheduled selections, system-only schedules, and per-app exceptions for both categories.");
         System.out.println("Auto Freeze delay, safety gates, current-user command and package validation passed.");
     }
