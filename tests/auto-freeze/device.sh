@@ -13,6 +13,8 @@ xy(){
   dump | python3 -c '
 import re,sys,xml.etree.ElementTree as ET
 for n in ET.parse(sys.stdin).iter("node"):
+    if n.get("class")=="android.widget.EditText" and sys.argv[1] not in ("Search EdgeSwitch settings","Search app or package"):
+        continue
     txt=n.get("text","") or n.get("content-desc","")
     if txt.casefold()==sys.argv[1].casefold() or txt.casefold().startswith(sys.argv[1].casefold()+"\n"):
         x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
