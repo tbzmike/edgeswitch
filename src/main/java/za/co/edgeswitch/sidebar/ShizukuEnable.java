@@ -29,7 +29,7 @@ final class ShizukuEnable implements ServiceConnection {
     }
 
     ShizukuEnable(Context app, java.util.List<String> packages, Result result) {
-        if(packages.isEmpty()||packages.size()>2) throw new IllegalArgumentException("One or two apps required");
+        if(packages.isEmpty()) throw new IllegalArgumentException("At least one app required");
         this.packages = new java.util.ArrayList<>(packages);
         this.result = result;
         args = new Shizuku.UserServiceArgs(new ComponentName(app, ShizukuEnableService.class))
@@ -72,7 +72,7 @@ final class ShizukuEnable implements ServiceConnection {
         if (closed || started) return;
         started = true;
         main.removeCallbacks(timeout);
-        main.postDelayed(timeout, ENABLE_TIMEOUT_MS * packages.size());
+        main.postDelayed(timeout, Math.min(90_000L, ENABLE_TIMEOUT_MS * packages.size()));
         worker = new Thread(() -> {
             boolean success = true;
             for(String pkg:packages) {

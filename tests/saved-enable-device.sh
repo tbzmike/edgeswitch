@@ -20,8 +20,14 @@ if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
     a shell pm disable-user --user 0 za.co.edgeswitch.filehandler
     instrument_args=(-e browserTest true)
 fi
+if [[ ${TEST_ENABLE_RULES:-0} == 1 ]]; then
+    a install --no-incremental -r build/emulator-file-handler.apk
+    instrument_args+=(-e rulesTest true)
+fi
 a shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
 grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
 if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
     grep -F 'PASS: frozen browser picked, thawed, opened the exact query, remembered, thawed again, and cleared.' diagnostics/saved-enable.txt
 fi
+
+if [[ ${TEST_ENABLE_RULES:-0} == 1 ]]; then grep -F "PASS: the panel enabled two disabled helpers with non-root Shizuku" diagnostics/saved-enable.txt; fi

@@ -52,18 +52,24 @@ final class EnableRules {
  static boolean enabled(Context c,String p){return enabled.contains(p);}
  static boolean installed(Context c,String p){return installed.contains(p);}
 }
+final class DhizukuFreezer {
+ static boolean owns(Context c,String pkg){return false;}
+ static boolean change(Context c,String pkg,String label,boolean freeze,java.util.function.BooleanSupplier allowed){return false;}
+}
 final class ShizukuEnable {
  static final String OPT_IN="shizuku";
  static final List<String> calls=new ArrayList<>();
+ static int binds;
  interface Result{void completed(boolean yes);}
  private final Result result;
- private final String pkg;
+ private final List<String> pkgs;
  private boolean cancelled;
- ShizukuEnable(Context c,String pkg,Result result){this.pkg=pkg;this.result=result;}
+ ShizukuEnable(Context c,List<String> pkgs,Result result){this.pkgs=pkgs;this.result=result;}
+ static boolean automaticAllowed(Context c){return Ui.authorized;}
  static boolean allowed(){return true;}
- void start(){calls.add(pkg);new Handler(null).post(()->{
+ void start(){binds++;calls.addAll(pkgs);new Handler(null).post(()->{
    if(cancelled)return;
-   if(!pkg.equals("broken"))EnableRules.enabled.add(pkg);
+   for(String pkg:pkgs)if(!pkg.equals("broken"))EnableRules.enabled.add(pkg);
    result.completed(true);
  });}
  void close(){cancelled=true;}
@@ -79,7 +85,7 @@ public final class Driver {
       if(!EnableRules.enabled.containsAll(Arrays.asList("first","second")))throw new AssertionError("launched too early");
    }).start();
    Handler.run();
-   if(seen[0]!=2||!ShizukuEnable.calls.equals(Arrays.asList("first","second","broken")))throw new AssertionError();
+   if(ShizukuEnable.binds!=1||seen[0]!=2||!ShizukuEnable.calls.equals(Arrays.asList("first","second","broken")))throw new AssertionError();
    EnableRules.enabled.remove("first");
    EnableRuleRun cancelled=new EnableRuleRun(c,Arrays.asList("first"),n->{throw new AssertionError("launch after close");});
    cancelled.start();cancelled.close();Handler.run();
@@ -93,7 +99,7 @@ public final class Driver {
    seen[0]=-1;
    new EnableRuleRun(c,Arrays.asList("first"),"any.owner",n->seen[0]=n).start();
    for(int i=0;i<60&&seen[0]<0;i++){Handler.run();Thread.sleep(5);}
-   if(seen[0]!=0||!ShizukuEnable.calls.equals(Arrays.asList("first","second")))throw new AssertionError("game discovery or dedupe");
+   if(ShizukuEnable.binds!=2||seen[0]!=0||!ShizukuEnable.calls.equals(Arrays.asList("first","second")))throw new AssertionError("game discovery or dedupe");
    System.out.println("PASS: one-way user rule order, verified enabled state, missing helper, cancellation, and no implicit permission.");
  }
 }
@@ -108,9 +114,10 @@ python3 - <<'PY'
 from pathlib import Path
 s=Path('src/main/java/za/co/edgeswitch/sidebar/SidebarService.java').read_text()
 assert 'EnableRuleRun.needed(this,pkg)' in s and 'openAfterEnableRule(app,mode)' in s
-assert 'private void closePanelWithoutStopping() {\n        cancelEnableRule();' in s
+assert 'runLaunchRule(item,()->openNativePopupAfterRule(item))' in s
+assert 'cancelEnableRule();' in s.split('private void closePanelWithoutStopping() {',1)[1].split('private ',1)[0]
 m=Path('src/main/AndroidManifest.xml').read_text()
-assert '.EnableRulesActivity" android:exported="false"' in m
+assert '.EnableRulesActivity"' in m and 'android:exported="false"' in m.split('.EnableRulesActivity"',1)[1].split('/>',1)[0]
 print('PASS: only the Sidebar launch path starts rule checks; helper settings are private.')
 PY
 

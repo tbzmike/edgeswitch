@@ -25,12 +25,13 @@ public final class DirectTest extends Instrumentation {
     private static final String FIXTURE_ACTION="Edge Test App opened";
     private UiAutomation ui;
     private SharedPreferences prefs;
-    private boolean browserTest;
+    private boolean browserTest,rulesTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         browserTest=args!=null&&"true".equals(args.getString("browserTest"));
+        rulesTest=args!=null&&"true".equals(args.getString("rulesTest"));
         start();
     }
 
@@ -70,6 +71,7 @@ public final class DirectTest extends Instrumentation {
             status("Verified the second launch never attached a chooser.");
             assertOpened("second");
             if(browserTest)verifyFrozenSearchBrowser();
+            if(rulesTest)verifyEnableRule();
             status("PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.");
             out.putString("stream","\nPASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.\n");
             finish(Activity.RESULT_OK,out);
@@ -78,6 +80,27 @@ public final class DirectTest extends Instrumentation {
             out.putString("stream","\nFAIL: "+ t + "\n"+android.util.Log.getStackTraceString(t));
             finish(Activity.RESULT_CANCELED,out);
         }
+    }
+
+    private void verifyEnableRule() throws Exception {
+        String chrome="com.android.chrome";
+        shell("pm disable-user --user 0 "+chrome);
+        shell("pm disable-user --user 0 "+BROWSER);
+        String disabled=shell("pm list packages -d");
+        require(disabled.contains("package:"+chrome)&&disabled.contains("package:"+BROWSER),
+                "Both rule helpers must start disabled");
+        getTargetContext().getSharedPreferences("launch_enable_rules",0).edit()
+                .putString(FIXTURE,chrome+"\n"+BROWSER).commit();
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("am start -W -a "+EDGE+".action.OPEN_SEARCH -n "+EDGE+"/.OpenSearchActivity");
+        require(tapText("Search apps & settings"),"Panel search field unavailable");
+        shell("input text Edge%sTest%sApp");
+        require(tapText("Edge Test App"),"Could not select rule owner from the panel");
+        assertOpened("rule");
+        String enabled=shell("pm list packages -e");
+        require(enabled.contains("package:"+chrome)&&enabled.contains("package:"+BROWSER),
+                "The rule owner opened without both helpers enabled");
+        status("PASS: the panel enabled two disabled helpers with non-root Shizuku before launching their rule owner.");
     }
 
     private void verifyFrozenSearchBrowser() throws Exception {
@@ -130,7 +153,8 @@ public final class DirectTest extends Instrumentation {
                 node=description(root.getChild(j),label);
                 if(node!=null)break;
             }
-            if(node!=null&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+            for(int i=0;i<4&&node!=null;i++,node=node.getParent())
+                if(node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
             SystemClock.sleep(150);
         }
         return false;

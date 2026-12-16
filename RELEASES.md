@@ -152,3 +152,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 ## 1.0.18
 - Idle sleep and Auto Freeze use the same configured exceptions, with independent timers. Idle sleep defers while an exception applies rather than changing freezer selections.
+
+## 1.0.19
+- Show app icons, package names, tags and enabled state in the Enable rules list and pickers. Search by a name, package, or tag.
+- Reuse one Shizuku connection for the whole rule and verify helper state before finishing the launch.

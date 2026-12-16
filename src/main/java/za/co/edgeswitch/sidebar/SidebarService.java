@@ -2759,8 +2759,12 @@ public final class SidebarService extends Service {
     private void openFloatingApp(Entry item){
         if(item==null||item.name==null||panel==null)return;
         if(!WindowControls.popup(this,item.name)){if(windowMiniatureReady)open(item,FloatActivity.FLOATING);return;}
+        runLaunchRule(item,()->openNativePopupAfterRule(item));
+    }
+
+    private void openNativePopupAfterRule(Entry item){
         final Panel owner=panel;
-        if(item.disabled){
+        if(!EnableRules.enabled(this,item.name.getPackageName())){
             cancelEnableRule();
             enableRuleRun=EnableRuleRun.forSplit(this,java.util.Collections.singletonList(item.name.getPackageName()),failed->{
                 enableRuleRun=null;
@@ -2822,19 +2826,23 @@ public final class SidebarService extends Service {
         rememberPhoneSearch();
         FreezerBulkAction bulk=app.action==null?null:app.action.bulkAction();
         if(bulk!=null){runQuickFreezer(bulk);return;}
+        runLaunchRule(app,()->openAfterEnableRule(app,mode));
+    }
+
+    private void runLaunchRule(Entry app,Runnable launch){
         cancelEnableRule();
         String pkg=app.name!=null?app.name.getPackageName()
                 :app.action!=null&&!app.action.contact?app.action.packageName:null;
         List<String> helpers=EnableRuleRun.needed(this,pkg);
         boolean games=EnableRules.allGames(this,pkg);
-        if(helpers.isEmpty()&&!games){openAfterEnableRule(app,mode);return;}
+        if(helpers.isEmpty()&&!games){launch.run();return;}
         Panel owner=panel;
         Toast.makeText(this,"Checking helper apps for "+app.label,Toast.LENGTH_SHORT).show();
         enableRuleRun=new EnableRuleRun(this,helpers,games?pkg:null,failures->{
             enableRuleRun=null;
             if(panel!=owner||destroyed)return;
             if(failures>0)Toast.makeText(this,"Some helper apps couldn’t be enabled. Check Enable rules or root/Shizuku access.",Toast.LENGTH_LONG).show();
-            openAfterEnableRule(app,mode);
+            launch.run();
         });
         enableRuleRun.start();
     }

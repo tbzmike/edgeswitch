@@ -52,14 +52,14 @@ for _ in {1..3}; do
 done
 tap 'Enable rules'
 tap 'Add enable rule'
-tap 'Search app name or package'
+tap 'Search name, package or tags'
 a shell input text za.co.edgeswitch.testfixture
-tap 'Edge Test App · za.co.edgeswitch.testfixture'
-tap 'Search app name or package'
+tap 'Edge Test App'
+tap 'Search name, package or tags'
 a shell input text za.co.edgeswitch.filehandler
-tap 'Fixture Text Reader · za.co.edgeswitch.filehandler'
+tap 'Not selected: Fixture Text Reader, za.co.edgeswitch.filehandler, Disabled'
 tap 'Save rule'
-waitxy 'Edge Test App · 1 helper' >/dev/null
+waitxy 'Edit rule: Edge Test App · za.co.edgeswitch.testfixture' >/dev/null
 a shell am force-stop "$pkg"
 a shell am start -W -n "$pkg/.MainActivity"
 for _ in {1..3}; do
@@ -67,7 +67,7 @@ for _ in {1..3}; do
     a shell input swipe 540 1420 540 720 400
 done
 tap 'Enable rules'
-waitxy 'Edge Test App · 1 helper' >/dev/null
+waitxy 'Edit rule: Edge Test App · za.co.edgeswitch.testfixture' >/dev/null
 a shell am force-stop "$pkg"
 a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
 tap 'Search apps & settings'

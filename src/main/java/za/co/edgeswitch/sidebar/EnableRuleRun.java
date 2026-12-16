@@ -16,9 +16,8 @@ final class EnableRuleRun {
     private final Result done;
     private final String gamesFor;
     private final long timeoutMs;
-    private final boolean splitPair;
     private final Runnable timeout=this::expire;
-    private boolean closed;
+    private volatile boolean closed;
     private int index,failures;
     private ShizukuEnable shizuku;
     private Thread root,discovery;
@@ -42,13 +41,11 @@ final class EnableRuleRun {
     }
     private EnableRuleRun(Context c,List<String> pending,String gamesFor,boolean splitPair,Result done){
         context=c.getApplicationContext();this.pending=new ArrayList<>(pending);this.gamesFor=gamesFor;this.done=done;
-        this.timeoutMs=splitPair?150000L:gamesFor==null?30000L:90000L;
-        this.splitPair=splitPair;
+        this.timeoutMs=splitPair?150000L:gamesFor==null?65000L:120000L;
     }
     void start(){
         main.postDelayed(timeout,timeoutMs);
-        if(splitPair){main.post(this::startSplit);return;}
-        if(gamesFor==null){main.post(this::next);return;}
+        if(gamesFor==null){main.post(this::startBatch);return;}
         discovery=new Thread(()->{
             List<String> found;
             boolean unavailable=false;
@@ -65,23 +62,25 @@ final class EnableRuleRun {
                 union.addAll(detected);
                 pending.clear();
                 pending.addAll(union);
-                next();
+                startBatch();
             });
         },"EdgeSwitch detected games");
         discovery.start();
     }
-    private void startSplit(){
+    private void startBatch(){
         if(closed)return;
         pending.removeIf(pkg->EnableRules.enabled(context,pkg));
-        if(!pending.isEmpty()&&shizukuAllowed()){
-            // Restarting the same UserService immediately can lose its second connection.
-            // Use one binding for the pair, then let next() retry only unresolved apps with root.
-            shizuku=new ShizukuEnable(context,pending,ignored->{
-                shizuku=null;
-                if(!closed)next();
-            });
-            shizuku.start();
-        } else next();
+        List<String> batch=new ArrayList<>();
+        if(shizukuAllowed())for(String pkg:pending)
+            if(!DhizukuFreezer.owns(context,pkg)&&EnableRules.installed(context,pkg))batch.add(pkg);
+        if(batch.isEmpty()){next();return;}
+        // Keep one UserService binding for the complete batch. Rebinding immediately
+        // could lose the second connection, including when enabling detected games.
+        shizuku=new ShizukuEnable(context,batch,ignored->{
+            shizuku=null;
+            if(!closed)next();
+        });
+        shizuku.start();
     }
 
     private boolean shizukuAllowed(){
@@ -93,16 +92,19 @@ final class EnableRuleRun {
         if(index>=pending.size()){finish();return;}
         String pkg=pending.get(index);
         if(EnableRules.enabled(context,pkg)){resume(true);return;}
+        if(DhizukuFreezer.owns(context,pkg)){
+            root=new Thread(()->{
+                DhizukuFreezer.change(context,pkg,pkg,false,()->!closed);
+                main.post(()->{
+                    root=null;
+                    if(!closed)resume(EnableRules.enabled(context,pkg));
+                });
+            },"EdgeSwitch rule defrost");
+            root.start();
+            return;
+        }
         if(!EnableRules.installed(context,pkg)){resume(false);return;}
-        if(!splitPair&&shizukuAllowed()){
-            shizuku=new ShizukuEnable(context,pkg,ignored->{
-                shizuku=null;
-                if(closed)return;
-                if(EnableRules.enabled(context,pkg))resume(true);
-                else tryRoot(pkg);
-            });
-            shizuku.start();
-        } else tryRoot(pkg);
+        tryRoot(pkg);
     }
     private void tryRoot(String pkg){
         if(!Ui.prefs(context).getBoolean(AppLaunch.ROOT_OPT_IN,false)){

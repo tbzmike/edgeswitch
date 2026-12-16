@@ -74,6 +74,7 @@ final class EnableRules {
         return true;
     }
     static boolean enabled(Context c,String pkg){
+        if(DhizukuFreezer.owns(c,pkg))return false;
         try {
             PackageManager pm=c.getPackageManager();
             ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
@@ -81,7 +82,11 @@ final class EnableRules {
         } catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return false;}
     }
     static boolean installed(Context c,String pkg){
-        try { c.getPackageManager().getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);return true; }
+        if(DhizukuFreezer.owns(c,pkg))return true;
+        try {
+            return (c.getPackageManager().getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE).flags
+                    &ApplicationInfo.FLAG_INSTALLED)!=0;
+        }
         catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return false;}
     }
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE);}
