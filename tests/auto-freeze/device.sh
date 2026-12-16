@@ -34,10 +34,9 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 settings(){
     a shell am start -W -n "$pkg/.MainActivity"
-    for _ in {1..5}; do
-        if xy 'Auto Freeze' >/dev/null; then break; fi
-        a shell input swipe 470 1480 470 690 400
-    done
+    if xy 'Continue to EdgeSwitch' >/dev/null; then tap 'Continue to EdgeSwitch'; fi
+    tap 'Search EdgeSwitch settings'
+    a shell input text Auto%sFreeze
     tap 'Auto Freeze'
 }
 settings

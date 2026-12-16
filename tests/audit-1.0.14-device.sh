@@ -19,5 +19,9 @@ case "${SUITE:?}" in
     bash tests/auto-freeze/device.sh "$app" "$fixture" build/emulator-drag-fixture.apk
     bash tests/freezer-system-device.sh "$app"
     ;;
+  search) bash tests/fuzzy-search-device.sh "$app" "$fixture" ;;
+  wake) bash tests/handle-wake-device.sh "$app" ;;
+  archive) bash tests/notification-archive-navigation-device.sh "$app" ;;
+  freezer-ui) bash tests/auto-freeze/device.sh "$app" "$fixture" build/emulator-drag-fixture.apk ;;
   descriptions) bash tests/description-download-device.sh ;;
 esac
