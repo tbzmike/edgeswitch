@@ -24,7 +24,7 @@ import rikka.shizuku.Shizuku;
 public final class MainActivity extends Activity {
     private static final int EXPORT_APP_LIST=6159;
     private TextView summary, enable, edge, notifications, enableMethod, windows;
-    private TextView motion, iconPacks, panelDock, panelOpening, panelSpeed, recentRoot, recentShizuku, recentLimit;
+    private TextView motion, iconPacks, panelDock, panelOpening, panelSpeed, idleSleep, recentRoot, recentShizuku, recentLimit;
     private static final int REQUEST_RECENTS_SHIZUKU=671;
     private boolean requestingRecentShizuku;
     private Thread recentAccessWork;
@@ -141,6 +141,15 @@ public final class MainActivity extends Activity {
                     refreshPanelSettings();
                 }).setNegativeButton("Cancel",null).show());
         Ui.place(this,staging,panelSpeed,8);
+        idleSleep=Ui.action(this,"",false,colors);
+        idleSleep.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
+                .setTitle("Idle sleep")
+                .setSingleChoiceItems(SidebarIdle.LABELS,idleSleepIndex(),(dialog,which)->{
+                    Ui.prefs(this).edit().putInt(SidebarIdle.PREF,SidebarIdle.MINUTES[which]).apply();
+                    refreshPanelSettings();
+                    dialog.dismiss();
+                }).setNegativeButton("Cancel",null).show());
+        Ui.place(this,staging,idleSleep,8);
         TextView windowSupport=Ui.action(this,"Window support",false,colors);
         windowSupport.setOnClickListener(v->showWindowSupport());
         Ui.place(this,staging,windowSupport,8);
@@ -406,6 +415,8 @@ public final class MainActivity extends Activity {
         sectionByView.put(edge,0); finder.add(edge,0,"Sidebar handle","handle position look size color style",target->edge.performClick());
         sectionByView.put(panelDock,0); finder.add(panelDock,0,"Panel position","left right centre center dock");
         sectionByView.put(panelOpening,0); finder.add(panelOpening,0,"Panel entrance","animation slide from bottom top left right fade no animation");
+        sectionByView.put(idleSleep,0); finder.add(idleSleep,0,"Idle sleep",
+                "sidebar standby inactivity memory ram battery timeout");
         sectionByView.put(panelSpeed,0); finder.add(panelSpeed,0,"Panel entrance speed","animation speed duration slower faster",
                 target->panelSpeed.performClick());
         sectionByView.put(windowSupport,0); finder.add(windowSupport,0,"Window support",
@@ -796,7 +807,12 @@ public final class MainActivity extends Activity {
                 }).show();
     }
 
+    private int idleSleepIndex(){
+        return SidebarIdle.selected(Ui.prefs(this).getInt(SidebarIdle.PREF,SidebarIdle.DEFAULT_MINUTES));
+    }
+
     private void refreshPanelSettings() {
+        idleSleep.setText("Idle sleep: "+SidebarIdle.LABELS[idleSleepIndex()]);
         recentLimit.setText("Recents: show up to "+AppLaunch.recentLimit(Ui.prefs(this)));
         String[] placements={"Left","Centre","Right"};
         panelDock.setText("Panel position: "+placements[readPanelDock()]);

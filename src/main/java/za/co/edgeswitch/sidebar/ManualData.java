@@ -37,6 +37,10 @@ final class ManualData {
         current=ContactSearch.allowed(c)?snapshot:
                 new Snapshot(snapshot.catalog,ContactSearch.Index.EMPTY,snapshot.iconKey,snapshot.icons);
     }
+    static void releaseSnapshot() {
+        current=new Snapshot(null,ContactSearch.Index.EMPTY,"",null);
+    }
+
     static void clearContacts() {
         Snapshot prior=current;
         if(prior.contacts!=ContactSearch.Index.EMPTY)

@@ -134,6 +134,9 @@ public final class SidebarService extends Service {
     private String previousSearch;
     private boolean savingHandlePosition;
     private HandleDrag handleDrag;
+    private long lastSidebarUse=-1;
+    private boolean sidebarSleeping, idleCheckQueued, watchingPackages;
+    private final Runnable idleCheck=this::checkIdle;
     private final Runnable refreshHandle=this::replaceHandle;
     private boolean screenRegistered, homeRegistered, watching, destroyed;
     private boolean initialRequested, searchOnly;
@@ -198,7 +201,10 @@ public final class SidebarService extends Service {
     private Map<String,List<String>> tagSnapshot=java.util.Collections.emptyMap();
     private List<ContactSearch.Result> contactMatches=java.util.Collections.emptyList();
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener=(p,key)->{
-        if(WindowControls.LAST_SCAN.equals(key)){
+        if(SidebarIdle.PREF.equals(key)){
+            if(idleMinutes()==0&&sidebarSleeping)wakeSidebar();
+            checkIdle();
+        } else if(WindowControls.LAST_SCAN.equals(key)){
             if(panel!=null){
                 refreshWindowFlags();
                 if(list!=null&&list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).notifyDataSetChanged();
@@ -274,6 +280,7 @@ public final class SidebarService extends Service {
                 if(running)AutoFreeze.arm(SidebarService.this);
             } else if(Intent.ACTION_SCREEN_ON.equals(i.getAction())&&running) {
                 AutoFreeze.cancel(SidebarService.this);
+                checkIdle();
                 if(ManualData.interactive(SidebarService.this)&&!addHandle())stopSelf();
             }
         }
@@ -294,12 +301,62 @@ public final class SidebarService extends Service {
         prefs.registerOnSharedPreferenceChangeListener(prefListener);
         NotificationArchiveStore.prefs(this).registerOnSharedPreferenceChangeListener(archivePrefs);
         listenForArchivePower();
-        IntentFilter packages=new IntentFilter(Intent.ACTION_PACKAGE_CHANGED);
-        packages.addAction(Intent.ACTION_PACKAGE_ADDED);
-        packages.addAction(Intent.ACTION_PACKAGE_REMOVED);
-        packages.addAction(Intent.ACTION_PACKAGE_REPLACED);
-        packages.addDataScheme("package");
-        registerLocal(iconPackageChange,packages);
+        watchPackages(true);
+    }
+
+    private void watchPackages(boolean watch) {
+        if(watchingPackages==watch)return;
+        if(watch) {
+            IntentFilter packages=new IntentFilter(Intent.ACTION_PACKAGE_CHANGED);
+            packages.addAction(Intent.ACTION_PACKAGE_ADDED);
+            packages.addAction(Intent.ACTION_PACKAGE_REMOVED);
+            packages.addAction(Intent.ACTION_PACKAGE_REPLACED);
+            packages.addDataScheme("package");
+            registerLocal(iconPackageChange,packages);
+        } else unregisterReceiver(iconPackageChange);
+        watchingPackages=watch;
+    }
+
+    private int idleMinutes(){
+        return prefs.getInt(SidebarIdle.PREF,SidebarIdle.DEFAULT_MINUTES);
+    }
+
+    private void noteSidebarUse(){
+        if(!running||destroyed)return;
+        lastSidebarUse=SystemClock.elapsedRealtime();
+        if(sidebarSleeping)wakeSidebar();
+        if(!idleCheckQueued)checkIdle();
+    }
+
+    private void wakeSidebar(){
+        watchPackages(true);
+        sidebarSleeping=false;
+        Log.i("EdgeSwitch","Sidebar woke from idle sleep");
+    }
+
+    private void checkIdle(){
+        main.removeCallbacks(idleCheck);
+        idleCheckQueued=false;
+        if(!running||destroyed||sidebarSleeping)return;
+        long remaining=SidebarIdle.remaining(idleMinutes(),lastSidebarUse,SystemClock.elapsedRealtime());
+        if(remaining<0)return;
+        if(remaining>0){
+            // A handler message does not wake a suspended phone.
+            idleCheckQueued=main.postDelayed(idleCheck,remaining);
+            return;
+        }
+        sidebarSleeping=true;
+        if(panel!=null)closePanel();
+        main.removeCallbacks(applyPanelAppearance);
+        main.removeCallbacks(resizeOverlays);
+        watchPackages(false);
+        catalog=null;
+        iconPack=null;
+        tagSnapshot=java.util.Collections.emptyMap();
+        initialRequested=false;
+        lastFullSearchRefresh=-1;
+        ManualData.releaseSnapshot();
+        Log.i("EdgeSwitch","Sidebar entered idle sleep");
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -367,6 +424,7 @@ public final class SidebarService extends Service {
                 watching = true;
             }
             running = !searchOnly;
+            if(running)noteSidebarUse();
             if (searchOnly) {
                 showPanel(openSearch && !fromFiles);
                 if(fromFiles) showFiles(filesState);
@@ -722,6 +780,7 @@ public final class SidebarService extends Service {
     private void showPanel(boolean forceKeyboard) { showPanel(forceKeyboard,false); }
 
     private void showPanel(boolean forceKeyboard, boolean fromHandle) {
+        if(ManualData.interactive(this)&&Settings.canDrawOverlays(this))noteSidebarUse();
         if(panelAppearanceDirty)rethemePanel();
         showPanel(forceKeyboard,fromHandle,null);
     }
@@ -869,6 +928,7 @@ public final class SidebarService extends Service {
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) { }
             @Override public void onTextChanged(CharSequence s,int start,int before,int count) {
+                if(panel==frame&&search!=null&&search.hasFocus())noteSidebarUse();
                 clear.setVisibility(s.length()==0 ? View.GONE : View.VISIBLE);
                 String normalized = SearchRank.key(s.toString());
                 if (!normalized.equals(searchKey)) {
@@ -3059,6 +3119,7 @@ public final class SidebarService extends Service {
         clearSplitState();
         splitCaption=null;
         cancelRefresh();
+        if(ManualData.current.catalog==null)initialRequested=false;
         clearDescriptionIndex();
         clearWebFallback();
         clearArchiveLookup();
@@ -3202,7 +3263,8 @@ public final class SidebarService extends Service {
         handleDrag = null;
         if (watching) ops.stopWatchingMode(opListener);
         if (screenRegistered) unregisterReceiver(screenReceiver);
-        unregisterReceiver(iconPackageChange);
+        main.removeCallbacks(idleCheck);
+        watchPackages(false);
         prefs.unregisterOnSharedPreferenceChangeListener(prefListener);
         NotificationArchiveStore.prefs(this).unregisterOnSharedPreferenceChangeListener(archivePrefs);
         listenForArchivePower();
@@ -3774,7 +3836,13 @@ public final class SidebarService extends Service {
             }
             return super.onTouchEvent(e);
         }
+        @Override public boolean dispatchTouchEvent(MotionEvent event){
+            if(panel==this&&(event.getActionMasked()==MotionEvent.ACTION_DOWN
+                    ||event.getActionMasked()==MotionEvent.ACTION_UP))noteSidebarUse();
+            return super.dispatchTouchEvent(event);
+        }
         @Override public boolean dispatchKeyEvent(KeyEvent e) {
+            if(this==panel&&e.getAction()==KeyEvent.ACTION_DOWN)noteSidebarUse();
             if(this==panel&&search!=null&&search.hasFocus()
                     &&(e.getKeyCode()==KeyEvent.KEYCODE_ENTER||e.getKeyCode()==KeyEvent.KEYCODE_NUMPAD_ENTER)){
                 if(e.getAction()==KeyEvent.ACTION_UP&&!e.isCanceled())submitPanelSearch();

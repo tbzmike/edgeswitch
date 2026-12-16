@@ -69,7 +69,7 @@ compile "$src/SidebarPlacement.java" tests/SidebarPlacementTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.SidebarPlacementTest
 compile "$src/ShortcutMenuPolicy.java" tests/ShortcutMenuPolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.ShortcutMenuPolicyTest
-compile "$src/ExpressiveMotion.java" "$src/PanelEntrance.java" "$src/PanelMotion.java" "$src/PanelRefreshPolicy.java" "$src/PanelTones.java" tests/PanelAppearanceTest.java
+compile "$src/ExpressiveMotion.java" "$src/PanelEntrance.java" "$src/PanelMotion.java" "$src/SidebarIdle.java" "$src/PanelRefreshPolicy.java" "$src/PanelTones.java" tests/PanelAppearanceTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.PanelAppearanceTest
 compile "$src"/{AppearanceSpec,PanelTones}.java tests/AppearanceSpecTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.AppearanceSpecTest

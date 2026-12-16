@@ -42,6 +42,14 @@ public final class PanelAppearanceTest {
 
     public static void main(String[] args) {
         clockDrivenEntrance();
+        for(int minutes:new int[]{15,20,25,30,45,60,120}){
+            long duration=minutes*60_000L;
+            check(SidebarIdle.remaining(minutes,200,200)==duration);
+            check(SidebarIdle.remaining(minutes,200,200+duration-1)==1L);
+            check(SidebarIdle.remaining(minutes,200,200+duration)==0L);
+        }
+        check(SidebarIdle.remaining(0,200,99999)==-1L);
+        check(SidebarIdle.remaining(999,200,200)==30*60_000L);
         eq(PanelEntrance.BOTTOM,PanelEntrance.selected(-1,false));
         eq(PanelEntrance.TOP,PanelEntrance.selected(-1,true));
         eq(PanelEntrance.LEFT,PanelEntrance.selected(PanelEntrance.LEFT,true));

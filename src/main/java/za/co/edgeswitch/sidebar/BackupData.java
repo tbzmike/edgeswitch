@@ -63,7 +63,7 @@ final class BackupData {
                     case "sidebar_handle_x": case "sidebar_handle_y": case "sidebar_handle_length":
                     case "sidebar_handle_thickness": case "sidebar_handle_style": case "sidebar_handle_open":
                     case "sidebar_handle_color": case "sidebar_handle_opacity":
-                    case "handle_y": case SidebarPlacement.PREF: case "tab": case RecentLimit.PREF: case AppIconSize.PREF: case PanelButtonSize.PREF: case PanelRowLayout.PREF: case PanelEntrance.PREF: case PanelEntrance.SPEED_PREF:
+                    case "handle_y": case SidebarPlacement.PREF: case "tab": case RecentLimit.PREF: case AppIconSize.PREF: case PanelButtonSize.PREF: case PanelRowLayout.PREF: case PanelEntrance.PREF: case PanelEntrance.SPEED_PREF: case SidebarIdle.PREF:
                     case "panel_portrait_width": case "panel_portrait_height": case "panel_portrait_dock":
                     case "panel_portrait_x": case "panel_portrait_y":
                     case "panel_landscape_width": case "panel_landscape_height": case "panel_landscape_dock":
@@ -195,6 +195,7 @@ final class BackupData {
                 if (key.equals(PanelRowLayout.PREF)) return PanelRowLayout.valid(n);
                 if (key.equals(PanelEntrance.PREF)) return PanelEntrance.valid(n);
                 if (key.equals(PanelEntrance.SPEED_PREF)) return PanelEntrance.validSpeed(n);
+                if (key.equals(SidebarIdle.PREF)) return SidebarIdle.index(n)>=0;
                 if (key.equals(FloatingHoldTimes.MENU_KEY)) return n>=1&&n<=9;
                 if (key.equals(FloatingHoldTimes.HIDE_KEY)) return n>=2&&n<=10;
                 return n>=-65536&&n<=65536;
