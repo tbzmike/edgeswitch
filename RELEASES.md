@@ -160,3 +160,6 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 1.0.20
 - Run local enable rules when a paired Bluetooth device connects. Each device can do nothing, enable a different app list, or refreeze only apps this connection thawed. No scans, polling, new foreground service, or cloud data.
 - A connected rule device prevents idle sleep. Bluetooth off removes the device listener and returns to the existing idle schedule.
+
+## 1.0.21
+- Save an explicit remembered link app before enabling it, and retain it while frozen or if enabling fails. Keep clear-default controls easy to reach and allow direct opening as a setting.

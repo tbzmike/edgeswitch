@@ -17,8 +17,6 @@ import java.util.List;
 public final class IncomingRouteActivity extends Activity {
     private int sequence=313, awaiting;
     private URI uri;
-    private String pendingDefaultKey;
-    private ComponentName pendingDefaultApp;
     private boolean mail,waiting,auto;
     private volatile boolean stopped;
     private Thread lookup;
@@ -44,7 +42,6 @@ public final class IncomingRouteActivity extends Activity {
         remember=null;
         awaiting=0;
         waiting=false;
-        pendingDefaultKey=null;pendingDefaultApp=null;
         String action=source.getAction(),raw=source.getDataString();
         mail=raw!=null&&raw.regionMatches(true,0,"mailto:",0,7);
         boolean allowed=Intent.ACTION_VIEW.equals(action)||mail&&Intent.ACTION_SENDTO.equals(action);
@@ -56,9 +53,6 @@ public final class IncomingRouteActivity extends Activity {
             awaiting=saved.getInt("awaiting");
             sequence=Math.max(sequence,awaiting);
             waiting=awaiting!=0;
-            pendingDefaultKey=saved.getString("pendingDefaultKey");
-            String app=saved.getString("pendingDefaultApp");
-            pendingDefaultApp=app==null?null:ComponentName.unflattenFromString(app);
         }
         colors=new Ui.Palette(this);
         ScrollView scroll=new ScrollView(this);
@@ -97,8 +91,6 @@ public final class IncomingRouteActivity extends Activity {
         out.putBoolean("waiting",waiting);
         if(waiting){
             out.putInt("awaiting",awaiting);
-            out.putString("pendingDefaultKey",pendingDefaultKey);
-            if(pendingDefaultApp!=null)out.putString("pendingDefaultApp",pendingDefaultApp.flattenToString());
         }
     }
 
@@ -126,57 +118,60 @@ public final class IncomingRouteActivity extends Activity {
             if(item.website)apps.add(item);
             else if(!mail)browsers.add(item);
         }
-        boolean canAuto=auto;
+        boolean canAuto=auto&&RoutePrefs.direct(this);
         auto=false;
+        if(rows.getChildCount()>2)rows.removeViews(2,rows.getChildCount()-2);
         remember=new CheckBox(this);
         remember.setTextColor(colors.text);
         remember.setText(mail?"Remember email app":"Remember app for this site (or browser fallback)");
         Ui.place(this,rows,remember,6);
+        String siteKey=mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri);
+        ComponentName savedApp=RoutePrefs.get(this,siteKey);
+        ComponentName savedBrowser=mail?null:RoutePrefs.get(this,RoutePrefs.FALLBACK);
+        WebLinkRouting.Choice preferred=RoutePrefs.match(savedApp,apps);
+        WebLinkRouting.Choice fallback=RoutePrefs.match(savedBrowser,browsers);
+        if(preferred!=null)moveFirst(apps,preferred);
+        if(fallback!=null)moveFirst(browsers,fallback);
         if(mail){
             status.setText(apps.isEmpty()?"No compatible email app found.":"Opens a draft. EdgeSwitch doesn’t send email.");
         }else{
             status.setText(apps.isEmpty()?(browsers.isEmpty()?"No compatible browser or app found.":"No site app found. Choose a browser.")
                 :"Choose an app that supports this exact link.");
         }
-        String siteKey=mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri);
+        if(savedApp!=null)clearChoice(mail?"Clear default email app":"Clear default for this site",siteKey,true,items);
+        if(!mail)clearChoice("Clear default browser",RoutePrefs.FALLBACK,savedBrowser!=null,items);
+        else if(savedApp==null)clearChoice("Clear default email app",siteKey,false,items);
         if(!mail&&!apps.isEmpty())Ui.place(this,rows,Ui.label(this,"Site apps",14,colors.sub),6);
-        for(WebLinkRouting.Choice item:apps)choice(item,siteKey);
+        for(WebLinkRouting.Choice item:apps)choice(item,siteKey,item==preferred);
         if(!browsers.isEmpty())Ui.place(this,rows,Ui.label(this,"Browsers",14,colors.sub),6);
-        for(WebLinkRouting.Choice item:browsers)choice(item,RoutePrefs.FALLBACK);
-        if(RoutePrefs.get(this,siteKey)!=null)
-            clearChoice(mail?"Clear default email app":"Clear default for this site",siteKey);
-        if(!mail&&RoutePrefs.get(this,RoutePrefs.FALLBACK)!=null)
-            clearChoice("Clear default browser",RoutePrefs.FALLBACK);
+        for(WebLinkRouting.Choice item:browsers)choice(item,RoutePrefs.FALLBACK,item==fallback);
         TextView cancel=Ui.action(this,"Cancel",false,colors);
         cancel.setOnClickListener(v->finish());Ui.place(this,rows,cancel,8);
         if(!canAuto)return;
-        ComponentName preferred=RoutePrefs.get(this,mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri));
-        for(WebLinkRouting.Choice item:apps)
-            if(item.component.equals(preferred)){open(item,null);return;}
-        // Never silently skip a website handler on first use. A known browser fallback is
-        // used only if no compatible site app exists for this exact URL.
-        if(!mail&&apps.isEmpty()){
-            ComponentName browser=RoutePrefs.get(this,RoutePrefs.FALLBACK);
-            for(WebLinkRouting.Choice item:browsers)
-                if(item.component.equals(browser)){
-                    open(item,null);return;
-                }
-        }
+        if(preferred!=null){open(preferred,null);return;}
+        // A browser fallback is automatic only when no exact site handler is available.
+        if(!mail&&apps.isEmpty()&&fallback!=null)open(fallback,null);
     }
 
-    private void clearChoice(String label,String key){
+    private static void moveFirst(List<WebLinkRouting.Choice> list,WebLinkRouting.Choice item){
+        if(list.remove(item))list.add(0,item);
+    }
+
+    private void clearChoice(String label,String key,boolean hasDefault,List<WebLinkRouting.Choice> items){
         TextView clear=Ui.action(this,label,false,colors);
+        clear.setEnabled(hasDefault);
         clear.setOnClickListener(v->{
             RoutePrefs.clear(this,key);
-            clear.setVisibility(android.view.View.GONE);
+            show(items);
             status.setText("Default cleared. Choose an app.");
         });
         Ui.place(this,rows,clear,7);
     }
 
-    private void choice(WebLinkRouting.Choice item,String key){
-        TextView button=Ui.action(this,item.label+(item.frozen?" · Frozen":""),item.website,colors);
-        button.setContentDescription(item.label+(item.frozen?", frozen":""));
+    private void choice(WebLinkRouting.Choice item,String key,boolean saved){
+        String detail=item.frozen?" · Frozen":"";
+        TextView button=Ui.action(this,item.label+detail+(saved?" · Default":""),saved||item.website,colors);
+        button.setContentDescription(item.label+(item.frozen?", frozen":"")+(saved?", default":""));
         button.setOnClickListener(v->open(item,remember.isChecked()?key:null));
         Ui.place(this,rows,button,7);
     }
@@ -188,6 +183,9 @@ public final class IncomingRouteActivity extends Activity {
         if(live==null||live.website!=item.website){
             status.setText("That app no longer handles this action.");return;
         }
+        // Remember the compatible selection before asking Android to thaw it.
+        // A declined or failed enable is separate from the user's explicit default choice.
+        RoutePrefs.save(this,key,live.component);
         try{
             if(live.frozen){
                 Intent enable=mail?MailLinkRouting.request(uri,getIntent())
@@ -198,18 +196,15 @@ public final class IncomingRouteActivity extends Activity {
                 if(sequence==65535)sequence=313;
                 awaiting=++sequence;
                 waiting=true;
-                pendingDefaultKey=key;
-                pendingDefaultApp=live.component;
                 startActivityForResult(enable,awaiting);
                 return;
             }
             boolean ok=mail?MailLinkRouting.open(this,uri,getIntent(),live.component):
                     WebLinkRouting.open(this,uri,live.component);
-            if(ok){RoutePrefs.save(this,key,live.component);finish();}
+            if(ok)finish();
             else status.setText("Couldn’t open in "+live.label+". Choose another app.");
         }catch(RuntimeException unavailable){
             waiting=false;awaiting=0;
-            pendingDefaultKey=null;pendingDefaultApp=null;
             status.setText("Couldn’t open in "+live.label+". Choose another app.");
         }
     }
@@ -218,12 +213,9 @@ public final class IncomingRouteActivity extends Activity {
         super.onActivityResult(code,result,data);
         if(!waiting||code!=awaiting)return;
         waiting=false;awaiting=0;
-        if(result==RESULT_OK){
-            RoutePrefs.save(this,pendingDefaultKey,pendingDefaultApp);
-            finish();
-        }else{
-            pendingDefaultKey=null;pendingDefaultApp=null;
-            if(rows.getChildCount()>2)rows.removeViews(2,rows.getChildCount()-2);
+        if(result==RESULT_OK)finish();
+        else{
+                if(rows.getChildCount()>2)rows.removeViews(2,rows.getChildCount()-2);
             status.setText("Finding compatible apps…");
             remember=null;
             if(!stopped)load();

@@ -8,7 +8,20 @@ import android.content.pm.PackageManager;
 final class RoutePrefs {
     static final String WEB="WebLinkReceiver",MAIL="MailLinkReceiver";
     static final String FALLBACK="browser-fallback",COMPOSE="mail-compose";
+    private static final String DIRECT="incoming_route_open_remembered_directly";
     private RoutePrefs() {}
+    static boolean direct(Context c){return Ui.prefs(c).getBoolean(DIRECT,false);}
+    static void direct(Context c,boolean direct){Ui.prefs(c).edit().putBoolean(DIRECT,direct).apply();}
+    static WebLinkRouting.Choice match(ComponentName saved,java.util.List<WebLinkRouting.Choice> compatible){
+        if(saved==null)return null;
+        WebLinkRouting.Choice samePackage=null;
+        for(WebLinkRouting.Choice choice:compatible){
+            if(choice.component.equals(saved))return choice;
+            if(samePackage==null&&choice.component.getPackageName().equals(saved.getPackageName()))
+                samePackage=choice;
+        }
+        return samePackage;
+    }
     static ComponentName component(Context c,String entry){
         return new ComponentName(c.getPackageName(),c.getPackageName()+"."+entry);
     }

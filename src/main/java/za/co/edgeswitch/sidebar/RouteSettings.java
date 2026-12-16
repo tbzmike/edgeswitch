@@ -75,6 +75,13 @@ final class RouteSettings {
             feedback.setText("Link browser cleared. Android’s default is unchanged.");
         });
         Ui.place(activity,page,clearBrowser,8);
+        Switch direct=new Switch(activity);
+        direct.setText("Open remembered link apps directly");
+        direct.setTextColor(colors.text);
+        direct.setChecked(RoutePrefs.direct(activity));
+        direct.setOnCheckedChangeListener((v,on)->RoutePrefs.direct(activity,on));
+        Ui.place(activity,page,direct,8);
+
         Switch mail=new Switch(activity);
         mail.setText("Offer EdgeSwitch for email links");
         mail.setTextColor(colors.text);

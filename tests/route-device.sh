@@ -63,31 +63,30 @@ tap 'Remember app for this site'
 tap 'Fixture Browser, frozen'
 waitxy 'Enable manually in Android Settings' >/dev/null
 tap 'Cancel'
-waitxy 'Fixture Browser, frozen' >/dev/null
-if xy 'Clear default browser' >/dev/null;then exit 1;fi
-tap 'Remember app for this site'
-tap 'Fixture Browser, frozen'
+waitxy 'Fixture Browser, frozen, default' >/dev/null
+waitxy 'Clear default browser' >/dev/null
+tap 'Cancel'
+a shell am force-stop "$pkg"
+web "$plain"
+waitxy 'Fixture Browser, frozen, default' >/dev/null
+tap 'Fixture Browser, frozen, default'
 tap 'Enable manually in Android Settings'
 waitxy 'App info' >/dev/null
 a shell pm enable --user 0 "$reader"
 sleep .7
 a shell input keyevent KEYCODE_BACK
 waitxy "WEB_OPEN_OK $plain" >/dev/null
-echo 'PASS: the ordinary URL picker includes a frozen browser; canceled choices are not saved and enabling hands off the exact URL.'
+echo 'PASS: remembered frozen browser survives a declined enable and process restart, then opens the exact URL.'
 a shell am force-stop "$reader"
 plain_next='https://www.example.org/second?q=next'
 web "$plain_next"
-waitxy "WEB_OPEN_OK $plain_next" >/dev/null
-echo 'PASS: remembered browser opens an unrelated URL without routing back to EdgeSwitch.'
-a shell am force-stop "$reader"
-show_routes
-tap 'Clear default link browser'
-tap Done
-web "$plain_next"
-waitxy 'Fixture Browser' >/dev/null
+waitxy 'Fixture Browser, default' >/dev/null
+tap 'Clear default browser'
+if xy 'Fixture Browser, default' >/dev/null;then exit 1;fi
+waitxy 'Clear default browser' >/dev/null
 tap 'Fixture Browser'
 waitxy "WEB_OPEN_OK $plain_next" >/dev/null
-echo 'PASS: Clear default link browser restores the chooser without changing Android’s default.'
+echo 'PASS: Clear default remains in the picker and removes only EdgeSwitch’s remembered browser.'
 a shell am force-stop "$reader"
 a shell pm disable-user --user 0 "$reader"
 web "$product"
@@ -105,8 +104,10 @@ echo 'PASS: default browser handoff detects a frozen site app and opens the exac
 a shell am force-stop "$reader"
 second='https://www.jw.org/finder?wtlocale=E&docid=456'
 web "$second"
+waitxy 'Fixture JW Library, default' >/dev/null
+tap 'Fixture JW Library, default'
 waitxy "WEB_OPEN_OK $second" >/dev/null
-echo 'PASS: remembered exact origin opens the new URL without a second pick.'
+echo 'PASS: remembered exact-origin handler remains selected on a new URL.'
 a shell am force-stop "$reader"
 web "$plain"
 if ! xy "WEB_OPEN_OK $plain" >/dev/null;then tap 'Fixture Browser';fi
@@ -130,6 +131,9 @@ a shell input keyevent KEYCODE_BACK
 waitxy "COMPOSE_OK $draft | Draft test" >/dev/null
 echo 'PASS: Android email action reaches the enabled client; URI, subject and unsafe-extra stripping verified.'
 a shell am force-stop "$reader"
+show_routes
+tap 'Open remembered link apps directly'
+tap Done
 a shell "am start -W -n '$pkg/.MailLinkReceiver' -a android.intent.action.SENDTO -d '$draft' --es android.intent.extra.SUBJECT 'Draft test'"
 waitxy "COMPOSE_OK $draft | Draft test" >/dev/null
 echo 'PASS: remembered email app works.'
