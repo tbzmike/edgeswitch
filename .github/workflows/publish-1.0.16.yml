@@ -1,0 +1,79 @@
+name: Publish verified EdgeSwitch 1.0.16
+on:
+  push:
+    branches: [release/publish-1.0.16]
+permissions:
+  contents: write
+concurrency:
+  group: edgeswitch-public-release
+  cancel-in-progress: false
+env:
+  SOURCE: 645590e9c10fec9d1d4b6a44b4c55c45f99d8624
+  SOURCE_TREE: e270bb5d93dc68bea0a8e1cbf6fa3fb586d8fd83
+  APK_SHA256: c68357a836c0ac1ee77bee2906c43d743991725080634e42b165ca1ff24184b7
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          path: verified-source
+          persist-credentials: false
+      - name: Recover and verify the tested update
+        run: |
+          set -euo pipefail
+          mkdir dist
+          apk=dist/EdgeSwitch-1.0.16.apk
+          cat release-assets/apk-{00..11} > "$apk"
+          printf '%s  %s\n' "$APK_SHA256" "$apk" | sha256sum -c
+          unzip -tq "$apk"
+          test "$(git -C verified-source rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          git -C verified-source archive --format=zip --prefix=EdgeSwitch-1.0.16/ -o ../dist/EdgeSwitch-1.0.16-source.zip HEAD
+          unzip -tq dist/EdgeSwitch-1.0.16-source.zip
+          (cd dist && sha256sum EdgeSwitch-1.0.16.apk EdgeSwitch-1.0.16-source.zip > SHA256SUMS.txt)
+      - name: Publish the stable release and verify the updater feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tag=v1.0.16
+          latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+          printf 'Previous latest stable release: %s\n' "$latest"
+          case "$latest" in
+            v1.0.15|v1.0.16) ;;
+            *) echo "Unexpected latest release $latest"; exit 1 ;;
+          esac
+          if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" dist/EdgeSwitch-1.0.16.apk dist/EdgeSwitch-1.0.16-source.zip dist/SHA256SUMS.txt \
+              --repo "$repo" --target "$SOURCE" --draft --title 'EdgeSwitch 1.0.16' \
+              --notes 'Sidebar idle sleep defaults to 30 minutes. Choose another timeout or No sleep in Settings → Sidebar. Sleep closes the idle panel and drops its memory cache. Tap the handle to wake it.'
+          fi
+          mkdir downloaded
+          gh release download "$tag" --repo "$repo" --dir downloaded
+          (cd downloaded && sha256sum -c ../dist/SHA256SUMS.txt)
+          draft=$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)
+          if [[ "$draft" == true ]]; then
+            gh release edit "$tag" --repo "$repo" --draft=false --prerelease=false --latest
+          fi
+          test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$SOURCE"
+          for attempt in {1..6}; do
+            if curl -fsS --max-time 15 -H 'Accept: application/vnd.github+json' -H 'User-Agent: EdgeSwitch-Android' \
+              "https://api.github.com/repos/$repo/releases/latest" > dist/updater.json &&
+              jq -e --arg tag "$tag" --arg digest "sha256:$APK_SHA256" '
+                .tag_name==$tag and .draft==false and .prerelease==false and
+                any(.assets[]; .name=="EdgeSwitch-1.0.16.apk" and .state=="uploaded" and .size==1361577 and .digest==$digest) and
+                any(.assets[]; .name=="EdgeSwitch-1.0.16-source.zip" and .state=="uploaded" and .size>0)
+              ' dist/updater.json; then
+              jq -r '"Public updater feed: " + .tag_name, (.assets[] | .browser_download_url)' dist/updater.json
+              exit 0
+            fi
+            sleep 8
+          done
+          echo 'The public updater feed did not return the expected release and assets.'
+          exit 1
