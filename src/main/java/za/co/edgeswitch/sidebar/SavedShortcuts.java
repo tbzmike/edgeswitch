@@ -132,7 +132,17 @@ final class SavedShortcuts {
     }
 
     /** Record stable identities, not untrusted or private serialized Intents. */
-    static synchronized void remember(Context c,Map<String,SearchAction> visible) {
+    static void remember(Context c,Map<String,SearchAction> visible) {
+        remember(c,visible,false);
+    }
+
+    // Called off the UI thread during catalog scans and before manual freeze.
+    // Finish the disk write before switching Home or disabling the publisher.
+    static void rememberDurable(Context c,Map<String,SearchAction> visible) {
+        remember(c,visible,true);
+    }
+
+    private static synchronized void remember(Context c,Map<String,SearchAction> visible,boolean durable) {
         Set<String> keys=protectedKeys(c);
         List<Item> rows=list(c);
         Map<String,Item> saved=new LinkedHashMap<>();
@@ -158,7 +168,12 @@ final class SavedShortcuts {
         ordered.addAll(saved.values());
         String data=json(ordered);
         SharedPreferences prefs=Ui.prefs(c);
-        if(!data.equals(prefs.getString(PREF,"[]"))) prefs.edit().putString(PREF,data).apply();
+        if(!data.equals(prefs.getString(PREF,"[]"))) {
+            SharedPreferences.Editor edit=prefs.edit().putString(PREF,data);
+            if(durable) {
+                if(!edit.commit())android.util.Log.w("EdgeSwitch","Could not persist the shortcut index");
+            } else edit.apply();
+        }
     }
 
     static SearchAction find(Context c,String key) {

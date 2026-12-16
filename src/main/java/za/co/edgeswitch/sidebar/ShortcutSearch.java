@@ -45,7 +45,7 @@ final class ShortcutSearch {
         addPublished(c,platform,owners,result);
         cancel.throwIfCanceled();
         if(!Thread.currentThread().isInterrupted()) {
-            SavedShortcuts.remember(c,result);
+            SavedShortcuts.rememberDurable(c,result);
             SavedShortcuts.retainPublished(c,platform,cancel);
             for(SearchAction saved:SavedShortcuts.actions(c,owners)) result.putIfAbsent(saved.key,saved);
         }
@@ -123,7 +123,7 @@ final class ShortcutSearch {
         List<ShortcutInfo> platform=frozen?java.util.Collections.emptyList():published(context,pkg);
         addPublished(context,platform,java.util.Collections.singletonMap(pkg,owner),result);
         if(!Thread.currentThread().isInterrupted()&&!result.isEmpty()) {
-            SavedShortcuts.remember(context,result);
+            SavedShortcuts.rememberDurable(context,result);
             SavedShortcuts.retainPublished(context,platform,new CancellationSignal());
         }
         return new ArrayList<>(result.values());
