@@ -194,7 +194,21 @@ public final class DirectTest extends Instrumentation {
     private void tapShortcutSearch(String query,String keyword) throws Exception{
         shell("am start -W -a "+EDGE+".action.OPEN_SEARCH -n "+EDGE+"/.OpenSearchActivity");
         require(tapText("Search apps & settings"),"Panel search field unavailable");
-        shell("input text "+query);
+        // Set the entire query in one operation; sending key events during
+        // the IME entrance can duplicate the first character on a busy emulator.
+        long entered=SystemClock.elapsedRealtime()+10000;
+        boolean typed=false;
+        do{
+            AccessibilityNodeInfo editor=findEditor(ui.getRootInActiveWindow());
+            if(editor!=null){
+                if(query.contentEquals(String.valueOf(editor.getText()))){typed=true;break;}
+                Bundle value=new Bundle();
+                value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,query);
+                editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value);
+            }
+            SystemClock.sleep(220);
+        }while(SystemClock.elapsedRealtime()<entered);
+        require(typed,"Could not set the exact panel query "+query);
         long end=SystemClock.elapsedRealtime()+24000;
         boolean clicked=false;
         do{
@@ -236,6 +250,17 @@ public final class DirectTest extends Instrumentation {
             } else SystemClock.sleep(180);
         }while(SystemClock.elapsedRealtime()<end);
         throw new AssertionError("No searchable shortcut "+keyword+": "+summarize(ui.getRootInActiveWindow(),0));
+    }
+
+    private AccessibilityNodeInfo findEditor(AccessibilityNodeInfo node){
+        if(node==null)return null;
+        if(EDGE.contentEquals(String.valueOf(node.getPackageName()))&&
+                "android.widget.EditText".contentEquals(String.valueOf(node.getClassName())))return node;
+        for(int i=0;i<node.getChildCount();i++){
+            AccessibilityNodeInfo editor=findEditor(node.getChild(i));
+            if(editor!=null)return editor;
+        }
+        return null;
     }
 
     private void awaitShortcut(String marker,String activity) throws Exception{
