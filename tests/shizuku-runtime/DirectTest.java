@@ -173,13 +173,20 @@ public final class DirectTest extends Instrumentation {
         status("Verified frozen dynamic shortcut is searchable after restoring Home and restarting EdgeSwitch.");
         Class<?> shizuku=cl.loadClass("rikka.shizuku.Shizuku");
         status("Before cold replay, Shizuku authorization="+shizuku.getMethod("checkSelfPermission").invoke(null));
+        ActivityMonitor enableMonitor=addMonitor(EDGE+".EnableActivity",null,false);
         startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SavedShortcutLaunchActivity"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("saved_shortcut_key",key));
-        long handoff=SystemClock.elapsedRealtime()+8000;
+        Activity enable=enableMonitor.waitForActivityWithTimeout(12000);
+        require(enable!=null,"Saved shortcut did not initiate the actual frozen-app enabler");
+        long handoff=SystemClock.elapsedRealtime()+10000;
         do{
             if(lookup(ui.getRootInActiveWindow(),FIXTURE,"EXACT SHORTCUT: dynamic-private",false)!=null)break;
-            AccessibilityNodeInfo control=lookup(ui.getRootInActiveWindow(),EDGE,"Allow one-tap enable with Shizuku",false);
-            if(control!=null&&control.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+            AtomicBoolean clicked=new AtomicBoolean();
+            runOnMainSync(()->{
+                View control=findText(enable.getWindow().getDecorView(),"Allow one-tap enable with Shizuku");
+                if(control!=null&&control.isEnabled())clicked.set(control.performClick());
+            });
+            if(clicked.get()){
                 if((Integer)shizuku.getMethod("checkSelfPermission").invoke(null)!=PackageManager.PERMISSION_GRANTED)
                     clickGrantOrFail();
                 break;
@@ -583,10 +590,12 @@ public final class DirectTest extends Instrumentation {
         long end=SystemClock.elapsedRealtime()+35000;
         while (SystemClock.elapsedRealtime()<end) {
             AccessibilityNodeInfo root=ui.getRootInActiveWindow();
-            AccessibilityNodeInfo grant=lookup(root,MANAGER,"Allow",true);
-            if (grant!=null && grant.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                status("Accepted Shizuku's authorization dialog in fixture emulator.");
-                return;
+            for(String label:new String[]{"Allow all the time","Always allow","Allow","Allow only this time"}){
+                AccessibilityNodeInfo grant=lookup(root,MANAGER,label,false);
+                if(grant!=null&&grant.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+                    status("Accepted Shizuku authorization in fixture emulator: "+label);
+                    return;
+                }
             }
             SystemClock.sleep(150);
         }
