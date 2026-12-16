@@ -46,12 +46,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: >-
-            if [[ '${{ matrix.path }}' == route ]]; then
-              bash tests/route-device.sh build/emulator-app.apk build/emulator-file-handler.apk;
-            else
-              bash "tests/${{ matrix.path }}-device.sh" build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk;
-            fi
+          script: if [ '${{ matrix.path }}' = route ]; then bash tests/route-device.sh build/emulator-app.apk build/emulator-file-handler.apk; else bash tests/${{ matrix.path }}-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk; fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
