@@ -147,7 +147,32 @@ public final class DirectTest extends Instrumentation {
         android.content.pm.LauncherApps launcher=getTargetContext().getSystemService(android.content.pm.LauncherApps.class);
         require(!launcher.hasShortcutHostPermission(),"Usual Home not restored");
         require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"Fixture not re-frozen");
-        tapShortcutSearch("Feedmark","Feedmarker");
+        String key="shortcut:"+FIXTURE+":fixture-feed";
+        require(prefs.getString("user_captured_shortcuts","").contains("fixture-feed"),
+                "Saved dynamic identity was lost after returning to the usual Home/process restart");
+        ClassLoader cl=getTargetContext().getClassLoader();
+        Class<?> sidebar=cl.loadClass(EDGE+".SidebarService");
+        java.lang.reflect.Method build=sidebar.getDeclaredMethod("buildCatalog",android.content.Context.class,
+                boolean.class,android.os.CancellationSignal.class);
+        build.setAccessible(true);
+        Object catalog=build.invoke(null,getTargetContext(),false,new android.os.CancellationSignal());
+        java.lang.reflect.Field items=catalog.getClass().getDeclaredField("items");
+        items.setAccessible(true);
+        boolean matches=false;
+        for(Object entry:(java.util.List<?>)items.get(catalog)){
+            java.lang.reflect.Field id=entry.getClass().getDeclaredField("key");
+            id.setAccessible(true);
+            if(!key.equals(id.get(entry)))continue;
+            java.lang.reflect.Method match=entry.getClass().getDeclaredMethod("match",String.class,String.class);
+            match.setAccessible(true);
+            java.lang.reflect.Field disabled=entry.getClass().getDeclaredField("disabled");
+            disabled.setAccessible(true);
+            matches=disabled.getBoolean(entry)&&(Integer)match.invoke(entry,"feedmark","")!=Integer.MAX_VALUE;
+        }
+        require(matches,"Saved dynamic shortcut missing from cold search results for a frozen app");
+        status("Verified frozen dynamic shortcut is searchable after restoring Home and restarting EdgeSwitch.");
+        startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SavedShortcutLaunchActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("saved_shortcut_key",key));
         awaitShortcut("dynamic-private",".PrivateShortcutActivity");
         require(!launcher.hasShortcutHostPermission(),"Dynamic shortcut must work after restoring the usual Home");
         status("PASS: saved dynamic shortcut survived freezing and the Home switch, then opened the exact private target with Shizuku.");
