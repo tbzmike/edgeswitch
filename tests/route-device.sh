@@ -27,6 +27,7 @@ web(){ a shell "am start -W -a android.intent.action.VIEW -c android.intent.cate
 show_routes(){
     a shell am force-stop "$pkg"
     a shell am start -W -n "$pkg/.MainActivity" >/dev/null
+    if [[ ${1:-} == first ]];then tap "Continue to EdgeSwitch";fi
     tap "Search EdgeSwitch settings"
     a shell input text web%sand%semail%slink%srouting
     tap "Web and email link routing"
@@ -35,16 +36,18 @@ mail(){ a shell "am start -W -a android.intent.action.SENDTO -d '$1' --es androi
 if [[ $# == 3 ]];then a install -r --no-incremental "$3";fi
 a install -r --no-incremental "$1"
 a install -r --no-incremental "$2"
+a shell svc power stayon true
+a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
+a shell wm size 1080x2400
 a shell pm clear "$pkg"
-a shell am start -n "$pkg/.MainActivity" >/dev/null
 plain='https://www.businessday.co.za/news/ordinary?a=1&b=2#story'
 product='https://www.jw.org/finder?wtlocale=E&docid=123'
 draft='mailto:sample@example.com?body=hello%20world'
 if a shell cmd package query-activities --brief -a android.intent.action.VIEW -d "$plain" |grep -q "$pkg/.WebLinkReceiver";then exit 1;fi
 if a shell cmd package query-activities --brief -a android.intent.action.SENDTO -d "$draft" |grep -q "$pkg/.MailLinkReceiver";then exit 1;fi
 # Use the in-app settings search to reach the opt-in (the tab starts collapsed).
-show_routes
+show_routes first
 tap 'Offer EdgeSwitch for web links'
 tap 'Offer EdgeSwitch for email links'
 tap 'Done'
@@ -67,6 +70,7 @@ tap 'Fixture Browser, frozen'
 tap 'Enable manually in Android Settings'
 waitxy 'App info' >/dev/null
 a shell pm enable --user 0 "$reader"
+sleep .7
 a shell input keyevent KEYCODE_BACK
 waitxy "WEB_OPEN_OK $plain" >/dev/null
 echo 'PASS: the ordinary URL picker includes a frozen browser; canceled choices are not saved and enabling hands off the exact URL.'
@@ -94,6 +98,7 @@ tap 'Fixture JW Library, frozen'
 tap 'Enable manually in Android Settings'
 waitxy 'App info' >/dev/null
 a shell pm enable --user 0 "$reader"
+sleep .7
 a shell input keyevent KEYCODE_BACK
 waitxy "WEB_OPEN_OK $product" >/dev/null
 echo 'PASS: default browser handoff detects a frozen site app and opens the exact link after enabling.'
@@ -120,6 +125,7 @@ tap 'Fixture Email, frozen'
 tap 'Enable manually in Android Settings'
 waitxy 'App info' >/dev/null
 a shell pm enable --user 0 "$reader"
+sleep .7
 a shell input keyevent KEYCODE_BACK
 waitxy "COMPOSE_OK $draft | Draft test" >/dev/null
 echo 'PASS: Android email action reaches the enabled client; URI, subject and unsafe-extra stripping verified.'
