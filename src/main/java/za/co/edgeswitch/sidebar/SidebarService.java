@@ -352,10 +352,14 @@ public final class SidebarService extends Service {
         idleProbe=null;
     }
 
+    private boolean linkedBluetooth(){
+        return bluetoothRules!=null&&bluetoothRules.blocksSleep();
+    }
+
     private void reevaluateIdle(){
         if(!running||destroyed)return;
         cancelIdleProbe();
-        if(sidebarSleeping&&(idleMinutes()==0||!AutoFreeze.safeState(this)))wakeSidebar();
+        if(sidebarSleeping&&(idleMinutes()==0||linkedBluetooth()||!AutoFreeze.safeState(this)))wakeSidebar();
         checkIdle();
     }
 
@@ -371,7 +375,7 @@ public final class SidebarService extends Service {
             return;
         }
         // Wait for the power broadcast instead of polling while plugged in.
-        if(AutoFreeze.powerException(this))return;
+        if(linkedBluetooth()||AutoFreeze.powerException(this))return;
         // Run data/privilege queries off the UI thread and discard stale results on interaction.
         final long checkedUse=lastSidebarUse;
         final long foregroundAt=idleScreenOffAt>0?idleScreenOffAt:System.currentTimeMillis();
@@ -395,8 +399,8 @@ public final class SidebarService extends Service {
             checkIdle();
             return;
         }
-        if(blocked||!AutoFreeze.safeState(this)){
-            if(AutoFreeze.powerException(this))return;
+        if(blocked||linkedBluetooth()||!AutoFreeze.safeState(this)){
+            if(linkedBluetooth()||AutoFreeze.powerException(this))return;
             // One deferred retry, without an alarm or wakelock. The phone can suspend.
             // A power or screen transition reevaluates immediately.
             idleCheckQueued=main.postDelayed(idleCheck,SidebarIdle.BLOCKED_RECHECK_MS);
@@ -483,7 +487,7 @@ public final class SidebarService extends Service {
                 watching = true;
             }
             running = !searchOnly;
-            if(running&&bluetoothRules==null)bluetoothRules=new BluetoothRuleReceiver(this);
+            if(running&&bluetoothRules==null)bluetoothRules=new BluetoothRuleReceiver(this,this::reevaluateIdle);
             if(!running&&bluetoothRules!=null){bluetoothRules.close();bluetoothRules=null;}
             if(running){
                 idleScreenOffAt=ManualData.interactive(this)?0:System.currentTimeMillis();

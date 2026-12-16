@@ -1,6 +1,8 @@
 package za.co.edgeswitch.sidebar;
 
 import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -29,12 +31,29 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
         if(BluetoothRules.isRuleKey(key)){
             synchronized(sessions){
                 if(key==null)sessions.clear();
-                else sessions.remove(BluetoothRules.ruleId(key));
+                else {
+                    String id=BluetoothRules.ruleId(key);
+                    Session prior=sessions.remove(id);
+                    if(prior!=null&&prior.transports!=0&&BluetoothRules.load(appContext(),id)!=null){
+                        Session replacement=new Session();
+                        replacement.transports=prior.transports;
+                        sessions.put(id,replacement);
+                    }
+                }
             }
             update();
+            sleepChanged();
         }
     };
-    private boolean registered;
+    private final Runnable onSleepStateChanged;
+    private Context appContext(){return app;}
+    private boolean registered,stateRegistered,radioOn;
+    private final BroadcastReceiver adapterState=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent i){
+            if(i!=null&&BluetoothAdapter.ACTION_STATE_CHANGED.equals(i.getAction()))
+                setAdapterState(i.getIntExtra(BluetoothAdapter.EXTRA_STATE,BluetoothAdapter.ERROR));
+        }
+    };
     private volatile boolean closed;
 
     private static final class Session {
@@ -44,26 +63,82 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
         final Map<String,Boolean> thawed=new LinkedHashMap<>();
     }
 
-    BluetoothRuleReceiver(Context context){
+    BluetoothRuleReceiver(Context context,Runnable onSleepStateChanged){
         app=context.getApplicationContext();
+        this.onSleepStateChanged=onSleepStateChanged;
         BluetoothRules.prefs(app).registerOnSharedPreferenceChangeListener(changes);
         update();
     }
+
+    private void sleepChanged(){if(!closed)onSleepStateChanged.run();}
+
+    boolean blocksSleep(){
+        if(!radioOn||!BluetoothRules.permitted(app))return false;
+        synchronized(sessions){
+            for(Session session:sessions.values())if(session.transports!=0)return true;
+        }
+        return false;
+    }
+
+    private void registerSystem(BroadcastReceiver receiver,IntentFilter filter){
+        // The Android Bluetooth service runs under a privileged UID of its own.
+        String sender="android.permission.BLUETOOTH_PRIVILEGED";
+        if(Build.VERSION.SDK_INT>=33)app.registerReceiver(receiver,filter,sender,null,Context.RECEIVER_EXPORTED);
+        else app.registerReceiver(receiver,filter,sender,null);
+    }
+
     private void update(){
         boolean want=!closed&&BluetoothRules.permitted(app)&&!BluetoothRules.addresses(app).isEmpty();
+        if(want!=stateRegistered){
+            if(!want){
+                app.unregisterReceiver(adapterState);
+                stateRegistered=false;
+            }else{
+                try{
+                    registerSystem(adapterState,new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED));
+                    stateRegistered=true;
+                    BluetoothManager manager=app.getSystemService(BluetoothManager.class);
+                    BluetoothAdapter adapter=manager==null?null:manager.getAdapter();
+                    radioOn=adapter!=null&&adapter.isEnabled();
+                }catch(RuntimeException unavailable){radioOn=false;}
+            }
+        }
+        if(!want)radioOn=false;
+        listenForLinks(want&&stateRegistered&&radioOn);
+    }
+
+    private void listenForLinks(boolean want){
         if(want==registered)return;
         if(!want){app.unregisterReceiver(this);registered=false;return;}
         IntentFilter filter=new IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED);
         filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
-        try{
-            // Android's Bluetooth service runs under its own UID. Restrict senders to
-            // the system-only Bluetooth permission in addition to the protected actions.
-            String sender="android.permission.BLUETOOTH_PRIVILEGED";
-            if(Build.VERSION.SDK_INT>=33)app.registerReceiver(this,filter,sender,null,Context.RECEIVER_EXPORTED);
-            else app.registerReceiver(this,filter,sender,null);
-            registered=true;
-        }catch(SecurityException unavailable){registered=false;}
+        try{registerSystem(this,filter);registered=true;}
+        catch(SecurityException unavailable){registered=false;}
     }
+
+    private void setAdapterState(int state){
+        if(closed||!stateRegistered)return;
+        if(state==BluetoothAdapter.STATE_ON){
+            radioOn=true;
+            listenForLinks(true);
+        }else if(state==BluetoothAdapter.STATE_OFF){
+            radioOn=false;
+            listenForLinks(false);
+            // Treat a switched-off radio as disconnecting all observed devices,
+            // even on builds that omit the final ACL disconnect broadcast.
+            List<String> disconnected=new ArrayList<>();
+            synchronized(sessions){
+                for(Map.Entry<String,Session> entry:sessions.entrySet())
+                    if(entry.getValue().transports!=0){
+                        entry.getValue().transports=4;
+                        disconnected.add(entry.getKey());
+                    }
+            }
+            for(String id:disconnected)onLink(id,0,false);
+        }
+        sleepChanged();
+    }
+
     void close(){
         closed=true;
         BluetoothRules.prefs(app).unregisterOnSharedPreferenceChangeListener(changes);
@@ -72,7 +147,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
         worker.shutdownNow();
     }
     @Override public void onReceive(Context context,Intent intent){
-        if(closed||intent==null||!BluetoothRules.permitted(app))return;
+        if(closed||!radioOn||intent==null||!BluetoothRules.permitted(app))return;
         String action=intent.getAction();
         boolean connect=BluetoothDevice.ACTION_ACL_CONNECTED.equals(action);
         if(!connect&&!BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action))return;
@@ -98,6 +173,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
             if((previous==0)==(session.transports==0))return;
             stamp=++session.change;
         }
+        sleepChanged();
         try{worker.execute(()->run(rule,session,stamp,connect));}
         catch(java.util.concurrent.RejectedExecutionException busy){/* User can see the last completed event. */}
     }

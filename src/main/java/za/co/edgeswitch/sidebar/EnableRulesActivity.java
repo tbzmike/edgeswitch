@@ -240,7 +240,7 @@ public final class EnableRulesActivity extends Activity {
     private void showBluetoothRules(){
         Ui.place(this,content,Ui.label(this,"Bluetooth rules",22,colors.text),18);
         Ui.place(this,content,Ui.label(this,
-                "Runs on connection changes while the EdgeSwitch handle is on. No scanning or polling.",14,colors.sub),6);
+                "Runs on connection changes while the EdgeSwitch handle is on. A linked device keeps it awake. When Bluetooth is off, device listening pauses.",14,colors.sub),6);
         action("Add Bluetooth rule",this::chooseBluetoothDevice);
         Map<String,String> names=pairedNames();
         for(String id:BluetoothRules.addresses(this)){
