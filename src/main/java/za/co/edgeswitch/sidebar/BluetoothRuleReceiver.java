@@ -34,7 +34,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
                 else {
                     String id=BluetoothRules.ruleId(key);
                     Session prior=sessions.remove(id);
-                    if(prior!=null&&prior.transports!=0&&BluetoothRules.load(app,id)!=null){
+                    if(prior!=null&&prior.transports!=0&&BluetoothRules.load(appContext(),id)!=null){
                         Session replacement=new Session();
                         replacement.transports=prior.transports;
                         sessions.put(id,replacement);
@@ -46,6 +46,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
         }
     };
     private final Runnable onSleepStateChanged;
+    private Context appContext(){return app;}
     private boolean registered,stateRegistered,radioOn;
     private final BroadcastReceiver adapterState=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
