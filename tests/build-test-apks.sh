@@ -48,7 +48,9 @@ PY
     sign "$temp/aligned.apk" "$destination"
 }
 
-if [[ "${TEST_FIXTURES_ONLY:-0}" != 1 ]]; then sign build/unsigned.apk build/emulator-app.apk; fi
+if [[ "${TEST_FIXTURES_ONLY:-0}" != 1 ]]; then sign build/unsigned.apk build/emulator-app.apk
+elif [[ -n "${TEST_APP_TO_RESIGN:-}" ]]; then sign "$TEST_APP_TO_RESIGN" build/emulator-app.apk
+fi
 build_test tests/fixture/src/main/AndroidManifest.xml "$ANDROID_JAR" build/emulator-fixture.apk \
     tests/fixture/src/main/java/za/co/edgeswitch/testfixture/*.java
 if [[ "${TEST_SAVED_ENABLE:-0}" == 1 ]]; then
@@ -58,6 +60,20 @@ fi
 if [[ "${TEST_WINDOW_ENGINE:-0}" == 1 ]]; then
     build_test tests/window-engine/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-window-test.apk \
         tests/window-engine/WindowEngineInstrumentation.java
+fi
+
+if [[ "${TEST_BLUETOOTH_MANY_APPS:-0}" == 1 ]]; then
+    for n in {1..11}; do
+        cat > "$temp/bluetooth-manifest.xml" <<EOF
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.btfixture.app$n">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+  <application android:label="BT fixture app $n" android:hasCode="false"/>
+</manifest>
+EOF
+        "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$temp/bluetooth-manifest.xml" -o "$temp/bt.apk"
+        "$BUILD_TOOLS/zipalign" -f 4 "$temp/bt.apk" "$temp/bt-aligned.apk"
+        sign "$temp/bt-aligned.apk" "build/bluetooth-fixture-$n.apk"
+    done
 fi
 
 if [[ "${TEST_FILE_HANDLER:-0}" == 1 ]]; then

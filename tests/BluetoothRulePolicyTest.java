@@ -11,6 +11,12 @@ final class BluetoothRulePolicyTest {
         equal(null,BluetoothRulePolicy.address("FF:FF:FF:FF:FF:FF"));
         equal(null,BluetoothRulePolicy.address("AA:B2:C3:D4:E5:FZ"));
         equal(null,BluetoothRulePolicy.address("My car"));
+        equal(true,BluetoothRulePolicy.hasAction(BluetoothRulePolicy.ENABLE_OTHER,false,true));
+        equal(true,BluetoothRulePolicy.hasAction(BluetoothRulePolicy.ENABLE_OTHER,true,true));
+        equal(false,BluetoothRulePolicy.hasAction(BluetoothRulePolicy.ENABLE_OTHER,true,false));
+        equal(false,BluetoothRulePolicy.hasAction(BluetoothRulePolicy.RESTORE,false,false));
+        equal(false,BluetoothRulePolicy.hasAction(BluetoothRulePolicy.NONE,false,false));
+        equal(true,BluetoothRulePolicy.hasAction(BluetoothRulePolicy.NONE,true,false));
         equal(0,BluetoothRulePolicy.update(0,1,false));
         equal(1,BluetoothRulePolicy.update(0,1,true));
         equal(1,BluetoothRulePolicy.update(1,1,true));

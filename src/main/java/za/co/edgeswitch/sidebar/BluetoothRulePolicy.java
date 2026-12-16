@@ -13,6 +13,10 @@ final class BluetoothRulePolicy {
         return ADDRESS.matcher(value).matches()&&!value.equals("00:00:00:00:00:00")
                 &&!value.equals("02:00:00:00:00:00")&&!value.equals("FF:FF:FF:FF:FF:FF")?value:null;
     }
+    static boolean hasAction(int mode,boolean hasConnect,boolean hasDisconnect){
+        if(mode==ENABLE_OTHER)return hasDisconnect;
+        return (mode==NONE||mode==RESTORE)&&hasConnect;
+    }
     static int update(int before,int transport,boolean connected){
         int bit=transport==1?1:transport==2?2:4;
         if(connected)return before|bit;

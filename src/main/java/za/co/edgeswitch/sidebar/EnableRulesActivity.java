@@ -300,7 +300,11 @@ public final class EnableRulesActivity extends Activity {
         offPreview.setOrientation(LinearLayout.VERTICAL);
         TextView on=Ui.action(this,"",false,colors);
         TextView off=Ui.action(this,"",false,colors);
+        TextView validation=Ui.label(this,"",14,colors.text);
+        validation.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        validation.setVisibility(View.GONE);
         Runnable refresh=()->{
+            validation.setVisibility(View.GONE);
             on.setText("Apps to enable on connection ("+connect.size()+")");
             off.setText("Apps to enable on disconnect ("+other.size()+")");
             onPreview.removeAllViews();
@@ -310,7 +314,9 @@ public final class EnableRulesActivity extends Activity {
         };
         on.setOnClickListener(v->pickBluetoothApps("Apps to enable on connection",connect,refresh));
         off.setOnClickListener(v->pickBluetoothApps("Apps to enable on disconnect",other,refresh));
-        Ui.place(this,form,on,8);form.addView(onPreview);
+        Ui.place(this,form,on,8);
+        Ui.place(this,form,Ui.label(this,"Leave this empty for a disconnect-only rule.",13,colors.sub),4);
+        form.addView(onPreview);
         Ui.place(this,form,Ui.label(this,"On disconnect",15,colors.text),12);
         RadioGroup modes=new RadioGroup(this);
         for(int i=0;i<DISCONNECT.length;i++){
@@ -322,13 +328,14 @@ public final class EnableRulesActivity extends Activity {
         Ui.place(this,form,off,6);form.addView(offPreview);
         TextView safety=Ui.label(this,"Refreeze skips protected apps and system apps.",13,colors.sub);
         form.addView(safety);
+        Ui.place(this,form,validation,8);
         Runnable visibility=()->{
             int mode=modes.getCheckedRadioButtonId()-5000;
             off.setVisibility(mode==BluetoothRulePolicy.ENABLE_OTHER?View.VISIBLE:View.GONE);
             offPreview.setVisibility(off.getVisibility());
             safety.setVisibility(mode==BluetoothRulePolicy.RESTORE?View.VISIBLE:View.GONE);
         };
-        modes.setOnCheckedChangeListener((group,checked)->visibility.run());
+        modes.setOnCheckedChangeListener((group,checked)->{validation.setVisibility(View.GONE);visibility.run();});
         refresh.run();visibility.run();
         AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(name)
                 .setView(panel).setNegativeButton("Cancel",null).setPositiveButton("Save rule",null);
@@ -338,7 +345,14 @@ public final class EnableRulesActivity extends Activity {
         editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             int mode=modes.getCheckedRadioButtonId()-5000;
             if(!BluetoothRules.save(this,id,mode,new ArrayList<>(connect),new ArrayList<>(other))){
-                Toast.makeText(this,"Choose apps for each enable action. Up to 12 devices are supported.",Toast.LENGTH_LONG).show();
+                String message=mode==BluetoothRulePolicy.ENABLE_OTHER&&other.isEmpty()
+                        ?"Choose apps to enable on disconnect."
+                        :connect.isEmpty()&&mode!=BluetoothRulePolicy.ENABLE_OTHER
+                            ?"Choose apps to enable on connection, or set an action for disconnect."
+                            :"Remove an existing rule before adding another device (12 devices maximum).";
+                validation.setText(message);
+                validation.setVisibility(View.VISIBLE);
+                panel.post(()->panel.fullScroll(View.FOCUS_DOWN));
                 return;
             }
             editor.dismiss();render();
@@ -365,7 +379,7 @@ public final class EnableRulesActivity extends Activity {
                 App row=getItem(i);return appRow(row,true,pending.contains(row.pkg));
             }
         };
-        Runnable tally=()->count.setText(pending.size()+" of "+BluetoothRules.MAX_APPS+" apps selected");
+        Runnable tally=()->count.setText(pending.size()+(pending.size()==1?" app selected":" apps selected"));
         Runnable filter=()->{
             shown.clear();
             String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
@@ -378,10 +392,7 @@ public final class EnableRulesActivity extends Activity {
         list.setAdapter(adapter);
         list.setOnItemClickListener((a,v,i,unused)->{
             String pkg=shown.get(i).pkg;
-            if(!pending.remove(pkg)){
-                if(pending.size()<BluetoothRules.MAX_APPS)pending.add(pkg);
-                else Toast.makeText(this,"Choose up to 8 apps.",Toast.LENGTH_SHORT).show();
-            }
+            if(!pending.remove(pkg))pending.add(pkg);
             tally.run();adapter.notifyDataSetChanged();
         });
         search.addTextChangedListener(new TextWatcher(){

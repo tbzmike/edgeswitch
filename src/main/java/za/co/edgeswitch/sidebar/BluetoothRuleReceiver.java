@@ -182,9 +182,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
         synchronized(sessions){
             if(sessions.get(rule.id)!=session||session.change!=stamp)return false;
         }
-        BluetoothRules.Rule latest=BluetoothRules.load(app,rule.id);
-        return latest!=null&&latest.disconnect==rule.disconnect&&latest.connect.equals(rule.connect)
-                &&latest.other.equals(rule.other);
+        return BluetoothRules.unchanged(app,rule);
     }
     private boolean neededByOtherDevice(String device,String pkg){
         synchronized(sessions){
@@ -198,21 +196,22 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
     }
     private void run(BluetoothRules.Rule rule,Session session,long stamp,boolean connect){
         if(!current(rule,session,stamp))return;
-        long deadline=SystemClock.elapsedRealtime()+45_000L;
-        java.util.function.BooleanSupplier allowed=()->current(rule,session,stamp)
-                &&SystemClock.elapsedRealtime()<deadline;
+        // A large app list may take longer than an exception snapshot. Do not
+        // silently stop it partway through; edits and newer device events cancel it.
+        java.util.function.BooleanSupplier allowed=()->current(rule,session,stamp);
         int changed=0, skipped=0;
         try{
             if(connect||rule.disconnect==BluetoothRulePolicy.ENABLE_OTHER){
                 if(!connect)session.thawed.clear();
                 List<String> targets=connect?rule.connect:rule.other;
-                try(ShizukuRecents access=ShizukuEnable.automaticAllowed(app)
+                try(ShizukuRecents access=!targets.isEmpty()&&ShizukuEnable.automaticAllowed(app)
                         ?new ShizukuRecents(app,"bluetooth"):null){
+                    boolean shizukuReady=access!=null&&access.connected(35000);
                     for(String pkg:targets) {
                         if(!allowed.getAsBoolean())break;
                         if(EnableRules.enabled(app,pkg))continue;
                         boolean dhizuku=DhizukuFreezer.owns(app,pkg);
-                        if(change(pkg,false,dhizuku,access,allowed)){
+                        if(change(pkg,false,dhizuku,access,shizukuReady,allowed)){
                             changed++;
                             if(connect)session.thawed.put(pkg,dhizuku);
                         }else skipped++;
@@ -224,14 +223,17 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
                         ?new ShizukuRecents(app,"bluetooth"):null){
                     targets.removeIf(pkg->neededByOtherDevice(rule.id,pkg)||!EnableRules.enabled(app,pkg));
                     java.util.Set<String> requested=new java.util.HashSet<>(targets);
+                    long deadline=SystemClock.elapsedRealtime()+45_000L;
                     AutoFreeze.ExceptionSnapshot exceptions=AutoFreeze.ruleExceptions(app,requested,access,deadline,allowed);
+                    boolean shizukuReady=exceptions.error==null&&access!=null&&access.connected(
+                            Math.max(0,deadline-SystemClock.elapsedRealtime()));
                     if(exceptions.error!=null)skipped+=targets.size();
                     else for(String pkg:targets){
                         if(!allowed.getAsBoolean())break;
                         if(!AutoFreeze.safeState(app)||neededByOtherDevice(rule.id,pkg)
                                 ||AutoFreezePolicy.exceptionFor(pkg,exceptions.foreground,exceptions.notifications)
                                     !=AutoFreezePolicy.ExceptionRule.NONE){skipped++;continue;}
-                        if(change(pkg,true,Boolean.TRUE.equals(session.thawed.get(pkg)),access,allowed))changed++;
+                        if(change(pkg,true,Boolean.TRUE.equals(session.thawed.get(pkg)),access,shizukuReady,allowed))changed++;
                         else skipped++;
                     }
                 }
@@ -247,7 +249,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
         }
     }
     private boolean change(String pkg,boolean freeze,boolean dhizuku,ShizukuRecents access,
-                           java.util.function.BooleanSupplier allowed) throws InterruptedException {
+                           boolean shizukuReady,java.util.function.BooleanSupplier allowed) throws InterruptedException {
         if(!allowed.getAsBoolean()||!EnableRules.valid(app,pkg))return false;
         boolean ok;
         if(dhizuku){
@@ -261,7 +263,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
                     ||AppLaunch.isDisabled(pm,info)))return false;
             if(!allowed.getAsBoolean()||freeze&&!AutoFreeze.safeState(app))return false;
             if(access!=null){
-                if(!access.connected(35000)||!allowed.getAsBoolean()||freeze&&!AutoFreeze.safeState(app))return false;
+                if(!shizukuReady||!allowed.getAsBoolean()||freeze&&!AutoFreeze.safeState(app))return false;
                 ok=access.setFrozen(pkg,freeze,0);
             }else if(Ui.prefs(app).getBoolean(AppLaunch.ROOT_OPT_IN,false)){
                 int uid=android.os.Process.myUid();

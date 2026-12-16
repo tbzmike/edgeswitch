@@ -25,7 +25,7 @@ public final class DirectTest extends Instrumentation {
     private static final String FIXTURE_ACTION="Edge Test App opened";
     private UiAutomation ui;
     private SharedPreferences prefs;
-    private boolean browserTest,rulesTest,bluetoothTest;
+    private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
@@ -33,6 +33,7 @@ public final class DirectTest extends Instrumentation {
         browserTest=args!=null&&"true".equals(args.getString("browserTest"));
         rulesTest=args!=null&&"true".equals(args.getString("rulesTest"));
         bluetoothTest=args!=null&&"true".equals(args.getString("bluetoothTest"));
+        bluetoothManyApps=args!=null&&"true".equals(args.getString("bluetoothManyApps"));
         start();
     }
 
@@ -150,11 +151,75 @@ public final class DirectTest extends Instrumentation {
             awaitBluetooth(rulePrefs,id,"Disconnected: 1 enabled");
             require(shell("pm list packages -e").contains("package:"+chrome),"Separate disconnect app was not enabled");
             status("PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app with non-root Shizuku.");
+            if(bluetoothManyApps){
+                Class<?> rules=context.getClassLoader().loadClass(EDGE+".BluetoothRules");
+                java.lang.reflect.Method save=rules.getDeclaredMethod("save",
+                        android.content.Context.class,String.class,int.class,java.util.List.class,java.util.List.class);
+                java.lang.reflect.Method load=rules.getDeclaredMethod("load",android.content.Context.class,String.class);
+                save.setAccessible(true);load.setAccessible(true);
+                java.util.List<String> large=new java.util.ArrayList<>();
+                for(int n=0;n<250;n++)large.add("za.co.edgeswitch.btfixture.savedpackage"+n);
+                require(rulePrefs.getString("device:"+id,"").length()<4200,"Original rule isn't a short legacy rule");
+                require((Boolean)save.invoke(null,context,id,2,large,large),"Large rule save failed");
+                require(rulePrefs.getString("device:"+id,"").length()>4200,"Large rule did not exceed old size guard");
+                Object loaded=load.invoke(null,context,id);
+                require(loaded!=null,"Large rule could not reload");
+                for(String field:new String[]{"connect","other"}){
+                    java.lang.reflect.Field f=loaded.getClass().getDeclaredField(field);
+                    f.setAccessible(true);
+                    require(large.equals(f.get(loaded)),"Large list changed while saving or loading: "+field);
+                }
+
+                java.util.List<String> mixed=new java.util.ArrayList<>();
+                for(int n=1;n<=11;n++)mixed.add("za.co.edgeswitch.btfixture.app"+n);
+                mixed.add(chrome); // System browser is intentionally last, beyond the old limit.
+                PackageManager pm=context.getPackageManager();
+                require((pm.getApplicationInfo(chrome,0).flags&android.content.pm.ApplicationInfo.FLAG_SYSTEM)!=0,
+                        "Chrome is not a system app on this test image");
+                require((pm.getApplicationInfo(mixed.get(0),0).flags&android.content.pm.ApplicationInfo.FLAG_SYSTEM)==0,
+                        "Fixture is not a user app");
+                require((Boolean)save.invoke(null,context,id,2,java.util.Collections.emptyList(),mixed),
+                        "Disconnect-only rule was rejected");
+                waitForIdleSync();
+                bluetoothAdapter(adapter,instance[0],android.bluetooth.BluetoothAdapter.STATE_ON);
+                disableBluetoothTargets(mixed);
+                bluetoothEvent(event,instance[0],id,1,true);
+                awaitBluetooth(rulePrefs,id,"Connected: 0 enabled");
+                java.util.List<String> disabled=java.util.Arrays.asList(shell("pm list packages -d").split("\\R"));
+                for(String pkg:mixed)require(disabled.contains("package:"+pkg),"Connection changed a disconnect-only app: "+pkg);
+                bluetoothEvent(event,instance[0],id,1,false);
+                awaitBluetooth(rulePrefs,id,"Disconnected: 12 enabled");
+                assertBluetoothTargetsEnabled(mixed);
+                status("PASS: disconnect-only rule enables all selected apps only on disconnect.");
+
+                require((Boolean)save.invoke(null,context,id,2,mixed,mixed),"Mixed rule save failed");
+                rulePrefs.edit().remove("status:"+id).commit();
+                waitForIdleSync();
+                disableBluetoothTargets(mixed);
+                bluetoothEvent(event,instance[0],id,1,true);
+                awaitBluetooth(rulePrefs,id,"Connected: 12 enabled");
+                assertBluetoothTargetsEnabled(mixed);
+                disableBluetoothTargets(mixed);
+                bluetoothEvent(event,instance[0],id,1,false);
+                awaitBluetooth(rulePrefs,id,"Disconnected: 12 enabled");
+                assertBluetoothTargetsEnabled(mixed);
+                status("PASS: 12 mixed apps enabled on both Bluetooth events; 250 selections per action survived saving and reloading.");
+            }
         }finally{
             runOnMainSync(()->{try{close.invoke(instance[0]);}
                 catch(ReflectiveOperationException failed){throw new AssertionError(failed);}});
             shell("cmd battery reset");
         }
+    }
+
+    private void disableBluetoothTargets(java.util.List<String> targets) throws Exception{
+        for(String pkg:targets)
+            require(shell("pm disable-user --user 0 "+pkg).contains("disabled-user"),"Could not disable "+pkg);
+    }
+
+    private void assertBluetoothTargetsEnabled(java.util.List<String> targets) throws Exception{
+        java.util.List<String> enabled=java.util.Arrays.asList(shell("pm list packages -e").split("\\R"));
+        for(String pkg:targets)require(enabled.contains("package:"+pkg),"Rule did not enable "+pkg);
     }
 
     private void bluetoothAdapter(java.lang.reflect.Method event,Object receiver,int state){
