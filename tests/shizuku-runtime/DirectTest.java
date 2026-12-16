@@ -147,17 +147,44 @@ public final class DirectTest extends Instrumentation {
         require(tapText("Search apps & settings"),"Panel search field unavailable");
         shell("input text "+query);
         long end=SystemClock.elapsedRealtime()+24000;
+        boolean clicked=false;
         do{
-            AccessibilityNodeInfo row=lookup(ui.getRootInActiveWindow(),EDGE,keyword,false);
-            if(row!=null){
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+            AccessibilityNodeInfo row=lookup(root,EDGE,keyword,false);
+            if(row==null&&clicked){
+                // The panel was replaced by the actual enable/launch activity.
+                return;
+            }
+            if(row!=null&&row.isVisibleToUser()){
                 android.graphics.Rect bounds=new android.graphics.Rect();
                 row.getBoundsInScreen(bounds);
-                if(!bounds.isEmpty()){
-                    shell("input tap "+bounds.centerX()+" "+bounds.centerY());
-                    return;
+                for(AccessibilityNodeInfo node=row;node!=null;node=node.getParent()){
+                    if("android.widget.ListView".contentEquals(String.valueOf(node.getClassName())))break;
+                    if(node.isClickable()&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+                        clicked=true;
+                        break;
+                    }
+                }
+                if(!clicked&&!bounds.isEmpty()){
+                    SystemClock.sleep(450);
+                    AccessibilityNodeInfo latest=lookup(ui.getRootInActiveWindow(),EDGE,keyword,false);
+                    if(latest!=null){
+                        android.graphics.Rect stable=new android.graphics.Rect();
+                        latest.getBoundsInScreen(stable);
+                        if(stable.equals(bounds)){
+                            shell("input tap "+bounds.centerX()+" "+bounds.centerY());
+                            clicked=true;
+                        }
+                    }
                 }
             }
-            SystemClock.sleep(180);
+            if(clicked){
+                SystemClock.sleep(450);
+                AccessibilityNodeInfo after=ui.getRootInActiveWindow();
+                if(lookup(after,EDGE,keyword,false)==null&&lookup(after,EDGE,query,false)==null)return;
+                // A fast refresh can replace the pressed list row during layout.
+                clicked=false;
+            } else SystemClock.sleep(180);
         }while(SystemClock.elapsedRealtime()<end);
         throw new AssertionError("No searchable shortcut "+keyword+": "+summarize(ui.getRootInActiveWindow(),0));
     }
