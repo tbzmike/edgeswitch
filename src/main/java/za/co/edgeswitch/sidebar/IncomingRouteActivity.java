@@ -17,6 +17,8 @@ import java.util.List;
 public final class IncomingRouteActivity extends Activity {
     private int sequence=313, awaiting;
     private URI uri;
+    private String pendingDefaultKey;
+    private ComponentName pendingDefaultApp;
     private boolean mail,waiting,auto;
     private volatile boolean stopped;
     private Thread lookup;
@@ -42,6 +44,7 @@ public final class IncomingRouteActivity extends Activity {
         remember=null;
         awaiting=0;
         waiting=false;
+        pendingDefaultKey=null;pendingDefaultApp=null;
         String action=source.getAction(),raw=source.getDataString();
         mail=raw!=null&&raw.regionMatches(true,0,"mailto:",0,7);
         boolean allowed=Intent.ACTION_VIEW.equals(action)||mail&&Intent.ACTION_SENDTO.equals(action);
@@ -53,6 +56,9 @@ public final class IncomingRouteActivity extends Activity {
             awaiting=saved.getInt("awaiting");
             sequence=Math.max(sequence,awaiting);
             waiting=awaiting!=0;
+            pendingDefaultKey=saved.getString("pendingDefaultKey");
+            String app=saved.getString("pendingDefaultApp");
+            pendingDefaultApp=app==null?null:ComponentName.unflattenFromString(app);
         }
         colors=new Ui.Palette(this);
         ScrollView scroll=new ScrollView(this);
@@ -89,7 +95,11 @@ public final class IncomingRouteActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
         out.putBoolean("waiting",waiting);
-        if(waiting)out.putInt("awaiting",awaiting);
+        if(waiting){
+            out.putInt("awaiting",awaiting);
+            out.putString("pendingDefaultKey",pendingDefaultKey);
+            if(pendingDefaultApp!=null)out.putString("pendingDefaultApp",pendingDefaultApp.flattenToString());
+        }
     }
 
     private void load(){
@@ -114,7 +124,7 @@ public final class IncomingRouteActivity extends Activity {
         List<WebLinkRouting.Choice> apps=new ArrayList<>(),browsers=new ArrayList<>();
         for(WebLinkRouting.Choice item:items){
             if(item.website)apps.add(item);
-            else if(!mail&&!item.frozen)browsers.add(item);
+            else if(!mail)browsers.add(item);
         }
         boolean canAuto=auto;
         auto=false;
@@ -128,8 +138,15 @@ public final class IncomingRouteActivity extends Activity {
             status.setText(apps.isEmpty()?(browsers.isEmpty()?"No compatible browser or app found.":"No site app found. Choose a browser.")
                 :"Choose an app that supports this exact link.");
         }
-        for(WebLinkRouting.Choice item:apps)choice(item,mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri));
+        String siteKey=mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri);
+        if(!mail&&!apps.isEmpty())Ui.place(this,rows,Ui.label(this,"Site apps",14,colors.sub),6);
+        for(WebLinkRouting.Choice item:apps)choice(item,siteKey);
+        if(!browsers.isEmpty())Ui.place(this,rows,Ui.label(this,"Browsers",14,colors.sub),6);
         for(WebLinkRouting.Choice item:browsers)choice(item,RoutePrefs.FALLBACK);
+        if(RoutePrefs.get(this,siteKey)!=null)
+            clearChoice(mail?"Clear default email app":"Clear default for this site",siteKey);
+        if(!mail&&RoutePrefs.get(this,RoutePrefs.FALLBACK)!=null)
+            clearChoice("Clear default browser",RoutePrefs.FALLBACK);
         TextView cancel=Ui.action(this,"Cancel",false,colors);
         cancel.setOnClickListener(v->finish());Ui.place(this,rows,cancel,8);
         if(!canAuto)return;
@@ -141,10 +158,20 @@ public final class IncomingRouteActivity extends Activity {
         if(!mail&&apps.isEmpty()){
             ComponentName browser=RoutePrefs.get(this,RoutePrefs.FALLBACK);
             for(WebLinkRouting.Choice item:browsers)
-                if(item.component.equals(browser)||(browser==null&&browsers.size()==1)){
+                if(item.component.equals(browser)){
                     open(item,null);return;
                 }
         }
+    }
+
+    private void clearChoice(String label,String key){
+        TextView clear=Ui.action(this,label,false,colors);
+        clear.setOnClickListener(v->{
+            RoutePrefs.clear(this,key);
+            clear.setVisibility(android.view.View.GONE);
+            status.setText("Default cleared. Choose an app.");
+        });
+        Ui.place(this,rows,clear,7);
     }
 
     private void choice(WebLinkRouting.Choice item,String key){
@@ -158,7 +185,7 @@ public final class IncomingRouteActivity extends Activity {
         if(waiting||stopped||isFinishing()||!available())return;
         WebLinkRouting.Choice live=mail?MailLinkRouting.find(this,uri,item.component):
                 WebLinkRouting.find(this,uri,item.component);
-        if(live==null||live.website!=item.website||(live.frozen&&!live.website)){
+        if(live==null||live.website!=item.website){
             status.setText("That app no longer handles this action.");return;
         }
         try{
@@ -171,10 +198,9 @@ public final class IncomingRouteActivity extends Activity {
                 if(sequence==65535)sequence=313;
                 awaiting=++sequence;
                 waiting=true;
+                pendingDefaultKey=key;
+                pendingDefaultApp=live.component;
                 startActivityForResult(enable,awaiting);
-                // The user just approved this exact app. Save it before an external
-                // app or Android Settings can obscure or recreate the caller.
-                RoutePrefs.save(this,key,live.component);
                 return;
             }
             boolean ok=mail?MailLinkRouting.open(this,uri,getIntent(),live.component):
@@ -183,6 +209,7 @@ public final class IncomingRouteActivity extends Activity {
             else status.setText("Couldn’t open in "+live.label+". Choose another app.");
         }catch(RuntimeException unavailable){
             waiting=false;awaiting=0;
+            pendingDefaultKey=null;pendingDefaultApp=null;
             status.setText("Couldn’t open in "+live.label+". Choose another app.");
         }
     }
@@ -191,6 +218,15 @@ public final class IncomingRouteActivity extends Activity {
         super.onActivityResult(code,result,data);
         if(!waiting||code!=awaiting)return;
         waiting=false;awaiting=0;
-        if(result==RESULT_OK)finish();
+        if(result==RESULT_OK){
+            RoutePrefs.save(this,pendingDefaultKey,pendingDefaultApp);
+            finish();
+        }else{
+            pendingDefaultKey=null;pendingDefaultApp=null;
+            if(rows.getChildCount()>2)rows.removeViews(2,rows.getChildCount()-2);
+            status.setText("Finding compatible apps…");
+            remember=null;
+            if(!stopped)load();
+        }
     }
 }

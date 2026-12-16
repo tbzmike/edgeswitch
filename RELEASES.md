@@ -139,3 +139,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Settings → Supported links lists locally indexed Android link declarations, including disabled apps. Refresh discovers new, changed and removed packages. Unchanged readable manifests are reused; installed split APKs are included.
 - Declared domains are distinct from Android verification or a promise that all paths open. Android still validates the exact incoming URL and target before routing, including after thawing. No browsing history or app-store descriptions are needed.
 - The arrow next to a saved web search fills Search phone and leaves the keyboard open for editing. Tapping the result itself still opens that search.
+
+## 1.0.12
+- Incoming links routed by Android show matching site apps and installed browsers, including frozen targets. When a frozen target is chosen, EdgeSwitch reuses its existing enable flow, then opens the original link.
+- Remembered site and browser choices only save after a successful handoff. Clear the link browser in the picker or Web and email link routing without changing Android’s default browser.

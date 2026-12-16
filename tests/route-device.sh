@@ -31,7 +31,7 @@ a install -r --no-incremental "$2"
 a shell wm dismiss-keyguard
 a shell pm clear "$pkg"
 a shell am start -n "$pkg/.MainActivity" >/dev/null
-plain=https://www.example.org/ordinary
+plain='https://www.businessday.co.za/news/ordinary?a=1&b=2#story'
 product='https://www.jw.org/finder?wtlocale=E&docid=123'
 draft='mailto:sample@example.com?body=hello%20world'
 if a shell cmd package query-activities --brief -a android.intent.action.VIEW -d "$plain" |grep -q "$pkg/.WebLinkReceiver";then exit 1;fi
@@ -50,9 +50,50 @@ tap 'Offer EdgeSwitch for email links'
 tap 'Done'
 a shell cmd role add-role-holder --user 0 android.app.role.BROWSER "$pkg"
 a shell cmd package resolve-activity --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "$plain" |grep -F "$pkg/.WebLinkReceiver"
+# Ordinary URL: browsers must remain visible even while EdgeSwitch itself
+# holds the role and the only fixture browser is disabled.
+a shell pm disable-user --user 0 "$reader"
+web "$plain"
+waitxy 'Fixture Browser, frozen' >/dev/null
+if xy 'Fixture JW Library' >/dev/null;then exit 1;fi
+tap 'Remember app for this site'
+tap 'Fixture Browser, frozen'
+waitxy 'Enable manually in Android Settings' >/dev/null
+tap 'Cancel'
+waitxy 'Fixture Browser, frozen' >/dev/null
+if xy 'Clear default browser' >/dev/null;then exit 1;fi
+tap 'Remember app for this site'
+tap 'Fixture Browser, frozen'
+tap 'Enable manually in Android Settings'
+waitxy 'App info' >/dev/null
+a shell pm enable --user 0 "$reader"
+a shell input keyevent KEYCODE_BACK
+waitxy "WEB_OPEN_OK $plain" >/dev/null
+echo 'PASS: the ordinary URL picker includes a frozen browser; canceled choices are not saved and enabling hands off the exact URL.'
+a shell am force-stop "$reader"
+plain_next='https://www.example.org/second?q=next'
+web "$plain_next"
+waitxy "WEB_OPEN_OK $plain_next" >/dev/null
+echo 'PASS: remembered browser opens an unrelated URL without routing back to EdgeSwitch.'
+a shell am force-stop "$reader"
+a shell am start -n "$pkg/.MainActivity" >/dev/null
+for _ in {1..8};do
+    if xy 'Web and email link routing' >/dev/null;then break;fi
+    a shell input swipe "$((w/2))" "$((h*80/100))" "$((w/2))" "$((h*36/100))" 380
+done
+tap 'Web and email link routing'
+tap 'Clear default link browser'
+tap Done
+web "$plain_next"
+waitxy 'Fixture Browser' >/dev/null
+tap 'Fixture Browser'
+waitxy "WEB_OPEN_OK $plain_next" >/dev/null
+echo 'PASS: Clear default link browser restores the chooser without changing Android’s default.'
+a shell am force-stop "$reader"
 a shell pm disable-user --user 0 "$reader"
 web "$product"
 waitxy 'Fixture JW Library, frozen' >/dev/null
+waitxy 'Fixture Browser, frozen' >/dev/null
 tap 'Remember app for this site'
 tap 'Fixture JW Library, frozen'
 tap 'Enable manually in Android Settings'

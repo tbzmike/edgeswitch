@@ -42,19 +42,18 @@ final class WebLinkRouting {
     static List<Choice> choices(Context c,URI link) {
         Map<ComponentName,Choice> found=new LinkedHashMap<>();
         PackageManager pm=c.getPackageManager();
-        collect(c,pm,link,null,false,found);
-        if(android.os.Build.VERSION.SDK_INT>=31)try{
-            // The generic Android resolver may remove an unverified domain handler
-            // before listing browsers. Check all installed packages, on demand in
-            // the picker's worker. An exact exported filter is still required.
-            LinkSupportIndex.Snapshot index=LinkSupportIndex.read(c);
+        collect(c,pm,link,null,found);
+        try{
+            // Android's global results can favor its own browser role holder
+            // or an approved app for this host. Query each visible installed
+            // package for the exact URL, including frozen browser packages.
+            // This runs only in the picker's cancellable foreground lookup.
             for(ApplicationInfo app:pm.getInstalledApplications(PackageManager.MATCH_DISABLED_COMPONENTS
                     |PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS)){
                 if(Thread.currentThread().isInterrupted())break;
                 if(app.packageName==null||c.getPackageName().equals(app.packageName)
                         ||(app.flags&ApplicationInfo.FLAG_INSTALLED)==0)continue;
-                if(LinkSupportIndex.needsExactLookup(index,app,link.getScheme(),link.getHost()))
-                    collect(c,pm,link,app.packageName,true,found);
+                collect(c,pm,link,app.packageName,found);
             }
         }catch(RuntimeException unavailable){/* Keep ordinary resolver results. */}
         List<Choice> items=new ArrayList<>(found.values());
@@ -65,7 +64,7 @@ final class WebLinkRouting {
     }
 
     private static void collect(Context c,PackageManager pm,URI link,String pkg,
-                                boolean websiteOnly,Map<ComponentName,Choice> found) {
+                                Map<ComponentName,Choice> found) {
         Intent request=view(link);
         if(pkg!=null)request.setPackage(pkg);
         try{
@@ -76,7 +75,6 @@ final class WebLinkRouting {
                         ||(a.permission!=null&&c.checkSelfPermission(a.permission)!=PackageManager.PERMISSION_GRANTED))continue;
                 if(r.filter==null||!r.filter.hasDataScheme(link.getScheme()))continue;
                 boolean site=specificAuthority(r.filter,link);
-                if(websiteOnly&&!site)continue;
                 if(!site&&(r.filter.countDataAuthorities()>0
                         ||r.filter.countDataPaths()>0||r.filter.countDataSchemeSpecificParts()>0))continue;
                 ComponentName component=new ComponentName(a.packageName,a.name);
@@ -84,7 +82,7 @@ final class WebLinkRouting {
                 if(old!=null&&(old.website||!site))continue;
                 try{
                     if(!FileOpenPolicy.enabled(a.enabled,pm.getComponentEnabledSetting(component)))continue;
-                    boolean frozen=!FileOpenPolicy.enabled(a.applicationInfo.enabled,pm.getApplicationEnabledSetting(a.packageName));
+                    boolean frozen=AppLaunch.isDisabled(pm,a.applicationInfo)||DhizukuFreezer.owns(c,a.packageName);
                     CharSequence name=a.loadLabel(pm);
                     String label=name==null?a.packageName:name.toString().replaceAll(
                             "[\\p{Cntrl}\u202a-\u202e\u2066-\u2069]"," ").trim();
@@ -114,7 +112,7 @@ final class WebLinkRouting {
     static Choice find(Context c,URI link,ComponentName selected){
         // Revalidate only the chosen package on tap, not the full app inventory.
         Map<ComponentName,Choice> found=new LinkedHashMap<>();
-        collect(c,c.getPackageManager(),link,selected.getPackageName(),false,found);
+        collect(c,c.getPackageManager(),link,selected.getPackageName(),found);
         return found.get(selected);
     }
     static boolean open(Context c,URI link,ComponentName selected) {

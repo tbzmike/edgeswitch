@@ -33,5 +33,6 @@ final class RoutePrefs {
         if(db.getAll().size()>=100&&!db.contains(key))return;
         edit.putString(key,item.flattenToString()).apply();
     }
+    static void clear(Context c,String key){store(c).edit().remove(key).apply();}
     static void clear(Context c){store(c).edit().clear().apply();}
 }

@@ -67,6 +67,14 @@ final class RouteSettings {
             }catch(RuntimeException unavailable){feedback.setText("Android couldn’t change the web link setting.");}
         });
         Ui.place(activity,page,defaultBrowser,8);
+        TextView clearBrowser=Ui.action(activity,"Clear default link browser",false,colors);
+        clearBrowser.setEnabled(RoutePrefs.get(activity,RoutePrefs.FALLBACK)!=null);
+        clearBrowser.setOnClickListener(v->{
+            RoutePrefs.clear(activity,RoutePrefs.FALLBACK);
+            clearBrowser.setEnabled(false);
+            feedback.setText("Link browser cleared. Android’s default is unchanged.");
+        });
+        Ui.place(activity,page,clearBrowser,8);
         Switch mail=new Switch(activity);
         mail.setText("Offer EdgeSwitch for email links");
         mail.setTextColor(colors.text);
@@ -82,6 +90,7 @@ final class RouteSettings {
         TextView clear=Ui.action(activity,"Clear remembered link apps",false,colors);
         clear.setOnClickListener(v->{
             RoutePrefs.clear(activity);
+            clearBrowser.setEnabled(false);
             feedback.setText("Remembered site, browser and email choices cleared.");
         });
         Ui.place(activity,page,clear,8);
