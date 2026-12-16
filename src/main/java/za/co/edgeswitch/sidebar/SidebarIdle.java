@@ -4,8 +4,8 @@ final class SidebarIdle {
     static final String PREF="sidebar_idle_sleep";
     static final int DEFAULT_MINUTES=30;
     static final long BLOCKED_RECHECK_MS=60_000L;
-    static final int[] MINUTES={1,15,20,25,30,45,60,120,0};
-    static final String[] LABELS={"1 minute","15 minutes","20 minutes","25 minutes","30 minutes","45 minutes",
+    static final int[] MINUTES={1,5,10,15,20,25,30,45,60,120,0};
+    static final String[] LABELS={"1 minute","5 minutes","10 minutes","15 minutes","20 minutes","25 minutes","30 minutes","45 minutes",
             "1 hour","2 hours","No sleep"};
 
     private SidebarIdle() {}

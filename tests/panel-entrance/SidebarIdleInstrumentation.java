@@ -30,7 +30,7 @@ public final class SidebarIdleInstrumentation extends Instrumentation {
         try{
             if(testRealMinute){
                 verifyRealMinute();
-                report.putString("stream","\nPASS: Settings saves 1 minute; production sidebar sleeps after a real 60 seconds and wakes from the handle.\n");
+                report.putString("stream","\nPASS: Settings saves 1, 5, and 10 minutes; production sidebar sleeps after a real 60 seconds and wakes from the handle.\n");
             }else{
                 require(SidebarIdle.remaining(30,0,0)==6000,"Use the accelerated test build only");
                 require(!Ui.prefs(app).contains(SidebarIdle.PREF),"Expected the default sleep setting on a clean install");
@@ -88,23 +88,10 @@ public final class SidebarIdleInstrumentation extends Instrumentation {
         java.lang.reflect.Field input=MainActivity.class.getDeclaredField("idleSleep");
         input.setAccessible(true);
         android.widget.TextView row=(android.widget.TextView)input.get(activity);
-        runOnMainSync(()->{
-            require("Idle sleep: 30 minutes".contentEquals(row.getText()),"Default changed");
-            require(row.performClick(),"Could not open Idle sleep settings");
-        });
-        runOnMainSync(()->{
-            android.widget.ListView choices=null;
-            for(View window:WindowInspector.getGlobalWindowViews()){
-                choices=findChoiceList(window);
-                if(choices!=null)break;
-            }
-            require(choices!=null&&"1 minute".contentEquals(String.valueOf(choices.getItemAtPosition(0))),
-                    "First visible sleep option is not 1 minute");
-            require(choices.performItemClick(choices.getChildAt(0),0,choices.getItemIdAtPosition(0)),
-                    "Could not choose 1 minute");
-            require("Idle sleep: 1 minute".contentEquals(row.getText()),"Settings did not reflect the selected value");
-        });
-        require(Ui.prefs(app).getInt(SidebarIdle.PREF,-1)==1,"1 minute was not saved");
+        runOnMainSync(()->require("Idle sleep: 30 minutes".contentEquals(row.getText()),"Default changed"));
+        selectSleep(row,2,10,"10 minutes");
+        selectSleep(row,1,5,"5 minutes");
+        selectSleep(row,0,1,"1 minute");
         runOnMainSync(()->app.startForegroundService(new Intent(app,SidebarService.class)));
         await("handle",()->visible(HANDLE));
         tapHandle();
@@ -117,6 +104,23 @@ public final class SidebarIdleInstrumentation extends Instrumentation {
         require(visible(HANDLE),"Handle disappeared during sleep");
         tapHandle();
         await("reload after the real-minute timer",()->visible(PANEL)&&ManualData.current.catalog!=null);
+    }
+
+    private void selectSleep(android.widget.TextView row,int position,int minutes,String label){
+        runOnMainSync(()->require(row.performClick(),"Could not open Idle sleep settings"));
+        runOnMainSync(()->{
+            android.widget.ListView choices=null;
+            for(View window:WindowInspector.getGlobalWindowViews()){
+                choices=findChoiceList(window);
+                if(choices!=null)break;
+            }
+            require(choices!=null&&label.contentEquals(String.valueOf(choices.getItemAtPosition(position))),
+                    "Missing sleep choice: "+label);
+            require(choices.performItemClick(choices.getChildAt(position),position,choices.getItemIdAtPosition(position)),
+                    "Could not choose "+label);
+            require(("Idle sleep: "+label).contentEquals(row.getText()),"Settings did not reflect "+label);
+        });
+        require(Ui.prefs(app).getInt(SidebarIdle.PREF,-1)==minutes,"Did not save "+label);
     }
 
     private static android.widget.ListView findChoiceList(View view){
