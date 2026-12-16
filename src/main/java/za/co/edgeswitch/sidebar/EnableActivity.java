@@ -185,6 +185,23 @@ public final class EnableActivity extends Activity {
     // The binder and permission reply can arrive just after a cold app start.
     // Wait briefly for the saved choice, then keep the exact request open
     // with the normal permission/manual controls instead of dismissing it.
+    private void retryThawedShortcut(long until) {
+        // PackageManager can already report enabled while Android's
+        // ShortcutService is still processing the publisher's state change.
+        main.postDelayed(()->{
+            if(isFinishing()||isDestroyed())return;
+            try {
+                if(!SearchAction.frozen(this,shortcut.packageName)&&shortcut.open(this)){
+                    AppLaunch.remember(this,shortcut.key,shortcut.packageName);
+                    finish();
+                    return;
+                }
+            }catch(RuntimeException unavailable){/* Revalidate the same shortcut on the next bounded retry. */}
+            if(android.os.SystemClock.uptimeMillis()<until)retryThawedShortcut(until);
+            else ShortcutMenuRequest.openOrRepair(this,shortcut);
+        },650);
+    }
+
     private void waitForSavedShizuku() {
         long until=android.os.SystemClock.uptimeMillis()+2500;
         main.post(new Runnable(){
@@ -310,7 +327,7 @@ public final class EnableActivity extends Activity {
                 if(mode==FloatActivity.NORMAL) {
                     if(!shortcut.open(this)) {
                         finished=true;
-                        ShortcutMenuRequest.openOrRepair(this,shortcut);
+                        retryThawedShortcut(android.os.SystemClock.uptimeMillis()+3200);
                         return true;
                     }
                     AppLaunch.remember(this,shortcut.key,shortcut.packageName);
