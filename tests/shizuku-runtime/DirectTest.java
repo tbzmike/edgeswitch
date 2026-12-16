@@ -25,8 +25,13 @@ public final class DirectTest extends Instrumentation {
     private static final String FIXTURE_ACTION="Edge Test App opened";
     private UiAutomation ui;
     private SharedPreferences prefs;
+    private boolean auditFreezer;
 
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        auditFreezer=args!=null&&"true".equals(args.getString("auditFreezer"));
+        start();
+    }
 
     @Override public void onStart() {
         Bundle out = new Bundle();
@@ -63,6 +68,7 @@ public final class DirectTest extends Instrumentation {
             });
             status("Verified the second launch never attached a chooser.");
             assertOpened("second");
+            if(auditFreezer)auditFreeze();
             status("PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.");
             out.putString("stream","\nPASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.\n");
             finish(Activity.RESULT_OK,out);
@@ -71,6 +77,94 @@ public final class DirectTest extends Instrumentation {
             out.putString("stream","\nFAIL: "+ t + "\n"+android.util.Log.getStackTraceString(t));
             finish(Activity.RESULT_CANCELED,out);
         }
+    }
+
+    private void auditFreeze() throws Exception {
+        String companion="za.co.edgeswitch.dragfixture";
+        SharedPreferences freezer=getTargetContext().getSharedPreferences("auto_freeze",0);
+        ClassLoader loader=getTargetContext().getClassLoader();
+        Class<?> receiver=loader.loadClass(EDGE+".AutoFreeze");
+        java.lang.reflect.Field running=loader.loadClass(EDGE+".SidebarService").getDeclaredField("running");
+        java.lang.reflect.Field wall=receiver.getDeclaredField("screenOffWall");
+        java.lang.reflect.Field armed=receiver.getDeclaredField("ARMED");
+        running.setAccessible(true);wall.setAccessible(true);armed.setAccessible(true);
+        java.util.concurrent.atomic.AtomicLong timer=(java.util.concurrent.atomic.AtomicLong)armed.get(null);
+        running.setBoolean(null,true);
+        freezer.edit().putInt("delay",1).putBoolean("freezer_root_fallback",false)
+            .putBoolean("skip_charging",true).putBoolean("skip_foreground_apps",true)
+            .putBoolean("skip_active_notifications",true).commit();
+        shell("appops set "+EDGE+" GET_USAGE_STATS allow");
+        shell("pm grant "+companion+" android.permission.POST_NOTIFICATIONS");
+        try {
+            for(String source:new String[]{"ac","usb","wireless","dock"}){
+                shell("dumpsys battery unplug");
+                shell("dumpsys battery set "+source+" 1");
+                String state=shell("dumpsys battery");
+                require(state.toLowerCase(java.util.Locale.ROOT).contains(source+" powered: true"),
+                    "Battery source could not be simulated: "+source+" "+state);
+                assertFreezeCase(freezer,wall,timer,FIXTURE,"Skipped: charging",false);
+                status("PASS: Auto Freeze kept the selected app enabled on "+source+" power.");
+            }
+            shell("dumpsys battery unplug");
+            freezer.edit().putBoolean("skip_active_notifications",false).commit();
+            prefs.edit().putBoolean("live_recents_enabled",false).commit();
+            shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
+            SystemClock.sleep(500);
+            assertFreezeCase(freezer,wall,timer,FIXTURE,"Foreground kept: 1",false);
+            status("PASS: the actual foreground app stayed enabled.");
+            prefs.edit().putBoolean("live_recents_enabled",true).putBoolean("live_recents_shizuku",true)
+                .putString("recent",FIXTURE+"/.FixtureActivity").commit();
+            shell("input keyevent KEYCODE_HOME");
+            SystemClock.sleep(600);
+            assertFreezeCase(freezer,wall,timer,FIXTURE,"Foreground kept: 1",false);
+            status("PASS: a live background Recents app stayed enabled as foreground.");
+
+            prefs.edit().putString("recent","").commit();
+            freezer.edit().putBoolean("skip_active_notifications",true).commit();
+            shell("am start -W -n "+companion+"/.StubActivity --ez test_notification true");
+            shell("input keyevent KEYCODE_HOME");
+            SystemClock.sleep(700);
+            require(shell("cmd notification list").contains("|"+companion+"|801|"),"Fixture notification missing");
+            assertFreezeCase(freezer,wall,timer,companion,"With notifications kept: 1",false);
+            status("PASS: Auto Freeze kept the app with an active notification enabled.");
+            shell("am start -W -n "+companion+"/.StubActivity --ez dismiss_notification true");
+            shell("input keyevent KEYCODE_HOME");
+            SystemClock.sleep(700);
+            require(!shell("cmd notification list").contains("|"+companion+"|801|"),"Fixture notification remained active");
+            assertFreezeCase(freezer,wall,timer,companion,"Last run: 1 frozen.",true);
+            status("PASS: Auto Freeze froze the selected app after the notification was dismissed.");
+        }finally{
+            running.setBoolean(null,false);
+            shell("dumpsys battery reset");
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("pm enable --user 0 "+companion);
+        }
+    }
+
+    private void assertFreezeCase(SharedPreferences freezer,java.lang.reflect.Field wall,
+            java.util.concurrent.atomic.AtomicLong timer,String pkg,String expected,boolean frozen) throws Exception {
+        freezer.edit().putStringSet("apps",java.util.Collections.singleton(pkg)).remove("last").commit();
+        wall.setLong(null,System.currentTimeMillis());
+        shell("input keyevent KEYCODE_SLEEP");
+        SystemClock.sleep(550);
+        timer.set(SystemClock.elapsedRealtime()-61_000L);
+        Intent alarm=new Intent("za.co.edgeswitch.sidebar.AUTO_FREEZE")
+            .setComponent(new ComponentName(EDGE,EDGE+".AutoFreeze"));
+        getTargetContext().sendBroadcast(alarm);
+        long end=SystemClock.elapsedRealtime()+14000;
+        String result;
+        do {
+            result=freezer.getString("last","");
+            if(!result.isEmpty())break;
+            SystemClock.sleep(150);
+        }while(SystemClock.elapsedRealtime()<end);
+        require(result.contains(expected),pkg+" expected "+expected+", got "+result);
+        require(shell("pm list packages -d").contains("package:"+pkg)==frozen,
+                "Incorrect enabled state for "+pkg+" after "+result);
+        SystemClock.sleep(300);
+        shell("input keyevent KEYCODE_WAKEUP");
+        shell("wm dismiss-keyguard");
+        SystemClock.sleep(350);
     }
 
     private Activity openEnable() {
