@@ -1,0 +1,113 @@
+name: Verify and release handle adjustment
+on:
+  push:
+    branches: [fix/handle-adjust-1.0.13]
+permissions:
+  contents: read
+concurrency:
+  group: handle-adjust-1013
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build APK and run unit checks
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          bash tests/host-checks.sh
+          bash tests/backup/host-check.sh
+      - name: Build release candidate
+        env:
+          KEY_B64: ${{ secrets.EDGESWITCH_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.EDGESWITCH_KEYSTORE_PASSWORD }}
+          SIGNING_ALIAS: ${{ vars.EDGESWITCH_KEY_ALIAS || 'edgeswitch' }}
+        run: |
+          if [[ -n "$KEY_B64" && -n "$PASSWORD" ]]; then
+            umask 077
+            dir=$(mktemp -d "$RUNNER_TEMP/edgeswitch.XXXXXX")
+            trap 'rm -rf "$dir"' EXIT
+            printf '%s' "$KEY_B64" | base64 -d >"$dir/key"
+            printf '%s\n' "$PASSWORD" >"$dir/password"
+            SIGNING_KEYSTORE="$dir/key" SIGNING_PASSWORD_FILE="$dir/password" bash build.sh
+            "$BUILD_TOOLS/apksigner" verify --print-certs build/EdgeSwitch-1.0.13.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+            mkdir -p dist
+            cp build/EdgeSwitch-1.0.13.apk dist/
+          else
+            bash build.sh
+            # The emulator can verify functionality without a release key; do not publish a debug build.
+            keytool -genkeypair -alias test -keyalg RSA -keystore "$RUNNER_TEMP/test.jks" -storepass android -keypass android -dname CN=Test -validity 2
+            "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/test.jks" --ks-pass pass:android --out build/EdgeSwitch-1.0.13.apk build/unsigned.apk
+          fi
+      - name: Exercise handle controls on Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/handle-adjust-device.sh build/EdgeSwitch-1.0.13.apk
+      - name: Archive the tested release and its exact source
+        id: assets
+        run: |
+          if [[ -f dist/EdgeSwitch-1.0.13.apk ]]; then
+            git archive --format=zip --prefix=EdgeSwitch-1.0.13/ -o dist/EdgeSwitch-1.0.13-source.zip HEAD
+            echo "signed=true" >>"$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.assets.outputs.signed == 'true'
+        with:
+          name: edgeswitch-1.0.13-release
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: handle-adjust-diagnostics
+          path: diagnostics/
+    outputs:
+      signed: ${{ steps.assets.outputs.signed }}
+  publish:
+    needs: verify
+    if: needs.verify.outputs.signed == 'true' && github.repository == 'tbzmike/edgeswitch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: edgeswitch-1.0.13-release
+          path: dist
+      - name: Publish stable release and verify downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.12 ]]
+          (cd dist; sha256sum EdgeSwitch-1.0.13.apk EdgeSwitch-1.0.13-source.zip) >sha256.txt
+          gh release create v1.0.13 dist/EdgeSwitch-1.0.13.apk dist/EdgeSwitch-1.0.13-source.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.13' \
+            --notes 'Set the handle height independently from position. Use Left/right and Up/down in Sidebar handle settings, or hold and drag. The visible handle can now sit flush with either side without reducing its touch area.'
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name' | grep -Fx v1.0.13
+          mkdir downloaded
+          gh release download v1.0.13 --repo "$GITHUB_REPOSITORY" --dir downloaded
+          (cd downloaded; sha256sum -c ../sha256.txt)

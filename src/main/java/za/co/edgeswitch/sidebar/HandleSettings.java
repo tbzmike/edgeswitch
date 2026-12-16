@@ -29,7 +29,7 @@ final class HandleSettings {
     final int x,y,length,thickness,style,swipe,color;
 
     HandleSettings(SharedPreferences p) {
-        placed=p.contains(X)&&p.contains(Y);
+        placed=p.contains(X);
         legacyLeft=p.getBoolean("left",false);
         x=HandlePosition.bound(p.getInt(X,legacyLeft?0:1000),0,1000);
         y=HandlePosition.bound(p.getInt(Y,HandlePosition.legacyY(p.getInt("handle_y",0))),0,1000);
@@ -47,12 +47,20 @@ final class HandleSettings {
         return key!=null&&(key.startsWith(PREFIX)||key.equals("left")||key.equals("handle_y"));
     }
     boolean left() {return placed?x<500:legacyLeft;}
+    int leftRightPosition() {return snap?(left()?0:1000):x;}
     void savePosition(SharedPreferences p,int x,int y) {p.edit().putInt(X,x).putInt(Y,y).apply();}
 
     static final class Mark extends View {
         private final HandleSettings options;
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int accent;
+        private int position,available;
+        private boolean adjustable;
+        void placeHorizontally(int position,int available,boolean adjustable) {
+            if(this.position==position&&this.available==available&&this.adjustable==adjustable)return;
+            this.position=position;this.available=available;this.adjustable=adjustable;
+            invalidate();
+        }
         Mark(Context c,HandleSettings options) {
             super(c);
             this.options=options;
@@ -65,6 +73,13 @@ final class HandleSettings {
             float shortSide=Math.min(Ui.dp(getContext(),options.thickness),options.horizontal?getHeight():getWidth());
             float cx=getWidth()/2f,cy=getHeight()/2f;
             float rw=options.horizontal?longSide:shortSide,rh=options.horizontal?shortSide:longSide;
+            // The dot's painted width is its diameter, even when its touch target is wider.
+            float paintedWidth=options.style==2?Math.min(rw,rh):rw;
+            if(options.style==3) {
+                float step=Math.min(longSide/3f,shortSide*2f);
+                paintedWidth=(options.horizontal?2*step:0)+2*Math.min(shortSide/2f,step/2.5f);
+            }
+            if(adjustable)cx=HandlePosition.markCenter(position,available,getWidth(),paintedWidth);
             paint.setColor(accent);
             if(options.style==2) {
                 canvas.drawCircle(cx,cy,Math.min(rw,rh)/2f,paint);
@@ -93,15 +108,19 @@ final class HandleSettings {
         column.setPadding(pad,Ui.dp(activity,8),pad,pad);
         scroll.addView(column);
         Ui.place(activity,column,Ui.label(activity,
-                "Hold and drag to move the handle. Bottom positions sit just above Android navigation.",
+                "Hold and drag the handle, or set its position here. Set Left/right to either end to put it flush against that edge.",
                 14,colors.sub),0);
         Spinner position=choice(activity,column,colors,"Position",0,
                 "Keep current position","Bottom left","Bottom centre","Bottom right","Top left","Top centre",
                 "Top right","Middle left","Screen centre","Middle right");
+        Switch snap=check(activity,null,"Snap to left or right edge",current.snap);
+        SeekBar xPosition=positionSlider(activity,column,colors,"Left/right position",current.leftRightPosition(),
+                ()->snap.setChecked(false));
+        SeekBar yPosition=positionSlider(activity,column,colors,"Up/down position",current.y,()->{});
         Spinner orientation=choice(activity,column,colors,"Orientation",current.horizontal?1:0,
                 "Vertical","Horizontal");
         Spinner shape=choice(activity,column,colors,"Style",current.style,"Pill","Rounded bar","Dot","Grip dots");
-        SeekBar length=slider(activity,column,colors,"Length",20,110,current.length);
+        SeekBar length=slider(activity,column,colors,"Handle height / length",20,110,current.length);
         SeekBar thickness=slider(activity,column,colors,"Thickness",3,22,current.thickness);
         Ui.place(activity,column,Ui.label(activity,"Colour (blank uses your phone’s accent)",14,colors.text),12);
         EditText color=new EditText(activity);
@@ -113,7 +132,17 @@ final class HandleSettings {
         if(current.color!=0)color.setText(String.format(java.util.Locale.ROOT,"#%06X",current.color&0xffffff));
         Ui.place(activity,column,color,0);
         Spinner behavior=choice(activity,column,colors,"Open with",current.swipe,"Tap","Tap or swipe","Swipe only");
-        Switch snap=check(activity,column,"Snap to left or right edge",current.snap);
+        Ui.place(activity,column,snap,4);
+        // Sliders override the preset after the user has fine-tuned it; an explicit snap can still be selected.
+        position.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onNothingSelected(android.widget.AdapterView<?> parent){}
+            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int preset,long id) {
+                if(preset==0)return;
+                xPosition.setProgress((preset-1)%3*500);
+                yPosition.setProgress(preset<=3?1000:preset<=6?0:500);
+                snap.setChecked(false);
+            }
+        });
         Switch locked=check(activity,column,"Lock handle position",current.locked);
         Switch haptic=check(activity,column,"Vibrate when ready to drag",current.haptic);
         AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("Sidebar handle").setView(scroll)
@@ -134,18 +163,18 @@ final class HandleSettings {
                 return;
             }
             int picked=hex.isEmpty()?0:Color.parseColor(hex.startsWith("#")?hex:"#"+hex);
-            int preset=position.getSelectedItemPosition();
+            int x=xPosition.getProgress(),y=yPosition.getProgress();
+            boolean preset=position.getSelectedItemPosition()>0;
+            boolean movedX=x!=current.leftRightPosition();
             SharedPreferences.Editor editor=prefs.edit().putBoolean(ORIENTATION,orientation.getSelectedItemPosition()==1)
                     .putInt(STYLE,shape.getSelectedItemPosition()).putInt(LENGTH,20+length.getProgress())
                     .putInt(THICKNESS,3+thickness.getProgress()).putInt(COLOR,picked)
                     .putInt(OPEN,behavior.getSelectedItemPosition())
-                    .putBoolean(SNAP,snap.isChecked()&&preset==0)
+                    .putBoolean(SNAP,snap.isChecked())
                     .putBoolean(LOCK,locked.isChecked()).putBoolean(HAPTIC,haptic.isChecked());
-            if(preset>0){
-                int x=(preset-1)%3*500;
-                int y=preset<=3?1000:preset<=6?0:500;
-                editor.putInt(X,x).putInt(Y,y);
-            }
+            // A height-only or vertical-only change must not shift the previous horizontal position.
+            if(movedX||preset||snap.isChecked()!=current.snap)editor.putInt(X,x);
+            if(y!=current.y||preset)editor.putInt(Y,y);
             editor.apply();dialog.dismiss();
         });
     }
@@ -177,10 +206,32 @@ final class HandleSettings {
         return slider;
     }
 
+    private static SeekBar positionSlider(Activity a,LinearLayout column,Ui.Palette c,String label,int value,Runnable onUserChange) {
+        TextView title=Ui.label(a,positionLabel(label,value),14,c.text);
+        Ui.place(a,column,title,12);
+        SeekBar bar=new SeekBar(a);
+        bar.setContentDescription(label);
+        bar.setMax(1000);bar.setProgress(value);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar s){}
+            public void onStopTrackingTouch(SeekBar s){}
+            public void onProgressChanged(SeekBar s,int progress,boolean user){
+                title.setText(positionLabel(label,progress));
+                if(user)onUserChange.run();
+            }
+        });
+        Ui.place(a,column,bar,0);
+        return bar;
+    }
+
+    private static String positionLabel(String label,int value) {
+        return label+": "+(value/10)+(value%10==0?"":"."+value%10)+"%";
+    }
+
     private static Switch check(Activity a,LinearLayout column,String label,boolean checked) {
         Switch result=new Switch(a);
         result.setText(label);result.setChecked(checked);result.setMinHeight(Ui.dp(a,44));
-        Ui.place(a,column,result,4);
+        if(column!=null)Ui.place(a,column,result,4);
         return result;
     }
 }

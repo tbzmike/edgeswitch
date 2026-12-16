@@ -26,5 +26,17 @@ final class HandlePosition {
         int space=range(available,size), edge=bound(inset,0,space/2);
         return left?edge:space-edge;
     }
+    // Near either side, move the painted mark to the edge without moving its wider touch target off screen.
+    static float markCenter(int position,int available,int touchWidth,float markWidth) {
+        int travel=range(available,touchWidth);
+        float padding=Math.max(0,(touchWidth-markWidth)/2f);
+        if(travel==0||padding==0)return touchWidth/2f;
+        float taper=Math.min(travel/2f,padding*3f);
+        int x=fit(position,available,touchWidth);
+        if(x<taper)return touchWidth/2f-padding*(1-x/taper);
+        int right=travel-x;
+        if(right<taper)return touchWidth/2f+padding*(1-right/taper);
+        return touchWidth/2f;
+    }
     static int legacyY(int perMille) {return (bound(perMille,-1000,1000)+1000)/2;}
 }

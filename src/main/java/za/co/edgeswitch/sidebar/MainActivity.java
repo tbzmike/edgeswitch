@@ -463,7 +463,8 @@ public final class MainActivity extends Activity {
         sub(appearance,1,AppearanceActivity.class,"Mode|dark light system theme","Panel style|soft arc outline rounded cards",
                 "Colors|colour palette wallpaper lagoon jade ember orchid graphite","Custom|hex custom colour");
         sub(edge,0,t->HandleSettings.show(this,t),"Position|move bottom top left right","Orientation|vertical horizontal",
-                "Style|pill grip dots bar","Length|handle size","Thickness|handle width",
+                "Left/right position|distance from edge inset flush","Up/down position|raise lower vertical placement",
+                "Style|pill grip dots bar","Handle height / length|handle size height","Thickness|handle width",
                 "Colour|color hex","Open with|tap swipe behavior","Snap to left or right edge|dock",
                 "Lock handle position|drag lock","Vibrate when ready to drag|haptic vibration");
         sub(webSearch,2,this::showWebSearch,"Offer web search when there are no local matches|fallback",

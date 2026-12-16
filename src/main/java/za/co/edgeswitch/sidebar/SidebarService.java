@@ -509,7 +509,7 @@ public final class SidebarService extends Service {
         int h=Math.max(1,Math.min(safe.height(),options.horizontal?thickness:length));
         WindowManager.LayoutParams layout=params(w,h,false);
         layout.x=options.placed&&!options.snap?HandlePosition.coordinate(options.x,safe.width(),w)
-                :HandlePosition.dockX(options.left(),safe.width(),w,dp(9));
+                :HandlePosition.dockX(options.left(),safe.width(),w,options.snap?0:dp(9));
         int y=HandlePosition.coordinate(options.y,safe.height(),h);
         layout.y=HandlePosition.fit(y,visible.height(),h);
         return layout;
@@ -520,8 +520,8 @@ public final class SidebarService extends Service {
         if(!Settings.canDrawOverlays(this))return false;
         HandleSettings options=new HandleSettings(prefs);
         android.widget.FrameLayout tap=new android.widget.FrameLayout(windowContext);
-        tap.addView(new HandleSettings.Mark(windowContext,options),
-                new android.widget.FrameLayout.LayoutParams(-1,-1));
+        HandleSettings.Mark mark=new HandleSettings.Mark(windowContext,options);
+        tap.addView(mark,new android.widget.FrameLayout.LayoutParams(-1,-1));
         tap.setContentDescription(options.swipe==HandleSettings.SWIPE_ONLY
                 ?"Swipe to open EdgeSwitch sidebar":"Open EdgeSwitch sidebar");
         tap.setFocusable(true);
@@ -531,7 +531,8 @@ public final class SidebarService extends Service {
             if(panel==null)showPanel(false,true);else closePanel();
         });
         WindowManager.LayoutParams layout=handleParams(options);
-        HandleDrag drag=new HandleDrag(tap,layout,options);
+        HandleDrag drag=new HandleDrag(tap,layout,options,mark);
+        mark.placeHorizontally(layout.x,handleSafeFrame(false).width(),options.placed||options.snap);
         tap.setOnTouchListener(drag);
         if(Build.VERSION.SDK_INT>=30)tap.setOnApplyWindowInsetsListener((v,insets)->{
             v.removeCallbacks(fitHandle);
@@ -553,6 +554,8 @@ public final class SidebarService extends Service {
         if(handle==null||handleDrag==null||handleDrag.active||!handle.isAttachedToWindow())return;
         WindowManager.LayoutParams p=handleDrag.layout;
         WindowManager.LayoutParams desired=handleParams(handleDrag.options);
+        handleDrag.mark.placeHorizontally(desired.x,handleSafeFrame(false).width(),
+                handleDrag.options.placed||handleDrag.options.snap);
         if(p.x==desired.x&&p.y==desired.y&&p.width==desired.width&&p.height==desired.height)return;
         p.copyFrom(desired);
         try{wm.updateViewLayout(handle,p);}catch(IllegalArgumentException ignored){}
@@ -574,14 +577,15 @@ public final class SidebarService extends Service {
         private final View view;
         private final WindowManager.LayoutParams layout;
         private final HandleSettings options;
+        private final HandleSettings.Mark mark;
         private final int slop;
         private float downX,downY;
         private int originalX,originalY,startX,startY,currentX,currentY,width,height,visibleHeight;
         private boolean active,armed,moved,swiped;
         private final Runnable hold=this::beginDrag;
 
-        HandleDrag(View view,WindowManager.LayoutParams layout,HandleSettings options) {
-            this.view=view;this.layout=layout;this.options=options;
+        HandleDrag(View view,WindowManager.LayoutParams layout,HandleSettings options,HandleSettings.Mark mark) {
+            this.view=view;this.layout=layout;this.options=options;this.mark=mark;
             slop=ViewConfiguration.get(windowContext).getScaledTouchSlop();
             view.addOnAttachStateChangeListener(this);
         }
@@ -629,7 +633,7 @@ public final class SidebarService extends Service {
                     view.removeCallbacks(hold);
                     if(active&&armed&&moved) {
                         boolean preferLeft=HandlePosition.docksLeft(currentX,width,layout.width);
-                        if(options.snap)currentX=HandlePosition.dockX(preferLeft,width,layout.width,dp(9));
+                        if(options.snap)currentX=HandlePosition.dockX(preferLeft,width,layout.width,0);
                         savingHandlePosition=true;
                         try{
                             options.savePosition(prefs,HandlePosition.fraction(currentX,width,layout.width),
@@ -660,6 +664,7 @@ public final class SidebarService extends Service {
         private void move(int x,int y) {
             if(!view.isAttachedToWindow())return;
             layout.x=x;layout.y=y;
+            mark.placeHorizontally(x,width,true);
             try{wm.updateViewLayout(view,layout);}
             catch(IllegalArgumentException removed){active=armed=false;}
         }

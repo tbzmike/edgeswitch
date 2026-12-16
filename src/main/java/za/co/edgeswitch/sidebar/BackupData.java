@@ -54,10 +54,15 @@ final class BackupData {
         switch (group) {
             case SIDEBAR:
                 switch (key) {
+                    case "sidebar_handle_horizontal": case "sidebar_handle_lock": case "sidebar_handle_snap":
+                    case "sidebar_handle_haptic":
                     case "left": case Ui.REDUCE_MOTION: case Ui.KEYBOARD_ON_LAUNCH: case ContactSearch.OPT_IN:
                     case PanelPreferences.BACK_NAVIGATION:
                     case SidebarStartupReceiver.OPT_IN: case PixelSwipePolicy.PREF: case PanelEntrance.FROM_TOP: case Ui.COMPACT_PANEL:
                         return Kind.BOOLEAN;
+                    case "sidebar_handle_x": case "sidebar_handle_y": case "sidebar_handle_length":
+                    case "sidebar_handle_thickness": case "sidebar_handle_style": case "sidebar_handle_open":
+                    case "sidebar_handle_color":
                     case "handle_y": case SidebarPlacement.PREF: case "tab": case RecentLimit.PREF: case AppIconSize.PREF: case PanelButtonSize.PREF: case PanelRowLayout.PREF: case PanelEntrance.PREF: case PanelEntrance.SPEED_PREF:
                     case "panel_portrait_width": case "panel_portrait_height": case "panel_portrait_dock":
                     case "panel_portrait_x": case "panel_portrait_y":
@@ -166,6 +171,15 @@ final class BackupData {
             case INTEGER:
                 if (!(value instanceof Integer)) return false;
                 int n=(Integer)value;
+                if (group.equals(SIDEBAR)) switch (key) {
+                    case "sidebar_handle_x": case "sidebar_handle_y": return n>=0&&n<=1000;
+                    case "sidebar_handle_length": return n>=20&&n<=110;
+                    case "sidebar_handle_thickness": return n>=3&&n<=22;
+                    case "sidebar_handle_style": return n>=0&&n<=3;
+                    case "sidebar_handle_open": return n>=0&&n<=2;
+                    case "sidebar_handle_color": return n==0||(n>>>24)==255;
+                    default: break;
+                }
                 if (key.equals("handle_y")) return n>=-1000&&n<=1000;
                 if (key.equals(SidebarPlacement.PREF)) return n>=0&&n<=2;
                 if (group.equals(SIDEBAR)&&(key.startsWith("panel_portrait_")||key.startsWith("panel_landscape_"))) {
