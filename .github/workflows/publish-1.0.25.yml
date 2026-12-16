@@ -1,0 +1,121 @@
+name: Verify and publish EdgeSwitch 1.0.25
+on:
+  push:
+    branches: [release/publish-1.0.25]
+permissions:
+  contents: read
+concurrency:
+  group: edgeswitch-publish-1025
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Prepare the Android SDK and release source
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          git checkout --detach de669a3e65064ccacce3c32db2f1ef7ccf0e5007
+          git rev-parse HEAD > source-sha
+      - name: Run regressions and verify the signed production build
+        run: |
+          bash tests/host-checks.sh
+          bash tests/backup/host-check.sh
+          d=src/main/java/za/co/edgeswitch/sidebar
+          javac -d "$RUNNER_TEMP/freezer" "$d"/{AutoFreezePolicy,EnableCommand}.java tests/auto-freeze/PolicyTest.java
+          java -cp "$RUNNER_TEMP/freezer" za.co.edgeswitch.sidebar.PolicyTest
+          mkdir -p dist
+          while IFS= read -r path; do
+            git show "$GITHUB_SHA:$path"
+          done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets | grep '/apk-') > dist/EdgeSwitch-1.0.25.apk
+          printf '%s  %s\n' 869b679c9b24ed9821ebd7782fb61afc9226da3c63b8962952fb595e4ad0d894 dist/EdgeSwitch-1.0.25.apk | sha256sum -c
+          cp source-sha dist/
+          git archive --format=zip --prefix=EdgeSwitch-1.0.25/ --output=dist/EdgeSwitch-1.0.25-source.zip HEAD
+          "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.25.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+          badging=$("$BUILD_TOOLS/aapt2" dump badging dist/EdgeSwitch-1.0.25.apk)
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='139' versionName='1.0.25'" <<<"$badging"
+          (cd dist && sha256sum EdgeSwitch-1.0.25.apk EdgeSwitch-1.0.25-source.zip > SHA256SUMS)
+      - name: Build idle timer tests against the production APK payload
+        run: |
+          bash build.sh
+          TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=dist/EdgeSwitch-1.0.25.apk TEST_PANEL_ENTRANCE=1 bash tests/build-test-apks.sh
+          for entry in classes.dex AndroidManifest.xml resources.arsc; do
+            cmp <(unzip -p dist/EdgeSwitch-1.0.25.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
+          done
+          curl -fsSL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.24/EdgeSwitch-1.0.24.apk -o build/previous-stable.apk
+          echo '0b70bcd064542dce4f0d1d3ac9897da0bc961e0d9f614c608966f459fc94bd6a  build/previous-stable.apk' | sha256sum -c
+      - name: Verify signed upgrade and real one-minute sleep on Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: |
+            set -eo pipefail
+            mkdir -p diagnostics
+            trap 'adb logcat -d > diagnostics/idle-logcat.txt || true' EXIT
+            adb install --no-incremental build/previous-stable.apk
+            adb install --no-incremental -r dist/EdgeSwitch-1.0.25.apk
+            adb uninstall za.co.edgeswitch.sidebar
+            adb install --no-incremental build/emulator-app.apk
+            adb install --no-incremental build/emulator-panel-entrance.apk
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            adb shell settings put system screen_off_timeout 600000
+            adb shell appops set za.co.edgeswitch.sidebar SYSTEM_ALERT_WINDOW allow
+            adb shell am instrument -w -e realMinute true za.co.edgeswitch.entrancetest/za.co.edgeswitch.sidebar.SidebarIdleInstrumentation | tee diagnostics/idle-minute.txt
+            grep -F 'PASS: Settings saves 1, 5, and 10 minutes; production sidebar sleeps after a real 60 seconds and wakes from the handle.' diagnostics/idle-minute.txt
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: idle-minute-diagnostics
+          path: diagnostics/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release-1025
+          path: dist/
+          if-no-files-found: error
+  publish:
+    if: github.repository == 'tbzmike/edgeswitch'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-release-1025
+          path: dist
+      - name: Publish the verified signed APK and source ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS)
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.24 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/publish-1.0.25" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          gh release create v1.0.25 dist/EdgeSwitch-1.0.25.apk dist/EdgeSwitch-1.0.25-source.zip dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$(cat dist/source-sha)" --latest --title "EdgeSwitch 1.0.25" \
+            --notes "Add 1-, 5-, and 10-minute options to EdgeSwitch Settings → Idle sleep. Existing choices, the 30-minute default, sleep exceptions and the separate Auto Freeze timer are unchanged."
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name | grep -Fx v1.0.25
+          gh release download v1.0.25 --repo "$GITHUB_REPOSITORY" --dir downloaded
+          (cd downloaded && sha256sum -c SHA256SUMS)
