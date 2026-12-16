@@ -15,7 +15,7 @@ xy(){
 import re,sys,xml.etree.ElementTree as E
 needle=sys.argv[1].casefold()
 for v in E.parse(sys.stdin).iter("node"):
- if any(needle in v.get(f,"").casefold() for f in ("text","content-desc")):
+ if (v.get("class")!="android.widget.EditText" or needle=="search edgeswitch settings") and any(needle in v.get(f,"").casefold() for f in ("text","content-desc")):
   x,y,r,b=map(int,re.findall(r"\d+",v.get("bounds")))
   if r>x and b>y:
    print((x+r)//2,(y+b)//2);sys.exit(0)
@@ -24,6 +24,13 @@ sys.exit(1)' "$1" 2>/dev/null
 waitxy(){ for _ in {1..12}; do if xy "$1";then return;fi;sleep .5;done;echo "Did not see: $1" >&2;return 1; }
 tap(){ local p;p=$(waitxy "$1");a shell input tap $p; }
 web(){ a shell "am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '$1'"; }
+show_routes(){
+    a shell am force-stop "$pkg"
+    a shell am start -W -n "$pkg/.MainActivity" >/dev/null
+    tap "Search EdgeSwitch settings"
+    a shell input text web%sand%semail%slink%srouting
+    tap "Web and email link routing"
+}
 mail(){ a shell "am start -W -a android.intent.action.SENDTO -d '$1' --es android.intent.extra.SUBJECT 'Draft test' --es untrusted reject --es android.intent.extra.STREAM 'content://untrusted/file'"; }
 if [[ $# == 3 ]];then a install -r --no-incremental "$3";fi
 a install -r --no-incremental "$1"
@@ -36,15 +43,8 @@ product='https://www.jw.org/finder?wtlocale=E&docid=123'
 draft='mailto:sample@example.com?body=hello%20world'
 if a shell cmd package query-activities --brief -a android.intent.action.VIEW -d "$plain" |grep -q "$pkg/.WebLinkReceiver";then exit 1;fi
 if a shell cmd package query-activities --brief -a android.intent.action.SENDTO -d "$draft" |grep -q "$pkg/.MailLinkReceiver";then exit 1;fi
-# Interact with the settings switches as the user does. Android 16 rejects
-# a shell UID changing state of another app's individual activity aliases.
-dims=$(a shell wm size | tail -1 | tr -d '\r' | grep -oE '[0-9]+x[0-9]+')
-w=${dims%x*}; h=${dims#*x}
-for _ in {1..8};do
-    if xy 'Web and email link routing' >/dev/null;then break;fi
-    a shell input swipe "$((w/2))" "$((h*80/100))" "$((w/2))" "$((h*36/100))" 380
-done
-tap 'Web and email link routing'
+# Use the in-app settings search to reach the opt-in (the tab starts collapsed).
+show_routes
 tap 'Offer EdgeSwitch for web links'
 tap 'Offer EdgeSwitch for email links'
 tap 'Done'
@@ -76,12 +76,7 @@ web "$plain_next"
 waitxy "WEB_OPEN_OK $plain_next" >/dev/null
 echo 'PASS: remembered browser opens an unrelated URL without routing back to EdgeSwitch.'
 a shell am force-stop "$reader"
-a shell am start -n "$pkg/.MainActivity" >/dev/null
-for _ in {1..8};do
-    if xy 'Web and email link routing' >/dev/null;then break;fi
-    a shell input swipe "$((w/2))" "$((h*80/100))" "$((w/2))" "$((h*36/100))" 380
-done
-tap 'Web and email link routing'
+show_routes
 tap 'Clear default link browser'
 tap Done
 web "$plain_next"
