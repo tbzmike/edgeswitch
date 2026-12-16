@@ -1,0 +1,112 @@
+name: Verify and publish EdgeSwitch 1.0.18
+on:
+  push:
+    branches: [release/publish-1.0.18]
+permissions:
+  contents: read
+concurrency:
+  group: edgeswitch-publish-1018
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Prepare the Android SDK and release source
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          git checkout --detach HEAD^
+          git rev-parse HEAD > source-sha
+      - name: Run regression tests and sign the production build
+        env:
+          RELEASE_KEY_B64: ${{ secrets.EDGESWITCH_KEYSTORE_BASE64 }}
+          RELEASE_PASSWORD: ${{ secrets.EDGESWITCH_KEYSTORE_PASSWORD }}
+          SIGNING_ALIAS: ${{ vars.EDGESWITCH_KEY_ALIAS || 'edgeswitch' }}
+        run: |
+          bash tests/host-checks.sh
+          bash tests/backup/host-check.sh
+          d=src/main/java/za/co/edgeswitch/sidebar
+          javac -d "$RUNNER_TEMP/freezer" "$d"/{AutoFreezePolicy,EnableCommand}.java tests/auto-freeze/PolicyTest.java
+          java -cp "$RUNNER_TEMP/freezer" za.co.edgeswitch.sidebar.PolicyTest
+          test -n "$RELEASE_KEY_B64"
+          test -n "$RELEASE_PASSWORD"
+          umask 077
+          keydir=$(mktemp -d)
+          trap 'rm -rf "$keydir"' EXIT
+          printf '%s' "$RELEASE_KEY_B64" | base64 -d > "$keydir/release.keystore"
+          printf '%s\n' "$RELEASE_PASSWORD" > "$keydir/password"
+          SIGNING_KEYSTORE="$keydir/release.keystore" SIGNING_PASSWORD_FILE="$keydir/password" bash build.sh
+          mkdir -p dist
+          cp build/EdgeSwitch-1.0.18.apk source-sha dist/
+          git archive --format=zip --prefix=EdgeSwitch-1.0.18/ --output=dist/EdgeSwitch-1.0.18-source.zip HEAD
+          "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.18.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+          badging=$("$BUILD_TOOLS/aapt2" dump badging dist/EdgeSwitch-1.0.18.apk)
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='132' versionName='1.0.18'" <<<"$badging"
+          (cd dist && sha256sum EdgeSwitch-1.0.18.apk EdgeSwitch-1.0.18-source.zip > SHA256SUMS)
+      - name: Compile accelerated idle test
+        run: |
+          sed -i 's/value\*60_000L/value*200L/' src/main/java/za/co/edgeswitch/sidebar/SidebarIdle.java
+          bash build.sh
+          TEST_PANEL_ENTRANCE=1 bash tests/build-test-apks.sh
+          git restore src/main/java/za/co/edgeswitch/sidebar/SidebarIdle.java
+      - name: Verify idle exceptions and signed handle controls on Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/verify-idle-release-device.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: idle-release-diagnostics
+          path: diagnostics/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release-1018
+          path: dist/
+          if-no-files-found: error
+  publish:
+    if: github.repository == 'tbzmike/edgeswitch'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-release-1018
+          path: dist
+      - name: Publish the verified signed APK and source ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS)
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.17 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/publish-1.0.18" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          gh release create v1.0.18 dist/EdgeSwitch-1.0.18.apk dist/EdgeSwitch-1.0.18-source.zip dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$(cat dist/source-sha)" --latest --title "EdgeSwitch 1.0.18" \
+            --notes "Idle sleep and Auto Freeze share the same exceptions, with independent timers. The handle retains independent position, size and opacity controls."
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name | grep -Fx v1.0.18
+          gh release download v1.0.18 --repo "$GITHUB_REPOSITORY" --dir downloaded
+          (cd downloaded && sha256sum -c SHA256SUMS)
