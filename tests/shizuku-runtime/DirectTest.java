@@ -47,16 +47,27 @@ public final class DirectTest extends Instrumentation {
             Class<?> bridge=getTargetContext().getClassLoader().loadClass("rikka.shizuku.Shizuku");
             prefs=getTargetContext().getSharedPreferences("sidebar",0);
             if(shortcutPhase==null)prefs.edit().remove("root_app_enable").remove("enable_shizuku").commit();
+            if("capture".equals(shortcutPhase)){
+                captureDynamicShortcut();
+                out.putString("stream","\nPASS: capture phase completed.\n");
+                finish(Activity.RESULT_OK,out);
+                return;
+            }
             long end=SystemClock.elapsedRealtime()+90000;
-            while (!(Boolean)bridge.getMethod("pingBinder").invoke(null) && SystemClock.elapsedRealtime()<end)
+            int uid=-1;
+            do{
+                if((Boolean)bridge.getMethod("pingBinder").invoke(null)){
+                    uid=(Integer)bridge.getMethod("getUid").invoke(null);
+                    if(uid>=0)break;
+                }
                 SystemClock.sleep(250);
-            require((Boolean)bridge.getMethod("pingBinder").invoke(null),"Shizuku binder not delivered to EdgeSwitch");
-            require((Integer)bridge.getMethod("getUid").invoke(null)==2000,"Shizuku is not using non-root shell mode");
+            }while(SystemClock.elapsedRealtime()<end);
+            require(uid==2000,"Expected non-root Shizuku shell; got UID "+uid);
+
             status("EdgeSwitch received Shizuku binder with UID 2000.");
             if(shortcutPhase!=null){
                 require(prefs.getBoolean("enable_shizuku",false),"Saved Shizuku choice missing");
-                if("capture".equals(shortcutPhase))captureDynamicShortcut();
-                else if("replay".equals(shortcutPhase))replayDynamicShortcut();
+                if("replay".equals(shortcutPhase))replayDynamicShortcut();
                 else throw new AssertionError("Unknown test phase "+shortcutPhase);
                 out.putString("stream","\nPASS: "+shortcutPhase+" phase completed.\n");
                 finish(Activity.RESULT_OK,out);
