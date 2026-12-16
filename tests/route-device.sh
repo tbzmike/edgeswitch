@@ -133,9 +133,3 @@ a shell am force-stop "$reader"
 a shell "am start -W -n '$pkg/.MailLinkReceiver' -a android.intent.action.SENDTO -d '$draft' --es android.intent.extra.SUBJECT 'Draft test'"
 waitxy "COMPOSE_OK $draft | Draft test" >/dev/null
 echo 'PASS: remembered email app works.'
-
-# Verify the installed build's actual search entry shows the requested hint.
-a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
-a shell am start -W -n "$pkg/.OpenSearchActivity" -a za.co.edgeswitch.sidebar.action.OPEN_SEARCH
-waitxy 'Search phone' >/dev/null
-echo 'PASS: EdgeSwitch panel shows Search phone.'

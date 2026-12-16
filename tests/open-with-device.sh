@@ -91,13 +91,17 @@ waitxy 'Full screen' >/dev/null
 tap 'Remember this viewer for this file type'
 tap 'Fixture Text Reader, frozen'
 manual
-a shell am force-stop "$reader"
+echo "PASS: first frozen file-viewer handoff retained the exact read-only document."
 a shell pm disable-user --user 0 "$reader"
+a shell am force-stop "$reader"
+sleep 1
 send resolved
 # Remembered disabled reader routes directly to the unexported EnableActivity, not another chooser.
 waitxy 'Enable manually in Android Settings' >/dev/null
 manual
+echo "PASS: remembered frozen viewer reopened the same document with a fresh read-only grant."
 a shell am force-stop "$reader"
+sleep 1
 send resolved
 read_ok
 echo 'PASS: chooser visibility, rejection without a read grant, exact read-only grant to disabled and enabled viewers, and remembered routing.'

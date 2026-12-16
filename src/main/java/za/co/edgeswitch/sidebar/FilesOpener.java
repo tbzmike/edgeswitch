@@ -163,8 +163,12 @@ final class FilesOpener {
             Map<ComponentName,Choice> current=new LinkedHashMap<>();
             find(context,file.uri,choice.mime,false,current);
             if(!current.containsKey(choice.component)) return false;
-            Intent launch=intent(file.uri,choice.mime).setComponent(choice.component)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Intent launch=intent(file.uri,choice.mime).setComponent(choice.component);
+            // A chooser Activity already has a task. Keep a fresh, temporarily
+            // granted external document in that task instead of resurfacing an
+            // old viewer task that may no longer own its previous read grant.
+            if(!file.external||!(context instanceof android.app.Activity))
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             launch.setClipData(ClipData.newRawUri("Read-only file",file.uri));
             context.startActivity(launch);
             return true;

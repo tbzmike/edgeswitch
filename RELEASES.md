@@ -143,3 +143,4 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 1.0.12
 - Incoming links routed by Android show matching site apps and installed browsers, including frozen targets. When a frozen target is chosen, EdgeSwitch reuses its existing enable flow, then opens the original link.
 - Remembered site and browser choices only save after a successful handoff. Clear the link browser in the picker or Web and email link routing without changing Android’s default browser.
+- External Open with keeps the viewer handoff in the chooser task so it receives the current temporary read-only grant instead of relying on an old task.
