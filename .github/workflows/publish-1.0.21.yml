@@ -55,8 +55,7 @@ jobs:
       - name: Build Android link fixtures
         run: |
           bash tests/route-host.sh
-          bash build.sh
-          TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
+          TEST_FIXTURES_ONLY=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
       - name: Verify frozen link defaults on Android 16
         uses: reactivecircus/android-emulator-runner@v2
         with:
