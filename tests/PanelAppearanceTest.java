@@ -42,7 +42,11 @@ public final class PanelAppearanceTest {
 
     public static void main(String[] args) {
         clockDrivenEntrance();
-        for(int minutes:new int[]{15,20,25,30,45,60,120}){
+        check(SidebarIdle.MINUTES.length==SidebarIdle.LABELS.length);
+        check("1 minute".equals(SidebarIdle.LABELS[SidebarIdle.selected(1)]));
+        check("30 minutes".equals(SidebarIdle.LABELS[SidebarIdle.selected(SidebarIdle.DEFAULT_MINUTES)]));
+        check("No sleep".equals(SidebarIdle.LABELS[SidebarIdle.selected(0)]));
+        for(int minutes:new int[]{1,15,20,25,30,45,60,120}){
             long duration=minutes*60_000L;
             check(SidebarIdle.remaining(minutes,200,200)==duration);
             check(SidebarIdle.remaining(minutes,200,200+duration-1)==1L);
