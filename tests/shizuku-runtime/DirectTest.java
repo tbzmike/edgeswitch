@@ -143,6 +143,7 @@ public final class DirectTest extends Instrumentation {
                     require(option instanceof android.widget.CheckBox&&!((android.widget.CheckBox)option).isChecked(),
                             "Expected unchecked option "+label);
                     option.performClick();
+                    require(((android.widget.CheckBox)option).isChecked(),"Checkbox did not enable: "+label);
                 }
                 View save=window.findViewById(android.R.id.button1);
                 require(save!=null&&save.performClick(),"Missing Save");
@@ -150,7 +151,10 @@ public final class DirectTest extends Instrumentation {
             }
             throw new AssertionError("Missing connectivity dialog");
         });
-        require(prefs.getInt("idle_sleep_radios",0)==7,"All three settings did not save");
+        waitForIdleSync();
+        awaitRadio("all three options saved (check Bluetooth permission if only data and Wi-Fi saved)",
+                ()->prefs.getInt("idle_sleep_radios",0)==7,3000);
+        status("All three settings persisted.");
         prefs.edit().putInt("sidebar_idle_sleep",1).commit();
         runOnMainSync(()->c.startForegroundService(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SidebarService"))));
         try{
