@@ -208,6 +208,8 @@ public final class SidebarService extends Service {
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener=(p,key)->{
         if(SidebarIdle.PREF.equals(key)){
             reevaluateIdle();
+        } else if(SleepRadios.CONFIG.equals(key)||SleepRadios.WIFI_WAKE.equals(key)){
+            SleepRadios.get(this).screenOrSleepChanged(sidebarSleeping);
         } else if(WindowControls.LAST_SCAN.equals(key)){
             if(panel!=null){
                 refreshWindowFlags();
@@ -284,9 +286,13 @@ public final class SidebarService extends Service {
                 handle=null;
                 idleScreenOffAt=System.currentTimeMillis();
                 if(running)AutoFreeze.arm(SidebarService.this);
+                // Recheck foreground, media, power and Bluetooth exceptions at screen-off.
+                if(running&&sidebarSleeping&&prefs.getInt(SleepRadios.CONFIG,0)!=0)wakeSidebar();
+                else if(running)SleepRadios.get(SidebarService.this).screenOrSleepChanged(false);
                 reevaluateIdle();
             } else if(Intent.ACTION_SCREEN_ON.equals(i.getAction())&&running) {
                 idleScreenOffAt=0;
+                SleepRadios.get(SidebarService.this).screenTurnedOn();
                 AutoFreeze.cancel(SidebarService.this);
                 reevaluateIdle();
                 if(ManualData.interactive(SidebarService.this)&&!addHandle())stopSelf();
@@ -343,6 +349,7 @@ public final class SidebarService extends Service {
     private void wakeSidebar(){
         watchPackages(true);
         sidebarSleeping=false;
+        SleepRadios.get(this).screenOrSleepChanged(false);
         Log.i("EdgeSwitch","Sidebar woke from idle sleep");
     }
 
@@ -417,6 +424,7 @@ public final class SidebarService extends Service {
         initialRequested=false;
         lastFullSearchRefresh=-1;
         ManualData.releaseSnapshot();
+        SleepRadios.get(this).screenOrSleepChanged(true);
         Log.i("EdgeSwitch","Sidebar entered idle sleep");
     }
 
@@ -490,6 +498,7 @@ public final class SidebarService extends Service {
             if(running&&bluetoothRules==null)bluetoothRules=new BluetoothRuleReceiver(this,this::reevaluateIdle);
             if(!running&&bluetoothRules!=null){bluetoothRules.close();bluetoothRules=null;}
             if(running){
+                SleepRadios.get(this).recoverOnScreen();
                 idleScreenOffAt=ManualData.interactive(this)?0:System.currentTimeMillis();
                 noteSidebarUse();
             }
@@ -3371,6 +3380,7 @@ public final class SidebarService extends Service {
     }
     @Override public void onDestroy() {
         destroyed = true;
+        SleepRadios.get(this).screenOrSleepChanged(false);
         if(bluetoothRules!=null){bluetoothRules.close();bluetoothRules=null;}
         main.removeCallbacks(applyPanelAppearance);
         main.removeCallbacks(resizeOverlays);

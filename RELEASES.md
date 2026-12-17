@@ -163,3 +163,11 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 ## 1.0.21
 - Save an explicit remembered link app before enabling it, and retain it while frozen or if enabling fails. Keep clear-default controls easy to reach and allow direct opening as a setting.
+
+## 1.0.26
+- Settings → Connectivity during idle sleep offers independent mobile data, Wi-Fi and Bluetooth switches. They are off by default.
+- With Shizuku running, chosen connections switch off only while the screen is off and the sidebar is asleep. Waking the screen reverses EdgeSwitch's changes, including mobile data. Connections already off are left alone.
+- Idle sleep rules, exceptions and the separate Auto Freeze timer are unchanged. Use Quick Settings if the phone stops Shizuku before connections can be restored.
+
+## 1.0.27
+- Add a separate Wi-Fi screen-on switch. It can turn Wi-Fi on when the screen wakes even without the Wi-Fi sleep control, and skips airplane mode. With it off, Wi-Fi switched off during sleep stays off on wake.
