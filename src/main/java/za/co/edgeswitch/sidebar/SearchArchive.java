@@ -95,14 +95,24 @@ final class SearchArchive extends SQLiteOpenHelper {
             filter.append(" AND instr(term,?) > 0");
             args.add(terms[i]);
         }
-        args.add(term);args.add(term);
+        String ordering;
+        if(SavedWebMatch.firstLetter(term)){
+            // Apply the prefix filter before LIMIT, then choose the newest submissions.
+            filter.setLength(0);
+            args.clear();
+            filter.append(" AND instr(term,?)=1");
+            args.add(term);
+            ordering="stamp DESC, kind, ident";
+        }else{
+            ordering="CASE WHEN term=? THEN 0 WHEN instr(term,?)=1 THEN 1 ELSE 2 END, stamp DESC";
+            args.add(term);args.add(term);
+        }
         synchronized(DB_LOCK){
         if(signal.isCanceled()||!c.getDatabasePath(DB).exists())return out;
         try(SearchArchive store=new SearchArchive(c);
             Cursor rows=store.getReadableDatabase().rawQuery(
                 "SELECT kind,query,stamp FROM searches WHERE "+category+filter
-                    +" ORDER BY CASE WHEN term=? THEN 0 WHEN instr(term,?)=1 THEN 1 ELSE 2 END,"
-                    +" stamp DESC LIMIT "+DISPLAY_LIMIT,args.toArray(new String[0]),signal)){
+                    +" ORDER BY "+ordering+" LIMIT "+DISPLAY_LIMIT,args.toArray(new String[0]),signal)){
             while(rows.moveToNext()){
                 String kind=rows.getString(0),query=rows.getString(1);
                 if(SavedWebMatch.rank(term,query)==SearchRank.NO_MATCH)continue;
