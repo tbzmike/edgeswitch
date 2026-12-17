@@ -164,9 +164,14 @@ public final class DirectTest extends Instrumentation {
             require(power.isInteractive()&&phone.isDataEnabled()&&wifi.isWifiEnabled()&&bt.isEnabled(),
                     "Idle panel cut connections while screen was on");
             shell("input keyevent KEYCODE_SLEEP");
-            awaitRadio("screen off and three radios disabled",()->!power.isInteractive()&&
+            try{awaitRadio("screen off and three radios disabled",()->!power.isInteractive()&&
                     !phone.isDataEnabled()&&wifi.getWifiState()==android.net.wifi.WifiManager.WIFI_STATE_DISABLED&&
-                    bt.getState()==android.bluetooth.BluetoothAdapter.STATE_OFF,35000);
+                    bt.getState()==android.bluetooth.BluetoothAdapter.STATE_OFF,35000);}
+            catch(AssertionError failure){
+                throw new AssertionError(failure.getMessage()+"; screen="+power.isInteractive()
+                        +" data="+phone.isDataEnabled()+" wifi="+wifi.getWifiState()+" bluetooth="+bt.getState()
+                        +" pending="+recovery.getInt("pending",0),failure);
+            }
             require(recovery.getInt("pending",0)==7,"Recovery not saved");
             shell("input keyevent KEYCODE_WAKEUP");
             awaitRadio("all radios restored by screen on, without opening panel",
