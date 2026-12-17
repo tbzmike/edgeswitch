@@ -32,6 +32,7 @@ final class SleepRadios {
     private volatile int disableMask;
     private volatile boolean wifiWakeRequested;
     private boolean active, rerun, listening;
+    private Binding binding;
 
     private SleepRadios(Context c){
         app=c.getApplicationContext();
@@ -79,39 +80,69 @@ final class SleepRadios {
         observeRecovery();
         if((disableMask==0&&!pending()&&!wifiWakeRequested)||!eligible()||!ShizukuEnable.allowed())return;
         active=true;
+        if(binding==null) {
+            binding=new Binding();
+            binding.start();
+        } else {
+            binding.startWork();
+        }
+    }
+
+    // Reuse the shell helper across adjacent screen events. Removing a
+    // Shizuku user service and instantly binding a new one can let the old
+    // process's death remove the new service record before it connects.
+    private final class Binding implements ServiceConnection {
         final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(new ComponentName(app,SleepRadioService.class))
                 .processNameSuffix("sleep_radios").version(1).daemon(false);
-        final class Binding implements ServiceConnection {
-            boolean ended,working;
-            final Runnable timeout=()->done();
-            void start(){
-                main.postDelayed(timeout,35_000);
-                try{Shizuku.bindUserService(args,this);}catch(RuntimeException ex){done();}
-            }
-            @Override public void onServiceConnected(ComponentName name,IBinder binder){
-                if(ended||working)return;
-                working=true;
-                main.removeCallbacks(timeout);
-                new Thread(()->{
-                    try{apply(binder);}
-                    catch(Exception blocked){Log.w("EdgeSwitch","Sleep connectivity change unavailable",blocked);}
-                    finally{main.post(this::done);}
-                },"EdgeSwitch sleep connectivity").start();
-            }
-            @Override public void onServiceDisconnected(ComponentName name){if(!working)done();}
-            @Override public void onNullBinding(ComponentName name){if(!working)done();}
-            @Override public void onBindingDied(ComponentName name){if(!working)done();}
-            void done(){
-                if(ended)return;
-                ended=true;
-                main.removeCallbacks(timeout);
-                try{Shizuku.unbindUserService(args,this,true);}catch(RuntimeException ignored){}
-                active=false;
-                observeRecovery();
-                if(rerun){rerun=false;runIfNeeded();}
-            }
+        IBinder remote;
+        boolean ended,working;
+        final Runnable timeout=this::close;
+        final Runnable release=this::close;
+
+        void start(){
+            main.postDelayed(timeout,35_000);
+            try{Shizuku.bindUserService(args,this);}catch(RuntimeException ex){close();}
         }
-        new Binding().start();
+        @Override public void onServiceConnected(ComponentName name,IBinder binder){
+            if(ended||working)return;
+            remote=binder;
+            main.removeCallbacks(timeout);
+            startWork();
+        }
+        void startWork(){
+            if(ended||working||remote==null)return;
+            main.removeCallbacks(release);
+            working=true;
+            IBinder binder=remote;
+            new Thread(()->{
+                try{apply(binder);}
+                catch(Exception blocked){Log.w("EdgeSwitch","Sleep connectivity change unavailable",blocked);}
+                finally{main.post(this::finished);}
+            },"EdgeSwitch sleep connectivity").start();
+        }
+        void finished(){
+            if(ended)return;
+            working=false;
+            active=false;
+            observeRecovery();
+            main.postDelayed(release,2_000);
+            if(rerun){rerun=false;runIfNeeded();}
+        }
+        @Override public void onServiceDisconnected(ComponentName name){if(!working)close();}
+        @Override public void onNullBinding(ComponentName name){if(!working)close();}
+        @Override public void onBindingDied(ComponentName name){if(!working)close();}
+        void close(){
+            if(ended||working)return;
+            ended=true;
+            remote=null;
+            main.removeCallbacks(timeout);
+            main.removeCallbacks(release);
+            if(binding==this)binding=null;
+            try{Shizuku.unbindUserService(args,this,true);}catch(RuntimeException ignored){}
+            active=false;
+            observeRecovery();
+            if(rerun){rerun=false;runIfNeeded();}
+        }
     }
 
     private boolean airplaneMode(){
