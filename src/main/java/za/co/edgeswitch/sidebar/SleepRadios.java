@@ -137,7 +137,7 @@ final class SleepRadios {
                 // Never turn on a different data SIM if the default has changed.
                 if(bit==DATA&&ownerSub!=selectedSub)continue;
                 int state=state(bit,selectedSub);
-                if(state==ON||((state==OFF||state==TRANSITION)&&
+                if(state==ON||((state==OFF||state==TRANSITION)&&(bit!=DATA||sameDataSim(selectedSub))&&
                         SleepRadioService.set(binder,bit,true,selectedSub)&&awaitOn(bit,selectedSub))){
                     journal.edit().putInt(PENDING,mask&~bit).commit();
                 }
@@ -145,7 +145,7 @@ final class SleepRadios {
                 SharedPreferences.Editor edit=journal.edit().putInt(PENDING,mask|bit);
                 if(bit==DATA)edit.putInt(SUB,selectedSub);
                 if(!edit.commit())continue; // Don't disable unless recovery is recorded.
-                if(!canDisable(bit)){
+                if(!canDisable(bit)||(bit==DATA&&!sameDataSim(selectedSub))){
                     journal.edit().putInt(PENDING,mask).commit();
                     continue;
                 }
@@ -161,6 +161,9 @@ final class SleepRadios {
         }
     }
 
+    private boolean sameDataSim(int sub){
+        return android.os.Build.VERSION.SDK_INT>=29&&sub>=0&&sub==SubscriptionManager.getDefaultDataSubscriptionId();
+    }
     private boolean awaitOn(int bit,int sub) throws InterruptedException{
         for(int i=0;i<20;i++){
             if(state(bit,sub)==ON)return true;

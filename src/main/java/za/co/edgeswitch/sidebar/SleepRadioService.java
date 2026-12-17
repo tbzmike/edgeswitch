@@ -5,7 +5,6 @@ import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
-import android.telephony.SubscriptionManager;
 import java.io.File;
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
@@ -38,14 +37,16 @@ public final class SleepRadioService extends Binder {
         if(in.dataAvail()!=0)throw new IllegalArgumentException("Unexpected request data");
         final String target=radio==SleepRadios.DATA?"data":radio==SleepRadios.WIFI?"wifi":radio==SleepRadios.BT?"bluetooth":null;
         boolean changed=false;
-        if(target!=null&&(enabled||!ManualData.interactive(app))&&
-                (radio!=SleepRadios.DATA||(android.os.Build.VERSION.SDK_INT>=29&&sub>=0&&
-                        sub==SubscriptionManager.getDefaultDataSubscriptionId()))){
+        // The app checks the default data SIM immediately before calling this.
+        // The headless Shizuku process cannot reliably resolve it itself.
+        if(target!=null&&(enabled||!ManualData.interactive(app))&&(radio!=SleepRadios.DATA||sub>=0)){
             Process proc=null;
             try{
                 String verb=enabled?"enable":"disable";
                 String[] command=radio==SleepRadios.BT
                         ?new String[]{"/system/bin/cmd","bluetooth_manager",verb}
+                        :radio==SleepRadios.DATA&&android.os.Build.VERSION.SDK_INT>=31
+                        ?new String[]{"/system/bin/cmd","phone","data",verb}
                         :new String[]{"/system/bin/svc",target,verb};
                 proc=new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(new File("/dev/null")).start();
                 changed=proc.waitFor(6,TimeUnit.SECONDS)&&proc.exitValue()==0;
@@ -53,6 +54,7 @@ public final class SleepRadioService extends Binder {
             catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
             finally{if(proc!=null)proc.destroyForcibly();}
         }
+        android.util.Log.i("EdgeSwitchRadios","Shizuku "+target+" "+(enabled?"on":"off")+" accepted="+changed);
         out.writeNoException();
         out.writeInt(changed?1:0);
         return true;
