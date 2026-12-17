@@ -9,6 +9,11 @@ import java.util.regex.Pattern;
 
 /** Panel-only presentation preferences. App identities never depend on the display name. */
 final class PanelPreferences {
+    static final String BOTTOM_UP="panel_search_bottom_up", SEARCH_BOTTOM="panel_search_bar_bottom",
+            BUTTONS_TOP="panel_bottom_buttons_top";
+    static boolean isArrangement(String key){
+        return BOTTOM_UP.equals(key)||SEARCH_BOTTOM.equals(key)||BUTTONS_TOP.equals(key);
+    }
     static final String BACK_NAVIGATION="panel_back_navigation";
     static final int NAME_LIMIT=80;
     private static final String APP_NAME="app_name:";

@@ -351,6 +351,10 @@ public final class MainActivity extends Activity {
         });
         Ui.pressMotion(rowLayout);
         Ui.place(this,staging,rowLayout,8);
+        TextView arrangement=Ui.action(this,"Panel arrangement",false,colors);
+        arrangement.setOnClickListener(v->showPanelArrangement());
+        Ui.pressMotion(arrangement);
+        Ui.place(this,staging,arrangement,8);
         TextView archive=Ui.action(this,"Notification import & archive",false,colors);
         archive.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_FROM_ARCHIVE));
         Ui.pressMotion(archive);
@@ -461,6 +465,9 @@ public final class MainActivity extends Activity {
         sectionByView.put(iconPacks,1); finder.add(iconPacks,1,"Icon pack","icon style native",target->iconPacks.performClick());
         sectionByView.put(appIconSize,1); finder.add(appIconSize,1,"App icon size","resize enlarge system apps shortcut icons 300%",target->appIconSize.performClick());
         sectionByView.put(panelButtonSize,1); finder.add(panelButtonSize,1,"Panel button size","small medium large compact full controls scroll",target->panelButtonSize.performClick());
+        sectionByView.put(arrangement,1); finder.add(arrangement,1,"Panel arrangement",
+                "search results bottom to top top to bottom search bar move position keyboard close buttons",
+                target->arrangement.performClick());
         sectionByView.put(rowLayout,1); finder.add(rowLayout,1,"Panel row layout","recents app icon right green dot split floating row style",target->rowLayout.performClick());
         sectionByView.put(archive,4); finder.add(archive,4,"Notification import & archive","notification history local archive",target->archive.performClick());
         sectionByView.put(liveNotifications,4); finder.add(liveNotifications,4,"Live notification capture",
@@ -816,6 +823,21 @@ public final class MainActivity extends Activity {
                     picker.clearFocus();
                     Ui.prefs(this).edit().putInt(RecentLimit.PREF,picker.getValue()).apply();
                     refreshPanelSettings();
+                }).show();
+    }
+
+    private void showPanelArrangement(){
+        android.content.SharedPreferences prefs=Ui.prefs(this);
+        String[] keys={PanelPreferences.BOTTOM_UP,PanelPreferences.SEARCH_BOTTOM,PanelPreferences.BUTTONS_TOP};
+        String[] labels={"Search results: bottom to top","Search bar at the bottom","Bottom buttons at the top"};
+        boolean[] selected=new boolean[keys.length];
+        for(int i=0;i<keys.length;i++)selected[i]=prefs.getBoolean(keys[i],false);
+        new android.app.AlertDialog.Builder(this).setTitle("Panel arrangement")
+                .setMultiChoiceItems(labels,selected,(dialog,index,checked)->selected[index]=checked)
+                .setNegativeButton("Cancel",null).setPositiveButton("Save",(dialog,which)->{
+                    android.content.SharedPreferences.Editor editor=prefs.edit();
+                    for(int i=0;i<keys.length;i++)editor.putBoolean(keys[i],selected[i]);
+                    editor.apply();
                 }).show();
     }
 

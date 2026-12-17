@@ -215,7 +215,7 @@ public final class SidebarService extends Service {
                 refreshWindowFlags();
                 if(list!=null&&list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).notifyDataSetChanged();
             }
-        } else if (AppearanceSpec.KEY.equals(key)||PanelButtonSize.PREF.equals(key)) {
+        } else if (AppearanceSpec.KEY.equals(key)||PanelButtonSize.PREF.equals(key)||PanelPreferences.isArrangement(key)) {
             invalidateAppearance();
         } else if (PanelPreferences.isAppName(key)) {
             if(panel!=null) { appNames=PanelPreferences.names(p); renderList(); }
@@ -825,7 +825,10 @@ public final class SidebarService extends Service {
                 ||current.resizing||current.entrance!=null||hasPanelSubpage()||!ManualData.interactive(this))return;
         AppearanceSpec requested=Ui.appearance(windowContext);
         if(panelAppearance.encode().equals(requested.encode())&&colors.night==Ui.dark(windowContext)
-                &&current.buttonSize==PanelButtonSize.selected(windowContext)){
+                &&current.buttonSize==PanelButtonSize.selected(windowContext)
+                &&current.bottomUp==prefs.getBoolean(PanelPreferences.BOTTOM_UP,false)
+                &&current.searchAtBottom==prefs.getBoolean(PanelPreferences.SEARCH_BOTTOM,false)
+                &&current.buttonsAtTop==prefs.getBoolean(PanelPreferences.BUTTONS_TOP,false)){
             panelAppearanceDirty=false;
             return;
         }
@@ -840,7 +843,7 @@ public final class SidebarService extends Service {
     private static final class PanelCopy {
         final int row, rowOffset, cursor;
         final String query;
-        final boolean keyboard, refreshed, runningFirst;
+        final boolean keyboard, refreshed, runningFirst, bottomUp;
         final UndoBanner undo;
         PanelCopy(Panel panel,ListView list,EditText search){
             row=list==null?0:list.getFirstVisiblePosition();
@@ -851,6 +854,7 @@ public final class SidebarService extends Service {
             keyboard=panel.hasWindowFocus()&&panel.keyboardVisible()&&search!=null&&search.hasFocus();
             refreshed=panel.refreshedForKeyboard;
             runningFirst=panel.runningFirst;
+            bottomUp=panel.bottomUp;
             undo=panel.pinUndo;
         }
     }
@@ -1040,7 +1044,7 @@ public final class SidebarService extends Service {
         frame.searchBar=searchBar;
         frame.clearSearch=clear;
         Ui.place(windowContext,frame.header,bar,0);
-        Ui.place(windowContext,frame.header,searchBar,7);
+        if(!frame.searchAtBottom)Ui.place(windowContext,frame.header,searchBar,7);
         frame.compactGrip=new View(windowContext);
         frame.compactGrip.setContentDescription(grip.getContentDescription());
         frame.compactGrip.setFocusable(true);
@@ -1164,7 +1168,15 @@ public final class SidebarService extends Service {
         frame.keyboardButton=keyboard;
         frame.dismissButton=dismiss;
         frame.footer=footer;
-        Ui.place(windowContext,frame,footer,6);
+        frame.lowerControls=new LinearLayout(windowContext);
+        frame.lowerControls.setOrientation(LinearLayout.VERTICAL);
+        Ui.place(windowContext,frame,frame.lowerControls,0);
+        if(frame.buttonsAtTop){
+            LinearLayout.LayoutParams footerLp=new LinearLayout.LayoutParams(-1,-2);
+            footerLp.bottomMargin=dp(4);
+            frame.addView(footer,frame.indexOfChild(frame.header),footerLp);
+        }else Ui.place(windowContext,frame.lowerControls,footer,6);
+        if(frame.searchAtBottom)Ui.place(windowContext,frame.lowerControls,searchBar,7);
         WindowManager.LayoutParams firstLayout=panelParams(frame);
         if(keep==null)frame.prepareEntrance(Ui.panelEntrance(this),firstLayout);
         try {
@@ -1190,7 +1202,7 @@ public final class SidebarService extends Service {
         adoptSnapshot();
         updateContactSearch();
         renderList();
-        if(keep!=null&&list!=null&&keep.row<list.getCount())list.setSelectionFromTop(keep.row,keep.rowOffset);
+        if(keep!=null&&list!=null&&keep.bottomUp==frame.bottomUp&&keep.row<list.getCount())list.setSelectionFromTop(keep.row,keep.rowOffset);
         // The window can paint its cached content before starting background refresh and probes.
         frame.openWork=()->{
             if(panel!=frame)return;
@@ -1823,13 +1835,15 @@ public final class SidebarService extends Service {
         if(inSplitPicker()){
             if(!searchKey.isEmpty()&&!splitLaunching&&list!=null)
                 for(int i=0;i<list.getCount();i++){
-                    Entry e=(Entry)list.getItemAtPosition(i);
+                    int position=bottomUpSearch()?list.getCount()-1-i:i;
+                    Entry e=(Entry)list.getItemAtPosition(position);
                     if(splitBlock(e)==null){pickSplitApp(e);break;}
                 }
             return;
         }
+        if(SavedWebMatch.firstLetter(searchKey)&&archiveQuery!=null)return;
         int index=SearchSubmit.resultIndex(searchKey,list==null?0:list.getCount());
-        if(index>=0)open((Entry)list.getItemAtPosition(index));
+        if(index>=0)open((Entry)list.getItemAtPosition(bottomUpSearch()?list.getCount()-1-index:index));
         else if(webEligible(0))openWeb(WebSearchPolicy.query(search.getText()));
         else if(!searchKey.isEmpty()&&(archiveQuery==null&&catalog!=null
                 ||!prefs.getBoolean(WebSearch.ENABLED,false))){
@@ -1909,6 +1923,9 @@ public final class SidebarService extends Service {
         webPane.setVisibility(View.VISIBLE);
         TextView submit=PanelButtonSize.action(windowContext,"Search "+engine.label,false,colors);
         submit.setOnClickListener(v->openWeb(raw));
+        final boolean reversed=bottomUpSearch();
+        webPane.setFillViewport(reversed);
+        webRows.setGravity(reversed?Gravity.BOTTOM:Gravity.TOP);
         Ui.place(windowContext,webRows,submit,3);
         if(!suggest)return;
         int epoch=webEpoch;
@@ -1925,8 +1942,15 @@ public final class SidebarService extends Service {
                         TextView button=PanelButtonSize.action(windowContext,choice,false,colors);
                         button.setMaxLines(2);
                         button.setOnClickListener(v->openWeb(choice));
-                        Ui.place(windowContext,webRows,button,3);
+                        if(reversed){
+                            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+                            p.topMargin=dp(3);
+                            webRows.addView(button,0,p);
+                        }else Ui.place(windowContext,webRows,button,3);
                     }
+                    if(reversed)webPane.post(()->{
+                        if(epoch==webEpoch&&webPane!=null)webPane.scrollTo(0,webRows.getHeight());
+                    });
                 });
             });
         };
@@ -1961,6 +1985,16 @@ public final class SidebarService extends Service {
         }
     }
 
+    private boolean bottomUpSearch(){
+        return panel!=null&&panel.bottomUp&&!searchKey.isEmpty();
+    }
+
+    private void setPanelRows(Rows rows){
+        list.setStackFromBottom(rows.reversed);
+        list.setAdapter(rows);
+        if(rows.reversed&&rows.getCount()>0)list.setSelection(rows.getCount()-1);
+    }
+
     private void renderList() {
         if (panel == null) return;
         updatePanelBackButton();
@@ -1986,7 +2020,9 @@ public final class SidebarService extends Service {
         if(filesPanel!=null||hasViewer()){clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();return;}
         List<String> pins = AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible = new ArrayList<>();
-        if (catalog != null || !searchKey.isEmpty()) {
+        boolean firstLetter=SavedWebMatch.firstLetter(searchKey);
+        boolean checkingFirstLetter=firstLetter&&archiveQuery!=null;
+        if (!checkingFirstLetter&&(catalog != null || !searchKey.isEmpty())) {
             if (!searchKey.isEmpty()) {
                 boolean descriptions=searchKey.length()>=3&&!searchKey.startsWith("tag ")
                         &&prefs.getBoolean(AppDescriptions.MAIN_SEARCH,false);
@@ -2017,11 +2053,13 @@ public final class SidebarService extends Service {
                 if(ContactSearch.allowed(this)) for(ContactSearch.Result match:contactMatches)
                     ranked.get(match.rank).add(new Entry(match.action));
                 java.util.Set<String> matchingHistory=new java.util.HashSet<>();
+                List<java.util.Map.Entry<Long,Entry>> recentSearches=firstLetter?new ArrayList<>():null;
                 for(WebRecents.Item saved:WebRecents.read(this)) {
                     int rank=SavedWebMatch.rank(searchKey,saved.query);
                     if(rank!=SearchRank.NO_MATCH){
                         matchingHistory.add(saved.engine.id+":"+saved.query.toLowerCase(java.util.Locale.ROOT));
-                        ranked.get(rank).add(new Entry(saved));
+                        if(firstLetter)recentSearches.add(new java.util.AbstractMap.SimpleImmutableEntry<>(saved.stamp,new Entry(saved)));
+                        else ranked.get(rank).add(new Entry(saved));
                     }
                 }
                 for(SearchArchive.Item saved:archiveMatches) {
@@ -2029,7 +2067,14 @@ public final class SidebarService extends Service {
                     int rank=SavedWebMatch.rank(searchKey,saved.query);
                     if(rank==SearchRank.NO_MATCH)continue;
                     String key=(saved.engine==null?"phone":saved.engine.id)+":"+saved.query.toLowerCase(java.util.Locale.ROOT);
-                    if(matchingHistory.add(key))ranked.get(rank).add(new Entry(saved));
+                    if(matchingHistory.add(key)){
+                        if(firstLetter)recentSearches.add(new java.util.AbstractMap.SimpleImmutableEntry<>(saved.stamp,new Entry(saved)));
+                        else ranked.get(rank).add(new Entry(saved));
+                    }
+                }
+                if(firstLetter){
+                    recentSearches.sort((a,b)->Long.compare(b.getKey(),a.getKey()));
+                    for(java.util.Map.Entry<Long,Entry> saved:recentSearches)visible.add(saved.getValue());
                 }
                 for (List<Entry> matches : ranked) visible.addAll(matches);
                 visible.addAll(descriptionMatches);
@@ -2067,14 +2112,14 @@ public final class SidebarService extends Service {
             if(visible.size()>limit)visible.subList(limit,visible.size()).clear();
         }
         empty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
-        empty.setText(catalog==null ? (query!=null?"Loading apps…":panel.compact?"No app data yet. Try opening search.":"Tap Refresh to load data.") : !searchKey.isEmpty() ? (panel.compact?"No matches.":"No matches. Tap Refresh if data has changed.") : selected == 0 ? "Open All apps and hold an app to pin it."
+        empty.setText(checkingFirstLetter?"Checking recent searches…":catalog==null ? (query!=null?"Loading apps…":panel.compact?"No app data yet. Try opening search.":"Tap Refresh to load data.") : !searchKey.isEmpty() ? (panel.compact?"No matches.":"No matches. Tap Refresh if data has changed.") : selected == 0 ? "Open All apps and hold an app to pin it."
                 : selected == 1 ? "Apps, settings, shortcuts and contacts you open here appear in Recent." : selected == 3 ? "No disabled apps with a launcher screen." : selected == 4 ? "No supported Android Settings shortcuts found." : "No launchable apps found.");
         if(searchKey.isEmpty() && (selected==2||selected==3) && !appNames.isEmpty()) {
             Collator names=Collator.getInstance();
             visible.sort((a,b)->names.compare(displayName(a),displayName(b)));
         }
         syncRecentDurations(visible);
-        list.setAdapter(new Rows(visible,pins));
+        setPanelRows(new Rows(visible,pins));
         syncWebFallback(visible.size());
         syncRecentTasks();
         if(panelAppearanceDirty&&!hasPanelSubpage()){
@@ -2588,7 +2633,7 @@ public final class SidebarService extends Service {
         empty.setVisibility(results.isEmpty()?View.VISIBLE:View.GONE);
         empty.setText(splitApps==null ? (splitLoad!=null?"Loading installed apps…":"Could not load installed apps. Go back and try again.")
                 : "No installed apps match this search.");
-        list.setAdapter(new Rows(results,java.util.Collections.emptyList(),true));
+        setPanelRows(new Rows(results,java.util.Collections.emptyList(),true));
     }
 
     private void pickSplitApp(Entry app) {
@@ -3029,7 +3074,7 @@ public final class SidebarService extends Service {
         },false,state);
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,0,1);
         params.topMargin=dp(5);
-        panel.addView(filesPanel,panel.indexOfChild(panel.footer),params);
+        panel.addView(filesPanel,panel.indexOfChild(panel.lowerControls),params);
         renderList();
     }
 
@@ -3108,7 +3153,7 @@ public final class SidebarService extends Service {
             }
             @Override public void externalOpened(){if(panel==owner)closePanel();}
         },state,false);
-        panel.addView(usageViewer,panel.indexOfChild(panel.footer),new LinearLayout.LayoutParams(-1,0,1));
+        panel.addView(usageViewer,panel.indexOfChild(panel.lowerControls),new LinearLayout.LayoutParams(-1,0,1));
     }
 
     private void showArchive(Bundle state) {
@@ -3133,7 +3178,7 @@ public final class SidebarService extends Service {
                 }
             }
         });
-        panel.addView(archiveViewer,panel.indexOfChild(panel.footer),new LinearLayout.LayoutParams(-1,0,1));
+        panel.addView(archiveViewer,panel.indexOfChild(panel.lowerControls),new LinearLayout.LayoutParams(-1,0,1));
     }
 
     private void disposeViewers() {
@@ -3467,7 +3512,10 @@ public final class SidebarService extends Service {
     }
 
     private final class Panel extends LinearLayout {
-        private LinearLayout header,titleBar,searchBar,footer;
+        private final boolean bottomUp=prefs.getBoolean(PanelPreferences.BOTTOM_UP,false);
+        private final boolean searchAtBottom=prefs.getBoolean(PanelPreferences.SEARCH_BOTTOM,false);
+        private final boolean buttonsAtTop=prefs.getBoolean(PanelPreferences.BUTTONS_TOP,false);
+        private LinearLayout header,titleBar,searchBar,footer,lowerControls;
         private SidebarTabStrip tabs;
         private View brandBadge,brandTitle,results,compactGrip;
         private final int buttonSize=PanelButtonSize.selected(windowContext);
@@ -3640,7 +3688,7 @@ public final class SidebarService extends Service {
 
         void reflow(boolean landscape,int width) {
             boolean desiredCompact=prefs.getBoolean(Ui.COMPACT_PANEL,false);
-            boolean inline=(landscape && width>=dp(450)) || (desiredCompact && width>=dp(440));
+            boolean inline=!searchAtBottom&&((landscape && width>=dp(450)) || (desiredCompact && width>=dp(440)));
             if(reflowed&&wide==landscape&&compact==desiredCompact&&inlineHeader==inline)return;
             reflowed=true;
             wide=landscape;
@@ -3684,7 +3732,7 @@ public final class SidebarService extends Service {
             gap(tabs,wide||compact?3:7);
             if (hiddenPanel != null) gap(hiddenPanel,wide||compact?3:7);
             gap(results,compact?0:wide?2:6);
-            gap(footer,compact?0:wide?3:6);
+            gap(footer,buttonsAtTop?0:compact?0:wide?3:6);
             modeButton.setText(compact?R.string.sidebar_go_full:R.string.sidebar_go_compact);
             modeButton.setTooltipText(modeButton.getText());
             updateCompactVisibility();
@@ -4056,11 +4104,11 @@ public final class SidebarService extends Service {
         private final List<Entry> timeline;
         private List<Entry> entries;
         private List<String> pins;
-        private final boolean pickingSplit;
+        private final boolean pickingSplit,reversed;
         private final Map<Entry,Integer> runningRows=new HashMap<>();
         Rows(List<Entry> e,List<String> p) { this(e,p,false); }
         Rows(List<Entry> e,List<String> p,boolean split) {
-            timeline=e; pins=p; pickingSplit=split;
+            timeline=e; pins=p; pickingSplit=split; reversed=bottomUpSearch();
             rebuildRecentOrder();
         }
         void updatePins(List<String> p) { pins=p; notifyDataSetChanged(); }
@@ -4089,7 +4137,7 @@ public final class SidebarService extends Service {
             }
         }
         @Override public int getCount() { return entries.size(); }
-        @Override public Entry getItem(int index) { return entries.get(index); }
+        @Override public Entry getItem(int index) { return entries.get(reversed?entries.size()-1-index:index); }
         @Override public long getItemId(int index) { return index; }
         @Override public int getViewTypeCount() { return 2; }
         @Override public int getItemViewType(int index) {

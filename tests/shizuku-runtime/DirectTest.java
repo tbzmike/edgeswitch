@@ -26,7 +26,7 @@ public final class DirectTest extends Instrumentation {
     private UiAutomation ui;
     private SharedPreferences prefs;
     private String shortcutPhase;
-    private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest;
+    private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
@@ -37,6 +37,7 @@ public final class DirectTest extends Instrumentation {
         bluetoothManyApps=args!=null&&"true".equals(args.getString("bluetoothManyApps"));
         appShortcutsTest=args!=null&&"true".equals(args.getString("appShortcutsTest"));
         sleepRadiosTest=args!=null&&"true".equals(args.getString("sleepRadiosTest"));
+        searchPriorityTest=args!=null&&"true".equals(args.getString("searchPriorityTest"));
         shortcutPhase=args==null?null:args.getString("shortcutPhase");
         start();
     }
@@ -45,6 +46,12 @@ public final class DirectTest extends Instrumentation {
         Bundle out = new Bundle();
         try {
             ui=getUiAutomation();
+            if(searchPriorityTest){
+                verifySearchPriority();
+                out.putString("stream","\nPASS: first-letter history and normal fuzzy search in the panel.\n");
+                finish(Activity.RESULT_OK,out);
+                return;
+            }
             Class<?> bridge=getTargetContext().getClassLoader().loadClass("rikka.shizuku.Shizuku");
             prefs=getTargetContext().getSharedPreferences("sidebar",0);
             if(shortcutPhase==null)prefs.edit().remove("root_app_enable").remove("enable_shizuku").commit();
@@ -109,6 +116,156 @@ public final class DirectTest extends Instrumentation {
             out.putString("stream","\nFAIL: "+ t + "\n"+android.util.Log.getStackTraceString(t));
             finish(Activity.RESULT_CANCELED,out);
         }
+    }
+
+    private void verifySearchPriority() throws Exception{
+        android.content.Context c=getTargetContext();
+        c.getSharedPreferences("sidebar",0).edit().putBoolean("archive_phone_searches",true)
+                .putBoolean("archive_web_searches",true).commit();
+        ClassLoader loader=c.getClassLoader();
+        Class<?> archive=loader.loadClass(EDGE+".SearchArchive");
+        Class<?> engine=loader.loadClass(EDGE+".WebSearchPolicy$Engine");
+        Object google=java.util.Arrays.stream(engine.getEnumConstants())
+                .filter(e->((Enum<?>)e).name().equals("GOOGLE")).findFirst().orElseThrow();
+        java.lang.reflect.Method save=archive.getDeclaredMethod("save",android.content.Context.class,engine,CharSequence.class,long.class);
+        save.setAccessible(true);
+        save.invoke(null,c,null,"ezolderphone",100L);
+        save.invoke(null,c,google,"eznewestweb",200L);
+        save.invoke(null,c,null,"not starting with e",300L);
+        save.invoke(null,c,null,"edge test app troubleshooting",150L);
+        java.lang.reflect.Method match=archive.getDeclaredMethod("match",android.content.Context.class,String.class,android.os.CancellationSignal.class);
+        match.setAccessible(true);
+        awaitRadio("test searches seeded",()->{
+            try{return ((java.util.List<?>)match.invoke(null,c,"e",new android.os.CancellationSignal())).size()==3;}
+            catch(Exception fail){throw new AssertionError(fail);}
+        },8000);
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("wm dismiss-keyguard");
+        startActivitySync(new Intent(EDGE+".action.OPEN_SEARCH").setComponent(new ComponentName(EDGE,EDGE+".OpenSearchActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        awaitRadio("overlay search",()->{
+            AtomicBoolean shown=new AtomicBoolean(false);
+            runOnMainSync(()->shown.set(searchField()!=null));
+            return shown.get();
+        },10000);
+        setSearch("e");
+        awaitRadio("history first, newest web before older phone, then local apps",
+                ()->{java.util.List<String> labels=resultNames();
+                    return labels.size()>=4&&labels.get(0).equals("eznewestweb")
+                            &&labels.get(1).equals("edge test app troubleshooting")
+                            &&labels.get(2).equals("ezolderphone")&&labels.contains("Edge Test App")
+                            &&!labels.contains("not starting with e");},15000);
+        setSearch("ed");
+        awaitRadio("second letter restores standard results",()->{
+            java.util.List<String> labels=resultNames();
+            int app=labels.indexOf("Edge Test App"), old=labels.indexOf("edge test app troubleshooting");
+            return app>=0&&old>app&&!labels.contains("eznewestweb")&&!labels.contains("ezolderphone");
+        },12000);
+        setSearch("edge tset app");
+        awaitRadio("normal fuzzy still finds the fixture",()->resultNames().contains("Edge Test App"),12000);
+        setSearch("e");
+        awaitRadio("one-letter ordering restored after editing",
+                ()->{java.util.List<String> labels=resultNames();return !labels.isEmpty()&&labels.get(0).equals("eznewestweb");},12000);
+        status("PASS: Android panel ranks requested history on one letter, restores regular ranking on two, and finds a typo.");
+        require(panelPositions(false,false),"Default search bar and buttons are not in their original positions");
+        c.getSharedPreferences("sidebar",0).edit().putBoolean("panel_search_bottom_up",true).apply();
+        awaitRadio("reverse only kept controls in their places",()->panelPositions(false,false)
+                &&bestIsAtEnd("eznewestweb"),12000);
+        c.getSharedPreferences("sidebar",0).edit().putBoolean("panel_search_bar_bottom",true).apply();
+        awaitRadio("search moved below the list, buttons stayed below",()->panelPositions(true,false)
+                &&bestIsAtEnd("eznewestweb"),12000);
+        c.getSharedPreferences("sidebar",0).edit().putBoolean("panel_bottom_buttons_top",true).apply();
+        awaitRadio("buttons above list with search below",()->panelPositions(true,true)
+                &&bestIsAtEnd("eznewestweb"),12000);
+        c.getSharedPreferences("sidebar",0).edit().putBoolean("panel_search_bottom_up",false).apply();
+        awaitRadio("top-to-bottom restored without moving controls",()->{
+            java.util.List<String> labels=resultNames();
+            return panelPositions(true,true)&&labels.size()>3&&labels.get(0).equals("eznewestweb");
+        },12000);
+        c.getSharedPreferences("sidebar",0).edit().putBoolean("panel_search_bottom_up",true).apply();
+        awaitRadio("reverse restored",()->bestIsAtEnd("eznewestweb"),12000);
+        setSearch("edge test app");
+        awaitRadio("exact app ranked nearest bottom",()->bestIsAtEnd("Edge Test App"),12000);
+        runOnMainSync(()->searchField().onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH));
+        awaitRadio("keyboard launched the top-ranked app in bottom-up mode",()->{
+            try{return shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'").contains(FIXTURE);}
+            catch(Exception e){throw new AssertionError(e);}
+        },12000);
+        status("PASS: panel layout settings are independent, and Enter opens the best result at either edge.");
+    }
+    private boolean bestIsAtEnd(String label){
+        java.util.List<String> rows=resultNames();
+        return rows.size()>1&&rows.get(rows.size()-1).equals(label);
+    }
+    private boolean panelPositions(boolean searchBottom,boolean buttonsTop){
+        AtomicBoolean match=new AtomicBoolean(false);
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                android.widget.EditText edit=findSearch(root);
+                if(edit==null)continue;
+                android.widget.ListView list=panelList(root);
+                View close=findText(root,"Close");
+                if(list==null||close==null||list.getHeight()<=0||edit.getHeight()<=0)continue;
+                int[] p=new int[2];list.getLocationOnScreen(p);int start=p[1],end=start+list.getHeight();
+                edit.getLocationOnScreen(p);boolean searchCorrect=searchBottom?p[1]>=end:p[1]<start;
+                close.getLocationOnScreen(p);boolean buttonsCorrect=buttonsTop?p[1]<start:p[1]>=end;
+                match.set(searchCorrect&&buttonsCorrect);
+            }
+        });
+        return match.get();
+    }
+
+    private android.widget.EditText searchField(){
+        for(View view:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+            android.widget.EditText edit=findSearch(view);
+            if(edit!=null)return edit;
+        }
+        return null;
+    }
+    private android.widget.EditText findSearch(View view){
+        if(view instanceof android.widget.EditText&&"Search phone".equals(String.valueOf(((android.widget.EditText)view).getHint())))
+            return (android.widget.EditText)view;
+        if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){
+            android.widget.EditText edit=findSearch(((ViewGroup)view).getChildAt(i));
+            if(edit!=null)return edit;
+        }
+        return null;
+    }
+    private android.widget.ListView panelList(View view){
+        if(view instanceof android.widget.ListView&&view.getVisibility()==View.VISIBLE)return (android.widget.ListView)view;
+        if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){
+            android.widget.ListView list=panelList(((ViewGroup)view).getChildAt(i));
+            if(list!=null)return list;
+        }
+        return null;
+    }
+    private void setSearch(String query){
+        runOnMainSync(()->{
+            android.widget.EditText edit=searchField();
+            require(edit!=null,"Panel search field missing");
+            edit.setText(query);
+            edit.setSelection(query.length());
+        });
+    }
+    private java.util.List<String> resultNames(){
+        java.util.List<String> labels=new java.util.ArrayList<>();
+        runOnMainSync(()->{
+            for(View window:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(findSearch(window)==null)continue;
+                android.widget.ListView list=panelList(window);
+                if(list==null||list.getAdapter()==null)continue;
+                for(int i=0;i<list.getCount();i++){
+                    Object row=list.getItemAtPosition(i);
+                    try{
+                        java.lang.reflect.Field label=row.getClass().getDeclaredField("label");
+                        label.setAccessible(true);
+                        labels.add((String)label.get(row));
+                    }catch(ReflectiveOperationException fail){throw new AssertionError(fail);}
+                }
+                break;
+            }
+        });
+        return labels;
     }
 
     private void verifySleepRadios() throws Exception{
