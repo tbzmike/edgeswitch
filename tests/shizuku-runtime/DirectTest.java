@@ -26,7 +26,7 @@ public final class DirectTest extends Instrumentation {
     private UiAutomation ui;
     private SharedPreferences prefs;
     private String shortcutPhase;
-    private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest;
+    private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
@@ -36,6 +36,7 @@ public final class DirectTest extends Instrumentation {
         bluetoothTest=args!=null&&"true".equals(args.getString("bluetoothTest"));
         bluetoothManyApps=args!=null&&"true".equals(args.getString("bluetoothManyApps"));
         appShortcutsTest=args!=null&&"true".equals(args.getString("appShortcutsTest"));
+        sleepRadiosTest=args!=null&&"true".equals(args.getString("sleepRadiosTest"));
         shortcutPhase=args==null?null:args.getString("shortcutPhase");
         start();
     }
@@ -99,6 +100,7 @@ public final class DirectTest extends Instrumentation {
             if(rulesTest)verifyEnableRule();
             if(bluetoothTest)verifyBluetoothRules();
             if(appShortcutsTest)verifyAppShortcuts();
+            if(sleepRadiosTest)verifySleepRadios();
             status("PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.");
             out.putString("stream","\nPASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.\n");
             finish(Activity.RESULT_OK,out);
@@ -107,6 +109,91 @@ public final class DirectTest extends Instrumentation {
             out.putString("stream","\nFAIL: "+ t + "\n"+android.util.Log.getStackTraceString(t));
             finish(Activity.RESULT_CANCELED,out);
         }
+    }
+
+    private void verifySleepRadios() throws Exception{
+        android.content.Context c=getTargetContext();
+        android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
+        android.net.wifi.WifiManager wifi=c.getSystemService(android.net.wifi.WifiManager.class);
+        android.bluetooth.BluetoothAdapter bt=c.getSystemService(android.bluetooth.BluetoothManager.class).getAdapter();
+        int sub=android.telephony.SubscriptionManager.getDefaultDataSubscriptionId();
+        require(sub>=0,"Test emulator has no default data SIM");
+        android.telephony.TelephonyManager phone=c.getSystemService(android.telephony.TelephonyManager.class)
+                .createForSubscriptionId(sub);
+        SharedPreferences recovery=c.getSharedPreferences("sleep_radio_recovery",0);
+        shell("cmd battery unplug");
+        shell("svc data enable");
+        shell("svc wifi enable");
+        shell("cmd bluetooth_manager enable");
+        shell("settings put system screen_off_timeout 600000");
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        awaitRadio("initial radios on",()->phone.isDataEnabled()&&wifi.isWifiEnabled()&&bt.isEnabled(),12000);
+        Activity main=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".MainActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        runOnMainSync(()->{
+            View row=findText(main.getWindow().getDecorView(),"Connectivity during idle sleep");
+            require(row!=null&&row.performClick(),"Connectivity settings missing");
+        });
+        runOnMainSync(()->{
+            for(View window:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                View mobile=findText(window,"Turn off mobile data");
+                if(mobile==null)continue;
+                for(String label:new String[]{"Turn off mobile data","Turn off Wi-Fi","Turn off Bluetooth"}){
+                    View option=findText(window,label);
+                    require(option instanceof android.widget.CheckBox&&!((android.widget.CheckBox)option).isChecked(),
+                            "Expected unchecked option "+label);
+                    option.performClick();
+                }
+                View save=window.findViewById(android.R.id.button1);
+                require(save!=null&&save.performClick(),"Missing Save");
+                return;
+            }
+            throw new AssertionError("Missing connectivity dialog");
+        });
+        require(prefs.getInt("idle_sleep_radios",0)==7,"All three settings did not save");
+        prefs.edit().putInt("sidebar_idle_sleep",1).commit();
+        runOnMainSync(()->c.startForegroundService(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SidebarService"))));
+        try{
+            awaitRadio("actual one-minute sleep while screen on",
+                ()->{try{return shell("logcat -d -s EdgeSwitch:I").contains("Sidebar entered idle sleep");}
+                     catch(Exception ex){return false;}},78000);
+            require(power.isInteractive()&&phone.isDataEnabled()&&wifi.isWifiEnabled()&&bt.isEnabled(),
+                    "Idle panel cut connections while screen was on");
+            shell("input keyevent KEYCODE_SLEEP");
+            awaitRadio("screen off and three radios disabled",()->!power.isInteractive()&&
+                    !phone.isDataEnabled()&&wifi.getWifiState()==android.net.wifi.WifiManager.WIFI_STATE_DISABLED&&
+                    bt.getState()==android.bluetooth.BluetoothAdapter.STATE_OFF,35000);
+            require(recovery.getInt("pending",0)==7,"Recovery not saved");
+            shell("input keyevent KEYCODE_WAKEUP");
+            awaitRadio("all radios restored by screen on, without opening panel",
+                    ()->power.isInteractive()&&phone.isDataEnabled()&&wifi.isWifiEnabled()&&bt.isEnabled()
+                            &&recovery.getInt("pending",-1)==0,35000);
+            // Wi-Fi was manually off; only mobile data remains selected.
+            runOnMainSync(()->prefs.edit().putInt("idle_sleep_radios",1).apply());
+            shell("svc wifi disable");
+            awaitRadio("manual Wi-Fi off",()->wifi.getWifiState()==android.net.wifi.WifiManager.WIFI_STATE_DISABLED,10000);
+            shell("input keyevent KEYCODE_SLEEP");
+            awaitRadio("data-only sleep",()->!power.isInteractive()&&!phone.isDataEnabled(),25000);
+            require(bt.isEnabled(),"Unchecked Bluetooth was changed");
+            shell("input keyevent KEYCODE_WAKEUP");
+            awaitRadio("data-only wake",()->power.isInteractive()&&phone.isDataEnabled()&&recovery.getInt("pending",-1)==0,25000);
+            require(!wifi.isWifiEnabled()&&bt.isEnabled(),"Wake overrode a manual or unchecked setting");
+            status("PASS: non-root Shizuku switched off selected radios only during screen-off idle sleep and restored mobile data on screen-on.");
+        }finally{
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("cmd battery reset");
+            shell("svc data enable");
+            shell("svc wifi enable");
+            shell("cmd bluetooth_manager enable");
+        }
+    }
+    private static void awaitRadio(String label,java.util.function.BooleanSupplier condition,long timeout){
+        long deadline=SystemClock.elapsedRealtime()+timeout;
+        do{
+            if(condition.getAsBoolean())return;
+            SystemClock.sleep(250);
+        }while(SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError("Timed out: "+label);
     }
 
     private void verifyAppShortcuts() throws Exception {

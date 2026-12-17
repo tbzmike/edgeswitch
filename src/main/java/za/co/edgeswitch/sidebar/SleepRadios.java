@@ -1,0 +1,164 @@
+package za.co.edgeswitch.sidebar;
+
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.ServiceConnection;
+import android.content.SharedPreferences;
+import android.net.wifi.WifiManager;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.provider.Settings;
+import android.telephony.SubscriptionManager;
+import android.telephony.TelephonyManager;
+import android.util.Log;
+import rikka.shizuku.Shizuku;
+
+/** Optional connectivity changes for the screen-off portion of sidebar sleep. */
+final class SleepRadios {
+    static final String CONFIG="idle_sleep_radios";
+    static final String[] LABELS={"Turn off mobile data","Turn off Wi-Fi","Turn off Bluetooth"};
+    static final int DATA=1, WIFI=2, BT=4;
+    private static final int UNKNOWN=-1, OFF=0, ON=1, TRANSITION=2;
+    private static final String PENDING="pending", SUB="subscription";
+    private static SleepRadios instance;
+    private final Context app;
+    private final SharedPreferences journal;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final Shizuku.OnBinderReceivedListener received=()->main.post(this::recoverOnScreen);
+    private volatile int disableMask;
+    private boolean active, rerun, listening;
+
+    private SleepRadios(Context c){
+        app=c.getApplicationContext();
+        journal=app.getSharedPreferences("sleep_radio_recovery",Context.MODE_PRIVATE);
+    }
+    static SleepRadios get(Context c){
+        if(instance==null)instance=new SleepRadios(c);
+        return instance;
+    }
+    static boolean eligible(){return android.os.Process.myUid()/100000==0;}
+    boolean pending(){return journal.getInt(PENDING,0)!=0;}
+
+    void screenOrSleepChanged(boolean sleeping){
+        int choices=Ui.prefs(app).getInt(CONFIG,0)&7;
+        disableMask=sleeping&&!ManualData.interactive(app)?choices:0;
+        runIfNeeded();
+    }
+    void recoverOnScreen(){
+        if(ManualData.interactive(app))screenOrSleepChanged(false);
+    }
+    private void observeRecovery(){
+        boolean needed=pending();
+        if(needed==listening)return;
+        listening=needed;
+        if(needed)Shizuku.addBinderReceivedListener(received);
+        else Shizuku.removeBinderReceivedListener(received);
+    }
+
+    private void runIfNeeded(){
+        observeRecovery();
+        if(active){rerun=true;return;}
+        if((disableMask==0&&!pending())||!eligible()||!ShizukuEnable.allowed())return;
+        active=true;
+        final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(new ComponentName(app,SleepRadioService.class))
+                .processNameSuffix("sleep_radios").version(1).daemon(false);
+        final class Binding implements ServiceConnection {
+            boolean ended,working;
+            final Runnable timeout=()->done();
+            void start(){
+                main.postDelayed(timeout,35_000);
+                try{Shizuku.bindUserService(args,this);}catch(RuntimeException ex){done();}
+            }
+            @Override public void onServiceConnected(ComponentName name,IBinder binder){
+                if(ended||working)return;
+                working=true;
+                main.removeCallbacks(timeout);
+                new Thread(()->{
+                    try{apply(binder);}
+                    catch(Exception blocked){Log.w("EdgeSwitch","Sleep connectivity change unavailable",blocked);}
+                    finally{main.post(this::done);}
+                },"EdgeSwitch sleep connectivity").start();
+            }
+            @Override public void onServiceDisconnected(ComponentName name){if(!working)done();}
+            @Override public void onNullBinding(ComponentName name){if(!working)done();}
+            @Override public void onBindingDied(ComponentName name){if(!working)done();}
+            void done(){
+                if(ended)return;
+                ended=true;
+                main.removeCallbacks(timeout);
+                try{Shizuku.unbindUserService(args,this,true);}catch(RuntimeException ignored){}
+                active=false;
+                observeRecovery();
+                if(rerun){rerun=false;runIfNeeded();}
+            }
+        }
+        new Binding().start();
+    }
+
+    private boolean canDisable(int bit){
+        return (disableMask&bit)!=0&&!ManualData.interactive(app)
+                &&Settings.Global.getInt(app.getContentResolver(),Settings.Global.AIRPLANE_MODE_ON,0)==0;
+    }
+    private void apply(IBinder binder) throws Exception{
+        // Wi-Fi last: on some devices an ADB session uses that network.
+        for(int bit:new int[]{DATA,BT,WIFI}){
+            if(Thread.currentThread().isInterrupted())return;
+            int mask=journal.getInt(PENDING,0);
+            int selectedSub=android.os.Build.VERSION.SDK_INT>=29?SubscriptionManager.getDefaultDataSubscriptionId():-1;
+            int ownerSub=journal.getInt(SUB,-1);
+            if((mask&bit)!=0){
+                if((disableMask&bit)!=0&&!ManualData.interactive(app))continue;
+                // Never turn on a different data SIM if the default has changed.
+                if(bit==DATA&&ownerSub!=selectedSub)continue;
+                int state=state(bit,selectedSub);
+                if(state==ON||((state==OFF||state==TRANSITION)&&
+                        SleepRadioService.set(binder,bit,true,selectedSub)&&awaitOn(bit,selectedSub))){
+                    journal.edit().putInt(PENDING,mask&~bit).commit();
+                }
+            } else if(canDisable(bit)&&state(bit,selectedSub)==ON){
+                SharedPreferences.Editor edit=journal.edit().putInt(PENDING,mask|bit);
+                if(bit==DATA)edit.putInt(SUB,selectedSub);
+                if(!edit.commit())continue; // Don't disable unless recovery is recorded.
+                if(!canDisable(bit)){
+                    journal.edit().putInt(PENDING,mask).commit();
+                    continue;
+                }
+                // Keep the journal when an operation fails ambiguously.
+                SleepRadioService.set(binder,bit,false,selectedSub);
+            }
+        }
+    }
+
+    private boolean awaitOn(int bit,int sub) throws InterruptedException{
+        for(int i=0;i<20;i++){
+            if(state(bit,sub)==ON)return true;
+            Thread.sleep(150);
+        }
+        return state(bit,sub)==ON;
+    }
+    private int state(int bit,int sub){
+        try{
+            if(bit==WIFI){
+                WifiManager manager=app.getSystemService(WifiManager.class);
+                if(manager==null)return UNKNOWN;
+                int state=manager.getWifiState();
+                if(state==WifiManager.WIFI_STATE_ENABLED)return ON;
+                if(state==WifiManager.WIFI_STATE_DISABLED)return OFF;
+                return state==WifiManager.WIFI_STATE_UNKNOWN?UNKNOWN:TRANSITION;
+            }
+            if(bit==BT){
+                BluetoothManager manager=app.getSystemService(BluetoothManager.class);
+                BluetoothAdapter adapter=manager==null?null:manager.getAdapter();
+                if(adapter==null)return UNKNOWN;
+                int state=adapter.getState();
+                return state==BluetoothAdapter.STATE_ON?ON:state==BluetoothAdapter.STATE_OFF?OFF:TRANSITION;
+            }
+            TelephonyManager phone=app.getSystemService(TelephonyManager.class);
+            if(phone==null||sub<0||android.os.Build.VERSION.SDK_INT<29)return UNKNOWN;
+            return phone.createForSubscriptionId(sub).isDataEnabled()?ON:OFF;
+        }catch(RuntimeException unsupported){return UNKNOWN;}
+    }
+}

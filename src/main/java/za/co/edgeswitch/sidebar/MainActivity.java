@@ -25,7 +25,7 @@ public final class MainActivity extends Activity {
     private static final int EXPORT_APP_LIST=6159;
     private TextView summary, enable, edge, notifications, enableMethod, windows;
     private TextView motion, iconPacks, panelDock, panelOpening, panelSpeed, idleSleep, recentRoot, recentShizuku, recentLimit;
-    private static final int REQUEST_RECENTS_SHIZUKU=671;
+    private static final int REQUEST_RECENTS_SHIZUKU=671, REQUEST_SLEEP_BLUETOOTH=672;
     private boolean requestingRecentShizuku;
     private Thread recentAccessWork;
     private final Shizuku.OnRequestPermissionResultListener recentPermission=(request,grant)->{
@@ -150,6 +150,10 @@ public final class MainActivity extends Activity {
                     dialog.dismiss();
                 }).setNegativeButton("Cancel",null).show());
         Ui.place(this,staging,idleSleep,8);
+        TextView sleepConnectivity=Ui.action(this,"Connectivity during idle sleep",false,colors);
+        sleepConnectivity.setOnClickListener(v->showSleepConnectivity());
+        Ui.place(this,staging,sleepConnectivity,8);
+        SleepRadios.get(this).recoverOnScreen();
         TextView windowSupport=Ui.action(this,"Window support",false,colors);
         windowSupport.setOnClickListener(v->showWindowSupport());
         Ui.place(this,staging,windowSupport,8);
@@ -417,6 +421,10 @@ public final class MainActivity extends Activity {
         sectionByView.put(panelOpening,0); finder.add(panelOpening,0,"Panel entrance","animation slide from bottom top left right fade no animation");
         sectionByView.put(idleSleep,0); finder.add(idleSleep,0,"Idle sleep",
                 "sidebar standby inactivity memory ram battery timeout");
+        sectionByView.put(sleepConnectivity,0);
+        finder.add(sleepConnectivity,0,"Connectivity during idle sleep",
+                "auto data mobile internet wifi wi-fi bluetooth radios screen off on",
+                target->sleepConnectivity.performClick());
         sectionByView.put(panelSpeed,0); finder.add(panelSpeed,0,"Panel entrance speed","animation speed duration slower faster",
                 target->panelSpeed.performClick());
         sectionByView.put(windowSupport,0); finder.add(windowSupport,0,"Window support",
@@ -682,6 +690,10 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(request,permissions,grants);
         if (request==102) Ui.prefs(this).edit().putBoolean(ContactSearch.OPT_IN,
                 grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED).apply();
+        if(request==REQUEST_SLEEP_BLUETOOTH&&grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED){
+            android.content.SharedPreferences prefs=Ui.prefs(this);
+            prefs.edit().putInt(SleepRadios.CONFIG,prefs.getInt(SleepRadios.CONFIG,0)|SleepRadios.BT).apply();
+        }
         refresh();
     }
 
@@ -804,6 +816,45 @@ public final class MainActivity extends Activity {
                     picker.clearFocus();
                     Ui.prefs(this).edit().putInt(RecentLimit.PREF,picker.getValue()).apply();
                     refreshPanelSettings();
+                }).show();
+    }
+
+    private void showSleepConnectivity(){
+        android.content.SharedPreferences prefs=Ui.prefs(this);
+        int mask=prefs.getInt(SleepRadios.CONFIG,0);
+        boolean[] enabled=new boolean[SleepRadios.LABELS.length];
+        for(int i=0;i<enabled.length;i++)enabled[i]=(mask&(1<<i))!=0;
+        String explanation="Only while the screen is off and EdgeSwitch is asleep. "
+                +"EdgeSwitch turns the connections it switched off back on when the screen wakes. "
+                +"Connections already off stay off. Shizuku must stay running; if it stops, "
+                +"use Quick Settings to reconnect.";
+        if(!SleepRadios.eligible())explanation="Only the primary device user can change these connections.";
+        else if(!ShizukuEnable.allowed())explanation+=" Shizuku isn't ready. Open Device setup to connect it.";
+        if(SleepRadios.get(this).pending())explanation+=" A previous change still needs to be restored.";
+        android.widget.LinearLayout contents=new android.widget.LinearLayout(this);
+        contents.setOrientation(android.widget.LinearLayout.VERTICAL);
+        contents.setPadding(Ui.dp(this,24),Ui.dp(this,8),Ui.dp(this,24),0);
+        android.widget.TextView note=new android.widget.TextView(this);
+        note.setText(explanation);
+        contents.addView(note);
+        for(int i=0;i<enabled.length;i++){
+            final int index=i;
+            android.widget.CheckBox toggle=new android.widget.CheckBox(this);
+            toggle.setMinHeight(Ui.dp(this,48));
+            toggle.setText(SleepRadios.LABELS[i]);
+            toggle.setChecked(enabled[i]);
+            toggle.setEnabled(SleepRadios.eligible());
+            toggle.setOnCheckedChangeListener((view,checked)->enabled[index]=checked);
+            contents.addView(toggle);
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Connectivity during idle sleep")
+                .setView(contents).setNegativeButton("Cancel",null).setPositiveButton("Save",(dialog,which)->{
+                    int selected=0;
+                    for(int i=0;i<enabled.length;i++)if(enabled[i])selected|=1<<i;
+                    if((selected&SleepRadios.BT)!=0&&!BluetoothRules.permitted(this)){
+                        prefs.edit().putInt(SleepRadios.CONFIG,selected&~SleepRadios.BT).apply();
+                        requestPermissions(new String[]{android.Manifest.permission.BLUETOOTH_CONNECT},REQUEST_SLEEP_BLUETOOTH);
+                    }else prefs.edit().putInt(SleepRadios.CONFIG,selected).apply();
                 }).show();
     }
 

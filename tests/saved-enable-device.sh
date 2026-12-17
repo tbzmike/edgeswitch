@@ -14,6 +14,11 @@ a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
 a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/shizuku-start.txt
 a shell pm disable-user --user 0 za.co.edgeswitch.testfixture
 instrument_args=()
+if [[ ${TEST_SLEEP_RADIOS:-0} == 1 ]]; then
+    a shell pm grant za.co.edgeswitch.sidebar android.permission.BLUETOOTH_CONNECT
+    instrument_args+=(-e sleepRadiosTest true)
+fi
+
 if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
     a shell pm disable-user --user 0 com.android.chrome
@@ -58,4 +63,8 @@ if [[ ${TEST_APP_SHORTCUTS:-0} == 1 ]]; then
     a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
     a shell am instrument -w -r -e shortcutPhase replay za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/shortcut-replay.txt
     grep -F "PASS: restored Home replay " diagnostics/shortcut-replay.txt
+fi
+
+if [[ ${TEST_SLEEP_RADIOS:-0} == 1 ]]; then
+    grep -F 'PASS: non-root Shizuku switched off selected radios only during screen-off idle sleep and restored mobile data on screen-on.' diagnostics/saved-enable.txt
 fi
