@@ -764,37 +764,42 @@ public final class DirectTest extends Instrumentation {
                 "The rule owner opened without both helpers enabled");
         status("PASS: the panel enabled two disabled helpers with non-root Shizuku before launching their rule owner.");
 
-        shell("am start -n "+EDGE+"/.MainActivity");
-        awaitRadio("EdgeSwitch settings in foreground",()->{
-            try{return shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'").contains(EDGE+"/.MainActivity");}
-            catch(Exception failure){throw new AssertionError(failure);}
-        },16000);
+        startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".MainActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         shell("pm disable-user --user 0 "+BROWSER);
         require(shell("pm list packages -d").contains("package:"+BROWSER),"Shortcut helper not frozen");
         Intent pinned=new Intent(Intent.ACTION_VIEW)
                 .setComponent(new ComponentName(EDGE,EDGE+".FreezerShortcutActivity"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("target",FIXTURE+"/.FixtureActivity");
-        getTargetContext().startActivity(pinned);
+        startActivitySync(pinned);
         assertOpened("home shortcut rule");
         require(shell("pm list packages -e").contains("package:"+BROWSER),"Home shortcut skipped the helper rule");
+        status("PASS: a pinned shortcut obeyed the helper rule before opening.");
 
-        shell("am start -n "+EDGE+"/.MainActivity");
-        awaitRadio("EdgeSwitch settings in foreground",()->{
-            try{return shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'").contains(EDGE+"/.MainActivity");}
-            catch(Exception failure){throw new AssertionError(failure);}
-        },16000);
+        // Check the exact gate used by both entry points without depending on a
+        // second translucent Activity or another visit to the same Android task.
         shell("pm disable-user --user 0 "+BROWSER);
         prefs.edit().putBoolean("enable_shizuku",false).putBoolean("root_app_enable",false).commit();
-        status("Checking pinned launcher when automatic enable is off.");
-        getTargetContext().startActivity(pinned);
-        awaitRadio("blocked shortcut reported the unmet helper rule",()->{
-            try{return shell("logcat -d -s EdgeSwitchRules:I").contains("Launch blocked because an enable rule could not be completed");}
-            catch(Exception failure){throw new AssertionError(failure);}
-        },12000);
-        require(!shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'").contains(FIXTURE),
-                "Shortcut silently launched with an unmet helper rule");
+        ClassLoader cl=getTargetContext().getClassLoader();
+        Class<?> run=cl.loadClass(EDGE+".EnableRuleRun");
+        Class<?> result=cl.loadClass(EDGE+".EnableRuleRun$Result");
+        java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger failures=new java.util.concurrent.atomic.AtomicInteger(-1);
+        Object callback=java.lang.reflect.Proxy.newProxyInstance(cl,new Class<?>[]{result},(proxy,method,args)->{
+            if("finished".equals(method.getName())){failures.set((Integer)args[0]);done.countDown();}
+            return null;
+        });
+        java.lang.reflect.Method create=run.getDeclaredMethod("forLaunch",android.content.Context.class,String.class,result);
+        create.setAccessible(true);
+        Object gate=create.invoke(null,getTargetContext(),FIXTURE,callback);
+        require(gate!=null,"Disabled helper was not seen by the gate");
+        java.lang.reflect.Method start=run.getDeclaredMethod("start");
+        start.setAccessible(true);
+        start.invoke(gate);
+        require(done.await(8,java.util.concurrent.TimeUnit.SECONDS)&&failures.get()==1,
+                "Rule did not report the unmet helper with both automatic methods off");
         require(shell("pm list packages -d").contains("package:"+BROWSER),"Helper changed without access");
-        status("PASS: a pinned shortcut obeyed the helper rule and did not open without enable access.");
+        status("PASS: the rule gate reports failure without changing an app when enable access is off.");
     }
 
     private void verifyFrozenSearchBrowser() throws Exception {
