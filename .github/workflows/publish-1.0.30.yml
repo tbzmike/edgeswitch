@@ -32,7 +32,7 @@ jobs:
           echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          git checkout --detach cd986d147d41bca316e8502724b6c277928b0ef1
+          git checkout --detach 5f8e2078a55ce04a6eacf130b281c9a63d9e14c2
           git rev-parse HEAD > source-sha
       - name: Run regressions and verify the signed production build
         run: |
@@ -81,6 +81,7 @@ jobs:
             TEST_ENABLE_RULES=1 bash tests/saved-enable-device.sh | tee diagnostics/rules.txt
             grep -F 'PASS: the panel enabled two disabled helpers' diagnostics/rules.txt
             grep -F 'PASS: a pinned shortcut obeyed the helper rule' diagnostics/rules.txt
+            grep -F 'PASS: the rule gate reports failure' diagnostics/rules.txt
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
