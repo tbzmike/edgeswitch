@@ -32,7 +32,7 @@ jobs:
           echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          git checkout --detach 75089ed4da1127969f2606a430a42351cacff80f
+          git checkout --detach cd986d147d41bca316e8502724b6c277928b0ef1
           git rev-parse HEAD > source-sha
       - name: Run regressions and verify the signed production build
         run: |
