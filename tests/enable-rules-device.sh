@@ -73,6 +73,10 @@ a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
 tap 'Search apps & settings'
 a shell input text 'Edge%sTest%sApp'
 tap 'Edge Test App'
-waitxy 'Edge Test App opened' >/dev/null
+sleep 2
+if xy 'Edge Test App opened' >/dev/null; then
+    echo 'Rule owner launched despite an unmet helper rule' >&2; exit 1
+fi
+waitxy 'Search apps & settings' >/dev/null
 a shell pm list packages -d | tr -d '\r' | grep -Fx "package:$helper"
-echo 'PASS: configured a rule for a disabled helper, persisted it, launched its owner, and left the helper unchanged without existing enable permission.'
+echo 'PASS: configured a rule for a disabled helper, persisted it, kept the owner closed, and left the helper unchanged without enable permission.'
