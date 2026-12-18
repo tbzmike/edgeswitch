@@ -1,0 +1,1 @@
+Added a Running tab beside Recent. It shows only live background apps and disappears when none remain. The panel remembers the last tab you used.

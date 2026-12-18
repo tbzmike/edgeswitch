@@ -189,7 +189,7 @@ final class BackupData {
                     if(key.endsWith("_x")||key.endsWith("_y")) return n>=0&&n<=10000;
                     return n>=1&&n<=65536;
                 }
-                if (key.equals("tab")) return n>=0&&n<=4;
+                if (key.equals("tab")) return (n>=0&&n<=4)||n==7;
                 if (key.equals(RecentLimit.PREF)) return RecentLimit.valid(n);
                 if (key.equals(AppIconSize.PREF)) return AppIconSize.valid(n);
                 if (key.equals(PanelButtonSize.PREF)) return PanelButtonSize.valid(n);

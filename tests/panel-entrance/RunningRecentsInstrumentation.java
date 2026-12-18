@@ -39,10 +39,10 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
             runOnMainSync(()->app.startForegroundService(new Intent(app,SidebarService.class)));
             View handle=waitForHandle();
             runOnMainSync(()->{
-                try{verify(handle);}
+                try{verify(handle);verifyRunningTab(handle);}
                 catch(ReflectiveOperationException failure){throw new AssertionError(failure);}
             });
-            report.putString("stream","\nPASS: running count groups green dots in both panel modes and restores the original timeline.\n");
+            report.putString("stream","\nPASS: running count groups green dots in both panel modes and restores the original timeline.\nPASS: Running tab tracks background apps and restores the last tab.\n");
             result=Activity.RESULT_OK;
         }catch(Throwable failure){
             report.putString("stream",android.util.Log.getStackTraceString(failure));
@@ -103,6 +103,78 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
         live.remove("demo.first");
         invoke(list.getAdapter(),"updateRunningOrder");
         checkRows(list,Arrays.asList("Second green","Recent","First green","Other","Duplicate","Frozen"));
+    }
+
+    private void verifyRunningTab(View handle) throws ReflectiveOperationException{
+        Object service=get(find("EdgeSwitch panel"),"this$0");
+        invoke(service,"closePanel");
+        String target="za.co.edgeswitch.testfixture";
+        List<SidebarService.Entry> catalog=Arrays.asList(
+                entry(target,"Main","Fixture app",false),
+                entry(target,"Alias","Fixture alias",false),
+                entry("com.android.settings","Settings","Settings app",false),
+                entry("demo.notinstalled","Gone","Gone app",false));
+        Ui.prefs(app).edit().putInt("tab",1).putString("recent",AppOrder.encode(Arrays.asList(catalog.get(2).key)))
+                .putBoolean(Ui.KEYBOARD_ON_LAUNCH,false).apply();
+        ManualData.current=new ManualData.Snapshot(new SidebarService.Catalog(catalog,
+                Collections.emptyMap(),Collections.emptyList(),Collections.emptyList(),false),
+                ContactSearch.Index.EMPTY,"",null);
+        require(handle.performClick(),"Failed to reopen panel");
+        TextView running=(TextView)get(service,"runningTab");
+        TextView recent=(TextView)get(service,"recentTab");
+        ListView list=(ListView)get(service,"list");
+        require(running.getVisibility()==View.GONE&&recent.isSelected(),"Running tab was advertised before verification");
+        Map<String,Integer> live=new java.util.HashMap<>();
+        live.put(target,RecentTaskState.IN_MEMORY);
+        live.put("com.android.settings",RecentTaskState.FOREGROUND);
+        live.put("demo.notinstalled",RecentTaskState.IN_MEMORY);
+        applySnapshot(service,live);
+        require(running.getVisibility()==View.VISIBLE,"Running tab did not appear");
+        require(running.getParent()==recent.getParent()&&
+                ((android.view.ViewGroup)running.getParent()).indexOfChild(running)
+                ==((android.view.ViewGroup)recent.getParent()).indexOfChild(recent)+1,"Running tab is not next to Recent");
+        require(running.performClick()&&running.isSelected(),"Could not select Running tab");
+        checkRows(list,Arrays.asList("Fixture app"));
+        invoke(service,"closePanel");
+        require(handle.performClick(),"Failed to reopen on remembered Running");
+        applySnapshot(service,live);
+        running=(TextView)get(service,"runningTab");
+        recent=(TextView)get(service,"recentTab");
+        list=(ListView)get(service,"list");
+        require(running.isSelected(),"Running selection did not survive dismissal");
+        checkRows(list,Arrays.asList("Fixture app"));
+        live.remove(target);
+        applySnapshot(service,live);
+        require(running.getVisibility()==View.GONE&&recent.isSelected(),"Empty Running did not hide and fall back to Recent");
+        checkRows(list,Arrays.asList("Settings app"));
+        live.put(target,RecentTaskState.IN_MEMORY);
+        applySnapshot(service,live);
+        require(running.getVisibility()==View.VISIBLE,"Running did not reappear");
+        TextView all=(TextView)get(service,"allTab");
+        require(all.performClick()&&all.isSelected(),"Could not switch to All apps");
+        invoke(service,"closePanel");
+        require(handle.performClick(),"Failed to reopen on All apps");
+        require(((TextView)get(service,"allTab")).isSelected(),"Last ordinary tab was not retained");
+        applySnapshot(service,live);
+        Ui.prefs(app).edit().putBoolean(RecentTaskSnapshot.ENABLED,false).apply();
+        require(((TextView)get(service,"runningTab")).getVisibility()==View.GONE,"Running did not hide with Live Recents off");
+        require(((TextView)get(service,"filesTab")).performClick(),"Could not open Files");
+        invoke(service,"closePanel");
+        require(handle.performClick()&&get(service,"filesPanel")!=null,"Files tab was not restored");
+        invoke(service,"backInPanel");
+        require(((TextView)get(service,"allTab")).isSelected(),"Back from Files did not return to All apps");
+        require(((TextView)get(service,"pairsTab")).performClick(),"Could not open Pairs");
+        invoke(service,"closePanel");
+        require(handle.performClick(),"Could not reopen Pairs");
+        View actions=(View)get(find("EdgeSwitch panel"),"actions");
+        require(actions.getVisibility()==View.VISIBLE,"Pairs tab was not restored");
+    }
+
+    private static void applySnapshot(Object service,Map<String,Integer> live) throws ReflectiveOperationException{
+        ((Handler)get(service,"main")).removeCallbacks((Runnable)get(service,"recentTaskRefresh"));
+        set(service,"recentSnapshotKnown",true);
+        set(service,"recentTasks",new java.util.HashMap<>(live));
+        invoke(service,"applyRunningSnapshot");
     }
 
     private static SidebarService.Entry entry(String pkg,String activity,String label,boolean disabled){

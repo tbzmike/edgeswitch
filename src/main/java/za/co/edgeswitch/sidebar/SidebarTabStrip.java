@@ -10,7 +10,7 @@ import android.widget.LinearLayout;
 final class SidebarTabStrip extends HorizontalScrollView {
     private final LinearLayout row;
     private final int space;
-    private View pending;
+    private View pending, extraPrimary;
 
     SidebarTabStrip(Context context) {
         super(context);
@@ -30,10 +30,13 @@ final class SidebarTabStrip extends HorizontalScrollView {
         row.addView(tab,params);
     }
 
+    void setExtraPrimary(View tab){ extraPrimary=tab; }
+
     @Override protected void onMeasure(int widthSpec,int heightSpec) {
         int width=MeasureSpec.getMode(widthSpec)==MeasureSpec.UNSPECIFIED ? 0
                 : MeasureSpec.getSize(widthSpec)-getPaddingLeft()-getPaddingRight();
-        int slot=Math.max(Ui.dp(getContext(),48),(width-2*space)/3);
+        int count=extraPrimary!=null&&extraPrimary.getVisibility()==View.VISIBLE?4:3;
+        int slot=Math.max(Ui.dp(getContext(),48),(width-(count-1)*space)/count);
         for(int i=0;i<row.getChildCount();i++) {
             View tab=row.getChildAt(i);
             if(tab.getMinimumWidth()!=slot) tab.setMinimumWidth(slot);
