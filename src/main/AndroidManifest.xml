@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="143" android:versionName="1.0.29">
+    package="za.co.edgeswitch.sidebar" android:versionCode="144" android:versionName="1.0.30">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -279,7 +279,7 @@
             android:excludeFromRecents="true" />
         <activity android:name=".FreezeAppsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
         <activity android:name=".FreezerShortcutActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
-            android:excludeFromRecents="true" android:noHistory="true" />
+            android:excludeFromRecents="true" android:theme="@style/ShortcutLaunchTheme" />
         <receiver android:name=".SidebarStartupReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>

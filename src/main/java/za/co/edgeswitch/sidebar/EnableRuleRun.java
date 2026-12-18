@@ -30,6 +30,17 @@ final class EnableRuleRun {
         return found;
     }
 
+    static EnableRuleRun forLaunch(Context c,String pkg,Result result){
+        List<String> helpers=needed(c,pkg);
+        boolean games=EnableRules.allGames(c,pkg);
+        return helpers.isEmpty()&&!games?null:new EnableRuleRun(c,helpers,games?pkg:null,result);
+    }
+
+    static void showBlocked(Context c){
+        android.widget.Toast.makeText(c,"App not opened: a helper is still disabled. Check Shizuku or root access in Enable rules.",
+                android.widget.Toast.LENGTH_LONG).show();
+    }
+
     EnableRuleRun(Context c,List<String> pending,Result done){
         this(c,pending,null,done);
     }
@@ -41,7 +52,7 @@ final class EnableRuleRun {
     }
     private EnableRuleRun(Context c,List<String> pending,String gamesFor,boolean splitPair,Result done){
         context=c.getApplicationContext();this.pending=new ArrayList<>(pending);this.gamesFor=gamesFor;this.done=done;
-        this.timeoutMs=splitPair?150000L:gamesFor==null?65000L:120000L;
+        this.timeoutMs=splitPair?150000L:gamesFor==null?75000L:120000L;
     }
     void start(){
         main.postDelayed(timeout,timeoutMs);
@@ -116,7 +127,12 @@ final class EnableRuleRun {
                 p=new ProcessBuilder(EnableCommand.forPackage(pkg,android.os.Process.myUid()))
                         .redirectErrorStream(true).start();
                 command=p;
-                p.waitFor(12,TimeUnit.SECONDS);
+                if(p.waitFor(30,TimeUnit.SECONDS)&&p.exitValue()==0){
+                    // A ROM may publish the new package state shortly after cmd exits.
+                    long until=android.os.SystemClock.elapsedRealtime()+2000L;
+                    while(!closed&&!EnableRules.enabled(context,pkg)
+                            &&android.os.SystemClock.elapsedRealtime()<until)Thread.sleep(80);
+                }
             } catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
             catch(java.io.IOException|RuntimeException ignored){}
             finally {
@@ -130,7 +146,12 @@ final class EnableRuleRun {
         },"EdgeSwitch selected launch rule");
         root.start();
     }
-    private void resume(boolean enabled){if(!enabled)failures++;index++;main.post(this::next);}
+    private void resume(boolean enabled){
+        if(!enabled)failures++;
+        else AutoFreeze.rememberChanged(pending.get(index));
+        index++;
+        main.post(this::next);
+    }
     private void expire(){if(!closed){failures+=pending.size()-index+(discovery!=null?1:0);finish();}}
     private void finish(){int result=failures;close();done.finished(result);}
     void close(){

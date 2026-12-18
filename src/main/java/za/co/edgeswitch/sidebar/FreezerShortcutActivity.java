@@ -32,6 +32,8 @@ public final class FreezerShortcutActivity extends Activity {
         keys.add(key);
         return c.getSharedPreferences("freezer_home_shortcuts",MODE_PRIVATE).edit().putStringSet("pinned",keys).commit();
     }
+    private EnableRuleRun ruleRun;
+
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         String key=getIntent().getStringExtra("shortcut");
@@ -45,25 +47,58 @@ public final class FreezerShortcutActivity extends Activity {
                     startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             android.net.Uri.fromParts("package",info,null)));
             } else if(key!=null&&SavedShortcuts.find(this,key)!=null){
-                startActivity(SavedShortcutLaunchActivity.intent(this,key));
+                SearchAction shortcut=SavedShortcuts.find(this,key);
+                if(shortcut==null){finish();return;}
+                withRule(shortcut.contact?null:shortcut.packageName,()->{
+                    startActivity(SavedShortcutLaunchActivity.intent(this,key));
+                });
+                return;
             } else if(target!=null&&key==null){
                 ComponentName component=ComponentName.unflattenFromString(target);
                 if(component==null){finish();return;}
                 String pkg=component.getPackageName();
                 boolean hidden=DhizukuFreezer.owns(this,pkg);
                 if(!hidden&&(!EnableRules.valid(this,pkg)||!SavedAppPairs.selectableLauncher(this,component))){finish();return;}
-                if(hidden||AppLaunch.isDisabled(getPackageManager(),
-                        getPackageManager().getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE)))startActivity(new Intent(this,EnableActivity.class)
-                        .putExtra(EnableActivity.TARGET,target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                else {
-                    Intent launch=AppLaunch.enabledIntent(getPackageManager(),component);
-                    if(launch==null){Toast.makeText(this,"This app has no launchable screen.",Toast.LENGTH_SHORT).show();}
-                    else{startActivity(launch);AppLaunch.remember(this,component);}
-                }
+                withRule(pkg,()->openComponent(component,target));
+                return;
             } else Toast.makeText(this,"This launcher shortcut is unavailable.",Toast.LENGTH_SHORT).show();
         } catch(android.content.pm.PackageManager.NameNotFoundException|RuntimeException removed){
             Toast.makeText(this,"This app is no longer available.",Toast.LENGTH_SHORT).show();
         }
         finish();
+    }
+
+    private void withRule(String pkg,Runnable open){
+        ruleRun=EnableRuleRun.forLaunch(this,pkg,failed->{
+            ruleRun=null;
+            if(isFinishing()||isDestroyed())return;
+            if(failed>0){EnableRuleRun.showBlocked(this);finish();}
+            else finishLaunch(open);
+        });
+        if(ruleRun==null)finishLaunch(open);
+        else ruleRun.start();
+    }
+
+    private void finishLaunch(Runnable open){
+        try{open.run();}
+        catch(RuntimeException unavailable){
+            Toast.makeText(this,"This launcher shortcut is unavailable.",Toast.LENGTH_SHORT).show();
+        }finally{finish();}
+    }
+
+    private void openComponent(ComponentName component,String target){
+        if(!EnableRules.enabled(this,component.getPackageName())){
+            startActivity(new Intent(this,EnableActivity.class).putExtra(EnableActivity.TARGET,target)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
+        Intent launch=AppLaunch.enabledIntent(getPackageManager(),component);
+        if(launch==null)Toast.makeText(this,"This app has no launchable screen.",Toast.LENGTH_SHORT).show();
+        else{startActivity(launch);AppLaunch.remember(this,component);}
+    }
+
+    @Override protected void onDestroy(){
+        if(ruleRun!=null)ruleRun.close();
+        super.onDestroy();
     }
 }

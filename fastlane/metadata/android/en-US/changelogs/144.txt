@@ -1,0 +1,1 @@
+Enable rules now run before EdgeSwitch home-screen shortcuts as well as panel launches. If a helper cannot be enabled, EdgeSwitch reports it instead of silently opening the app.

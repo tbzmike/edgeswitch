@@ -53,7 +53,11 @@ public final class EnableRulesActivity extends Activity {
     @Override protected void onStart(){
         super.onStart();
         BluetoothRules.prefs(this).registerOnSharedPreferenceChangeListener(bluetoothStatus);
-        if(ready)render();
+    }
+
+    @Override protected void onResume(){
+        super.onResume();
+        if(ready&&(dialog==null||!dialog.isShowing()))render();
     }
 
     @Override protected void onStop(){
@@ -196,7 +200,7 @@ public final class EnableRulesActivity extends Activity {
     private void render(){
         content.removeAllViews();
         Ui.place(this,content,Ui.label(this,"Enable rules",28,colors.text),8);
-        Ui.place(this,content,Ui.label(this,"Choose an app you open in the panel, then choose the helpers to enable first. Helpers stay enabled. No background checks.",15,colors.sub),8);
+        Ui.place(this,content,Ui.label(this,"Choose helpers to enable before opening an app from the panel or an EdgeSwitch home shortcut. Regular launcher icons and camera buttons don’t run these rules. No background checks.",15,colors.sub),8);
         int method=EnableActivity.method(this);
         String access=method==0?"Choose Shizuku or Root in Apps & links to enable helpers automatically."
                 :method==1&&!ShizukuEnable.allowed()?"Shizuku is selected but unavailable. Start it and grant EdgeSwitch access."

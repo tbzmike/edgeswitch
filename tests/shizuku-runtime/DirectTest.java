@@ -763,6 +763,28 @@ public final class DirectTest extends Instrumentation {
         require(enabled.contains("package:"+chrome)&&enabled.contains("package:"+BROWSER),
                 "The rule owner opened without both helpers enabled");
         status("PASS: the panel enabled two disabled helpers with non-root Shizuku before launching their rule owner.");
+
+        startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".MainActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        shell("pm disable-user --user 0 "+BROWSER);
+        require(shell("pm list packages -d").contains("package:"+BROWSER),"Shortcut helper not frozen");
+        Intent pinned=new Intent(Intent.ACTION_VIEW)
+                .setComponent(new ComponentName(EDGE,EDGE+".FreezerShortcutActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("target",FIXTURE+"/.FixtureActivity");
+        startActivitySync(pinned);
+        assertOpened("home shortcut rule");
+        require(shell("pm list packages -e").contains("package:"+BROWSER),"Home shortcut skipped the helper rule");
+
+        startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".MainActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        shell("pm disable-user --user 0 "+BROWSER);
+        prefs.edit().putBoolean("enable_shizuku",false).putBoolean("root_app_enable",false).commit();
+        Activity blocked=startActivitySync(pinned);
+        awaitRadio("blocked shortcut returned without opening its owner",blocked::isFinishing,6000);
+        require(!shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'").contains(FIXTURE),
+                "Shortcut silently launched with an unmet helper rule");
+        require(shell("pm list packages -d").contains("package:"+BROWSER),"Helper changed without access");
+        status("PASS: a pinned shortcut obeyed the helper rule and did not open without enable access.");
     }
 
     private void verifyFrozenSearchBrowser() throws Exception {
