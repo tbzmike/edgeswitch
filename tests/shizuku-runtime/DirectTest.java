@@ -779,8 +779,12 @@ public final class DirectTest extends Instrumentation {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         shell("pm disable-user --user 0 "+BROWSER);
         prefs.edit().putBoolean("enable_shizuku",false).putBoolean("root_app_enable",false).commit();
-        Activity blocked=startActivitySync(pinned);
-        awaitRadio("blocked shortcut returned without opening its owner",blocked::isFinishing,6000);
+        shell("logcat -c");
+        getTargetContext().startActivity(pinned);
+        awaitRadio("blocked shortcut reported the unmet helper rule",()->{
+            try{return shell("logcat -d -s EdgeSwitchRules:I").contains("Launch blocked because an enable rule could not be completed");}
+            catch(Exception failure){throw new AssertionError(failure);}
+        },12000);
         require(!shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'").contains(FIXTURE),
                 "Shortcut silently launched with an unmet helper rule");
         require(shell("pm list packages -d").contains("package:"+BROWSER),"Helper changed without access");

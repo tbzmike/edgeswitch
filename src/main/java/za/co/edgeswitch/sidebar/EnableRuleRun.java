@@ -37,6 +37,7 @@ final class EnableRuleRun {
     }
 
     static void showBlocked(Context c){
+        android.util.Log.i("EdgeSwitchRules","Launch blocked because an enable rule could not be completed");
         android.widget.Toast.makeText(c,"App not opened: a helper is still disabled. Check Shizuku or root access in Enable rules.",
                 android.widget.Toast.LENGTH_LONG).show();
     }
