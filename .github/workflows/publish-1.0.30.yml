@@ -32,7 +32,7 @@ jobs:
           echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          git checkout --detach 90c25737c100ceaeb882311a9c69e71c4140c23d
+          git checkout --detach 75089ed4da1127969f2606a430a42351cacff80f
           git rev-parse HEAD > source-sha
       - name: Run regressions and verify the signed production build
         run: |
@@ -46,7 +46,7 @@ jobs:
           while IFS= read -r path; do
             git show "$GITHUB_SHA:$path"
           done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets/1.0.30 | grep '/apk-') | gzip -d > dist/EdgeSwitch-1.0.30.apk
-          printf '%s  %s\n' 7e7534a28596e429556a44b57c7f20878c0d6a16949fbc493c9b0df5de39dd34 dist/EdgeSwitch-1.0.30.apk | sha256sum -c
+          printf '%s  %s\n' 9c7e6ca94b123cd80ae5777701b3be7aa33e0a9f6704ba1aaf3bae93ee04d63f dist/EdgeSwitch-1.0.30.apk | sha256sum -c
           cp source-sha dist/
           git archive --format=zip --prefix=EdgeSwitch-1.0.30/ --output=dist/EdgeSwitch-1.0.30-source.zip HEAD
           "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.30.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
