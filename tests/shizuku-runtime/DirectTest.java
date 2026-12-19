@@ -806,46 +806,50 @@ public final class DirectTest extends Instrumentation {
         if(ruleDiagnosticsTest)verifyRuleDiagnostics(prefs);
     }
 
-    private AccessibilityNodeInfo ruleNode(AccessibilityNodeInfo node,String text,boolean exact){
-        if(node==null)return null;
-        String value=String.valueOf(node.getText());
-        String desc=String.valueOf(node.getContentDescription());
-        if(node.isVisibleToUser() && (exact ? node.isClickable()
-                &&(text.equalsIgnoreCase(value)||text.equalsIgnoreCase(desc))
-                :value.contains(text)))return node;
-        for(int i=0;i<node.getChildCount();i++){
-            AccessibilityNodeInfo found=ruleNode(node.getChild(i),text,exact);
-            if(found!=null)return found;
+    private android.widget.TextView ruleView(android.view.View view,String label,boolean button){
+        if(view instanceof android.widget.TextView){
+            android.widget.TextView text=(android.widget.TextView)view;
+            if(button ? label.contentEquals(String.valueOf(text.getContentDescription()))
+                    :String.valueOf(text.getText()).contains(label))return text;
+        }
+        if(view instanceof android.view.ViewGroup){
+            android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++){
+                android.widget.TextView found=ruleView(group.getChildAt(i),label,button);
+                if(found!=null)return found;
+            }
         }
         return null;
     }
 
-    private boolean findRuleControl(String expected,boolean tap,boolean scroll) throws Exception {
-        String screen=scroll?shell("wm size"):"";
-        java.util.regex.Matcher size=java.util.regex.Pattern.compile("(\\d+)x(\\d+)").matcher(screen);
-        int w=0,h=0;
-        while(size.find()){w=Integer.parseInt(size.group(1));h=Integer.parseInt(size.group(2));}
-        for(int i=0;i<24;i++){
-            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
-            AccessibilityNodeInfo found=ruleNode(root,expected,tap);
-            if(found!=null){
-                if(!tap)return true;
-                android.graphics.Rect box=new android.graphics.Rect();
-                found.getBoundsInScreen(box);
-                if(!box.isEmpty()){
-                    shell("input tap "+box.centerX()+" "+box.centerY());
-                    return true;
-                }
-            }
-            if(scroll&&w>0&&h>0){
-                int y1=i<8?h*75/100:h*40/100;
-                int y2=i<8?h*40/100:h*75/100;
-                shell("input swipe "+w/2+" "+y1+" "+w/2+" "+y2+" 230");
-            }
-            SystemClock.sleep(250);
+    private boolean checkRuleView(android.app.Activity activity,String label,boolean click){
+        long deadline=SystemClock.elapsedRealtime()+15000;
+        while(SystemClock.elapsedRealtime()<deadline){
+            boolean[] found={false};
+            runOnMainSync(()->{
+                android.widget.TextView text=ruleView(activity.getWindow().getDecorView(),label,click);
+                found[0]=text!=null&&(!click||(text.isShown()&&text.isEnabled()&&text.performClick()));
+            });
+            if(found[0])return true;
+            SystemClock.sleep(200);
         }
-        status("Rule screen lookup failed for "+expected+": "+summarize(ui.getRootInActiveWindow(),0));
         return false;
+    }
+
+    private void confirmRuleTest(android.app.Activity activity) throws Exception {
+        java.lang.reflect.Field field=activity.getClass().getDeclaredField("dialog");
+        field.setAccessible(true);
+        boolean[] clicked={false};
+        runOnMainSync(()->{
+            try{
+                android.app.AlertDialog confirm=(android.app.AlertDialog)field.get(activity);
+                if(confirm==null||!confirm.isShowing())return;
+                android.widget.Button run=confirm.getButton(android.content.DialogInterface.BUTTON_POSITIVE);
+                if(run!=null&&"Run test".equalsIgnoreCase(run.getText().toString())&&run.isEnabled())
+                    clicked[0]=run.performClick();
+            }catch(IllegalAccessException impossible){throw new AssertionError(impossible);}
+        });
+        require(clicked[0],"The Settings test did not open its Run test confirmation");
     }
 
     private void verifyRuleDiagnostics(android.content.SharedPreferences prefs) throws Exception {
@@ -854,20 +858,23 @@ public final class DirectTest extends Instrumentation {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         android.app.Activity activity=startActivitySync(settings);
         String test="Test rule: Edge Test App · "+FIXTURE;
-        require(findRuleControl("Automatic enable is off.",false,true),"Last-run report did not show the verified access-off result");
-        require(findRuleControl(test,true,true),"Test rule button unavailable");
-        require(findRuleControl("Run test",true,false),"Test rule confirmation unavailable");
-        require(findRuleControl("Manual test",false,true),"Manual-test result did not appear");
+        require(checkRuleView(activity,"Automatic enable is off.",false),
+                "Last-run report did not show the verified access-off result");
+        require(checkRuleView(activity,test,true),"Test rule button unavailable");
+        confirmRuleTest(activity);
+        require(checkRuleView(activity,"Manual test",false),"Manual-test result did not appear");
+        require(checkRuleView(activity,"Automatic enable is off.",false),"Manual test lost the failure reason");
         require(shell("pm list packages -d").contains("package:"+BROWSER),"Without access, the test changed the helper");
 
         prefs.edit().putBoolean("enable_shizuku",true).commit();
-        require(findRuleControl(test,true,true)&&findRuleControl("Run test",true,false),"Could not retry the rule in Settings");
-        require(findRuleControl("1 verified enabled",false,true),"Manual test did not report the thawed helper");
+        require(checkRuleView(activity,test,true),"Could not retry the rule in Settings");
+        confirmRuleTest(activity);
+        require(checkRuleView(activity,"1 verified enabled",false),"Manual test did not report the thawed helper");
         require(shell("pm list packages -e").contains("package:"+BROWSER),"Manual test did not enable helper");
         require(EDGE.equals(String.valueOf(ui.getRootInActiveWindow().getPackageName())),"Manual test left the settings screen");
         runOnMainSync(activity::finish);
-        startActivitySync(settings);
-        require(findRuleControl("1 verified enabled",false,true),"Result was not retained after reopening settings");
+        android.app.Activity reopened=startActivitySync(settings);
+        require(checkRuleView(reopened,"1 verified enabled",false),"Result was not retained after reopening settings");
         status("PASS: the Enable rules screen reports failure, retries successfully, and retains the manual result without launching the trigger.");
     }
 
