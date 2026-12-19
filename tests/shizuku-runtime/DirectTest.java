@@ -806,26 +806,45 @@ public final class DirectTest extends Instrumentation {
         if(ruleDiagnosticsTest)verifyRuleDiagnostics(prefs);
     }
 
-    private boolean seeRuleReport(String expected) throws Exception {
-        long until=SystemClock.elapsedRealtime()+12000;
-        while(SystemClock.elapsedRealtime()<until){
-            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
-            if(containsRuleText(root,expected))return true;
-            String screen=shell("wm size");
-            java.util.regex.Matcher size=java.util.regex.Pattern.compile("(\\d+)x(\\d+)").matcher(screen);
-            int w=0,h=0;
-            while(size.find()){w=Integer.parseInt(size.group(1));h=Integer.parseInt(size.group(2));}
-            if(w>0&&h>0)shell("input swipe "+w/2+" "+(h*8/10)+" "+w/2+" "+(h*5/10)+" 300");
-            SystemClock.sleep(300);
+    private AccessibilityNodeInfo ruleNode(AccessibilityNodeInfo node,String text,boolean exact){
+        if(node==null)return null;
+        String value=String.valueOf(node.getText());
+        String desc=String.valueOf(node.getContentDescription());
+        if(node.isVisibleToUser() && (exact ? node.isClickable()
+                &&(text.equalsIgnoreCase(value)||text.equalsIgnoreCase(desc))
+                :value.contains(text)))return node;
+        for(int i=0;i<node.getChildCount();i++){
+            AccessibilityNodeInfo found=ruleNode(node.getChild(i),text,exact);
+            if(found!=null)return found;
         }
-        return false;
+        return null;
     }
 
-    private boolean containsRuleText(AccessibilityNodeInfo node,String part){
-        if(node==null)return false;
-        if(String.valueOf(node.getText()).contains(part)
-                ||String.valueOf(node.getContentDescription()).contains(part))return true;
-        for(int i=0;i<node.getChildCount();i++)if(containsRuleText(node.getChild(i),part))return true;
+    private boolean findRuleControl(String expected,boolean tap,boolean scroll) throws Exception {
+        String screen=scroll?shell("wm size"):"";
+        java.util.regex.Matcher size=java.util.regex.Pattern.compile("(\\d+)x(\\d+)").matcher(screen);
+        int w=0,h=0;
+        while(size.find()){w=Integer.parseInt(size.group(1));h=Integer.parseInt(size.group(2));}
+        for(int i=0;i<24;i++){
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+            AccessibilityNodeInfo found=ruleNode(root,expected,tap);
+            if(found!=null){
+                if(!tap)return true;
+                android.graphics.Rect box=new android.graphics.Rect();
+                found.getBoundsInScreen(box);
+                if(!box.isEmpty()){
+                    shell("input tap "+box.centerX()+" "+box.centerY());
+                    return true;
+                }
+            }
+            if(scroll&&w>0&&h>0){
+                int y1=i<8?h*75/100:h*40/100;
+                int y2=i<8?h*40/100:h*75/100;
+                shell("input swipe "+w/2+" "+y1+" "+w/2+" "+y2+" 230");
+            }
+            SystemClock.sleep(250);
+        }
+        status("Rule screen lookup failed for "+expected+": "+summarize(ui.getRootInActiveWindow(),0));
         return false;
     }
 
@@ -835,20 +854,20 @@ public final class DirectTest extends Instrumentation {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         android.app.Activity activity=startActivitySync(settings);
         String test="Test rule: Edge Test App · "+FIXTURE;
-        require(seeRuleReport("Automatic enable is off."),"Last-run report did not show the verified access-off result");
-        require(seeRuleReport(test)&&tapText(test),"Test rule button unavailable");
-        require(tapText("Run test"),"Test rule confirmation unavailable");
-        require(seeRuleReport("Manual test"),"Manual-test result did not appear");
+        require(findRuleControl("Automatic enable is off.",false,true),"Last-run report did not show the verified access-off result");
+        require(findRuleControl(test,true,true),"Test rule button unavailable");
+        require(findRuleControl("Run test",true,false),"Test rule confirmation unavailable");
+        require(findRuleControl("Manual test",false,true),"Manual-test result did not appear");
         require(shell("pm list packages -d").contains("package:"+BROWSER),"Without access, the test changed the helper");
 
         prefs.edit().putBoolean("enable_shizuku",true).commit();
-        require(seeRuleReport(test)&&tapText(test)&&tapText("Run test"),"Could not retry the rule in Settings");
-        require(seeRuleReport("1 verified enabled"),"Manual test did not report the thawed helper");
+        require(findRuleControl(test,true,true)&&findRuleControl("Run test",true,false),"Could not retry the rule in Settings");
+        require(findRuleControl("1 verified enabled",false,true),"Manual test did not report the thawed helper");
         require(shell("pm list packages -e").contains("package:"+BROWSER),"Manual test did not enable helper");
         require(EDGE.equals(String.valueOf(ui.getRootInActiveWindow().getPackageName())),"Manual test left the settings screen");
         runOnMainSync(activity::finish);
         startActivitySync(settings);
-        require(seeRuleReport("1 verified enabled"),"Result was not retained after reopening settings");
+        require(findRuleControl("1 verified enabled",false,true),"Result was not retained after reopening settings");
         status("PASS: the Enable rules screen reports failure, retries successfully, and retains the manual result without launching the trigger.");
     }
 
