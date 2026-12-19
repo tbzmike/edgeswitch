@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="144" android:versionName="1.0.30">
+    package="za.co.edgeswitch.sidebar" android:versionCode="145" android:versionName="1.0.31">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -144,6 +144,11 @@
         <service android:name=".AppDescriptionDownloadService" android:exported="false"
             android:foregroundServiceType="dataSync" />
         <activity android:name=".AppDescriptionsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <service android:name=".ForegroundEnableService" android:exported="true"
+            android:label="@string/foreground_enable_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/foreground_enable_service"/>
+        </service>
         <activity android:name=".EnableRulesActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
         <activity android:name=".OpenWithActivity" android:enableOnBackInvokedCallback="false" android:exported="true"
             android:theme="@style/FilePickerTheme"

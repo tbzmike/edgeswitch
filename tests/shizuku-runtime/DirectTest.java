@@ -45,7 +45,7 @@ public final class DirectTest extends Instrumentation {
     @Override public void onStart() {
         Bundle out = new Bundle();
         try {
-            ui=getUiAutomation();
+            ui=rulesTest?getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES):getUiAutomation();
             if(searchPriorityTest){
                 verifySearchPriority();
                 out.putString("stream","\nPASS: first-letter history and normal fuzzy search in the panel.\n");
@@ -776,6 +776,8 @@ public final class DirectTest extends Instrumentation {
         require(shell("pm list packages -e").contains("package:"+BROWSER),"Home shortcut skipped the helper rule");
         status("PASS: a pinned shortcut obeyed the helper rule before opening.");
 
+        verifyExternalEnableRule();
+
         // Check the exact gate used by both entry points without depending on a
         // second translucent Activity or another visit to the same Android task.
         shell("pm disable-user --user 0 "+BROWSER);
@@ -800,6 +802,33 @@ public final class DirectTest extends Instrumentation {
                 "Rule did not report the unmet helper with both automatic methods off");
         require(shell("pm list packages -d").contains("package:"+BROWSER),"Helper changed without access");
         status("PASS: the rule gate reports failure without changing an app when enable access is off.");
+    }
+
+    private void verifyExternalEnableRule() throws Exception {
+        final String service=EDGE+"/.ForegroundEnableService";
+        String before=shell("settings get secure enabled_accessibility_services").trim();
+        String enabledBefore=shell("settings get secure accessibility_enabled").trim();
+        try{
+            shell("settings put secure enabled_accessibility_services "+service);
+            shell("settings put secure accessibility_enabled 1");
+            SystemClock.sleep(2000);
+            shell("am start -W -n "+EDGE+"/.MainActivity");
+            shell("pm disable-user --user 0 "+BROWSER);
+            require(shell("pm list packages -d").contains("package:"+BROWSER),"External launch helper not frozen");
+            shell("am force-stop "+FIXTURE);
+            // No EdgeSwitch panel/shortcut: direct launcher activity, as an external launcher would do.
+            shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
+            awaitRadio("external launch helper thaw",()->{
+                try{return shell("pm list packages -e").contains("package:"+BROWSER);}
+                catch(Exception e){throw new AssertionError(e);}
+            },35000);
+            status("PASS: an external app launch enabled its configured helper through filtered accessibility events.");
+        }finally{
+            if("null".equals(before)||before.isEmpty())shell("settings delete secure enabled_accessibility_services");
+            else shell("settings put secure enabled_accessibility_services "+before);
+            if("null".equals(enabledBefore)||enabledBefore.isEmpty())shell("settings delete secure accessibility_enabled");
+            else shell("settings put secure accessibility_enabled "+enabledBefore);
+        }
     }
 
     private void verifyFrozenSearchBrowser() throws Exception {

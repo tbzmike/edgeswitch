@@ -19,6 +19,11 @@ public final class FixtureFileSender extends Activity {
         String mode=getIntent().getStringExtra("mode");
         if(!"no-grant".equals(mode))view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                 |Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if("wildcard".equals(mode))view.setDataAndType(FILE,"*/*");
+        if("existing-grant".equals(mode)){
+            grantUriPermission("za.co.edgeswitch.sidebar",FILE,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            view.setFlags(0);
+        }
         // Exercise the system chooser once, then use an explicit resolved target
         // to exercise re-entry and permission errors independent of chooser history.
         if("chooser".equals(mode))startActivity(Intent.createChooser(view,"Open fixture report with"));

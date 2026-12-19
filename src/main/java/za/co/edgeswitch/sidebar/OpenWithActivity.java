@@ -20,7 +20,7 @@ public final class OpenWithActivity extends Activity {
     private Thread loader;
     private Ui.Palette palette;
     private LinearLayout rows;
-    private boolean routing,showBroad,rememberSelection;
+    private boolean routing,rememberSelection,skipAutomaticDefault;
     private String appQuery="";
     private PickerWindow picker;
 
@@ -30,8 +30,8 @@ public final class OpenWithActivity extends Activity {
         palette=new Ui.Palette(this);
         if(state!=null){
             appQuery=state.getString("appQuery","");
-            showBroad=state.getBoolean("showBroad");
             rememberSelection=state.getBoolean("rememberSelection");
+            skipAutomaticDefault=state.getBoolean("skipAutomaticDefault");
         }
         setScreen(state!=null&&state.getBoolean("fullscreen"));
         if(state!=null&&state.getBoolean("enabling")) {
@@ -46,6 +46,7 @@ public final class OpenWithActivity extends Activity {
             FilesOpener.File file=FilesOpener.inspectReceived(this,request,signal);
             if(signal.isCanceled())return;
             List<FilesOpener.Choice> choices=file==null?java.util.Collections.emptyList():FilesOpener.choices(this,file);
+            List<FilesOpener.InstalledApp> others=file==null?java.util.Collections.emptyList():FilesOpener.otherInstalled(this,choices);
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||signal.isCanceled())return;
                 if(file==null) {
@@ -53,11 +54,8 @@ public final class OpenWithActivity extends Activity {
                     return;
                 }
                 FilesOpener.Choice remembered=FilesOpener.remembered(this,file,choices);
-                if(remembered!=null && route(file,remembered,true))return;
-                // A plain external VIEW intent cannot prove a chooser gesture. A disabled
-                // viewer requires a direct choice unless the user previously approved it.
-                if(choices.size()==1&&choices.get(0).match>=2&&!choices.get(0).disabled&&route(file,choices.get(0),false))return;
-                showChoices(file,choices);
+                if(!skipAutomaticDefault&&remembered!=null && route(file,remembered,true))return;
+                showChoices(file,choices,others);
             });
         },"EdgeSwitch file routing");
         loader.start();
@@ -84,11 +82,7 @@ public final class OpenWithActivity extends Activity {
         picker.setFullscreen(fullscreen);
     }
 
-    private void showChoices(FilesOpener.File file,List<FilesOpener.Choice> choices) {
-        if(choices.isEmpty()) {
-            message("No compatible viewer is installed for "+file.mime+".");
-            return;
-        }
+    private void showChoices(FilesOpener.File file,List<FilesOpener.Choice> choices,List<FilesOpener.InstalledApp> others) {
         rows.removeAllViews();
         rows.requestFocus();
         header();
@@ -117,20 +111,30 @@ public final class OpenWithActivity extends Activity {
         TextView error=Ui.label(this,"",14,palette.sub);
         Ui.place(this,rows,error,0);
         label("Hold an app for details and optional store lookup.",13,palette.sub);
-        if(choices.stream().anyMatch(choice->choice.match<2))
-            action(showBroad?"Hide unverified matches":"Show unverified matches",
-                    ()->{showBroad=!showBroad;showChoices(file,choices);});
         PickerAppSearch appSearch=new PickerAppSearch(rows,palette,appQuery,q->appQuery=q,
                 "No installed app specifically declares support for this file.");
+        TextView compatible=Ui.label(this,"File viewers",15,palette.text);
+        Ui.place(this,rows,compatible,8);
+        PickerAppSearch.Group viewers=appSearch.group(compatible);
         for(FilesOpener.Choice choice:choices){
-            if(choice.match<2&&!showBroad)continue;
             android.view.View row=PickerViews.appRow(this,palette,choice.component,choice.label,
                     choice.explanation(),choice.disabled,()->{
-                        if(!route(file,choice,remember.isChecked()&&choice.match>=2))
+                        if(!route(file,choice,remember.isChecked()))
                             error.setText("This viewer or file is no longer available.");
                     });
             Ui.place(this,rows,row,8);
-            appSearch.add(row,choice.label,choice.component,choice.explanation(),null);
+            appSearch.add(row,choice.label,choice.component,choice.explanation(),viewers);
+        }
+        TextView all=Ui.label(this,"Other installed apps",15,palette.text);
+        Ui.place(this,rows,all,12);
+        PickerAppSearch.Group other=appSearch.group(all);
+        for(FilesOpener.InstalledApp app:others){
+            android.content.ComponentName identity=new android.content.ComponentName(app.pkg,app.pkg);
+            String support="No declared viewer for "+file.mime;
+            android.view.View row=PickerViews.appRow(this,palette,identity,app.label,support,app.disabled,
+                    ()->android.widget.Toast.makeText(this,app.label+" cannot open "+file.mime+" through Android’s file-view intent.",android.widget.Toast.LENGTH_LONG).show());
+            Ui.place(this,rows,row,8);
+            appSearch.add(row,app.label,identity,support,other);
         }
         appSearch.finish();
         action("Cancel",this::finish);
@@ -185,14 +189,17 @@ public final class OpenWithActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if(request==ENABLE_FILE)finish();
+        if(request==ENABLE_FILE){
+            if(result==RESULT_OK)finish();
+            else {routing=false;skipAutomaticDefault=true;recreate();}
+        }
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean("enabling",routing);
         state.putString("appQuery",appQuery);
-        state.putBoolean("showBroad",showBroad);
         state.putBoolean("rememberSelection",rememberSelection);
+        state.putBoolean("skipAutomaticDefault",skipAutomaticDefault);
         state.putBoolean("fullscreen",picker.fullscreen());
     }
     @Override protected void onDestroy() {

@@ -44,7 +44,10 @@ if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
     grep -F 'PASS: frozen browser picked, thawed, opened the exact query, remembered, thawed again, and cleared.' diagnostics/saved-enable.txt
 fi
 
-if [[ ${TEST_ENABLE_RULES:-0} == 1 ]]; then grep -F "PASS: the panel enabled two disabled helpers with non-root Shizuku" diagnostics/saved-enable.txt; fi
+if [[ ${TEST_ENABLE_RULES:-0} == 1 ]]; then
+    grep -F "PASS: the panel enabled two disabled helpers with non-root Shizuku" diagnostics/saved-enable.txt
+    grep -F "PASS: an external app launch enabled its configured helper" diagnostics/saved-enable.txt
+fi
 
 if [[ ${TEST_BLUETOOTH_RULES:-0} == 1 ]]; then grep -F "PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app" diagnostics/saved-enable.txt; fi
 

@@ -319,6 +319,7 @@ public final class EnableActivity extends Activity {
                 if(getIntent().getBooleanExtra("keep_opener",false))
                     FilesOpener.remember(this,chosenFile,chosenOpener);
                 finished=true;
+                setResult(RESULT_OK);
                 finish();
                 return true;
             }

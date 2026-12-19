@@ -200,12 +200,19 @@ public final class EnableRulesActivity extends Activity {
     private void render(){
         content.removeAllViews();
         Ui.place(this,content,Ui.label(this,"Enable rules",28,colors.text),8);
-        Ui.place(this,content,Ui.label(this,"Choose helpers to enable before opening an app from the panel or an EdgeSwitch home shortcut. Regular launcher icons and camera buttons don’t run these rules. No background checks.",15,colors.sub),8);
+        Ui.place(this,content,Ui.label(this,"Choose helpers to enable before EdgeSwitch launches an app. To also enable helpers when apps open from other launchers, turn on App-launch detection below. No continuous polling.",15,colors.sub),8);
         int method=EnableActivity.method(this);
         String access=method==0?"Choose Shizuku or Root in Apps & links to enable helpers automatically."
                 :method==1&&!ShizukuEnable.allowed()?"Shizuku is selected but unavailable. Start it and grant EdgeSwitch access."
                 :"Automatic enable: "+EnableActivity.METHODS[method]+".";
         Ui.place(this,content,Ui.label(this,access,13,colors.sub),4);
+        boolean detection=ForegroundEnableService.enabled(this);
+        Ui.place(this,content,Ui.label(this,detection?"App-launch detection: On":"App-launch detection: Off",14,colors.sub),4);
+        action(detection?"Manage app-launch detection":"Enable app-launch detection",()->{
+            try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+            catch(RuntimeException unavailable){Toast.makeText(this,"Open Accessibility in Android Settings.",Toast.LENGTH_LONG).show();}
+        });
+        Ui.place(this,content,Ui.label(this,"Enable EdgeSwitch app-launch rules in Accessibility. Only window events from apps you selected are used; no screen content is read.",13,colors.sub),4);
         action(ready?"Add enable rule":"Finding installed apps…",ready?()->pick(null):null);
         SettingsFinder.reveal(this,content);
         if(!ready)return;

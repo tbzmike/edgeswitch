@@ -89,5 +89,5 @@ final class EnableRules {
         }
         catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return false;}
     }
-    private static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE);}
+    static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE);}
 }

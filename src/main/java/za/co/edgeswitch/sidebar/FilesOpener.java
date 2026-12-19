@@ -52,17 +52,20 @@ final class FilesOpener {
         try {
             Uri uri=request.getData();
             if(!Intent.ACTION_VIEW.equals(request.getAction()) || !isReceivedUri(uri)
-                    || (request.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0
-                    || (request.getFlags()&Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)!=0
                     || !hasTemporaryRead(c,uri)) return null;
+            // A chooser/provider may hold an existing URI grant without preserving
+            // the original flag. Check the effective grant, not the sender's flags.
+            // The outgoing intent always grants only this exact URI, read-only.
             String requested=FileOpenPolicy.cleanMime(request.getType());
-            if(!FileOpenPolicy.fileMime(requested))return null;
+            if(requested!=null&&!FileOpenPolicy.fileMime(requested))return null;
             // Accept only a single item. Never interpret an embedded Intent or any sender extras.
             ClipData clip=request.getClipData();
             if(clip!=null&&(clip.getItemCount()!=1||!uri.equals(clip.getItemAt(0).getUri())
                     ||clip.getItemAt(0).getIntent()!=null))return null;
             signal.throwIfCanceled();
-            String actual=FileOpenPolicy.cleanMime(c.getContentResolver().getType(uri));
+            String actual=null;
+            try {actual=FileOpenPolicy.cleanMime(c.getContentResolver().getType(uri));}
+            catch(RuntimeException unavailable) { /* A provider can omit MIME metadata. */ }
             if(actual!=null&&!FileOpenPolicy.fileMime(actual))return null;
             String name=uri.getLastPathSegment();
             try(Cursor rows=c.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},
@@ -107,9 +110,9 @@ final class FilesOpener {
 
     static List<Choice> choices(Context context,File file) {
         Map<ComponentName,Choice> found=new LinkedHashMap<>();
-        find(context,file.uri,file.mime,true,found);
+        find(context,file.uri,file.mime,true,file.external,found);
         // Markdown is readable as plain text. Do not expand handler search to arbitrary MIME types.
-        if(file.markdown && !"text/plain".equals(file.mime)) find(context,file.uri,"text/plain",true,found);
+        if(file.markdown && !"text/plain".equals(file.mime)) find(context,file.uri,"text/plain",true,file.external,found);
         List<Choice> results=new ArrayList<>(found.values());
         results.sort(Comparator.comparingInt((Choice c)->-c.match).thenComparing(c->c.label,String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(Choice::id));
@@ -125,18 +128,42 @@ final class FilesOpener {
         return results;
     }
 
+    static List<InstalledApp> otherInstalled(Context context,List<Choice> choices) {
+        java.util.Set<String> matched=new java.util.HashSet<>();
+        for(Choice choice:choices)if(choice.component!=null)matched.add(choice.component.getPackageName());
+        List<InstalledApp> apps=new ArrayList<>();
+        PackageManager pm=context.getPackageManager();
+        for(android.content.pm.ApplicationInfo info:pm.getInstalledApplications(
+                PackageManager.MATCH_DISABLED_COMPONENTS|PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS)) {
+            if((info.flags&android.content.pm.ApplicationInfo.FLAG_INSTALLED)==0
+                    ||matched.contains(info.packageName)||context.getPackageName().equals(info.packageName))continue;
+            try {
+                CharSequence label=info.loadLabel(pm);
+                apps.add(new InstalledApp(info.packageName,label==null?info.packageName:safeLabel(label.toString()),
+                        !FileOpenPolicy.enabled(info.enabled,pm.getApplicationEnabledSetting(info.packageName))));
+            } catch(RuntimeException removed){ /* Package changed during enumeration. */ }
+        }
+        apps.sort(Comparator.comparing((InstalledApp a)->a.label,String.CASE_INSENSITIVE_ORDER).thenComparing(a->a.pkg));
+        return apps;
+    }
+    static final class InstalledApp {
+        final String pkg,label;
+        final boolean disabled;
+        InstalledApp(String pkg,String label,boolean disabled){this.pkg=pkg;this.label=label;this.disabled=disabled;}
+    }
+
     static Choice remembered(Context context,File file,List<Choice> available) {
         if(file.key==null) return null;
         SharedPreferences prefs=prefs(context,file.external);
         String saved=prefs.getString(file.key,"");
         if(saved.isEmpty()) return null;
-        for(Choice choice:available) if(saved.equals(choice.id())&&choice.match>=2) return choice;
+        for(Choice choice:available) if(saved.equals(choice.id())&&(choice.match>=2||file.external)) return choice;
         prefs.edit().remove(file.key).apply(); // no longer installed, enabled or compatible
         return null;
     }
 
     static void remember(Context context,File file,Choice choice) {
-        if(file.key!=null && choice!=null && choice.match>=2) prefs(context,file.external).edit().putString(file.key,choice.id()).apply();
+        if(file.key!=null && choice!=null && (choice.match>=2||file.external)) prefs(context,file.external).edit().putString(file.key,choice.id()).apply();
     }
 
     static void forget(Context context,File file) {
@@ -161,7 +188,7 @@ final class FilesOpener {
             if(!hasReadGrant(context,file.uri)) return false;
             if(file.external && !hasTemporaryRead(context,file.uri))return false;
             Map<ComponentName,Choice> current=new LinkedHashMap<>();
-            find(context,file.uri,choice.mime,false,current);
+            find(context,file.uri,choice.mime,false,file.external,current);
             if(!current.containsKey(choice.component)) return false;
             Intent launch=intent(file.uri,choice.mime).setComponent(choice.component);
             // A chooser Activity already has a task. Keep a fresh, temporarily
@@ -224,11 +251,12 @@ final class FilesOpener {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION)==PackageManager.PERMISSION_GRANTED;
     }
 
-    private static void find(Context context,Uri uri,String type,boolean includeDisabled,
+    private static void find(Context context,Uri uri,String type,boolean includeDisabled,boolean external,
                              Map<ComponentName,Choice> found) {
         try {
             PackageManager manager=context.getPackageManager();
-            int flags=PackageManager.MATCH_DEFAULT_ONLY|PackageManager.GET_RESOLVED_FILTER;
+            int flags=PackageManager.GET_RESOLVED_FILTER;
+            if(!external)flags|=PackageManager.MATCH_DEFAULT_ONLY;
             if(includeDisabled) flags|=PackageManager.MATCH_DISABLED_COMPONENTS
                     |PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
             List<ResolveInfo> results=manager.queryIntentActivities(intent(uri,type),flags);

@@ -105,3 +105,11 @@ sleep 1
 send resolved
 read_ok
 echo 'PASS: chooser visibility, rejection without a read grant, exact read-only grant to disabled and enabled viewers, and remembered routing.'
+
+a shell am force-stop "$reader"
+send wildcard
+read_ok
+a shell am force-stop "$reader"
+send existing-grant
+read_ok
+echo 'PASS: wildcard MIME and pre-existing exact URI grant are routed without assuming intent flags.'

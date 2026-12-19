@@ -35,7 +35,11 @@ public final class FileOpenPolicyTest {
         eq(FileOpenPolicy.receivedMime("application/pdf","application/octet-stream",null,"file.pdf"),"application/pdf");
         eq(FileOpenPolicy.receivedMime("application/octet-stream",null,"image/png","file.png"),"image/png");
         eq(FileOpenPolicy.receivedMime("application/pdf","vnd.android.cursor.item/contact",null,"file.pdf"),null);
-        eq(FileOpenPolicy.receivedMime("*/*","application/pdf",null,"file.pdf"),null);
+        eq(FileOpenPolicy.receivedMime("*/*","application/pdf",null,"file.pdf"),"application/pdf");
+        eq(FileOpenPolicy.receivedMime("image/*","image/jpeg",null,"photo.jpg"),"image/jpeg");
+        eq(FileOpenPolicy.receivedMime(null,null,"image/jpeg","photo.jpg"),"image/jpeg");
+        eq(FileOpenPolicy.receivedMime(null,null,null,"unknown"),"application/octet-stream");
+        eq(FileOpenPolicy.receivedMime(null,"vnd.android.cursor.item/contact",null,"contact"),null);
         eq(FileOpenPolicy.markdown("text/plain","notes.markdown"),true);
         eq(FileOpenPolicy.canPreview("text/html","page.html"),false);
         eq(FileOpenPolicy.canPreview("application/pdf","report.txt"),false);
