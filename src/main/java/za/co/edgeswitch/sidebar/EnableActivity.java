@@ -312,6 +312,14 @@ public final class EnableActivity extends Activity {
                 return true;
             }
             if(chosenFile!=null) {
+                if(chosenFile.external){
+                    // Only thaw here. The picker owns the original URI grant and
+                    // must perform the final delivery after receiving RESULT_OK.
+                    finished=true;
+                    setResult(RESULT_OK);
+                    finish();
+                    return true;
+                }
                 if(!FilesOpener.launch(this,chosenFile,chosenOpener)) {
                     failure("Enabled, but this app can no longer open the selected file.");
                     return true;

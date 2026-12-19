@@ -92,6 +92,17 @@ tap 'Remember this viewer for this file type'
 tap 'Fixture Text Reader, frozen'
 manual
 echo "PASS: first frozen file-viewer handoff retained the exact read-only document."
+# Back closes the viewer and returns to the original grant owner, which must
+# revoke the package-specific read permission it added for the handoff.
+a shell input keyevent KEYCODE_BACK
+for _ in {1..20}; do
+    if ! a shell dumpsys activity permissions | grep -F "targetPkg=$reader" | grep -q "sourcePkg=$sender"; then break; fi
+    sleep .25
+done
+if a shell dumpsys activity permissions | grep -F "targetPkg=$reader" | grep -q "sourcePkg=$sender"; then
+    echo "Temporary file viewer grant was not revoked on return" >&2; exit 1
+fi
+echo "PASS: viewer-specific grant revoked on return."
 a shell pm disable-user --user 0 "$reader"
 a shell am force-stop "$reader"
 sleep 1

@@ -15,13 +15,15 @@ import java.util.List;
 
 /** Receives an Android file chooser handoff, then delegates the same URI to a compatible viewer. */
 public final class OpenWithActivity extends Activity {
-    private static final int ENABLE_FILE=702;
+    private static final int ENABLE_FILE=702, VIEW_FILE=703;
     private final CancellationSignal signal=new CancellationSignal();
     private Thread loader;
     private Ui.Palette palette;
     private LinearLayout rows;
     private boolean routing,rememberSelection,skipAutomaticDefault;
     private String appQuery="";
+    private String pendingComponent,pendingMime,grantedPackage;
+    private boolean pendingRemember,thawDelivered;
     private PickerWindow picker;
 
     @Override protected void onCreate(Bundle state) {
@@ -30,6 +32,11 @@ public final class OpenWithActivity extends Activity {
         palette=new Ui.Palette(this);
         if(state!=null){
             appQuery=state.getString("appQuery","");
+            pendingComponent=state.getString("pendingComponent");
+            pendingMime=state.getString("pendingMime");
+            pendingRemember=state.getBoolean("pendingRemember");
+            thawDelivered=state.getBoolean("thawDelivered");
+            grantedPackage=state.getString("grantedPackage");
             rememberSelection=state.getBoolean("rememberSelection");
             skipAutomaticDefault=state.getBoolean("skipAutomaticDefault");
         }
@@ -37,6 +44,7 @@ public final class OpenWithActivity extends Activity {
         if(state!=null&&state.getBoolean("enabling")) {
             routing=true;
             label("Opening the file…",15,palette.sub);
+            if(thawDelivered)deliverAfterThaw();
             return;
         }
         label("Finding apps that can open this file…",15,palette.sub);
@@ -149,16 +157,58 @@ public final class OpenWithActivity extends Activity {
                 // Keep the original inbound grant owner alive while the private activity
                 // handles Android Settings or waits for root/Shizuku authorization.
                 enable.setFlags(enable.getFlags()&~Intent.FLAG_ACTIVITY_NEW_TASK);
+                pendingComponent=choice.component.flattenToString();
+                pendingMime=choice.mime;
+                pendingRemember=remember;
                 startActivityForResult(enable,ENABLE_FILE);
                 routing=true;
                 return true;
             }
-            if(!FilesOpener.launch(this,file,choice))return false;
-            if(remember)FilesOpener.remember(this,file,choice);
-            routing=true;
-            finish();
-            return true;
+            return openViewer(file,choice,remember);
         } catch(RuntimeException unavailable){return false;}
+    }
+
+    private boolean openViewer(FilesOpener.File file,FilesOpener.Choice choice,boolean remember){
+        String grant=FilesOpener.launchExternal(this,file,choice,VIEW_FILE);
+        if(grant==null)return false;
+        grantedPackage=grant;
+        thawDelivered=false;
+        routing=true;
+        if(remember)FilesOpener.remember(this,file,choice);
+        return true;
+    }
+
+    private void deliverAfterThaw(){
+        thawDelivered=true;
+        final String component=pendingComponent,mime=pendingMime;
+        final boolean remember=pendingRemember;
+        loader=new Thread(()->{
+            FilesOpener.File file=FilesOpener.inspectReceived(this,getIntent(),signal);
+            List<FilesOpener.Choice> candidates=file==null?java.util.Collections.emptyList():FilesOpener.choices(this,file);
+            FilesOpener.Choice selected=null;
+            for(FilesOpener.Choice candidate:candidates)
+                if(!candidate.disabled&&candidate.component!=null&&candidate.component.flattenToString().equals(component)
+                        &&candidate.mime.equals(mime)){selected=candidate;break;}
+            final FilesOpener.Choice ready=selected;
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed()||signal.isCanceled())return;
+                if(ready!=null&&openViewer(file,ready,remember))return;
+                routing=false;
+                thawDelivered=false;
+                skipAutomaticDefault=true;
+                if(file==null)message("The original file is no longer available. Open it again from its source.");
+                else {
+                    recreate();
+                    android.widget.Toast.makeText(this,"Could not deliver the file to the selected viewer.",android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        },"EdgeSwitch deliver thawed viewer");
+        loader.start();
+    }
+
+    private void revokeViewerGrant(){
+        FilesOpener.revokeExternalRead(this,grantedPackage,getIntent().getData());
+        grantedPackage=null;
     }
 
     private void message(String reason) {
@@ -190,19 +240,28 @@ public final class OpenWithActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
         if(request==ENABLE_FILE){
-            if(result==RESULT_OK)finish();
+            if(result==RESULT_OK)deliverAfterThaw();
             else {routing=false;skipAutomaticDefault=true;recreate();}
+        }else if(request==VIEW_FILE){
+            revokeViewerGrant();
+            finish();
         }
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean("enabling",routing);
+        state.putString("pendingComponent",pendingComponent);
+        state.putString("pendingMime",pendingMime);
+        state.putBoolean("pendingRemember",pendingRemember);
+        state.putBoolean("thawDelivered",thawDelivered);
+        state.putString("grantedPackage",grantedPackage);
         state.putString("appQuery",appQuery);
         state.putBoolean("rememberSelection",rememberSelection);
         state.putBoolean("skipAutomaticDefault",skipAutomaticDefault);
         state.putBoolean("fullscreen",picker.fullscreen());
     }
     @Override protected void onDestroy() {
+        if(isFinishing())revokeViewerGrant();
         signal.cancel();
         if(loader!=null)loader.interrupt();
         super.onDestroy();
