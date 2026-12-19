@@ -36,28 +36,24 @@ jobs:
           bash tests/file-opener-host.sh
           bash tests/foreground-enable-host.sh
           bash tests/share-with-host.sh
-      - name: Sign using the existing release key
-        env:
-          KEY_B64: ${{ secrets.EDGESWITCH_KEYSTORE_BASE64 }}
-          PASSWORD: ${{ secrets.EDGESWITCH_KEYSTORE_PASSWORD }}
-          SIGNING_ALIAS: ${{ vars.EDGESWITCH_KEY_ALIAS || 'edgeswitch' }}
+      - name: Reconstruct the locally signed update and verify its certificate
         run: |
           set -euo pipefail
-          test -n "$KEY_B64" && test -n "$PASSWORD"
-          umask 077
-          dir=$(mktemp -d "$RUNNER_TEMP/edgeswitch.XXXXXX")
-          trap 'rm -rf "$dir"' EXIT
-          printf '%s' "$KEY_B64" | base64 -d >"$dir/key"
-          printf '%s\n' "$PASSWORD" >"$dir/password"
-          SIGNING_KEYSTORE="$dir/key" SIGNING_PASSWORD_FILE="$dir/password" bash build.sh
-          "$BUILD_TOOLS/apksigner" verify --print-certs build/EdgeSwitch-1.0.31.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
-          "$BUILD_TOOLS/zipalign" -c 4 build/EdgeSwitch-1.0.31.apk
           mkdir -p dist
-          cp build/EdgeSwitch-1.0.31.apk dist/
-          git archive --format=zip --prefix=EdgeSwitch-1.0.31/ -o dist/EdgeSwitch-1.0.31-source.zip HEAD
+          while IFS= read -r path; do
+            git show "$GITHUB_SHA:$path"
+          done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets/1.0.31 | grep '/apk-') | gzip -d > dist/EdgeSwitch-1.0.31.apk
+          printf '%s  %s\n' 21b4f30c5f1404e30ed171cd60bbc4f02568857f8b2c22503cc76cc62525eb62 dist/EdgeSwitch-1.0.31.apk | sha256sum -c
+          "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.31.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+          "$BUILD_TOOLS/zipalign" -c 4 dist/EdgeSwitch-1.0.31.apk
+          "$BUILD_TOOLS/aapt2" dump badging dist/EdgeSwitch-1.0.31.apk > dist/version-info.txt
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='145' versionName='1.0.31'" dist/version-info.txt
+          rm dist/version-info.txt
+          mapfile -t source < <(git ls-tree --name-only HEAD | grep -vx release-assets)
+          git archive --format=zip --prefix=EdgeSwitch-1.0.31/ -o dist/EdgeSwitch-1.0.31-source.zip HEAD "${source[@]}"
       - name: Compile device test fixtures
         run: |
-          TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
+          TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=dist/EdgeSwitch-1.0.31.apk TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
           curl -fsSL --retry 3 https://github.com/rushiranpise/Shizuku-Next/releases/download/v14.0.43-next/shizuku-next.apk -o build/shizuku-next.apk
           echo '9b4745bfebc16714c14a30b2aac6639a87948a9eb8c6ac03d3afa777b512520b  build/shizuku-next.apk' | sha256sum -c
       - name: Test external file open and helper rule execution
