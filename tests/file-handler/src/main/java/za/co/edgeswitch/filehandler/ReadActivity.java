@@ -33,6 +33,13 @@ public final class ReadActivity extends Activity {
             } catch (Exception error) { result="READ_FAILED: "+error.getClass().getSimpleName()+" "+error.getMessage(); }
         }
         text.setText(result);
-        setContentView(text);
+        android.widget.LinearLayout layout=new android.widget.LinearLayout(this);
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        layout.addView(text);
+        android.widget.Button done=new android.widget.Button(this);
+        done.setText("Close fixture viewer");
+        done.setOnClickListener(v->{setResult(RESULT_OK);finish();});
+        layout.addView(done);
+        setContentView(layout);
     }
 }

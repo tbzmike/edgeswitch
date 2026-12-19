@@ -94,13 +94,25 @@ manual
 echo "PASS: first frozen file-viewer handoff retained the exact read-only document."
 # Back closes the viewer and returns to the original grant owner, which must
 # revoke the package-specific read permission it added for the handoff.
-a shell input keyevent KEYCODE_BACK
-for _ in {1..20}; do
-    if ! a shell dumpsys activity permissions | grep -F "targetPkg=$reader" | grep -q "sourcePkg=$sender"; then break; fi
-    sleep .25
+# A system Back gesture can background a root task without actually closing it.
+# Finish the fixture explicitly so the test checks the Activity-result path.
+tap 'Close fixture viewer'
+closed=false
+for _ in {1..40}; do
+    top=$(a shell dumpsys activity activities)
+    if ! grep -E 'topResumedActivity|mResumedActivity' <<<"$top" | grep -q "$reader"; then closed=true; break; fi
+    sleep .5
 done
-if a shell dumpsys activity permissions | grep -F "targetPkg=$reader" | grep -q "sourcePkg=$sender"; then
-    echo "Temporary file viewer grant was not revoked on return" >&2; exit 1
+if [[ "$closed" != true ]]; then
+    echo "Viewer did not actually close" >&2; diag; exit 1
+fi
+for _ in {1..40}; do
+    a shell dumpsys activity permissions > diagnostics/open-with-grants.txt
+    if ! grep -F "targetPkg=$reader" diagnostics/open-with-grants.txt | grep -q "sourcePkg=$sender"; then break; fi
+    sleep .5
+done
+if grep -F "targetPkg=$reader" diagnostics/open-with-grants.txt | grep -q "sourcePkg=$sender"; then
+    echo "Temporary file viewer grant was not revoked after confirmed Activity finish" >&2; diag; exit 1
 fi
 echo "PASS: viewer-specific grant revoked on return."
 a shell pm disable-user --user 0 "$reader"
