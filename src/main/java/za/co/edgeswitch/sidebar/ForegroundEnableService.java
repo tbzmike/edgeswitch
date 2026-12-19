@@ -69,7 +69,7 @@ public final class ForegroundEnableService extends AccessibilityService {
             pending.remove(pkg);
             if(!EnableRules.targets(this).contains(pkg))continue;
             active=pkg;
-            run=EnableRuleRun.forLaunch(this,pkg,failures->{
+            run=EnableRuleRun.forRule(this,pkg,EnableRuleReport.DETECTION,failures->{
                 run=null;
                 active=null;
                 if(failures>0)android.widget.Toast.makeText(this,

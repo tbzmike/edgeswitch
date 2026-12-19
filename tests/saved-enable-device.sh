@@ -38,6 +38,7 @@ if [[ ${TEST_BLUETOOTH_MANY_APPS:-0} == 1 ]]; then
     instrument_args+=(-e bluetoothManyApps true)
 fi
 if [[ ${TEST_APP_SHORTCUTS:-0} == 1 ]]; then instrument_args+=(-e appShortcutsTest true); fi
+if [[ ${TEST_RULE_DIAGNOSTICS:-0} == 1 ]]; then instrument_args+=(-e ruleDiagnosticsTest true); fi
 a shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
 grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
 if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
@@ -49,6 +50,7 @@ if [[ ${TEST_ENABLE_RULES:-0} == 1 ]]; then
     grep -F "PASS: an external app launch enabled its configured helper" diagnostics/saved-enable.txt
 fi
 
+if [[ ${TEST_RULE_DIAGNOSTICS:-0} == 1 ]]; then grep -F "PASS: the Enable rules screen reports failure, retries successfully" diagnostics/saved-enable.txt; fi
 if [[ ${TEST_BLUETOOTH_RULES:-0} == 1 ]]; then grep -F "PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app" diagnostics/saved-enable.txt; fi
 
 if [[ ${TEST_BLUETOOTH_MANY_APPS:-0} == 1 ]]; then grep -F "PASS: 12 mixed apps enabled on both Bluetooth events" diagnostics/saved-enable.txt; fi

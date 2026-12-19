@@ -66,10 +66,11 @@ final class EnableRules {
         for(String p:selected)if(valid(c,p)&&!owner.equals(p))packages.add(p);
         if(packages.size()>MAX_HELPERS)return false;
         SharedPreferences prefs=prefs(c);
-        if(packages.isEmpty()&&!includeGames){prefs.edit().remove(owner).apply();return true;}
+        if(packages.isEmpty()&&!includeGames){prefs.edit().remove(owner).apply();EnableRuleReport.clear(c,owner);return true;}
         if(!prefs.contains(owner)&&prefs.getAll().size()>=MAX_RULES)return false;
         String joined=String.join("\n",packages);
         if(includeGames)joined=joined.isEmpty()?GAMES:GAMES+"\n"+joined;
+        if(!joined.equals(prefs.getString(owner,"")))EnableRuleReport.clear(c,owner);
         prefs.edit().putString(owner,joined).apply();
         return true;
     }

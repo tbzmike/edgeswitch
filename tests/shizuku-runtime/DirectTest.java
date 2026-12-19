@@ -33,6 +33,7 @@ public final class DirectTest extends Instrumentation {
         super.onCreate(args);
         browserTest=args!=null&&"true".equals(args.getString("browserTest"));
         rulesTest=args!=null&&"true".equals(args.getString("rulesTest"));
+        ruleDiagnosticsTest=args!=null&&"true".equals(args.getString("ruleDiagnosticsTest"));
         bluetoothTest=args!=null&&"true".equals(args.getString("bluetoothTest"));
         bluetoothManyApps=args!=null&&"true".equals(args.getString("bluetoothManyApps"));
         appShortcutsTest=args!=null&&"true".equals(args.getString("appShortcutsTest"));
@@ -802,6 +803,53 @@ public final class DirectTest extends Instrumentation {
                 "Rule did not report the unmet helper with both automatic methods off");
         require(shell("pm list packages -d").contains("package:"+BROWSER),"Helper changed without access");
         status("PASS: the rule gate reports failure without changing an app when enable access is off.");
+        if(ruleDiagnosticsTest)verifyRuleDiagnostics(prefs);
+    }
+
+    private boolean seeRuleReport(String expected) throws Exception {
+        long until=SystemClock.elapsedRealtime()+12000;
+        while(SystemClock.elapsedRealtime()<until){
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+            if(containsRuleText(root,expected))return true;
+            String screen=shell("wm size");
+            java.util.regex.Matcher size=java.util.regex.Pattern.compile("(\\d+)x(\\d+)").matcher(screen);
+            int w=0,h=0;
+            while(size.find()){w=Integer.parseInt(size.group(1));h=Integer.parseInt(size.group(2));}
+            if(w>0&&h>0)shell("input swipe "+w/2+" "+(h*8/10)+" "+w/2+" "+(h*5/10)+" 300");
+            SystemClock.sleep(300);
+        }
+        return false;
+    }
+
+    private boolean containsRuleText(AccessibilityNodeInfo node,String part){
+        if(node==null)return false;
+        if(String.valueOf(node.getText()).contains(part)
+                ||String.valueOf(node.getContentDescription()).contains(part))return true;
+        for(int i=0;i<node.getChildCount();i++)if(containsRuleText(node.getChild(i),part))return true;
+        return false;
+    }
+
+    private void verifyRuleDiagnostics(android.content.SharedPreferences prefs) throws Exception {
+        android.content.Intent settings=new Intent()
+                .setComponent(new ComponentName(EDGE,EDGE+".EnableRulesActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        android.app.Activity activity=startActivitySync(settings);
+        String test="Test rule: Edge Test App · "+FIXTURE;
+        require(seeRuleReport("Automatic enable is off."),"Last-run report did not show the verified access-off result");
+        require(seeRuleReport(test)&&tapText(test),"Test rule button unavailable");
+        require(tapText("Run test"),"Test rule confirmation unavailable");
+        require(seeRuleReport("Manual test"),"Manual-test result did not appear");
+        require(shell("pm list packages -d").contains("package:"+BROWSER),"Without access, the test changed the helper");
+
+        prefs.edit().putBoolean("enable_shizuku",true).commit();
+        require(seeRuleReport(test)&&tapText(test)&&tapText("Run test"),"Could not retry the rule in Settings");
+        require(seeRuleReport("1 verified enabled"),"Manual test did not report the thawed helper");
+        require(shell("pm list packages -e").contains("package:"+BROWSER),"Manual test did not enable helper");
+        require(EDGE.equals(String.valueOf(ui.getRootInActiveWindow().getPackageName())),"Manual test left the settings screen");
+        runOnMainSync(activity::finish);
+        startActivitySync(settings);
+        require(seeRuleReport("1 verified enabled"),"Result was not retained after reopening settings");
+        status("PASS: the Enable rules screen reports failure, retries successfully, and retains the manual result without launching the trigger.");
     }
 
     private void verifyExternalEnableRule() throws Exception {
@@ -871,6 +919,8 @@ public final class DirectTest extends Instrumentation {
         if(query!=null)request.putExtra("browser_search_query",query).putExtra("browser_search_engine","google");
         startActivitySync(request);
     }
+
+    private boolean ruleDiagnosticsTest;
 
     private boolean tapText(String label){
         long until=SystemClock.elapsedRealtime()+14000;

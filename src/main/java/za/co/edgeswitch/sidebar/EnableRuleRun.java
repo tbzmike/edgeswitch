@@ -19,6 +19,9 @@ final class EnableRuleRun {
     private final Runnable timeout=this::expire;
     private volatile boolean closed;
     private int index,failures;
+    private EnableRuleReport report;
+    private boolean started;
+    private final java.util.Set<String> shizukuAttempted=new java.util.HashSet<>();
     private ShizukuEnable shizuku;
     private Thread root,discovery;
     private volatile Process command;
@@ -31,9 +34,25 @@ final class EnableRuleRun {
     }
 
     static EnableRuleRun forLaunch(Context c,String pkg,Result result){
-        List<String> helpers=needed(c,pkg);
+        return forRule(c,pkg,EnableRuleReport.LAUNCH,result);
+    }
+
+    static EnableRuleRun forRule(Context c,String pkg,String source,Result result){
+        if(!EnableRules.valid(c,pkg))return null;
+        String rule=EnableRules.prefs(c).getString(pkg,"");
+        List<String> configured=EnableRules.helpers(c,pkg);
         boolean games=EnableRules.allGames(c,pkg);
-        return helpers.isEmpty()&&!games?null:new EnableRuleRun(c,helpers,games?pkg:null,result);
+        if(configured.isEmpty()&&!games)return null;
+        List<String> helpers=new ArrayList<>();
+        for(String helper:configured)if(!EnableRules.enabled(c,helper))helpers.add(helper);
+        EnableRuleReport report=new EnableRuleReport(pkg,rule,source);
+        if(helpers.isEmpty()&&!games){
+            report.save(c,false);
+            return null;
+        }
+        EnableRuleRun run=new EnableRuleRun(c,helpers,games?pkg:null,result);
+        run.report=report;
+        return run;
     }
 
     static void showBlocked(Context c){
@@ -56,6 +75,7 @@ final class EnableRuleRun {
         this.timeoutMs=splitPair?150000L:gamesFor==null?75000L:120000L;
     }
     void start(){
+        started=true;
         main.postDelayed(timeout,timeoutMs);
         if(gamesFor==null){main.post(this::startBatch);return;}
         discovery=new Thread(()->{
@@ -69,7 +89,7 @@ final class EnableRuleRun {
             main.post(()->{
                 if(closed)return;
                 discovery=null;
-                if(failed)failures++;
+                if(failed)recordFailure(null,EnableRuleReport.GAMES_FAILED,1);
                 java.util.LinkedHashSet<String> union=new java.util.LinkedHashSet<>(pending);
                 union.addAll(detected);
                 pending.clear();
@@ -88,6 +108,7 @@ final class EnableRuleRun {
         if(batch.isEmpty()){next();return;}
         // Keep one UserService binding for the complete batch. Rebinding immediately
         // could lose the second connection, including when enabling detected games.
+        if(report!=null)shizukuAttempted.addAll(batch);
         shizuku=new ShizukuEnable(context,batch,ignored->{
             shizuku=null;
             if(!closed)next();
@@ -103,24 +124,28 @@ final class EnableRuleRun {
         if(closed)return;
         if(index>=pending.size()){finish();return;}
         String pkg=pending.get(index);
-        if(EnableRules.enabled(context,pkg)){resume(true);return;}
+        if(EnableRules.enabled(context,pkg)){resume(true,null);return;}
         if(DhizukuFreezer.owns(context,pkg)){
             root=new Thread(()->{
                 DhizukuFreezer.change(context,pkg,pkg,false,()->!closed);
                 main.post(()->{
                     root=null;
-                    if(!closed)resume(EnableRules.enabled(context,pkg));
+                    if(!closed)resume(EnableRules.enabled(context,pkg),EnableRuleReport.DHIZUKU_FAILED);
                 });
             },"EdgeSwitch rule defrost");
             root.start();
             return;
         }
-        if(!EnableRules.installed(context,pkg)){resume(false);return;}
+        if(!EnableRules.installed(context,pkg)){resume(false,EnableRuleReport.NOT_FOUND);return;}
         tryRoot(pkg);
     }
     private void tryRoot(String pkg){
         if(!Ui.prefs(context).getBoolean(AppLaunch.ROOT_OPT_IN,false)){
-            resume(false); return;
+            String cause=report==null?null:shizukuAttempted.contains(pkg)?EnableRuleReport.SHIZUKU_FAILED
+                    :!ShizukuEnable.automaticOptIn(context)?EnableRuleReport.NO_ACCESS
+                    :!ShizukuEnable.available()?EnableRuleReport.UNAVAILABLE
+                    :EnableRuleReport.PERMISSION;
+            resume(false,cause); return;
         }
         root=new Thread(()->{
             Process p=null;
@@ -142,20 +167,41 @@ final class EnableRuleRun {
             }
             main.post(()->{
                 root=null;
-                if(!closed)resume(EnableRules.enabled(context,pkg));
+                if(!closed)resume(EnableRules.enabled(context,pkg),EnableRuleReport.ROOT_FAILED);
             });
         },"EdgeSwitch selected launch rule");
         root.start();
     }
-    private void resume(boolean enabled){
-        if(!enabled)failures++;
-        else AutoFreeze.rememberChanged(pending.get(index));
+    private void recordFailure(String pkg,String reason,int count){
+        failures+=count;
+        if(report!=null)report.failed(pkg,reason,count);
+    }
+    private void resume(boolean enabled,String reason){
+        String pkg=pending.get(index);
+        if(!enabled)recordFailure(pkg,reason,1);
+        else {
+            AutoFreeze.rememberChanged(pkg);
+            if(report!=null)report.verified();
+        }
         index++;
         main.post(this::next);
     }
-    private void expire(){if(!closed){failures+=pending.size()-index+(discovery!=null?1:0);finish();}}
-    private void finish(){int result=failures;close();done.finished(result);}
+    private void expire(){
+        if(!closed){
+            recordFailure(null,EnableRuleReport.TIMEOUT,pending.size()-index+(discovery!=null?1:0));
+            finish();
+        }
+    }
+    private void finish(){
+        if(report!=null)report.save(context,false);
+        stop();
+        done.finished(failures);
+    }
     void close(){
+        if(!closed&&started&&report!=null)report.save(context,true);
+        stop();
+    }
+    private void stop(){
         if(closed)return;
         closed=true;
         main.removeCallbacks(timeout);

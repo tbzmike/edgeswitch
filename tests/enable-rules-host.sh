@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/android/content" "$tmp/android/os" "$tmp/za/co/edgeswitch/sidebar"
+mkdir -p "$tmp/android/content" "$tmp/android/os" "$tmp/android/util" "$tmp/android/widget" "$tmp/za/co/edgeswitch/sidebar"
 cat >"$tmp/android/content/Context.java" <<'JAVA'
 package android.content;
 public class Context {
@@ -33,6 +33,7 @@ import android.content.Context;
 import android.os.Handler;
 import java.util.*;
 
+final class AutoFreeze { static void rememberChanged(String pkg){} }
 final class AppLaunch {
  static final String ROOT_OPT_IN="root";
  static final int MATCH_INACTIVE=1;
@@ -42,11 +43,15 @@ final class EnableCommand { static String[] forPackage(String a,int b){throw new
 final class Ui {
  static boolean authorized=true;
  static Ui prefs(Context c){return new Ui();}
+ String getString(String key,String def){return "test rule";}
  boolean getBoolean(String key,boolean d){return key.equals("shizuku")&&authorized;}
 }
 final class EnableRules {
  static final Set<String> enabled=new HashSet<>();
  static final Set<String> installed=new HashSet<>(Arrays.asList("first","second","already","broken"));
+ static boolean valid(Context c,String p){return p!=null;}
+ static boolean allGames(Context c,String p){return false;}
+ static Ui prefs(Context c){return new Ui();}
  static List<String> disabledGames(Context c,String p){return Arrays.asList("second","first");}
  static List<String> helpers(Context c,String p){return Arrays.asList("already","first","second","missing","broken");}
  static boolean enabled(Context c,String p){return enabled.contains(p);}
@@ -67,12 +72,29 @@ final class ShizukuEnable {
  ShizukuEnable(Context c,List<String> pkgs,Result result){this.pkgs=pkgs;this.result=result;}
  static boolean automaticAllowed(Context c){return Ui.authorized;}
  static boolean allowed(){return true;}
+ static boolean available(){return Ui.authorized;}
+ static boolean automaticOptIn(Context c){return Ui.authorized;}
  void start(){binds++;calls.addAll(pkgs);new Handler(null).post(()->{
    if(cancelled)return;
    for(String pkg:pkgs)if(!pkg.equals("broken"))EnableRules.enabled.add(pkg);
    result.completed(true);
  });}
  void close(){cancelled=true;}
+}
+final class EnableRuleReport {
+ static final String LAUNCH="launch",TEST="test",GAMES_FAILED="games",DHIZUKU_FAILED="dhizuku",
+     NO_ACCESS="off",SHIZUKU_FAILED="shizuku",UNAVAILABLE="offline",PERMISSION="permission",
+     NOT_FOUND="missing",ROOT_FAILED="root",TIMEOUT="timeout";
+ static int lastVerified;
+ static String lastFailure;
+ static boolean saved,cancelled;
+ private int verified;
+ private String failure;
+ EnableRuleReport(String owner,String rule,String source){}
+ void verified(){verified++;}
+ void failed(String name,String why,int count){failure=why;}
+ void save(Context c,boolean cancelled){saved=true;EnableRuleReport.cancelled=cancelled;lastVerified=verified;lastFailure=failure;}
+ static void clear(Context c,String owner){}
 }
 public final class Driver {
  public static void main(String[] args) throws Exception {
@@ -100,6 +122,21 @@ public final class Driver {
    new EnableRuleRun(c,Arrays.asList("first"),"any.owner",n->seen[0]=n).start();
    for(int i=0;i<60&&seen[0]<0;i++){Handler.run();Thread.sleep(5);}
    if(ShizukuEnable.binds!=2||seen[0]!=0||!ShizukuEnable.calls.equals(Arrays.asList("first","second")))throw new AssertionError("game discovery or dedupe");
+   Ui.authorized=false;
+   EnableRules.enabled.remove("first");
+   EnableRules.enabled.add("missing");
+   EnableRules.enabled.add("broken");
+   EnableRuleRun.forRule(c,"test",EnableRuleReport.TEST,n->seen[0]=n).start();
+   Handler.run();
+   if(seen[0]!=1||!EnableRuleReport.saved||!EnableRuleReport.NO_ACCESS.equals(EnableRuleReport.lastFailure))
+       throw new AssertionError("missing access diagnostic");
+   Ui.authorized=true;
+   EnableRuleRun.forLaunch(c,"test",n->seen[0]=n).start();
+   Handler.run();
+   if(seen[0]!=0||EnableRuleReport.lastVerified!=1||EnableRuleReport.lastFailure!=null)
+       throw new AssertionError("verified success diagnostic");
+   if(EnableRuleRun.forLaunch(c,"test",n->{throw new AssertionError();})!=null||EnableRuleReport.lastVerified!=0)
+       throw new AssertionError("already enabled");
    System.out.println("PASS: one-way user rule order, verified enabled state, missing helper, cancellation, and no implicit permission.");
  }
 }
@@ -108,12 +145,28 @@ cat >"$tmp/android/os/Process.java" <<'JAVA'
 package android.os;
 public class Process { public static int myUid(){return 10000;} }
 JAVA
-java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" "$tmp"/android/{content,os}/*.java "$tmp"/za/co/edgeswitch/sidebar/Driver.java src/main/java/za/co/edgeswitch/sidebar/EnableRuleRun.java
+cat >"$tmp/android/util/Log.java" <<'JAVA'
+package android.util;
+public class Log { public static int i(String tag,String text){return 0;} }
+JAVA
+cat >"$tmp/android/widget/Toast.java" <<'JAVA'
+package android.widget;
+public class Toast {
+ public static final int LENGTH_LONG=1;
+ public static Toast makeText(android.content.Context c,String t,int duration){return new Toast();}
+ public void show(){}
+}
+JAVA
+cat >"$tmp/android/os/SystemClock.java" <<'JAVA'
+package android.os;
+public class SystemClock { public static long elapsedRealtime(){return System.nanoTime()/1000000;} }
+JAVA
+java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" "$tmp"/android/{content,os,util,widget}/*.java "$tmp"/za/co/edgeswitch/sidebar/Driver.java src/main/java/za/co/edgeswitch/sidebar/EnableRuleRun.java
 java -cp "$tmp" za.co.edgeswitch.sidebar.Driver
 python3 - <<'PY'
 from pathlib import Path
 s=Path('src/main/java/za/co/edgeswitch/sidebar/SidebarService.java').read_text()
-assert 'EnableRuleRun.needed(this,pkg)' in s and 'openAfterEnableRule(app,mode)' in s
+assert 'EnableRuleRun.forLaunch(this,pkg' in s and 'openAfterEnableRule(app,mode)' in s
 assert 'runLaunchRule(item,()->openNativePopupAfterRule(item))' in s
 assert 'cancelEnableRule();' in s.split('private void closePanelWithoutStopping() {',1)[1].split('private ',1)[0]
 m=Path('src/main/AndroidManifest.xml').read_text()

@@ -12,7 +12,7 @@ cfg=E.parse('src/main/res/xml/foreground_enable_service.xml').getroot()
 assert cfg.get(a+'canRetrieveWindowContent')=='false'
 assert cfg.get(a+'accessibilityEventTypes')=='typeWindowStateChanged'
 s=Path('src/main/java/za/co/edgeswitch/sidebar/ForegroundEnableService.java').read_text()
-for expected in ['info.packageNames=targets.isEmpty()', 'EnableRuleRun.forLaunch(this,pkg', 'pkg.equals(active)', 'pending.retainAll(targets)', 'run.close()', 'ManualData.interactive(this)']:
+for expected in ['info.packageNames=targets.isEmpty()', 'EnableRuleRun.forRule(this,pkg,EnableRuleReport.DETECTION', 'pkg.equals(active)', 'pending.retainAll(targets)', 'run.close()', 'ManualData.interactive(this)']:
     assert expected in s, expected
 for forbidden in ['getRootInActiveWindow','getSource()','postDelayed','Timer','startActivity(']:
     assert forbidden not in s, forbidden

@@ -43,6 +43,8 @@ public final class EnableRulesActivity extends Activity {
     private boolean ready;
     private Thread loader;
     private AlertDialog dialog;
+    private EnableRuleRun testRun;
+    private String testingOwner;
 
     private IconPacks.Pack iconPack;
     private static final int NEARBY_REQUEST=309;
@@ -231,11 +233,40 @@ public final class EnableRulesActivity extends Activity {
             TextView edit=Ui.action(this,"Edit rule",false,colors);
             edit.setContentDescription("Edit rule: "+trigger.label+" · "+owner);
             edit.setOnClickListener(v->pick(owner));
+            edit.setEnabled(!owner.equals(testingOwner));
             Ui.place(this,content,edit,5);
+            Ui.place(this,content,Ui.label(this,owner.equals(testingOwner)?"Testing this rule…"
+                    :EnableRuleReport.describe(this,owner),13,colors.sub),4);
+            TextView test=Ui.action(this,"Test rule",false,colors);
+            test.setEnabled(testingOwner==null);
+            test.setContentDescription("Test rule: "+trigger.label+" · "+owner);
+            test.setOnClickListener(v->confirmTest(trigger));
+            Ui.place(this,content,test,4);
         }
         if(EnableRules.targets(this).isEmpty())
             Ui.place(this,content,Ui.label(this,"No app-launch rules yet.",14,colors.sub),10);
         showBluetoothRules();
+    }
+
+    private void confirmTest(App trigger){
+        dialog=new AlertDialog.Builder(this).setTitle("Test rule")
+                .setMessage("Run the rule for "+trigger.label+"? This can enable its helpers, but won’t open "+trigger.label+".")
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Run test",(d,w)->testRule(trigger.pkg)).create();
+        dialog.show();
+    }
+
+    private void testRule(String owner){
+        if(testingOwner!=null)return;
+        testingOwner=owner;
+        testRun=EnableRuleRun.forRule(this,owner,EnableRuleReport.TEST,failures->{
+            testRun=null;
+            testingOwner=null;
+            if(!isFinishing()&&!isDestroyed())render();
+        });
+        if(testRun==null)testingOwner=null;
+        render();
+        if(testRun!=null)testRun.start();
     }
 
     private static final String[] DISCONNECT={"Do nothing","Refreeze apps this device enabled","Enable a different set of apps"};
@@ -516,6 +547,7 @@ public final class EnableRulesActivity extends Activity {
         dialog.show();
     }
     @Override protected void onDestroy(){
+        if(testRun!=null)testRun.close();
         if(dialog!=null)dialog.dismiss();
         if(loader!=null)loader.interrupt();
         super.onDestroy();

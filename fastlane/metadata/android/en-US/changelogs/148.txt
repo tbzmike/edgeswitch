@@ -1,0 +1,1 @@
+Enable rules shows the last run, whether helpers were enabled, and any known reason for failure. Test a rule without opening its trigger app. Results stay on the phone.
