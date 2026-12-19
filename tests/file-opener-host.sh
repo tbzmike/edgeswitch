@@ -24,11 +24,11 @@ assert "MATCH_DISABLED_COMPONENTS" in s and "MATCH_DISABLED_UNTIL_USED_COMPONENT
 assert "find(context,file.uri,choice.mime,false,file.external,current)" in s and "!hasReadGrant(context,file.uri)" in s
 assert "!componentEnabled || (!appEnabled&&!includeDisabled)" in s
 assert 'request.getExtras()' not in s and 'clip.getItemCount()!=1' in s
-assert 'context.grantUriPermission(pkg,file.uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)' in s
-assert 'context.revokeUriPermission(granted,uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)' in s
+assert '.grantUriPermission(' not in s
+assert 'takePersistableUriPermission(' not in s
 assert 'context.startActivityForResult(launch,request)' in s
 o=Path("src/main/java/za/co/edgeswitch/sidebar/OpenWithActivity.java").read_text()
-assert 'if(result==RESULT_OK)deliverAfterThaw()' in o and 'revokeViewerGrant()' in o
+assert 'if(result==RESULT_OK)deliverAfterThaw()' in o and 'FilesOpener.launchExternal(this,file,choice,VIEW_FILE)' in o
 assert 'RECEIVED_PREFS="received_file_openers"' in s
 import xml.etree.ElementTree as ET
 a='{http://schemas.android.com/apk/res/android}'

@@ -22,7 +22,7 @@ public final class OpenWithActivity extends Activity {
     private LinearLayout rows;
     private boolean routing,rememberSelection,skipAutomaticDefault;
     private String appQuery="";
-    private String pendingComponent,pendingMime,grantedPackage;
+    private String pendingComponent,pendingMime;
     private boolean pendingRemember,thawDelivered;
     private PickerWindow picker;
 
@@ -36,7 +36,6 @@ public final class OpenWithActivity extends Activity {
             pendingMime=state.getString("pendingMime");
             pendingRemember=state.getBoolean("pendingRemember");
             thawDelivered=state.getBoolean("thawDelivered");
-            grantedPackage=state.getString("grantedPackage");
             rememberSelection=state.getBoolean("rememberSelection");
             skipAutomaticDefault=state.getBoolean("skipAutomaticDefault");
         }
@@ -169,9 +168,7 @@ public final class OpenWithActivity extends Activity {
     }
 
     private boolean openViewer(FilesOpener.File file,FilesOpener.Choice choice,boolean remember){
-        String grant=FilesOpener.launchExternal(this,file,choice,VIEW_FILE);
-        if(grant==null)return false;
-        grantedPackage=grant;
+        if(!FilesOpener.launchExternal(this,file,choice,VIEW_FILE))return false;
         thawDelivered=false;
         routing=true;
         if(remember)FilesOpener.remember(this,file,choice);
@@ -206,11 +203,6 @@ public final class OpenWithActivity extends Activity {
         loader.start();
     }
 
-    private void revokeViewerGrant(){
-        FilesOpener.revokeExternalRead(this,grantedPackage,getIntent().getData());
-        grantedPackage=null;
-    }
-
     private void message(String reason) {
         rows.removeAllViews();
         header();
@@ -243,7 +235,6 @@ public final class OpenWithActivity extends Activity {
             if(result==RESULT_OK)deliverAfterThaw();
             else {routing=false;skipAutomaticDefault=true;recreate();}
         }else if(request==VIEW_FILE){
-            revokeViewerGrant();
             finish();
         }
     }
@@ -254,14 +245,12 @@ public final class OpenWithActivity extends Activity {
         state.putString("pendingMime",pendingMime);
         state.putBoolean("pendingRemember",pendingRemember);
         state.putBoolean("thawDelivered",thawDelivered);
-        state.putString("grantedPackage",grantedPackage);
         state.putString("appQuery",appQuery);
         state.putBoolean("rememberSelection",rememberSelection);
         state.putBoolean("skipAutomaticDefault",skipAutomaticDefault);
         state.putBoolean("fullscreen",picker.fullscreen());
     }
     @Override protected void onDestroy() {
-        if(isFinishing())revokeViewerGrant();
         signal.cancel();
         if(loader!=null)loader.interrupt();
         super.onDestroy();

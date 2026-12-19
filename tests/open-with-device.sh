@@ -92,10 +92,8 @@ tap 'Remember this viewer for this file type'
 tap 'Fixture Text Reader, frozen'
 manual
 echo "PASS: first frozen file-viewer handoff retained the exact read-only document."
-# Back closes the viewer and returns to the original grant owner, which must
-# revoke the package-specific read permission it added for the handoff.
-# A system Back gesture can background a root task without actually closing it.
-# Finish the fixture explicitly so the test checks the Activity-result path.
+# Finish the viewer, not just its visible task. Android must release the
+# exact read-only Activity grant when the receiving Activity finishes.
 tap 'Close fixture viewer'
 closed=false
 for _ in {1..40}; do
@@ -114,7 +112,7 @@ done
 if grep -F "targetPkg=$reader" diagnostics/open-with-grants.txt | grep -q "sourcePkg=$sender"; then
     echo "Temporary file viewer grant was not revoked after confirmed Activity finish" >&2; diag; exit 1
 fi
-echo "PASS: viewer-specific grant revoked on return."
+echo "PASS: Android removed the viewer read grant when the Activity finished."
 a shell pm disable-user --user 0 "$reader"
 a shell am force-stop "$reader"
 sleep 1

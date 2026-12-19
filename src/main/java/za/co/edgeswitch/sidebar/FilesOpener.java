@@ -203,40 +203,21 @@ final class FilesOpener {
     }
 
     /**
-     * Forward from the original exported picker, not the private thaw Activity.
-     * A package-scoped temporary read grant survives the Activity transition on
-     * Android versions that drop intent-only grants during a thaw. Revoke it on
-     * viewer return. Never add write, prefix or persistable access.
-     * null = launch failed; empty string = target already had read access.
+     * Forward from the original picker after the frozen viewer has been enabled.
+     * Let Android own the exact read-only grant on the receiving Activity.
+     * An explicit package grant has no Activity lifetime and can outlive the viewer.
      */
-    static String launchExternal(android.app.Activity context,File file,Choice choice,int request) {
-        if(!file.external||choice==null||choice.isPreview()||!hasTemporaryRead(context,file.uri))return null;
-        String granted="";
+    static boolean launchExternal(android.app.Activity context,File file,Choice choice,int request) {
+        if(!file.external||choice==null||choice.isPreview()||!hasTemporaryRead(context,file.uri))return false;
         try {
             Map<ComponentName,Choice> current=new LinkedHashMap<>();
             find(context,file.uri,choice.mime,false,true,current);
-            if(!current.containsKey(choice.component))return null;
-            String pkg=choice.component.getPackageName();
-            int uid=context.getPackageManager().getApplicationInfo(pkg,0).uid;
-            if(context.checkUriPermission(file.uri,-1,uid,Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    !=PackageManager.PERMISSION_GRANTED){
-                context.grantUriPermission(pkg,file.uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                granted=pkg;
-            }
+            if(!current.containsKey(choice.component))return false;
             Intent launch=intent(file.uri,choice.mime).setComponent(choice.component);
             launch.setClipData(ClipData.newRawUri("Read-only file",file.uri));
             context.startActivityForResult(launch,request);
-            return granted;
-        } catch(PackageManager.NameNotFoundException|RuntimeException blocked){
-            revokeExternalRead(context,granted,file.uri);
-            return null;
-        }
-    }
-
-    static void revokeExternalRead(Context context,String granted,Uri uri){
-        if(granted==null||granted.isEmpty()||!isReceivedUri(uri))return;
-        try{context.revokeUriPermission(granted,uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
-        catch(RuntimeException unavailable){ /* Grant is non-persistable and cleared at reboot. */ }
+            return true;
+        } catch(RuntimeException blocked) {return false;}
     }
 
     static FileOpenPolicy.Preview read(Context context,File file,CancellationSignal signal) throws IOException {
