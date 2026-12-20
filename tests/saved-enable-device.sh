@@ -39,6 +39,10 @@ if [[ ${TEST_BLUETOOTH_MANY_APPS:-0} == 1 ]]; then
 fi
 if [[ ${TEST_APP_SHORTCUTS:-0} == 1 ]]; then instrument_args+=(-e appShortcutsTest true); fi
 if [[ ${TEST_RULE_DIAGNOSTICS:-0} == 1 ]]; then instrument_args+=(-e ruleDiagnosticsTest true); fi
+if [[ ${TEST_AUTO_SITE:-0} == 1 ]]; then
+    a install --no-incremental -r build/emulator-file-handler.apk
+    instrument_args+=(-e autoSiteTest true)
+fi
 a shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
 grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
 if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
@@ -73,4 +77,8 @@ fi
 if [[ ${TEST_SLEEP_RADIOS:-0} == 1 ]]; then
     grep -F 'PASS: Wi-Fi wake switch works independently of sleep and leaves Wi-Fi off when unchecked.' diagnostics/saved-enable.txt
     grep -F 'PASS: non-root Shizuku switched off selected radios only during screen-off idle sleep and restored mobile data on screen-on.' diagnostics/saved-enable.txt
+fi
+
+if [[ ${TEST_AUTO_SITE:-0} == 1 ]]; then
+    grep -F 'PASS: automatic site routing is opt-in, exact, works frozen through Shizuku, and preserves the chooser and defaults.' diagnostics/saved-enable.txt
 fi

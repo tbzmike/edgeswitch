@@ -60,6 +60,15 @@
         <data android:scheme="https" android:host="www.jw.org" android:pathPrefix="/finder"/>
       </intent-filter>
     </activity-alias>
+    <activity-alias android:name=".AutoRouteTest" android:targetActivity=".FixtureOpenWeb"
+        android:exported="true" android:label="Fixture Store">
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="store.edgeswitch.example" android:pathPrefix="/product/"/>
+      </intent-filter>
+    </activity-alias>
     <activity-alias android:name=".FacebookLinks" android:targetActivity=".FixtureOpenWeb"
         android:exported="true" android:label="Fixture Facebook">
       <intent-filter>

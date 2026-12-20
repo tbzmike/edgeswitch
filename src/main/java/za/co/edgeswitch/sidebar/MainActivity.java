@@ -499,6 +499,8 @@ public final class MainActivity extends Activity {
                 "Keep phone search history|save queries","Clear search history|delete saved queries");
         sub(linkRouting,3,t->RouteSettings.show(this,t),"Offer EdgeSwitch for web links|http https",
                 "Set as default browser|android browser role","Offer EdgeSwitch for email links|mailto",
+                "Open supported sites in apps automatically|auto app links skip chooser",
+                "Open remembered link apps directly|saved defaults",
                 "Clear default link browser|forget browser for incoming links","Clear remembered link apps|forget site defaults");
         sub(descriptions,2,AppDescriptionsActivity.class,"Search app descriptions in the main panel|metadata in search",
                 "Download or refresh descriptions|stores catalog","Stop download|cancel download",

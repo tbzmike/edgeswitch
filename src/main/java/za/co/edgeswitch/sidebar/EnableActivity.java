@@ -150,7 +150,8 @@ public final class EnableActivity extends Activity {
             if(target==null||saved!=null||!Intent.ACTION_VIEW.equals(getIntent().getAction())
                     ||getIntent().getData()==null){finish();return;}
             chosenLink=SharedWebLinks.parse(getIntent().getData().toString(),false);
-            if(chosenLink==null||WebLinkRouting.find(this,chosenLink,target)==null){finish();return;}
+            if(chosenLink==null||!approvedAutomaticLink()
+                    ||WebLinkRouting.find(this,chosenLink,target)==null){finish();return;}
         } else if(getIntent().getBooleanExtra(ShareRouting.PRIVATE_REQUEST,false)) {
             if(target==null||saved!=null) {finish();return;}
             chosenShare=ShareRouting.inspect(this,getIntent(),false);
@@ -293,7 +294,7 @@ public final class EnableActivity extends Activity {
                 finished=true;setResult(RESULT_OK);finish();return true;
             }
             if(chosenLink!=null){
-                if(!WebLinkRouting.open(this,chosenLink,target)){
+                if(!approvedAutomaticLink()||!WebLinkRouting.open(this,chosenLink,target)){
                     failure("Enabled, but this app can no longer open the selected link.");
                     return true;
                 }
@@ -461,6 +462,11 @@ public final class EnableActivity extends Activity {
         }
     }
 
+    private boolean approvedAutomaticLink(){
+        return !getIntent().getBooleanExtra(WebLinkRouting.REQUIRE_SITE_APPROVAL,false)
+                ||RoutePrefs.autoSite(this)&&WebLinkRouting.approval(this,chosenLink,targetPackage())>0;
+    }
+
     private boolean routeStillAllowed(){
         return incomingEntry==null||((RoutePrefs.WEB.equals(incomingEntry)||RoutePrefs.MAIL.equals(incomingEntry))
                 &&RoutePrefs.enabled(this,incomingEntry));
@@ -487,7 +493,7 @@ public final class EnableActivity extends Activity {
             return false;
         }
         if(chosenLink!=null){
-            if(WebLinkRouting.find(this,chosenLink,target)!=null)return true;
+            if(approvedAutomaticLink()&&WebLinkRouting.find(this,chosenLink,target)!=null)return true;
             failure("This app no longer handles the selected link.");
             return false;
         }

@@ -31,6 +31,7 @@ public final class DirectTest extends Instrumentation {
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        autoSiteTest=args!=null&&"true".equals(args.getString("autoSiteTest"));
         browserTest=args!=null&&"true".equals(args.getString("browserTest"));
         rulesTest=args!=null&&"true".equals(args.getString("rulesTest"));
         ruleDiagnosticsTest=args!=null&&"true".equals(args.getString("ruleDiagnosticsTest"));
@@ -105,6 +106,7 @@ public final class DirectTest extends Instrumentation {
             status("Verified the second launch never attached a chooser.");
             assertOpened("second");
             if(browserTest)verifyFrozenSearchBrowser();
+            if(autoSiteTest)verifyAutomaticSiteRoute();
             if(rulesTest)verifyEnableRule();
             if(bluetoothTest)verifyBluetoothRules();
             if(appShortcutsTest)verifyAppShortcuts();
@@ -939,6 +941,60 @@ public final class DirectTest extends Instrumentation {
         status("PASS: frozen browser picked, thawed, opened the exact query, remembered, thawed again, and cleared.");
     }
 
+    private static final String AUTO_SITE="incoming_route_open_supported_sites";
+    private static final String HOST="store.edgeswitch.example";
+
+    private void verifyAutomaticSiteRoute() throws Exception {
+        android.content.Context c=getTargetContext();
+        c.getSharedPreferences("incoming_route_choices",0).edit().clear().commit();
+        prefs.edit().remove(AUTO_SITE).remove("incoming_route_open_remembered_directly").commit();
+        runOnMainSync(()->c.getPackageManager().setComponentEnabledSetting(
+                new ComponentName(EDGE,EDGE+".WebLinkReceiver"),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,PackageManager.DONT_KILL_APP));
+        shell("pm set-app-links --package "+BROWSER+" 2 "+HOST);
+        shell("pm set-app-links-allowed --user 0 --package "+BROWSER+" true");
+        String exact="https://"+HOST+"/product/123?q=one%20two&x=3#details";
+        requestSite(exact);
+        require(tapText("Fixture Store"),"Default-off should present a choice");
+        assertWebOpened(exact);
+
+        // Android trust must not serve as a site fallback for URLs outside the exact path filter.
+        prefs.edit().putBoolean(AUTO_SITE,true).commit();
+        requestSite("https://"+HOST+"/no-matching-path?q=wrong-path");
+        require(tapText("Fixture Browser"),"Out-of-path URL should fall back to the browser chooser");
+        assertWebOpened("wrong-path");
+
+        requestSite(exact);
+        assertWebOpened(exact);
+        require(!c.getSharedPreferences("incoming_route_choices",0).getAll().containsValue(BROWSER+"/.AutoRouteTest"),
+                "An automatic choice must not create a remembered default");
+        require(shell("pm disable-user --user 0 "+BROWSER).contains("disabled-user"),"Fixture did not freeze");
+        String frozen="https://"+HOST+"/product/456?keep=frozen%20item#exact";
+        requestSite(frozen);
+        assertWebOpened(frozen);
+        require(c.getSharedPreferences("incoming_route_choices",0).getAll().isEmpty(),
+                "Automatic site launches must not save default choices");
+
+        shell("pm set-app-links --package "+BROWSER+" 0 "+HOST);
+        requestSite(exact);
+        require(tapText("Remember app for this site"),"Unverified app should require an explicit pick");
+        require(tapText("Fixture Store"),"Unverified app should remain available in the chooser");
+        assertWebOpened(exact);
+        requestSite(frozen);
+        assertWebOpened(frozen);
+        prefs.edit().putBoolean(AUTO_SITE,false).commit();
+        requestSite(frozen);
+        require(tapText("Clear default for this site"),"Turning automatic mode off should restore Clear default");
+        require(c.getSharedPreferences("incoming_route_choices",0).getAll().isEmpty(),"Clear default did not clear the saved site");
+        status("PASS: automatic site routing is opt-in, exact, works frozen through Shizuku, and preserves the chooser and defaults.");
+    }
+
+    private void requestSite(String url) throws Exception{
+        shell("am force-stop "+BROWSER);
+        shell("am start -W -n "+EDGE+"/.WebLinkReceiver -a android.intent.action.VIEW"
+                +" -c android.intent.category.BROWSABLE -d '"+url+"'");
+    }
+
     private void startPicker(String query){
         Intent request=new Intent().setComponent(new ComponentName(EDGE,EDGE+".WebBrowserPickerActivity"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -946,7 +1002,7 @@ public final class DirectTest extends Instrumentation {
         startActivitySync(request);
     }
 
-    private boolean ruleDiagnosticsTest;
+    private boolean ruleDiagnosticsTest, autoSiteTest;
 
     private boolean tapText(String label){
         long until=SystemClock.elapsedRealtime()+14000;

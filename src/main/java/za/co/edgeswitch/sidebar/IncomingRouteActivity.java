@@ -17,12 +17,13 @@ import java.util.List;
 public final class IncomingRouteActivity extends Activity {
     private int sequence=313, awaiting;
     private URI uri;
-    private boolean mail,waiting,auto;
+    private boolean mail,waiting,auto,quiet;
     private volatile boolean stopped;
     private Thread lookup;
     private CheckBox remember;
     private TextView status;
     private LinearLayout rows;
+    private ScrollView scroll;
     private Ui.Palette colors;
 
     @Override protected void onCreate(Bundle saved){
@@ -54,8 +55,12 @@ public final class IncomingRouteActivity extends Activity {
             sequence=Math.max(sequence,awaiting);
             waiting=awaiting!=0;
         }
+        quiet=!mail&&auto&&RoutePrefs.autoSite(this);
+        int dim=android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+        if(quiet)getWindow().clearFlags(dim);
+        else getWindow().addFlags(dim);
         colors=new Ui.Palette(this);
-        ScrollView scroll=new ScrollView(this);
+        scroll=new ScrollView(this);
         rows=new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         int pad=Ui.dp(this,18);
@@ -63,6 +68,7 @@ public final class IncomingRouteActivity extends Activity {
         rows.setBackgroundColor(colors.bg);
         scroll.addView(rows);
         setContentView(scroll);
+        if(quiet)scroll.setVisibility(android.view.View.INVISIBLE);
         status=Ui.label(this,"Finding compatible apps…",14,colors.sub);
         Ui.place(this,rows,Ui.label(this,mail?"Compose email":"Open "+uri.getHost(),20,colors.text),10);
         Ui.place(this,rows,status,8);
@@ -118,18 +124,29 @@ public final class IncomingRouteActivity extends Activity {
             if(item.website)apps.add(item);
             else if(!mail)browsers.add(item);
         }
-        boolean canAuto=auto&&RoutePrefs.direct(this);
+        boolean autoSite=auto&&!mail&&RoutePrefs.autoSite(this);
+        boolean canAuto=auto&&(RoutePrefs.direct(this)||autoSite);
         auto=false;
-        if(rows.getChildCount()>2)rows.removeViews(2,rows.getChildCount()-2);
-        remember=new CheckBox(this);
-        remember.setTextColor(colors.text);
-        remember.setText(mail?"Remember email app":"Remember app for this site (or browser fallback)");
-        Ui.place(this,rows,remember,6);
         String siteKey=mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri);
         ComponentName savedApp=RoutePrefs.get(this,siteKey);
         ComponentName savedBrowser=mail?null:RoutePrefs.get(this,RoutePrefs.FALLBACK);
         WebLinkRouting.Choice preferred=RoutePrefs.match(savedApp,apps);
         WebLinkRouting.Choice fallback=RoutePrefs.match(savedBrowser,browsers);
+        if(autoSite){
+            WebLinkRouting.Choice selected=preferred!=null?preferred:WebLinkRouting.automaticSite(this,uri,apps);
+            if(selected!=null&&open(selected,null,preferred==null))return;
+            if(selected==null&&apps.isEmpty()&&fallback!=null&&open(fallback,null,false))return;
+        }
+        if(quiet){
+            quiet=false;
+            scroll.setVisibility(android.view.View.VISIBLE);
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        }
+        if(rows.getChildCount()>2)rows.removeViews(2,rows.getChildCount()-2);
+        remember=new CheckBox(this);
+        remember.setTextColor(colors.text);
+        remember.setText(mail?"Remember email app":"Remember app for this site (or browser fallback)");
+        Ui.place(this,rows,remember,6);
         if(preferred!=null)moveFirst(apps,preferred);
         if(fallback!=null)moveFirst(browsers,fallback);
         if(mail){
@@ -147,10 +164,10 @@ public final class IncomingRouteActivity extends Activity {
         for(WebLinkRouting.Choice item:browsers)choice(item,RoutePrefs.FALLBACK,item==fallback);
         TextView cancel=Ui.action(this,"Cancel",false,colors);
         cancel.setOnClickListener(v->finish());Ui.place(this,rows,cancel,8);
-        if(!canAuto)return;
-        if(preferred!=null){open(preferred,null);return;}
+        if(!canAuto||autoSite)return;
+        if(preferred!=null){open(preferred,null,false);return;}
         // A browser fallback is automatic only when no exact site handler is available.
-        if(!mail&&apps.isEmpty()&&fallback!=null)open(fallback,null);
+        if(!mail&&apps.isEmpty()&&fallback!=null)open(fallback,null,false);
     }
 
     private static void moveFirst(List<WebLinkRouting.Choice> list,WebLinkRouting.Choice item){
@@ -172,17 +189,19 @@ public final class IncomingRouteActivity extends Activity {
         String detail=item.frozen?" · Frozen":"";
         TextView button=Ui.action(this,item.label+detail+(saved?" · Default":""),saved||item.website,colors);
         button.setContentDescription(item.label+(item.frozen?", frozen":"")+(saved?", default":""));
-        button.setOnClickListener(v->open(item,remember.isChecked()?key:null));
+        button.setOnClickListener(v->open(item,remember.isChecked()?key:null,false));
         Ui.place(this,rows,button,7);
     }
 
-    private void open(WebLinkRouting.Choice item,String key){
-        if(waiting||stopped||isFinishing()||!available())return;
+    private boolean open(WebLinkRouting.Choice item,String key,boolean requireApproval){
+        if(waiting||stopped||isFinishing()||!available())return false;
         WebLinkRouting.Choice live=mail?MailLinkRouting.find(this,uri,item.component):
                 WebLinkRouting.find(this,uri,item.component);
         if(live==null||live.website!=item.website){
-            status.setText("That app no longer handles this action.");return;
+            status.setText("That app no longer handles this action.");return false;
         }
+        if(requireApproval&&(!RoutePrefs.autoSite(this)
+                ||WebLinkRouting.approval(this,uri,live.component.getPackageName())==0))return false;
         // Remember the compatible selection before asking Android to thaw it.
         // A declined or failed enable is separate from the user's explicit default choice.
         RoutePrefs.save(this,key,live.component);
@@ -192,21 +211,23 @@ public final class IncomingRouteActivity extends Activity {
                         .putExtra(MailLinkRouting.PRIVATE_REQUEST,true):
                         WebLinkRouting.view(uri).putExtra(WebLinkRouting.PRIVATE_REQUEST,true);
                 enable.setClass(this,EnableActivity.class).putExtra(EnableActivity.TARGET,live.component.flattenToString())
-                        .putExtra("incoming_route_entry",mail?RoutePrefs.MAIL:RoutePrefs.WEB);
+                        .putExtra("incoming_route_entry",mail?RoutePrefs.MAIL:RoutePrefs.WEB)
+                        .putExtra(WebLinkRouting.REQUIRE_SITE_APPROVAL,requireApproval);
                 if(sequence==65535)sequence=313;
                 awaiting=++sequence;
                 waiting=true;
                 startActivityForResult(enable,awaiting);
-                return;
+                return true;
             }
             boolean ok=mail?MailLinkRouting.open(this,uri,getIntent(),live.component):
                     WebLinkRouting.open(this,uri,live.component);
-            if(ok)finish();
-            else status.setText("Couldn’t open in "+live.label+". Choose another app.");
+            if(ok){finish();return true;}
+            status.setText("Couldn’t open in "+live.label+". Choose another app.");
         }catch(RuntimeException unavailable){
             waiting=false;awaiting=0;
             status.setText("Couldn’t open in "+live.label+". Choose another app.");
         }
+        return false;
     }
 
     @Override protected void onActivityResult(int code,int result,Intent data){

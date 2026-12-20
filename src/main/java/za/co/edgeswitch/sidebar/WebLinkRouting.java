@@ -17,9 +17,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Route the exact shared URL only after an explicit pick; never access it in EdgeSwitch. */
+/** Resolve exact URLs without fetching them. Unremembered automatic routes require Android approval. */
 final class WebLinkRouting {
     static final String PRIVATE_REQUEST="edgeswitch_link_request";
+    static final String REQUIRE_SITE_APPROVAL="edgeswitch_require_site_approval";
     private static final int FLAGS=PackageManager.MATCH_DEFAULT_ONLY
             |PackageManager.GET_RESOLVED_FILTER|PackageManager.MATCH_ALL
             |PackageManager.MATCH_DISABLED_COMPONENTS|PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
@@ -107,6 +108,43 @@ final class WebLinkRouting {
             }
         }
         return false;
+    }
+
+    static Choice automaticSite(Context c,URI link,List<Choice> apps){
+        if(android.os.Build.VERSION.SDK_INT<31)return null;
+        Choice best=null;
+        int bestRank=0;
+        Map<String,Integer> ranks=new LinkedHashMap<>();
+        for(Choice item:apps){
+            if(!item.website)continue;
+            int rank=ranks.computeIfAbsent(item.component.getPackageName(),pkg->approval(c,link,pkg));
+            if(rank>bestRank||(rank>0&&rank==bestRank&&best.frozen&&!item.frozen)){
+                best=item;bestRank=rank;
+            }
+        }
+        return best;
+    }
+
+    static int approval(Context c,URI link,String pkg){
+        if(android.os.Build.VERSION.SDK_INT<31)return 0;
+        try{
+            android.content.pm.verify.domain.DomainVerificationManager manager=
+                    c.getSystemService(android.content.pm.verify.domain.DomainVerificationManager.class);
+            if(manager==null)return 0;
+            android.content.pm.verify.domain.DomainVerificationUserState state=manager.getDomainVerificationUserState(pkg);
+            if(state==null||!state.isLinkHandlingAllowed())return 0;
+            String host=link.getHost().toLowerCase(java.util.Locale.ROOT);
+            int rank=0;
+            for(Map.Entry<String,Integer> item:state.getHostToStateMap().entrySet()){
+                String domain=item.getKey().toLowerCase(java.util.Locale.ROOT);
+                if(!host.equals(domain)&&!(domain.startsWith("*.")&&domain.length()>2
+                        &&host.endsWith(domain.substring(1))&&host.length()>domain.length()-1))continue;
+                int value=item.getValue();
+                if(value==android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_SELECTED)return 2;
+                if(value==android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_VERIFIED)rank=1;
+            }
+            return rank;
+        }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return 0;}
     }
 
     static Choice find(Context c,URI link,ComponentName selected){

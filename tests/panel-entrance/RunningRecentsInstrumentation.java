@@ -42,7 +42,7 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
                 try{verify(handle);verifyRunningTab(handle);}
                 catch(ReflectiveOperationException failure){throw new AssertionError(failure);}
             });
-            report.putString("stream","\nPASS: running count groups green dots in both panel modes and restores the original timeline.\nPASS: Running tab tracks background apps and restores the last tab.\n");
+            report.putString("stream","\nPASS: running count groups green dots in both panel modes and restores the original timeline.\nPASS: Running tab tracks background apps and restores the last tab.\nPASS: Compact Running appears and disappears, and both panel modes share the auto-links toggle.\n");
             result=Activity.RESULT_OK;
         }catch(Throwable failure){
             report.putString("stream",android.util.Log.getStackTraceString(failure));
@@ -150,6 +150,35 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
         live.put(target,RecentTaskState.IN_MEMORY);
         applySnapshot(service,live);
         require(running.getVisibility()==View.VISIBLE,"Running did not reappear");
+        View current=find("EdgeSwitch panel");
+        android.widget.Switch auto=(android.widget.Switch)get(current,"autoLinks");
+        require(auto.isShown()&&!auto.isChecked(),"Full panel should show the default-off auto-links toggle");
+        require(auto.performClick()&&RoutePrefs.autoSite(app),"Full panel did not change link preference");
+        Ui.prefs(app).edit().putBoolean(Ui.COMPACT_PANEL,true).apply();
+        applySnapshot(service,live);
+        View compactTabs=(View)get(current,"compactTabs");
+        TextView compactRunning=(TextView)get(current,"compactRunning");
+        require(auto.isShown()&&auto.isChecked(),"Compact panel did not retain the same toggle");
+        require(compactTabs.isShown()&&compactRunning.performClick()&&compactRunning.isSelected(),
+                "Compact Running tab did not select background apps");
+        checkRows(list,Arrays.asList("Fixture app"));
+        invoke(service,"closePanel");
+        require(handle.performClick(),"Failed to reopen Compact Running");
+        applySnapshot(service,live);
+        current=find("EdgeSwitch panel");
+        require(((TextView)get(current,"compactRunning")).isSelected(),"Compact Running was not restored");
+        checkRows((ListView)get(service,"list"),Arrays.asList("Fixture app"));
+        live.remove(target);
+        applySnapshot(service,live);
+        require(!((View)get(current,"compactTabs")).isShown(),"Compact Running stayed visible without green dots");
+        checkRows((ListView)get(service,"list"),Arrays.asList("Settings app"));
+        live.put(target,RecentTaskState.IN_MEMORY);
+        applySnapshot(service,live);
+        require(((View)get(current,"compactTabs")).isShown(),"Compact Running did not return");
+        auto=(android.widget.Switch)get(current,"autoLinks");
+        require(auto.performClick()&&!RoutePrefs.autoSite(app),"Compact toggle did not turn auto links off");
+        Ui.prefs(app).edit().putBoolean(Ui.COMPACT_PANEL,false).apply();
+        require(auto.isShown()&&!auto.isChecked(),"Full panel did not reflect Compact setting");
         TextView all=(TextView)get(service,"allTab");
         require(all.performClick()&&all.isSelected(),"Could not switch to All apps");
         invoke(service,"closePanel");

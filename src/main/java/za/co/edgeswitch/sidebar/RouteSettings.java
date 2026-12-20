@@ -82,6 +82,16 @@ final class RouteSettings {
         direct.setOnCheckedChangeListener((v,on)->RoutePrefs.direct(activity,on));
         Ui.place(activity,page,direct,8);
 
+        Switch autoSite=new Switch(activity);
+        autoSite.setText("Open supported sites in apps automatically");
+        autoSite.setTextColor(colors.text);
+        autoSite.setChecked(RoutePrefs.autoSite(activity));
+        autoSite.setOnCheckedChangeListener((v,on)->RoutePrefs.autoSite(activity,on));
+        Ui.place(activity,page,autoSite,8);
+        Ui.place(activity,page,Ui.label(activity,
+            "Skips the chooser for remembered apps and apps Android has verified or you’ve approved for the site. Unverified matches still ask first.",
+            14,colors.sub),6);
+
         Switch mail=new Switch(activity);
         mail.setText("Offer EdgeSwitch for email links");
         mail.setTextColor(colors.text);

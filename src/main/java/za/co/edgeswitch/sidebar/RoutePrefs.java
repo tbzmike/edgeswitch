@@ -9,7 +9,12 @@ final class RoutePrefs {
     static final String WEB="WebLinkReceiver",MAIL="MailLinkReceiver";
     static final String FALLBACK="browser-fallback",COMPOSE="mail-compose";
     private static final String DIRECT="incoming_route_open_remembered_directly";
+    static final String AUTO_SITE="incoming_route_open_supported_sites";
     private RoutePrefs() {}
+    static boolean autoSite(Context c){return Ui.prefs(c).getBoolean(AUTO_SITE,false);}
+    static void autoSite(Context c,boolean enabled){
+        Ui.prefs(c).edit().putBoolean(AUTO_SITE,enabled).apply();
+    }
     static boolean direct(Context c){return Ui.prefs(c).getBoolean(DIRECT,false);}
     static void direct(Context c,boolean direct){Ui.prefs(c).edit().putBoolean(DIRECT,direct).apply();}
     static WebLinkRouting.Choice match(ComponentName saved,java.util.List<WebLinkRouting.Choice> compatible){
