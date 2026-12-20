@@ -108,7 +108,12 @@ public final class DirectTest extends Instrumentation {
             status("Verified the second launch never attached a chooser.");
             assertOpened("second");
             if(browserTest)verifyFrozenSearchBrowser();
-            if(autoSiteTest){verifyAutomaticSiteRoute();verifyWebLinkTester();}
+            if(autoSiteTest){
+                verifyAutomaticSiteRoute();
+                // The previous release exercised the preview UI. Run it separately
+                // from this end-to-end handoff scenario to avoid competing windows.
+                if(!handoffRulesTest)verifyWebLinkTester();
+            }
             if(handoffRulesTest)verifyHandoffRules();
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
@@ -1136,6 +1141,7 @@ public final class DirectTest extends Instrumentation {
         shell("am start -W -n "+FIXTURE+"/.FixtureFileSender");
         require(tapText("Fixture Text Reader"),"File viewer wasn't offered");
         awaitHandoffText("READ_ONLY_OK");
+        awaitHandoffText("EdgeSwitch routed the same file.");
         assertHandoffHelper(reports,helper);
         status("PASS: link, Share and Open with enabled their configured helpers and delivered the exact original request.");
 
