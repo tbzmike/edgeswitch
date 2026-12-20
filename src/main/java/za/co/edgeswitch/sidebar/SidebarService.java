@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 59822)
-Total output lines: 4610
-
 package za.co.edgeswitch.sidebar;
 
 import android.app.AppOpsManager;
@@ -1983,7 +1980,594 @@ public final class SidebarService extends Service {
     private void clearArchiveLookup(){
         if(archiveQuery!=null){archiveQuery.cancel();archiveQuery=null;}
         archiveKey="";
-        archiveMat…7822 tokens truncated…              if(sameMenu) closePanel();
+        archiveMatches=java.util.Collections.emptyList();
+    }
+
+    private void syncArchiveLookup(){
+        if(!SearchArchive.any(this)||searchKey.isEmpty()||searchKey.startsWith("tag ")
+                ||inSplitPicker()||filesPanel!=null||hasViewer()){
+            clearArchiveLookup();return;
+        }
+        if(catalog==null||query!=null||archiveKey.equals(searchKey))return;
+        clearArchiveLookup();
+        archiveKey=searchKey;
+        final String key=searchKey;
+        final Panel owner=panel;
+        android.os.CancellationSignal signal=new android.os.CancellationSignal();
+        archiveQuery=signal;
+        foregroundWorker().submit(()->{
+            List<SearchArchive.Item> hits=SearchArchive.match(this,key,signal);
+            main.post(()->{
+                if(archiveQuery!=signal||panel!=owner||!key.equals(searchKey))return;
+                archiveQuery=null;
+                archiveMatches=hits;
+                renderList();
+            });
+        });
+    }
+
+    private boolean webEligible(int localCount){
+        return panel!=null&&search!=null&&catalog!=null&&query==null&&archiveQuery==null&&localCount==0
+                &&!inSplitPicker()&&filesPanel==null&&!hasViewer()&&(panel.actions==null||panel.actions.getVisibility()!=View.VISIBLE)
+                &&prefs.getBoolean(WebSearch.ENABLED,false)&&!searchKey.isEmpty()
+                &&!WebSearchPolicy.query(search.getText()).isEmpty();
+    }
+
+    private void clearWebFallback(){
+        if(webDebounce!=null){main.removeCallbacks(webDebounce);webDebounce=null;}
+        if(webFetch!=null){webFetch.cancel(true);webFetch=null;}
+        ++webEpoch;
+        webQuery="";
+        webEngine=null;
+        if(webPane!=null)webPane.setVisibility(View.GONE);
+        if(webRows!=null)webRows.removeAllViews();
+    }
+
+    private void syncWebFallback(int localCount){
+        if(!webEligible(localCount)){
+            clearWebFallback();
+            if(list!=null&&!inSplitPicker()&&filesPanel==null&&!hasViewer())list.setVisibility(View.VISIBLE);
+            return;
+        }
+        String raw=WebSearchPolicy.query(search.getText());
+        WebSearchPolicy.Engine engine=WebSearch.engine(prefs);
+        boolean suggest=WebSearchPolicy.shouldSuggest(true,prefs.getBoolean(WebSearch.SUGGEST_ENABLED,false),
+                panel.hasWindowFocus(),true,localCount,raw);
+        list.setVisibility(View.GONE);
+        webPane.setVisibility(View.VISIBLE);
+        if(raw.equals(webQuery)&&engine==webEngine&&suggest==webSuggest)return;
+        clearWebFallback();
+        webQuery=raw;
+        webEngine=engine;
+        webSuggest=suggest;
+        webPane.setVisibility(View.VISIBLE);
+        TextView submit=PanelButtonSize.action(windowContext,"Search "+engine.label,false,colors);
+        submit.setOnClickListener(v->openWeb(raw));
+        final boolean reversed=bottomUpSearch();
+        webPane.setFillViewport(reversed);
+        webRows.setGravity(reversed?Gravity.BOTTOM:Gravity.TOP);
+        Ui.place(windowContext,webRows,submit,3);
+        if(!suggest)return;
+        int epoch=webEpoch;
+        webDebounce=()->{
+            webDebounce=null;
+            if(epoch!=webEpoch||!webEligible(list==null?0:list.getCount())||!panel.hasWindowFocus())return;
+            if(webWorker==null)webWorker=Executors.newSingleThreadExecutor(r->new Thread(r,"EdgeSwitch web suggestions"));
+            webFetch=webWorker.submit(()->{
+                List<String> choices=WebSearch.suggestions(engine,raw);
+                main.post(()->{
+                    if(epoch!=webEpoch||!webEligible(list==null?0:list.getCount())||!panel.hasWindowFocus())return;
+                    webFetch=null;
+                    for(String choice:choices){
+                        TextView button=PanelButtonSize.action(windowContext,choice,false,colors);
+                        button.setMaxLines(2);
+                        button.setOnClickListener(v->openWeb(choice));
+                        if(reversed){
+                            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+                            p.topMargin=dp(3);
+                            webRows.addView(button,0,p);
+                        }else Ui.place(windowContext,webRows,button,3);
+                    }
+                    if(reversed)webPane.post(()->{
+                        if(epoch==webEpoch&&webPane!=null)webPane.scrollTo(0,webRows.getHeight());
+                    });
+                });
+            });
+        };
+        main.postDelayed(webDebounce,400);
+    }
+
+    private void openWeb(String raw){
+        if(!webEligible(list==null?0:list.getCount()))return;
+        launchWebSearch(WebSearch.engine(prefs),raw);
+    }
+
+    private void editSavedWeb(Entry item){
+        if(panel==null||search==null||item.web==null||inSplitPicker())return;
+        if(item.archived?!SearchArchive.enabled(this,true):!WebRecents.enabled(this))return;
+        search.setText(item.web.query);
+        search.setSelection(search.length());
+        panel.openKeyboardOnce(search);
+    }
+
+    private void launchWebSearch(WebSearchPolicy.Engine engine,String raw){
+        WebSearch.LaunchResult result=WebSearch.launch(this,engine,raw,prefs.getBoolean(WebSearch.ACCOUNT_SESSION,false));
+        if(result==WebSearch.LaunchResult.OPENED){
+            WebRecents.remember(this,engine,raw,System.currentTimeMillis());
+            closePanel();
+            return;
+        }
+        if(result==WebSearch.LaunchResult.CHOOSER_SHOWN||result==WebSearch.LaunchResult.ENABLING_BROWSER){closePanel();return;}
+        if(result==WebSearch.LaunchResult.PRIVATE_BROWSER_UNAVAILABLE) {
+            Toast.makeText(this,"No compatible private browser. Turn on browser account use in Web search settings, or use a compatible browser.",Toast.LENGTH_LONG).show();
+        } else if(result==WebSearch.LaunchResult.NO_BROWSER) {
+            Toast.makeText(this,"No browser is available to open web results.",Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean bottomUpSearch(){
+        return panel!=null&&panel.bottomUp&&!searchKey.isEmpty();
+    }
+
+    private void setPanelRows(Rows rows){
+        list.setStackFromBottom(rows.reversed);
+        list.setAdapter(rows);
+        if(rows.reversed&&rows.getCount()>0)list.setSelection(rows.getCount()-1);
+    }
+
+    private void renderList() {
+        if (panel == null) return;
+        updatePanelBackButton();
+        syncArchiveLookup();
+        panel.updateCompactVisibility();
+        syncRunningTab();
+        panel.pinUndo.setAvailable(!inSplitPicker()&&filesPanel==null&&!hasViewer());
+        if (inSplitPicker()) { clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();renderSplit(); return; }
+        TextView[] tabs = {pinnedTab,recentTab,allTab,disabledTab,settingsTab,filesTab,pairsTab,runningTab};
+        for (int i = 0; i < tabs.length; i++) {
+            boolean active = filesPanel!=null ? i==5 : searchKey.isEmpty() && i == selected;
+            TextView tab = tabs[i];
+            if (tab.getTag() != null && tab.isSelected() == active) continue;
+            tab.setTag(Boolean.TRUE);
+            tab.setSelected(active);
+            tab.setTextColor(active ? colors.onAccent : colors.text);
+            Ui.ripple(tab,active ? Ui.shape(windowContext,colors.accent,panelAppearance.radius(23))
+                    : panelAppearance.style==0
+                    ? Ui.segmented(windowContext,colors.surface,23,8,i==0,i==6)
+                    : Ui.styled(windowContext,colors.surface,panelAppearance.radius(23),colors.outline,panelAppearance.style),
+                    active ? colors.onAccent : colors.text);
+            tab.setPadding(dp(12),dp(5),dp(12),dp(5));
+        }
+        if(filesPanel!=null||hasViewer()){clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();return;}
+        List<String> pins = AppOrder.decode(prefs.getString("pins",""));
+        List<Entry> visible = new ArrayList<>();
+        boolean firstLetter=SavedWebMatch.firstLetter(searchKey);
+        boolean checkingFirstLetter=firstLetter&&archiveQuery!=null;
+        if (!checkingFirstLetter&&(catalog != null || !searchKey.isEmpty())) {
+            if (!searchKey.isEmpty()) {
+                boolean descriptions=searchKey.length()>=3&&!searchKey.startsWith("tag ")
+                        &&prefs.getBoolean(AppDescriptions.MAIN_SEARCH,false);
+                if(descriptions)loadDescriptionIndex();
+                String[] terms=descriptions&&descriptionIndex!=null?PickerAppFilter.terms(searchKey):null;
+                List<Entry> descriptionMatches=new ArrayList<>();
+                // Rank the app snapshot and the contacts returned for the current query.
+                List<List<Entry>> ranked = new ArrayList<>();
+                for (int i=0;i<SearchRank.RANK_COUNT;i++) ranked.add(new ArrayList<>());
+                java.util.EnumMap<SettingsSearch.AppPage,String> appQueries=new java.util.EnumMap<>(SettingsSearch.AppPage.class);
+                for(SettingsSearch.AppPage appPage:SettingsSearch.AppPage.values())
+                    appQueries.put(appPage,SettingsSearch.appTarget(searchKey,appPage));
+                if(catalog!=null) for (Entry app : catalog) {
+                    int ordinary = searchKey.startsWith("tag ") ? SearchRank.NO_MATCH
+                            : app.match(searchKey,app.appPage==null?"":appQueries.get(app.appPage));
+                    if(!searchKey.startsWith("tag ")) {
+                        String custom=customName(app);
+                        if(custom!=null) ordinary=Math.min(ordinary,SearchRank.score(searchKey,SearchRank.key(custom),""));
+                    }
+                    int rank = Math.min(ordinary,TagRules.rank(searchKey,
+                            tagSnapshot.getOrDefault(app.key,java.util.Collections.emptyList())));
+                    if (rank != SearchRank.NO_MATCH) ranked.get(rank).add(app);
+                    else if(terms!=null&&app.name!=null){
+                        String description=descriptionIndex.get(app.name.getPackageName());
+                        if(description!=null&&PickerAppFilter.matches(description,terms))descriptionMatches.add(app);
+                    }
+                }
+                if(ContactSearch.allowed(this)) for(ContactSearch.Result match:contactMatches)
+                    ranked.get(match.rank).add(new Entry(match.action));
+                java.util.Set<String> matchingHistory=new java.util.HashSet<>();
+                List<java.util.Map.Entry<Long,Entry>> recentSearches=firstLetter?new ArrayList<>():null;
+                for(WebRecents.Item saved:WebRecents.read(this)) {
+                    int rank=SavedWebMatch.rank(searchKey,saved.query);
+                    if(rank!=SearchRank.NO_MATCH){
+                        matchingHistory.add(saved.engine.id+":"+saved.query.toLowerCase(java.util.Locale.ROOT));
+                        if(firstLetter)recentSearches.add(new java.util.AbstractMap.SimpleImmutableEntry<>(saved.stamp,new Entry(saved)));
+                        else ranked.get(rank).add(new Entry(saved));
+                    }
+                }
+                for(SearchArchive.Item saved:archiveMatches) {
+                    if(!SearchArchive.enabled(this,saved.engine!=null))continue;
+                    int rank=SavedWebMatch.rank(searchKey,saved.query);
+                    if(rank==SearchRank.NO_MATCH)continue;
+                    String key=(saved.engine==null?"phone":saved.engine.id)+":"+saved.query.toLowerCase(java.util.Locale.ROOT);
+                    if(matchingHistory.add(key)){
+                        if(firstLetter)recentSearches.add(new java.util.AbstractMap.SimpleImmutableEntry<>(saved.stamp,new Entry(saved)));
+                        else ranked.get(rank).add(new Entry(saved));
+                    }
+                }
+                if(firstLetter){
+                    recentSearches.sort((a,b)->Long.compare(b.getKey(),a.getKey()));
+                    for(java.util.Map.Entry<Long,Entry> saved:recentSearches)visible.add(saved.getValue());
+                }
+                for (List<Entry> matches : ranked) visible.addAll(matches);
+                visible.addAll(descriptionMatches);
+            } else if (selected == RUNNING_TAB) {
+                visible.addAll(runningEntries);
+            } else if (selected == 2) {
+                for (Entry app : catalog) if (app.name != null) visible.add(app);
+            } else if (selected == 3) {
+                for (Entry app : catalog) if (app.disabled) visible.add(app);
+            } else if (selected == 4) {
+                for (Entry app : catalog) if (app.page != null) visible.add(app);
+            } else {
+                List<String> order = selected == 0 ? pins : AppOrder.decode(prefs.getString("recent",""));
+                Map<String,Entry> byKey = new HashMap<>();
+                for (Entry a : catalog) byKey.put(a.key,a);
+                if(selected==1&&ContactSearch.allowed(this)) for (ContactSearch.Result result:contactMatches)
+                    byKey.put(result.action.key,new Entry(result.action));
+                int limit=selected==1?AppLaunch.recentLimit(prefs):Integer.MAX_VALUE;
+                for (String key : order) {
+                    Entry app = byKey.get(key);
+                    if(selected==1 && publisherRecents.containsKey(key)) app=new Entry(publisherRecents.get(key));
+                    if (app != null) visible.add(app);
+                    if(visible.size()>=limit)break;
+                }
+            }
+        }
+        if(searchKey.isEmpty()&&selected==1){
+            List<WebRecents.Item> history=WebRecents.read(this);
+            for(WebRecents.Item item:history)visible.add(new Entry(item));
+            // Stable sort preserves existing order for equal or unknown timestamps.
+            if(!history.isEmpty()){
+                Map<Entry,Long> times=new HashMap<>();
+                for(Entry entry:visible)times.put(entry,recentStamp(entry));
+                visible.sort((a,b)->Long.compare(times.get(b),times.get(a)));
+            }
+            int limit=AppLaunch.recentLimit(prefs);
+            if(visible.size()>limit)visible.subList(limit,visible.size()).clear();
+        }
+        empty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
+        empty.setText(checkingFirstLetter?"Checking recent searches…":catalog==null ? (query!=null?"Loading apps…":panel.compact?"No app data yet. Try opening search.":"Tap Refresh to load data.") : !searchKey.isEmpty() ? (panel.compact?"No matches.":"No matches. Tap Refresh if data has changed.") : selected == 0 ? "Open All apps and hold an app to pin it."
+                : selected == 1 ? "Apps, settings, shortcuts and contacts you open here appear in Recent." : selected == 3 ? "No disabled apps with a launcher screen." : selected == 4 ? "No supported Android Settings shortcuts found." : "No launchable apps found.");
+        if(searchKey.isEmpty() && (selected==2||selected==3) && !appNames.isEmpty()) {
+            Collator names=Collator.getInstance();
+            visible.sort((a,b)->names.compare(displayName(a),displayName(b)));
+        }
+        syncRecentDurations(visible);
+        setPanelRows(new Rows(visible,pins));
+        syncWebFallback(visible.size());
+        syncRecentTasks();
+        if(panelAppearanceDirty&&!hasPanelSubpage()){
+            main.removeCallbacks(applyPanelAppearance);
+            main.post(applyPanelAppearance);
+        }
+    }
+
+    private void dismissItemMenu(){
+        if(splitEnableRun!=null&&!inSplitPicker()) cancelSplitEnable();
+        if(tagEditor!=null) hideKeyboard();
+        tagEditor=null;
+        editingResultTags=false;
+        tagChoicesParent=null;
+        renameParent=null;
+        ++menuGeneration;
+        menuLaunching=false;
+        if(menuLoad!=null) {menuLoad.cancel(true);menuLoad=null;}
+        if(itemMenu!=null) itemMenu.removeAllViews();
+        if(panel!=null&&panel.actions!=null) panel.actions.setVisibility(View.GONE);
+        updatePanelBackButton();
+    }
+
+    private boolean startItemMenu(Entry app){
+        if(app==null||itemMenu==null)return false;
+        hideKeyboard();
+        if(panel!=null)panel.requestFocus();
+        dismissItemMenu();
+        if(panel!=null&&panel.actions!=null) {
+            panel.actions.scrollTo(0,0);
+            panel.actions.setVisibility(View.VISIBLE);
+        }
+        updatePanelBackButton();
+        TextView title=Ui.label(windowContext,displayName(app),15,colors.text);
+        Ui.emphasize(title);
+        Ui.place(windowContext,itemMenu,title,3);
+        return true;
+    }
+
+    private void showWindowMenu(Entry app) {
+        if(!startItemMenu(app))return;
+        if(windowSplitReady)menuButton("Split screen",()->beginSplit(app,false),true);
+        if(canFloat(app))menuButton("Floating window",()->openFloatingApp(app),true);
+        menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private boolean canFloat(Entry app) {
+        return app.name!=null&&windowFloatingReady
+                &&(windowMiniatureReady||windowPopupReady&&WindowControls.popupAppNotBlocked(this,app.name));
+    }
+
+    private void showItemMenu(Entry app){
+        if(!startItemMenu(app))return;
+        if(app.name!=null) menuButton("Rename app",()->editAppName(app),true);
+        if(app.name!=null) menuButton("Create app pair",()->beginSplit(app,true),true);
+        if(app.name!=null) addAppShortcutSection(app);
+        if(app.name!=null||(app.action!=null&&app.action.bulkAction()==null)||app.page!=null||app.appPage!=null){
+            if(canFloat(app))menuButton("Open in floating window",()->openFloatingApp(app),true);
+            else if(windowMiniatureReady)menuButton("Open in floating window",()->open(app,FloatActivity.FLOATING),true);
+            if(windowMiniatureReady)menuButton("Open as miniature",()->open(app,FloatActivity.MINIATURE),true);
+        }
+        if(app.name!=null&&windowSplitReady)
+            menuButton("Split screen",()->beginSplit(app,false),true);
+        if(app.action!=null && app.action.contact) menuButton("Open",()->open(app),true);
+        else {
+            boolean pinned=AppOrder.decode(prefs.getString("pins","")).contains(app.key);
+            menuButton(pinned?"Unpin":"Pin",()->togglePin(app),true);
+        }
+        menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private String customName(Entry app) {
+        return app.name==null?null:appNames.get(app.name.getPackageName());
+    }
+
+    private String displayName(Entry app) {
+        String custom=customName(app);
+        return custom==null?app.label:custom;
+    }
+
+    private void editAppName(Entry app) {
+        if(panel==null || app.name==null) return;
+        dismissItemMenu();
+        panel.actions.setVisibility(View.VISIBLE);
+        panel.actions.scrollTo(0,0);
+        updatePanelBackButton();
+        renameParent=app;
+        String key=PanelPreferences.appNameKey(app.name.getPackageName());
+        TextView title=Ui.label(windowContext,"Rename "+app.label,15,colors.text);
+        Ui.place(windowContext,itemMenu,title,3);
+        EditText editor=new EditText(windowContext);
+        tagEditor=editor;
+        editor.setSingleLine(true);
+        editor.setTextColor(colors.text);
+        editor.setContentDescription("App name");
+        editor.setInputType(InputType.TYPE_CLASS_TEXT);
+        editor.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                |EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        editor.setFilters(new InputFilter[]{new InputFilter.LengthFilter(PanelPreferences.NAME_LIMIT)});
+        editor.setText(displayName(app));
+        editor.selectAll();
+        Ui.place(windowContext,itemMenu,editor,3);
+        Runnable save=()->{
+            if(tagEditor!=editor)return;
+            String value=editor.getText().toString().trim();
+            if(!PanelPreferences.validName(value)) {
+                editor.setError("Enter a name on one line");
+                return;
+            }
+            if(value.equals(app.label))prefs.edit().remove(key).apply();
+            else prefs.edit().putString(key,value).apply();
+            dismissItemMenu();
+            if(panel!=null) panel.requestFocus();
+        };
+        editor.setOnEditorActionListener((v,id,event)->{
+            if(id!=EditorInfo.IME_ACTION_DONE && (event==null||event.getKeyCode()!=KeyEvent.KEYCODE_ENTER))return false;
+            if(event==null||(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled()))save.run();
+            return true;
+        });
+        menuButton("Save name",save,true);
+        if(customName(app)!=null) menuButton("Restore original name",()->{
+            prefs.edit().remove(key).apply();
+            dismissItemMenu();
+        },true);
+        panel.openKeyboardOnce(editor);
+    }
+
+    private void showResultTagChoices(Entry app) {
+        if(panel==null || itemMenu==null || searchKey.isEmpty() || inSplitPicker()) return;
+        hideKeyboard();
+        panel.requestFocus();
+        dismissItemMenu();
+        editingResultTags=true;
+        panel.actions.setVisibility(View.VISIBLE);
+        panel.actions.scrollTo(0,0);
+        updatePanelBackButton();
+        menuButton("Add tag",()->editResultTags(app,false),true);
+        if(!tags.get(app.key).isEmpty())
+            menuButton("Remove tag",()->editResultTags(app,true),true);
+        menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private void editResultTags(Entry app,boolean remove) {
+        if(panel==null || itemMenu==null || searchKey.isEmpty() || inSplitPicker()) return;
+        dismissItemMenu();
+        editingResultTags=true;
+        panel.actions.setVisibility(View.VISIBLE);
+        panel.actions.scrollTo(0,0);
+        tagChoicesParent=app;
+        updatePanelBackButton();
+        if(remove) {
+            for(String tag:tags.get(app.key)) {
+                menuButton(tag,()->{
+                    tags.remove(app.key,tag);
+                    finishResultTagEdit();
+                },true);
+            }
+        } else {
+            LinearLayout row=new LinearLayout(windowContext);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            EditText editor=new EditText(windowContext);
+            tagEditor=editor;
+            editor.setSingleLine(true);
+            editor.setHint("Tag name");
+            editor.setContentDescription("Tag name");
+            editor.setTextColor(colors.text);
+            editor.setHintTextColor(colors.sub);
+            editor.setInputType(InputType.TYPE_CLASS_TEXT);
+            editor.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                    | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            editor.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});
+            row.addView(editor,new LinearLayout.LayoutParams(0,-2,1));
+            Runnable save=()->{
+                if(tagEditor!=editor) return;
+                String value=editor.getText().toString();
+                String key=SearchRank.key(value);
+                if(key.isEmpty()) { editor.setError("Enter a tag name"); return; }
+                List<String> current=tags.get(app.key);
+                for(String old:current) if(SearchRank.key(old).equals(key)) {
+                    editor.setError("This tag is already on the result");
+                    return;
+                }
+                if(current.size()>=16) { editor.setError("Remove a tag before adding another"); return; }
+                tags.add(app.key,java.util.Collections.singletonList(value));
+                if(app.action!=null && !app.action.contact && app.action.shortcutId()!=null)
+                    SavedShortcuts.remember(this,java.util.Collections.singletonMap(app.key,app.action));
+                finishResultTagEdit();
+            };
+            TextView saveButton=PanelButtonSize.action(windowContext,"Save tag",true,colors);
+            saveButton.setOnClickListener(v->save.run());
+            row.addView(saveButton,new LinearLayout.LayoutParams(-2,-2));
+            Ui.place(windowContext,itemMenu,row,3);
+            editor.setOnEditorActionListener((v,id,event)->{
+                if(id!=EditorInfo.IME_ACTION_DONE && (event==null || event.getKeyCode()!=KeyEvent.KEYCODE_ENTER))
+                    return false;
+                if(event==null || (event.getAction()==KeyEvent.ACTION_UP && !event.isCanceled())) save.run();
+                return true;
+            });
+            panel.openKeyboardOnce(editor);
+        }
+        menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private void finishResultTagEdit() {
+        dismissItemMenu();
+        if(panel!=null) panel.requestFocus();
+        tagSnapshot=tags.snapshot();
+        updateContactSearch();
+        renderList();
+    }
+
+    private void addAppShortcutSection(Entry app) {
+        final Panel owner=panel;
+        final int generation=menuGeneration;
+        final String pkg=app.name.getPackageName();
+        final LinearLayout section=new LinearLayout(windowContext);
+        section.setOrientation(LinearLayout.VERTICAL);
+        section.setVisibility(View.GONE);
+        Ui.place(windowContext,itemMenu,section,3);
+        final Map<String,SearchAction> local=new java.util.LinkedHashMap<>();
+        final Map<String,String> published=new java.util.LinkedHashMap<>();
+        final Map<String,SearchAction> fresh=new java.util.LinkedHashMap<>();
+        if(catalog!=null) for(Entry row:catalog) {
+            SearchAction action=row.action;
+            if(action!=null && !action.contact && pkg.equals(action.packageName) && action.shortcutId()!=null)
+                local.put(action.shortcutId(),action);
+        }
+        final Runnable paint=()->{
+            if(panel!=owner || menuGeneration!=generation) return;
+            section.removeAllViews();
+            java.util.Set<String> items=ShortcutMenuPolicy.merge(published,shortcutLabels(fresh),shortcutLabels(local));
+            section.setVisibility(items.isEmpty()?View.GONE:View.VISIBLE);
+            if(items.isEmpty()) return;
+            TextView heading=Ui.label(windowContext,"App shortcuts",13,colors.sub);
+            heading.setAccessibilityHeading(true);
+            Ui.place(windowContext,section,heading,4);
+            for(String id:items) {
+                SearchAction action=fresh.containsKey(id)?fresh.get(id):local.get(id);
+                boolean fromLauncher=published.containsKey(id);
+                String label=fromLauncher?published.get(id):action.label;
+                TextView shortcut=PanelButtonSize.action(windowContext,label,false,colors);
+                shortcut.setSingleLine();
+                shortcut.setEllipsize(TextUtils.TruncateAt.END);
+                shortcut.setContentDescription(label+" · "+app.label+" shortcut");
+                shortcut.setOnClickListener(v->{
+                    if(menuLaunching || panel!=owner || menuGeneration!=generation) return;
+                    if(fromLauncher) openPublisherShortcut(owner,generation,pkg,id,label,app.label);
+                    else open(new Entry(action,app.disabled));
+                });
+                Ui.place(windowContext,section,shortcut,3);
+            }
+        };
+        paint.run();
+        menuLoad=foregroundWorker().submit(()->{
+            List<SearchAction> own;
+            try {own=ShortcutSearch.forApp(getApplicationContext(),pkg,app.label);}
+            catch(RuntimeException unavailable) { own=java.util.Collections.emptyList(); }
+            final List<SearchAction> loaded=own;
+            if(Thread.currentThread().isInterrupted()) return;
+            main.post(()->{
+                if(panel!=owner || menuGeneration!=generation) return;
+                menuLoad=null;
+                for(SearchAction row:loaded) fresh.put(row.shortcutId(),row);
+                paint.run();
+            });
+        });
+        if(!app.disabled && NativeSplitRequest.compatible(this))
+            ShortcutMenuRequest.send(this,main,pkg,null,(code,data)->{
+                if(panel!=owner || menuGeneration!=generation || code!=android.app.Activity.RESULT_OK || data==null) return;
+                List<String> ids=data.getStringArrayList("ids"), labels=data.getStringArrayList("labels");
+                Map<String,String> reported=ShortcutMenuPolicy.published(ids,labels);
+                published.putAll(reported);
+                rememberPublisherResults(pkg,app.label,reported);
+                paint.run();
+            });
+    }
+
+    private void rememberPublisherResults(String pkg,String owner,Map<String,String> results){
+        if(results.isEmpty())return;
+        Map<String,SearchAction> discovered=new java.util.LinkedHashMap<>();
+        for(Map.Entry<String,String> result:results.entrySet()){
+            String key=ShortcutSearch.key(pkg,result.getKey());
+            discovered.put(key,SearchAction.hosted(key,result.getValue(),owner,pkg,result.getKey(),android.os.Process.myUserHandle()));
+        }
+        SavedShortcuts.remember(this,discovered);
+        ManualData.Snapshot previous=ManualData.current;
+        if(previous.catalog==null)return;
+        List<Entry> rows=new ArrayList<>(previous.catalog.items);
+        java.util.Set<String> keys=new java.util.HashSet<>();
+        for(Entry entry:rows)keys.add(entry.key);
+        for(SearchAction action:discovered.values())if(keys.add(action.key))rows.add(new Entry(action));
+        Catalog updated=new Catalog(rows,previous.catalog.labels,previous.catalog.deepSettings,
+                previous.catalog.appFeatures,previous.catalog.searchIndexUpdated);
+        ManualData.current=new ManualData.Snapshot(updated,previous.contacts,previous.iconKey,
+                previous.icons,previous.contactIssue);
+        adoptSnapshot();
+    }
+
+    private static Map<String,String> shortcutLabels(Map<String,SearchAction> actions) {
+        Map<String,String> labels=new java.util.LinkedHashMap<>();
+        for(Map.Entry<String,SearchAction> row:actions.entrySet())
+            labels.put(row.getKey(),row.getValue().label);
+        return labels;
+    }
+
+    private void openPublisherShortcut(Panel owner,int generation,String pkg,String id,String label,String appLabel) {
+        menuLaunching=true;
+        final Runnable fail=()->{
+            if(panel==owner && menuGeneration==generation && menuLaunching) {
+                menuLaunching=false;
+                Toast.makeText(this,"This app shortcut is no longer available.",Toast.LENGTH_SHORT).show();
+            }
+        };
+        main.postDelayed(fail,3100);
+        ShortcutMenuRequest.send(this,main,pkg,id,(code,data)->{
+            main.removeCallbacks(fail);
+            boolean sameMenu=panel==owner && menuGeneration==generation && menuLaunching;
+            if(code==android.app.Activity.RESULT_OK) {
+                String key=ShortcutSearch.key(pkg,id);
+                SearchAction action=SearchAction.hosted(key,label,appLabel,pkg,id,android.os.Process.myUserHandle());
+                SavedShortcuts.remember(this,java.util.Collections.singletonMap(key,action));
+                publisherRecents.put(key,action);
+                if(publisherRecents.size()>RecentLimit.MAX) publisherRecents.remove(publisherRecents.keySet().iterator().next());
+                AppLaunch.remember(this,key,pkg);
+                if(sameMenu) closePanel();
             } else if(sameMenu) {
                 menuLaunching=false;
                 Toast.makeText(this,"This app shortcut is no longer available.",Toast.LENGTH_SHORT).show();
