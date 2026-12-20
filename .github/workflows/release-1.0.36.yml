@@ -79,9 +79,8 @@ jobs:
             adb install --no-incremental build/previous.apk
             adb install --no-incremental -r dist/EdgeSwitch-1.0.36.apk
             adb uninstall za.co.edgeswitch.sidebar
-            TEST_USE_ONCE=1 bash tests/saved-enable-device.sh
-            bash tests/freezer-undo-device.sh
-            adb shell pm clear za.co.edgeswitch.sidebar
+            adb install --no-incremental -r build/emulator-app.apk
+            adb install --no-incremental -r build/emulator-fixture.apk
             adb install --no-incremental -r build/emulator-panel-entrance.apk
             adb shell appops set za.co.edgeswitch.sidebar SYSTEM_ALERT_WINDOW allow
             adb shell am instrument -w za.co.edgeswitch.entrancetest/za.co.edgeswitch.sidebar.RunningRecentsInstrumentation | tee diagnostics/compact-running.txt
@@ -89,6 +88,9 @@ jobs:
             cat diagnostics/compact-crash.txt
             grep -F 'PASS: Compact Running appears and disappears, and both panel modes share the auto-links toggle.' diagnostics/compact-running.txt
             grep -F 'PASS: the green dot shows the attributed last Auto Freeze decision' diagnostics/compact-running.txt
+            adb shell pm clear za.co.edgeswitch.sidebar
+            TEST_USE_ONCE=1 bash tests/saved-enable-device.sh
+            bash tests/freezer-undo-device.sh
       - uses: actions/upload-artifact@v4
         with:
           name: edgeswitch-1.0.36-release

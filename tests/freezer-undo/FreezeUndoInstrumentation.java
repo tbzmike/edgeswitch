@@ -56,7 +56,10 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
             status("Undo test: restored only the unchanged app; testing an app already frozen.");
             shell("pm disable-user --user 0 "+B);
             expect(B,DISABLED_USER);
-            freeze();
+            tap("Bulk actions");
+            tap("Freeze all checked apps");
+            tap("Freeze 2");
+            has("Freeze All report");
             has("Frozen: 1");
             has("Already frozen: 1");
             undo();
@@ -103,7 +106,13 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
         require(actual==state,"Wrong enabled state for "+pkg+": "+actual+" instead of "+state);
     }
     private void has(String label){require(waitFor(label,false),"Did not display "+label);}
-    private void tap(String label){require(waitFor(label,true),"Did not tap "+label);}
+    private void tap(String label){require(waitFor(label,true),"Did not tap "+label+": "+visible(ui.getRootInActiveWindow(),0));}
+    private String visible(AccessibilityNodeInfo n,int depth){
+        if(n==null||depth>7)return "";
+        String s=String.valueOf(n.getText());
+        for(int i=0;i<n.getChildCount()&&s.length()<1200;i++)s+=" "+visible(n.getChild(i),depth+1);
+        return s;
+    }
     private boolean waitFor(String label,boolean click){
         long deadline=SystemClock.elapsedRealtime()+45_000;
         do{
