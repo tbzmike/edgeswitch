@@ -83,6 +83,67 @@ public final class EnableActivity extends Activity {
     };
     private boolean waitingForSettings, working, finished;
     private Thread worker;
+    private EnableRuleRun handoffRule;
+    private boolean handoffChecked;
+    private String handoffRuleSnapshot;
+
+    private boolean externalHandoff(){
+        return chosenLink!=null||chosenMail!=null||chosenShare!=null
+                ||(chosenFile!=null&&chosenFile.external);
+    }
+
+    private boolean handoffMayProceed(){
+        android.app.KeyguardManager guard=getSystemService(android.app.KeyguardManager.class);
+        return ManualData.interactive(this)&&(guard==null||!guard.isKeyguardLocked());
+    }
+
+    // Reuse the existing authorized helper runner; never infer helpers from the incoming payload.
+    private boolean awaitHandoffHelpers(){
+        if(!externalHandoff())return false;
+        if(!handoffMayProceed()){
+            finish();
+            return true;
+        }
+        if(handoffRule!=null)return true;
+        String pkg=targetPackage();
+        String rule=EnableRules.prefs(this).getString(pkg,"");
+        if(handoffChecked){
+            if(rule.equals(handoffRuleSnapshot))return false;
+            android.widget.Toast.makeText(this,"The enable rule changed. Choose the app again.",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            finish();
+            return true;
+        }
+        if(!EnableRules.configured(this,pkg))return false;
+        if(!fileStillAvailable()){finish();return true;}
+        handoffRuleSnapshot=rule;
+        handoffRule=EnableRuleRun.forRule(this,pkg,EnableRuleReport.HANDOFF,failures->{
+            handoffRule=null;
+            if(isFinishing()||isDestroyed())return;
+            if(failures>0){
+                EnableRuleRun.showBlocked(this);
+                finish();
+                return;
+            }
+            handoffChecked=true;
+            if(!openIfReady()){failure("The selected app is no longer enabled.");finish();}
+        });
+        if(handoffRule==null){handoffChecked=true;return false;}
+        setWorking(true);
+        LinearLayout progress=new LinearLayout(this);
+        progress.setOrientation(LinearLayout.VERTICAL);
+        int inset=Ui.dp(this,24);
+        progress.setPadding(inset,inset,inset,inset);
+        Ui.Palette palette=new Ui.Palette(this);
+        progress.setBackgroundColor(palette.bg);
+        Ui.place(this,progress,Ui.label(this,"Enabling configured helper apps…",18,palette.text),12);
+        TextView cancel=Ui.action(this,"Cancel",false,palette);
+        cancel.setOnClickListener(v->finish());
+        Ui.place(this,progress,cancel,8);
+        setContentView(progress);
+        handoffRule.start();
+        return true;
+    }
 
     private final Handler main=new Handler(Looper.getMainLooper());
     private boolean watchingPackage, packageChanged;
@@ -167,6 +228,7 @@ public final class EnableActivity extends Activity {
                 }
             if(chosenOpener==null) {finish();return;}
         }
+        if(externalHandoff())getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         waitingForSettings=b!=null&&b.getBoolean("waitingSettings");
         if(waitingForSettings) {
             showChooser();
@@ -276,6 +338,7 @@ public final class EnableActivity extends Activity {
         try {
             ApplicationInfo app = pm.getApplicationInfo(targetPackage(),AppLaunch.MATCH_INACTIVE);
             if (AppLaunch.isDisabled(pm,app)) return false;
+            if(awaitHandoffHelpers())return true;
             if(browserQuery!=null){
                 boolean accounts=Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false);
                 if(!WebSearch.openBrowser(this,WebSearchPolicy.resultUrl(searchEngine,browserQuery),targetPackage(),accounts)){
@@ -547,7 +610,17 @@ public final class EnableActivity extends Activity {
         worker.start();
     }
 
+    @Override protected void onStop(){
+        if(handoffRule!=null){
+            handoffRule.close();
+            handoffRule=null;
+            finish();
+        }
+        super.onStop();
+    }
+
     @Override protected void onDestroy() {
+        if(handoffRule!=null)handoffRule.close();
         stopWatchingPackage();
         if(note!=null)Shizuku.removeRequestPermissionResultListener(shizukuPermission);
         if (shizukuJob != null) shizukuJob.close();

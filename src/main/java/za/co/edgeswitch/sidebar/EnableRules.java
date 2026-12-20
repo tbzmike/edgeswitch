@@ -20,6 +20,9 @@ final class EnableRules {
         try{EnableCommand.forShell(pkg,android.os.Process.myUid());return true;}
         catch(IllegalArgumentException invalid){return false;}
     }
+    static boolean configured(Context c,String pkg){
+        return valid(c,pkg)&&(!helpers(c,pkg).isEmpty()||allGames(c,pkg));
+    }
     static List<String> targets(Context c){
         List<String> keys=new ArrayList<>();
         for(String p:prefs(c).getAll().keySet())if(valid(c,p))keys.add(p);

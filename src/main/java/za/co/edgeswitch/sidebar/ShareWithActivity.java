@@ -197,7 +197,7 @@ public final class ShareWithActivity extends Activity {
         WebLinkRouting.Choice live=WebLinkRouting.find(this,url,choice.component);
         if(live==null)return false;
         try{
-            if(live.frozen){
+            if(live.frozen||EnableRules.configured(this,live.component.getPackageName())){
                 Intent request=WebLinkRouting.view(url).setClass(this,EnableActivity.class)
                         .putExtra(WebLinkRouting.PRIVATE_REQUEST,true)
                         .putExtra(EnableActivity.TARGET,live.component.flattenToString());
@@ -216,7 +216,7 @@ public final class ShareWithActivity extends Activity {
         if(live==null||live.match<2&&!showBroad)return false;
         boolean save=remember&&live.match>=2;
         try{
-            if(live.disabled){
+            if(live.disabled||EnableRules.configured(this,live.component.getPackageName())){
                 Intent keep=payload.intent().setClass(this,EnableActivity.class)
                         .putExtra(ShareRouting.PRIVATE_REQUEST,true)
                         .putExtra(EnableActivity.TARGET,live.component.flattenToString())

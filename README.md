@@ -1,4 +1,9 @@
-# EdgeSwitch 0.1.63
+# EdgeSwitch
+
+## New in 1.0.39
+
+- Android-delivered web links, email drafts, shares and Open with use the selected app’s Enable rule before delivering the original request. Configured helpers and the selected app can be thawed using existing authorization; an incomplete rule leaves the chooser available. No private app-to-app requests are intercepted and no background watcher is added.
+
 
 ## New in 0.1.63
 

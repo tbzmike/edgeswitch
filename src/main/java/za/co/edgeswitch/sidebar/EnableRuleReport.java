@@ -9,6 +9,7 @@ import org.json.JSONObject;
 /** One local outcome per saved app-launch rule; no history, polling or exported diagnostics. */
 final class EnableRuleReport {
     static final String LAUNCH="EdgeSwitch launch", DETECTION="App-launch detection", TEST="Manual test";
+    static final String HANDOFF="Incoming handoff";
     static final String UNAVAILABLE="Shizuku was unavailable. Start Shizuku and try again.";
     static final String PERMISSION="Shizuku access wasn’t granted or couldn’t be checked. Check access in Shizuku.";
     static final String NO_ACCESS="Automatic enable is off. Check Apps & links.";

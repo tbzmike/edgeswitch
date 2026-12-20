@@ -31,6 +31,7 @@ public final class DirectTest extends Instrumentation {
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        handoffRulesTest=args!=null&&"true".equals(args.getString("handoffRulesTest"));
         autoSiteTest=args!=null&&"true".equals(args.getString("autoSiteTest"));
         useOnceTest=args!=null&&"true".equals(args.getString("useOnceTest"));
         browserTest=args!=null&&"true".equals(args.getString("browserTest"));
@@ -108,6 +109,7 @@ public final class DirectTest extends Instrumentation {
             assertOpened("second");
             if(browserTest)verifyFrozenSearchBrowser();
             if(autoSiteTest){verifyAutomaticSiteRoute();verifyWebLinkTester();}
+            if(handoffRulesTest)verifyHandoffRules();
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
             if(bluetoothTest)verifyBluetoothRules();
@@ -1103,6 +1105,78 @@ public final class DirectTest extends Instrumentation {
         status("PASS: automatic site routing is opt-in, exact, works frozen through Shizuku, and preserves the chooser and defaults.");
     }
 
+    private void verifyHandoffRules() throws Exception {
+        android.content.Context c=getTargetContext();
+        SharedPreferences rules=c.getSharedPreferences("launch_enable_rules",0);
+        SharedPreferences reports=c.getSharedPreferences("enable_rule_last_run",0);
+        String helper="za.co.edgeswitch.handoffhelper";
+        rules.edit().putString(BROWSER,helper).commit();
+        c.getSharedPreferences("incoming_route_choices",0).edit().clear().commit();
+        prefs.edit().remove(AUTO_SITE).remove("incoming_route_open_remembered_directly").commit();
+        runOnMainSync(()->c.getPackageManager().setComponentEnabledSetting(
+                new ComponentName(EDGE,EDGE+".WebLinkReceiver"),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,PackageManager.DONT_KILL_APP));
+        String exact="https://"+HOST+"/product/conversation?q=unmodified%20handoff#thread";
+        freezeHandoff(helper,true);
+        requestSite(exact);
+        require(tapText("Fixture Store · Frozen"),"Frozen website handler wasn't offered");
+        assertWebOpened(exact);
+        assertHandoffHelper(reports,helper);
+
+        // The sender must stay enabled; each test re-freezes the destination and helper.
+        freezeHandoff(helper,true);
+        shell("am start -W -n "+FIXTURE+"/.FixtureShareSender --es mode resolved");
+        require(tapText("Fixture Text Reader, frozen"),"Frozen share target wasn't offered");
+        awaitHandoffText("SHARE_OK 1");
+        awaitHandoffText("EdgeSwitch routed the same file.");
+        assertHandoffHelper(reports,helper);
+
+        // An already-enabled viewer must run the same rule and retain read-only URI delivery.
+        freezeHandoff(helper,false);
+        shell("am start -W -n "+FIXTURE+"/.FixtureFileSender");
+        require(tapText("Fixture Text Reader"),"File viewer wasn't offered");
+        awaitHandoffText("READ_ONLY_OK");
+        assertHandoffHelper(reports,helper);
+        status("PASS: link, Share and Open with enabled their configured helpers and delivered the exact original request.");
+
+        rules.edit().putString(BROWSER,"za.co.edgeswitch.missinghelper").commit();
+        reports.edit().remove(BROWSER).commit();
+        requestSite(exact);
+        require(tapText("Fixture Store"),"Enabled website handler wasn't offered");
+        long until=SystemClock.elapsedRealtime()+12000;
+        while(SystemClock.elapsedRealtime()<until&&!reports.getString(BROWSER,"").contains("wasn’t found"))
+            SystemClock.sleep(100);
+        require(reports.getString(BROWSER,"").contains("wasn’t found"),"Uninstalled helper failure was not reported");
+        awaitHandoffText("Choose an app that supports this exact link.");
+        require(!summarize(ui.getRootInActiveWindow(),0).contains("WEB_OPEN_OK"),"Opened despite incomplete enable rule");
+        rules.edit().remove(BROWSER).commit();
+        status("PASS: an unavailable helper blocked the link before delivery.");
+    }
+
+    private void freezeHandoff(String helper,boolean freezeDestination) throws Exception {
+        shell("am force-stop "+BROWSER);
+        require(shell("pm disable-user --user 0 "+helper).contains("disabled-user"),"Fixture helper did not freeze");
+        if(freezeDestination)
+            require(shell("pm disable-user --user 0 "+BROWSER).contains("disabled-user"),"Fixture destination did not freeze");
+        getTargetContext().getSharedPreferences("enable_rule_last_run",0).edit().remove(BROWSER).commit();
+    }
+
+    private void assertHandoffHelper(SharedPreferences reports,String helper) throws Exception {
+        require(shell("pm list packages -e").contains("package:"+helper),"Destination opened without its helper");
+        org.json.JSONObject last=new org.json.JSONObject(reports.getString(BROWSER,"{}"));
+        require("Incoming handoff".equals(last.optString("source"))&&last.optInt("verified")==1
+                &&last.optInt("failures")==0,"Wrong handoff report: "+last);
+    }
+
+    private void awaitHandoffText(String wanted) {
+        long until=SystemClock.elapsedRealtime()+18000;
+        while(SystemClock.elapsedRealtime()<until){
+            if(summarize(ui.getRootInActiveWindow(),0).contains(wanted))return;
+            SystemClock.sleep(150);
+        }
+        throw new AssertionError("Missing "+wanted+": "+summarize(ui.getRootInActiveWindow(),0));
+    }
+
     private void verifyWebLinkTester() throws Exception{
         android.content.Context c=getTargetContext();
         // Android domain approval and Shizuku come from the disposable fixture emulator.
@@ -1201,7 +1275,7 @@ public final class DirectTest extends Instrumentation {
         startActivitySync(request);
     }
 
-    private boolean ruleDiagnosticsTest, autoSiteTest;
+    private boolean ruleDiagnosticsTest, autoSiteTest, handoffRulesTest;
 
     private boolean tapText(String label){
         long until=SystemClock.elapsedRealtime()+14000;

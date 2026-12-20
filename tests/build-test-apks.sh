@@ -76,6 +76,12 @@ EOF
     done
 fi
 
+if [[ "${TEST_HANDOFF_RULES:-0}" == 1 ]]; then
+    "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest tests/handoff-helper/AndroidManifest.xml -o "$temp/handoff-helper.apk"
+    "$BUILD_TOOLS/zipalign" -f 4 "$temp/handoff-helper.apk" "$temp/handoff-aligned.apk"
+    sign "$temp/handoff-aligned.apk" build/emulator-handoff-helper.apk
+fi
+
 if [[ "${TEST_FILE_HANDLER:-0}" == 1 ]]; then
     build_test tests/file-handler/src/main/AndroidManifest.xml "$ANDROID_JAR" build/emulator-file-handler.apk \
         tests/file-handler/src/main/java/za/co/edgeswitch/filehandler/*.java

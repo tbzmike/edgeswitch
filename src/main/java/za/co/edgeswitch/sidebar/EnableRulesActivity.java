@@ -202,7 +202,7 @@ public final class EnableRulesActivity extends Activity {
     private void render(){
         content.removeAllViews();
         Ui.place(this,content,Ui.label(this,"Enable rules",28,colors.text),8);
-        Ui.place(this,content,Ui.label(this,"Choose helpers to enable before EdgeSwitch launches an app. To also enable helpers when apps open from other launchers, turn on App-launch detection below. No continuous polling.",15,colors.sub),8);
+        Ui.place(this,content,Ui.label(this,"Choose helpers to enable before EdgeSwitch launches an app, including links, shares and Open with. To enable helpers after apps open outside EdgeSwitch, turn on App-launch detection below. No continuous polling.",15,colors.sub),8);
         int method=EnableActivity.method(this);
         String access=method==0?"Choose Shizuku or Root in Apps & links to enable helpers automatically."
                 :method==1&&!ShizukuEnable.allowed()?"Shizuku is selected but unavailable. Start it and grant EdgeSwitch access."

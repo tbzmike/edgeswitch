@@ -171,7 +171,15 @@ assert 'runLaunchRule(item,()->openNativePopupAfterRule(item))' in s
 assert 'cancelEnableRule();' in s.split('private void closePanelWithoutStopping() {',1)[1].split('private ',1)[0]
 m=Path('src/main/AndroidManifest.xml').read_text()
 assert '.EnableRulesActivity"' in m and 'android:exported="false"' in m.split('.EnableRulesActivity"',1)[1].split('/>',1)[0]
-print('PASS: only the Sidebar launch path starts rule checks; helper settings are private.')
+src=Path('src/main/java/za/co/edgeswitch/sidebar')
+gate=(src/'EnableActivity.java').read_text()
+assert 'EnableRuleRun.forRule(this,pkg,EnableRuleReport.HANDOFF' in gate
+assert gate.index('if(awaitHandoffHelpers())return true;') < gate.index('if(!MailLinkRouting.open')
+assert 'if(!fileStillAvailable()){finish();return true;}' in gate
+assert 'handoffRule.close();' in gate and 'rule.equals(handoffRuleSnapshot)' in gate
+for name in ('IncomingRouteActivity','ShareWithActivity','OpenWithActivity'):
+    assert 'EnableRules.configured(this,' in (src/(name+'.java')).read_text()
+print('PASS: panel and Android handoffs use configured rules; no exported rule runner.')
 PY
 
 if [[ -n ${ANDROID_JAR:-} ]]; then

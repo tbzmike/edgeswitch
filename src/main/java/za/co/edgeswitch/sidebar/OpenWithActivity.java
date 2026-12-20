@@ -150,7 +150,7 @@ public final class OpenWithActivity extends Activity {
     private boolean route(FilesOpener.File file,FilesOpener.Choice choice,boolean remember) {
         if(routing||isFinishing()||isDestroyed())return false;
         try {
-            if(choice.disabled) {
+            if(choice.disabled||EnableRules.configured(this,choice.component.getPackageName())) {
                 if(!FilesOpener.canEnableReceived(this,file,choice))return false;
                 Intent enable=EnableActivity.forFile(this,file,choice,remember);
                 // Keep the original inbound grant owner alive while the private activity
