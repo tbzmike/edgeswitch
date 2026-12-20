@@ -1138,8 +1138,14 @@ public final class DirectTest extends Instrumentation {
             require(findPreview("Enter one complete HTTP or HTTPS URL",3000),"Tester accepted an unsupported scheme.");
             require(before.equals(defaults.getAll()),"A read-only test changed remembered destinations.");
             require(shell("pm list packages -d").contains("package:"+BROWSER),"Browser was no longer frozen after testing.");
-            require(tapText("Done"),"Tester did not stay in EdgeSwitch.");
-            require(tapText("Done"),"Routing settings did not remain open.");
+            // BACK can close the IME before it closes the private tester dialog.
+            // Verify that dismissal returns to the exact routing settings, not a browser.
+            boolean returned=false;
+            for(int i=0;i<2&&!returned;i++){
+                shell("input keyevent KEYCODE_BACK");
+                returned=findPreview("Offer EdgeSwitch for web links",2500);
+            }
+            require(returned,"Tester did not return to EdgeSwitch routing settings: "+summarize(ui.getRootInActiveWindow(),0));
             status("PASS: web link tester checks the same exact route, explains frozen state and chooser, and never opens, thaws or changes defaults.");
         }finally{
             prefs.edit().putBoolean(AUTO_SITE,false).commit();
