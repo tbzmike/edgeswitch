@@ -17,6 +17,13 @@ public final class FixtureFileSender extends Activity {
         Intent view=new Intent(Intent.ACTION_VIEW).setDataAndType(FILE,MIME);
         view.setClipData(ClipData.newRawUri("Fixture report",FILE));
         String mode=getIntent().getStringExtra("mode");
+        if("external-web".equals(mode)){
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://store.edgeswitch.example/product/default-browser?q=exact&second=value#details"))
+                    .addCategory(Intent.CATEGORY_BROWSABLE));
+            finish();
+            return;
+        }
         if(!"no-grant".equals(mode))view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                 |Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         if("wildcard".equals(mode))view.setDataAndType(FILE,"*/*");

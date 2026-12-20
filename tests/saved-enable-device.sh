@@ -52,6 +52,10 @@ if [[ ${TEST_HANDOFF_RULES:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-handoff-helper.apk
     instrument_args+=(-e handoffRulesTest true)
 fi
+if [[ ${TEST_DEFAULT_BROWSER_HANDOFF:-0} == 1 ]]; then
+    a install --no-incremental -r build/emulator-file-handler.apk
+    instrument_args+=(-e defaultBrowserHandoff true)
+fi
 a shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
 grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
 if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
@@ -103,4 +107,8 @@ fi
 if [[ ${TEST_HANDOFF_RULES:-0} == 1 ]]; then
     grep -F 'PASS: link, Share and Open with enabled their configured helpers and delivered the exact original request.' diagnostics/saved-enable.txt
     grep -F 'PASS: an unavailable helper blocked the link before delivery.' diagnostics/saved-enable.txt
+fi
+
+if [[ ${TEST_DEFAULT_BROWSER_HANDOFF:-0} == 1 ]]; then
+    grep -F 'PASS: Android default browser received a normal external link and thawed the remembered site app with the full URL.' diagnostics/saved-enable.txt
 fi
