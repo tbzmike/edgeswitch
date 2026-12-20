@@ -78,8 +78,7 @@ jobs:
             adb install --no-incremental build/previous.apk
             adb install --no-incremental -r dist/EdgeSwitch-1.0.35.apk
             adb uninstall za.co.edgeswitch.sidebar
-            route_status=0
-            TEST_AUTO_SITE=1 bash tests/saved-enable-device.sh || route_status=$?
+            TEST_AUTO_SITE=1 bash tests/saved-enable-device.sh
             adb shell pm clear za.co.edgeswitch.sidebar
             adb install --no-incremental -r build/emulator-panel-entrance.apk
             adb shell appops set za.co.edgeswitch.sidebar SYSTEM_ALERT_WINDOW allow
@@ -87,7 +86,6 @@ jobs:
             adb logcat -d -s AndroidRuntime:E > diagnostics/compact-crash.txt
             cat diagnostics/compact-crash.txt
             grep -F 'PASS: Compact Running appears and disappears, and both panel modes share the auto-links toggle.' diagnostics/compact-running.txt
-            exit "$route_status"
       - uses: actions/upload-artifact@v4
         with:
           name: edgeswitch-1.0.35-release
