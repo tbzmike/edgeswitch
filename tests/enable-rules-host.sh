@@ -21,7 +21,7 @@ public class Handler {
  public static final ConcurrentLinkedQueue<Runnable> q=new ConcurrentLinkedQueue<>();
  public Handler(Looper ignored){}
  public void post(Runnable r){q.add(r);}
- public void postDelayed(Runnable r,long n){}
+ public void postDelayed(Runnable r,long n){if(n==1700)q.add(r);}
  public void removeCallbacks(Runnable r){q.remove(r);}
  public static void run(){for(Runnable r;(r=q.poll())!=null;)r.run();}
 }
@@ -65,6 +65,7 @@ final class ShizukuEnable {
  static final String OPT_IN="shizuku";
  static final List<String> calls=new ArrayList<>();
  static int binds;
+ static boolean oldDisconnect;
  interface Result{void completed(boolean yes);}
  private final Result result;
  private final List<String> pkgs;
@@ -76,13 +77,14 @@ final class ShizukuEnable {
  static boolean automaticOptIn(Context c){return Ui.authorized;}
  void start(){binds++;calls.addAll(pkgs);new Handler(null).post(()->{
    if(cancelled)return;
+   if(oldDisconnect){oldDisconnect=false;result.completed(false);return;}
    for(String pkg:pkgs)if(!pkg.equals("broken"))EnableRules.enabled.add(pkg);
    result.completed(true);
  });}
  void close(){cancelled=true;}
 }
 final class EnableRuleReport {
- static final String LAUNCH="launch",TEST="test",GAMES_FAILED="games",DHIZUKU_FAILED="dhizuku",
+ static final String LAUNCH="launch",TEST="test",HANDOFF="handoff",GAMES_FAILED="games",DHIZUKU_FAILED="dhizuku",
      NO_ACCESS="off",SHIZUKU_FAILED="shizuku",UNAVAILABLE="offline",PERMISSION="permission",
      NOT_FOUND="missing",ROOT_FAILED="root",TIMEOUT="timeout";
  static int lastVerified;
@@ -137,6 +139,15 @@ public final class Driver {
        throw new AssertionError("verified success diagnostic");
    if(EnableRuleRun.forLaunch(c,"test",n->{throw new AssertionError();})!=null||EnableRuleReport.lastVerified!=0)
        throw new AssertionError("already enabled");
+   EnableRules.enabled.remove("first");
+   ShizukuEnable.oldDisconnect=true;
+   int priorBinds=ShizukuEnable.binds;
+   seen[0]=-1;
+   EnableRuleRun.forRule(c,"test",EnableRuleReport.HANDOFF,n->seen[0]=n).start();
+   Handler.run();
+   if(seen[0]!=0||ShizukuEnable.binds!=priorBinds+2||!EnableRules.enabled.contains("first"))
+       throw new AssertionError("handoff did not recover from the previous Shizuku bind disconnect");
+   System.out.println("PASS: incoming handoff retries the authorized helper once after a Shizuku disconnect.");
    System.out.println("PASS: one-way user rule order, verified enabled state, missing helper, cancellation, and no implicit permission.");
  }
 }

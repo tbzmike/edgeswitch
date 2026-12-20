@@ -47,7 +47,7 @@ jobs:
           while IFS= read -r path; do
             git show "$GITHUB_SHA:$path"
           done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets/1.0.39 | grep '/apk-') | gzip -d > dist/EdgeSwitch-1.0.39.apk
-          printf '%s  %s\n' 74c68ee4a0d14e0cc0b9c8d5b6042a993ad19564e3cc756383bbfc9c3aadc984 dist/EdgeSwitch-1.0.39.apk | sha256sum -c
+          printf '%s  %s\n' 177aed7031e77a46cb3ded5e45974b37218df2549303a9c83a61fcff6f33de4b dist/EdgeSwitch-1.0.39.apk | sha256sum -c
           "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.39.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
           "$BUILD_TOOLS/zipalign" -c 4 dist/EdgeSwitch-1.0.39.apk
           "$BUILD_TOOLS/aapt2" dump badging dist/EdgeSwitch-1.0.39.apk > dist/version-info.txt

@@ -20,7 +20,7 @@ final class EnableRuleRun {
     private volatile boolean closed;
     private int index,failures;
     private EnableRuleReport report;
-    private boolean started;
+    private boolean started,retryHandoffBind;
     private final java.util.Set<String> shizukuAttempted=new java.util.HashSet<>();
     private ShizukuEnable shizuku;
     private Thread root,discovery;
@@ -52,6 +52,7 @@ final class EnableRuleRun {
         }
         EnableRuleRun run=new EnableRuleRun(c,helpers,games?pkg:null,result);
         run.report=report;
+        run.retryHandoffBind=EnableRuleReport.HANDOFF.equals(source);
         return run;
     }
 
@@ -109,9 +110,29 @@ final class EnableRuleRun {
         // Keep one UserService binding for the complete batch. Rebinding immediately
         // could lose the second connection, including when enabling detected games.
         if(report!=null)shizukuAttempted.addAll(batch);
+        runShizukuBatch(batch,retryHandoffBind);
+    }
+
+    private void runShizukuBatch(List<String> batch,boolean canRetry){
         shizuku=new ShizukuEnable(context,batch,ignored->{
             shizuku=null;
-            if(!closed)next();
+            if(closed)return;
+            // A handoff can bind just after the destination thaw unbound the same
+            // Shizuku service. Old disconnect callbacks can race the new result.
+            // Let the package state settle and retry once, only for these helpers.
+            if(retryHandoffBind&&batch.stream().anyMatch(pkg->!EnableRules.enabled(context,pkg))){
+                main.postDelayed(()->{
+                    if(closed)return;
+                    List<String> stillDisabled=new ArrayList<>();
+                    for(String pkg:batch)
+                        if(!EnableRules.enabled(context,pkg)&&EnableRules.installed(context,pkg))stillDisabled.add(pkg);
+                    if(canRetry&&!stillDisabled.isEmpty()&&shizukuAllowed())
+                        runShizukuBatch(stillDisabled,false);
+                    else next();
+                },1700);
+                return;
+            }
+            next();
         });
         shizuku.start();
     }
