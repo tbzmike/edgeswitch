@@ -155,7 +155,8 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
         View current=find("EdgeSwitch panel");
         android.widget.Switch auto=(android.widget.Switch)get(current,"autoLinks");
         require(auto.isShown()&&!auto.isChecked(),"Full panel should show the default-off auto-links toggle");
-        require(auto.performClick()&&RoutePrefs.autoSite(app),"Full panel did not change link preference");
+        auto.performClick();
+        require(auto.isChecked()&&RoutePrefs.autoSite(app),"Full panel did not change link preference");
         Ui.prefs(app).edit().putBoolean(Ui.COMPACT_PANEL,true).apply();
         applySnapshot(service,live);
         View compactTabs=(View)get(current,"compactTabs");
@@ -178,7 +179,8 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
         applySnapshot(service,live);
         require(((View)get(current,"compactTabs")).isShown(),"Compact Running did not return");
         auto=(android.widget.Switch)get(current,"autoLinks");
-        require(auto.performClick()&&!RoutePrefs.autoSite(app),"Compact toggle did not turn auto links off");
+        auto.performClick();
+        require(!auto.isChecked()&&!RoutePrefs.autoSite(app),"Compact toggle did not turn auto links off");
         Ui.prefs(app).edit().putBoolean(Ui.COMPACT_PANEL,false).apply();
         require(auto.isShown()&&!auto.isChecked(),"Full panel did not reflect Compact setting");
         TextView all=(TextView)get(service,"allTab");
