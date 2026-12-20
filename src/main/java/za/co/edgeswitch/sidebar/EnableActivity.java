@@ -119,6 +119,7 @@ public final class EnableActivity extends Activity {
     private void finishEnable(boolean enabled,String message) {
         pendingLaunch=()->{
             setWorking(false);
+            if(enabled&&!SearchAction.frozen(this,targetPackage()))AutoFreeze.rememberChanged(this,targetPackage());
             if(!openIfReady())failure(message);
         };
         // Android may still be killing the old process after the enable command exits.
@@ -421,7 +422,6 @@ public final class EnableActivity extends Activity {
         worker=new Thread(()->{
             boolean changed=DhizukuFreezer.change(this,pkg,null,false,
                     ()->ManualData.interactive(this)&&!Thread.currentThread().isInterrupted());
-            if(changed)AutoFreeze.rememberChanged(pkg);
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 worker=null;

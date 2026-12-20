@@ -30,7 +30,9 @@ final class SearchAction {
     }
 
     static SearchAction freezer(Context c,FreezerBulkAction action){
-        return new SearchAction(action.key(),action.label,"EdgeSwitch Freezer","Selected apps only · EdgeSwitch Freezer",
+        String detail=action==FreezerBulkAction.UNDO?"Restore last manual batch · EdgeSwitch Freezer"
+                :"Selected apps only · EdgeSwitch Freezer";
+        return new SearchAction(action.key(),action.label,"EdgeSwitch Freezer",detail,
                 c.getPackageName(),AutoFreezeActivity.bulkIntent(c,action),null,null,null,false,false);
     }
     FreezerBulkAction bulkAction(){

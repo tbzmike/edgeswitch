@@ -39,6 +39,10 @@ if [[ ${TEST_BLUETOOTH_MANY_APPS:-0} == 1 ]]; then
 fi
 if [[ ${TEST_APP_SHORTCUTS:-0} == 1 ]]; then instrument_args+=(-e appShortcutsTest true); fi
 if [[ ${TEST_RULE_DIAGNOSTICS:-0} == 1 ]]; then instrument_args+=(-e ruleDiagnosticsTest true); fi
+if [[ ${TEST_USE_ONCE:-0} == 1 ]]; then
+    a install --no-incremental -r build/emulator-file-handler.apk
+    instrument_args+=(-e useOnceTest true)
+fi
 if [[ ${TEST_AUTO_SITE:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
     instrument_args+=(-e autoSiteTest true)
@@ -81,4 +85,8 @@ fi
 
 if [[ ${TEST_AUTO_SITE:-0} == 1 ]]; then
     grep -F 'PASS: automatic site routing is opt-in, exact, works frozen through Shizuku, and preserves the chooser and defaults.' diagnostics/saved-enable.txt
+fi
+
+if [[ ${TEST_USE_ONCE:-0} == 1 ]]; then
+    grep -F 'PASS: Use once and End session restored the original freeze state through the floating panel.' diagnostics/saved-enable.txt
 fi

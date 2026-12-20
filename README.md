@@ -274,3 +274,11 @@ Choose EdgeSwitch from Android's Open with menu to search all installed apps, wi
 ### Open site links in apps automatically
 
 Turn on **Auto links** in either floating-panel mode, or use **Settings → Web and email link routing**. EdgeSwitch skips its chooser when it already knows a compatible app you selected or Android approves the app for that site. Unverified matches still ask you first. Compact mode shows **Running** next to **Recent** only while background apps are detected.
+
+### Use an app once, and understand what stayed enabled
+
+- Hold an app in the floating panel and choose **Use once**. EdgeSwitch enables the app and its configured helpers as needed. The panel’s **End Use once session** option refreezes only apps actually enabled by that session. Close active apps or stop playback before ending; apps still protected stay enabled and can be retried. There is no new background watcher.
+- Use **Undo Freeze All** from Search phone or Freezer. It reviews the last manual freeze batch and restores eligible apps whose state is still unchanged. It does not undo a scheduled Auto Freeze run.
+- Hold a green dot or choose **Why is this app still awake?** in an app’s menu to see the last recorded Auto Freeze decision. If a condition held the sidebar awake instead, it is shown separately. This is a record of a past decision, not a live activity or CPU monitor.
+
+App changes use the freezer permissions already configured on the device.

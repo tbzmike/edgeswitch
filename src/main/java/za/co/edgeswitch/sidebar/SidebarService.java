@@ -145,8 +145,16 @@ public final class SidebarService extends Service {
     private boolean sidebarSleeping, idleCheckQueued, watchingPackages;
     private Thread idleProbe;
     private long idleScreenOffAt;
+    private String lastIdleBlock;
+    private long lastIdleBlockAt;
+    private void rememberIdleBlock(String reason){
+        if(reason==null){lastIdleBlock=null;lastIdleBlockAt=0;return;}
+        if(reason.equals(lastIdleBlock))return;
+        lastIdleBlock=reason;
+        lastIdleBlockAt=System.currentTimeMillis();
+    }
     private final SharedPreferences.OnSharedPreferenceChangeListener idleFreezePrefs=(p,key)->{
-        if(!AutoFreeze.LAST.equals(key))reevaluateIdle();
+        if(!AutoFreeze.LAST.equals(key)&&!FreezeRunReport.KEY.equals(key))reevaluateIdle();
     };
     private final Runnable idleCheck=this::checkIdle;
     private final Runnable refreshHandle=this::replaceHandle;
@@ -284,6 +292,12 @@ public final class SidebarService extends Service {
     private final BroadcastReceiver iconPackageChange=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
             if(i!=null&&!Intent.ACTION_PACKAGE_CHANGED.equals(i.getAction()))lastFullSearchRefresh=-1;
+            if(i!=null&&i.getData()!=null){
+                String pkg=i.getData().getSchemeSpecificPart();
+                Context app=getApplicationContext();
+                FreezeBatchUndo.observePackageChange(app,pkg);
+                UseOnceSession.observePackageChange(app,pkg);
+            }
             if(!destroyed&&panel!=null&&!inSplitPicker()&&catalog!=null)renderList();
         }
     };
@@ -391,22 +405,23 @@ public final class SidebarService extends Service {
             return;
         }
         // Wait for the power broadcast instead of polling while plugged in.
-        if(linkedBluetooth()||AutoFreeze.powerException(this))return;
+        if(linkedBluetooth()){rememberIdleBlock("A Bluetooth device with an active rule was connected.");return;}
+        if(AutoFreeze.powerException(this)){rememberIdleBlock("Charging protection was on.");return;}
         // Run data/privilege queries off the UI thread and discard stale results on interaction.
         final long checkedUse=lastSidebarUse;
         final long foregroundAt=idleScreenOffAt>0?idleScreenOffAt:System.currentTimeMillis();
         idleProbe=new Thread(()->{
             final Thread probe=Thread.currentThread();
-            boolean protectedState=true;
-            try{protectedState=AutoFreeze.blocksIdle(this,foregroundAt);}
+            String checkedReason=FreezeRunReport.Decision.STATE_UNKNOWN.text;
+            try{checkedReason=AutoFreeze.idleBlockReason(this,foregroundAt);}
             catch(RuntimeException unavailable){Log.w("EdgeSwitch","Could not verify idle exceptions",unavailable);}
-            final boolean blocked=protectedState;
+            final String blocked=checkedReason;
             main.post(()->finishIdleCheck(probe,checkedUse,blocked));
         },"EdgeSwitch idle exceptions");
         idleProbe.start();
     }
 
-    private void finishIdleCheck(Thread probe,long checkedUse,boolean blocked){
+    private void finishIdleCheck(Thread probe,long checkedUse,String blocked){
         if(idleProbe!=probe)return;
         idleProbe=null;
         if(!running||destroyed||sidebarSleeping)return;
@@ -415,13 +430,18 @@ public final class SidebarService extends Service {
             checkIdle();
             return;
         }
-        if(blocked||linkedBluetooth()||!AutoFreeze.safeState(this)){
-            if(linkedBluetooth()||AutoFreeze.powerException(this))return;
+        boolean bluetooth=linkedBluetooth();
+        FreezeRunReport.Decision unsafe=AutoFreeze.safetyBlock(this);
+        if(blocked!=null||bluetooth||unsafe!=null){
+            rememberIdleBlock(bluetooth?"A Bluetooth device with an active rule was connected."
+                    :unsafe!=null?unsafe.text:blocked);
+            if(bluetooth||AutoFreeze.powerException(this))return;
             // One deferred retry, without an alarm or wakelock. The phone can suspend.
             // A power or screen transition reevaluates immediately.
             idleCheckQueued=main.postDelayed(idleCheck,SidebarIdle.BLOCKED_RECHECK_MS);
             return;
         }
+        rememberIdleBlock(null);
         sidebarSleeping=true;
         if(panel!=null)closePanel();
         main.removeCallbacks(applyPanelAppearance);
@@ -1145,6 +1165,10 @@ public final class SidebarService extends Service {
         });
         frame.quickLinks.addView(frame.autoLinks,new LinearLayout.LayoutParams(-2,-2));
         Ui.place(windowContext,frame,frame.quickLinks,0);
+        frame.endSession=PanelButtonSize.action(windowContext,"End Use once session",false,colors);
+        frame.endSession.setVisibility(View.GONE);
+        frame.endSession.setOnClickListener(v->endUseOnce(frame));
+        Ui.place(windowContext,frame,frame.endSession,3);
         recentSummary=Ui.label(windowContext,"",13,colors.sub);
         recentSummary.setPadding(dp(10),dp(5),dp(10),dp(6));
         recentSummary.setVisibility(View.GONE);
@@ -2296,6 +2320,10 @@ public final class SidebarService extends Service {
 
     private void showItemMenu(Entry app){
         if(!startItemMenu(app))return;
+        if(app.name!=null&&!getPackageName().equals(app.name.getPackageName())){
+            menuButton("Use once",()->beginUseOnce(app),true);
+            menuButton("Why is this app still awake?",()->showFreezeReason(app),true);
+        }
         if(app.name!=null) menuButton("Rename app",()->editAppName(app),true);
         if(app.name!=null) menuButton("Create app pair",()->beginSplit(app,true),true);
         if(app.name!=null) addAppShortcutSection(app);
@@ -2312,6 +2340,51 @@ public final class SidebarService extends Service {
             menuButton(pinned?"Unpin":"Pin",()->togglePin(app),true);
         }
         menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private void showFreezeReason(Entry app){
+        if(app.name==null||!startItemMenu(app))return;
+        TextView title=Ui.label(windowContext,"Why is this app still awake?",16,colors.text);
+        title.setAccessibilityHeading(true);
+        Ui.place(windowContext,itemMenu,title,4);
+        Ui.place(windowContext,itemMenu,Ui.label(windowContext,
+                FreezeRunReport.explain(this,app.name.getPackageName()),14,colors.text),4);
+        if(lastIdleBlock!=null){
+            String at=android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(lastIdleBlockAt));
+            Ui.place(windowContext,itemMenu,Ui.label(windowContext,
+                    "Last blocked sidebar sleep ("+at+")\n"+lastIdleBlock,14,colors.sub),6);
+        }
+        menuButton("Done",this::dismissItemMenu,true);
+    }
+
+    private void beginUseOnce(Entry app){
+        final Panel owner=panel;
+        if(owner==null||app.name==null||inSplitPicker()||filesPanel!=null||hasViewer())return;
+        cancelEnableRule();
+        noteSidebarUse();
+        dismissItemMenu();
+        final String pkg=app.name.getPackageName();
+        final int useOnceGeneration=menuGeneration;
+        boolean accepted=UseOnceSession.begin(this,pkg,owner.useOnceActive::get,outcome->{
+            if(panel!=owner||destroyed)return;
+            owner.updateCompactHeader();
+            Toast.makeText(this,outcome.message,Toast.LENGTH_LONG).show();
+            if(outcome.failed==0&&outcome.deferred==0&&menuGeneration==useOnceGeneration&&!hasPanelSubpage()){
+                rememberPhoneSearch();
+                openAfterEnableRule(app,FloatActivity.NORMAL);
+            }else renderList();
+        });
+        if(!accepted)Toast.makeText(this,"Finish the active Use once session before starting another.",Toast.LENGTH_SHORT).show();
+    }
+
+    private void endUseOnce(Panel owner){
+        if(panel!=owner||hasPanelSubpage())return;
+        noteSidebarUse();
+        if(!UseOnceSession.end(this,owner.useOnceActive::get,outcome->{
+            if(panel!=owner||destroyed)return;
+            Toast.makeText(this,outcome.message,Toast.LENGTH_LONG).show();
+            renderList();
+        })) Toast.makeText(this,"Use once is already working or has ended.",Toast.LENGTH_SHORT).show();
     }
 
     private String customName(Entry app) {
@@ -3250,6 +3323,7 @@ public final class SidebarService extends Service {
         panel.header.setVisibility(View.GONE);
         panel.compactGrip.setVisibility(View.GONE);
         panel.quickLinks.setVisibility(View.GONE);
+        panel.endSession.setVisibility(View.GONE);
         panel.pinUndo.setAvailable(false);
         panel.tabs.setVisibility(View.GONE);
         panel.archiveTimestamp.setVisibility(View.GONE);
@@ -3433,6 +3507,7 @@ public final class SidebarService extends Service {
         contactMatches=java.util.Collections.emptyList();
         refreshButton=null;
         Panel old = panel;
+        if(old!=null)old.useOnceActive.set(false);
         panel = null;
         detach(old);
         if (list != null) list.setAdapter(null);
@@ -3673,6 +3748,9 @@ public final class SidebarService extends Service {
         private LinearLayout quickLinks,compactTabs;
         private TextView compactRecent,compactRunning;
         private android.widget.Switch autoLinks;
+        private TextView endSession;
+        private final java.util.concurrent.atomic.AtomicBoolean useOnceActive=
+                new java.util.concurrent.atomic.AtomicBoolean(true);
         private boolean compactImeSeen;
         private android.window.OnBackInvokedDispatcher backDispatcher;
         private android.window.OnBackInvokedCallback backCallback;
@@ -3892,6 +3970,7 @@ public final class SidebarService extends Service {
             boolean mainPage=!inSplitPicker()&&filesPanel==null&&!hasViewer();
             boolean hasCompactTabs=compact&&mainPage&&searchKey.isEmpty()&&!runningEntries.isEmpty();
             quickLinks.setVisibility(mainPage?View.VISIBLE:View.GONE);
+            endSession.setVisibility(mainPage&&UseOnceSession.hasActive(SidebarService.this)?View.VISIBLE:View.GONE);
             compactTabs.setVisibility(hasCompactTabs?View.VISIBLE:View.GONE);
             compactTitle.setVisibility(compact&&mainPage&&!hasCompactTabs?View.VISIBLE:View.GONE);
             if(compact&&mainPage) {
@@ -4352,6 +4431,12 @@ public final class SidebarService extends Service {
             int live=runningAt(index);
             String runningText=live==RecentTaskState.FOREGROUND?"In foreground":live==RecentTaskState.IN_MEMORY?"Running in background":"";
             row.running.setVisibility(runningText.isEmpty()||disabled?View.GONE:View.VISIBLE);
+            boolean reason=!runningText.isEmpty()&&!disabled&&!pickingSplit&&e.name!=null;
+            row.running.setOnLongClickListener(reason?v->{showFreezeReason(e);return true;}:null);
+            row.running.setLongClickable(reason);
+            row.running.setImportantForAccessibility(reason?View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                    :View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.running.setContentDescription(reason?"Why is "+label+" still awake? Touch and hold.":null);
             if(!runningText.isEmpty()&&!disabled)kind=runningText;
             if(pickingSplit && inSplitPicker()) {
                 String blocked=splitBlock(e);

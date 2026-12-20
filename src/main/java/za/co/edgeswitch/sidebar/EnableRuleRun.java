@@ -180,7 +180,7 @@ final class EnableRuleRun {
         String pkg=pending.get(index);
         if(!enabled)recordFailure(pkg,reason,1);
         else {
-            AutoFreeze.rememberChanged(pkg);
+            AutoFreeze.rememberChanged(context,pkg);
             if(report!=null)report.verified();
         }
         index++;

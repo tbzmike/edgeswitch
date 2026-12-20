@@ -32,6 +32,7 @@ public final class DirectTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         autoSiteTest=args!=null&&"true".equals(args.getString("autoSiteTest"));
+        useOnceTest=args!=null&&"true".equals(args.getString("useOnceTest"));
         browserTest=args!=null&&"true".equals(args.getString("browserTest"));
         rulesTest=args!=null&&"true".equals(args.getString("rulesTest"));
         ruleDiagnosticsTest=args!=null&&"true".equals(args.getString("ruleDiagnosticsTest"));
@@ -107,6 +108,7 @@ public final class DirectTest extends Instrumentation {
             assertOpened("second");
             if(browserTest)verifyFrozenSearchBrowser();
             if(autoSiteTest)verifyAutomaticSiteRoute();
+            if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
             if(bluetoothTest)verifyBluetoothRules();
             if(appShortcutsTest)verifyAppShortcuts();
@@ -939,6 +941,65 @@ public final class DirectTest extends Instrumentation {
         require(tapText("Clear default browser"),"Clear default option missing");
         require(!prefs.contains("web_search_browser_default"),"Clear default did not clear the search browser");
         status("PASS: frozen browser picked, thawed, opened the exact query, remembered, thawed again, and cleared.");
+    }
+
+    private boolean useOnceTest;
+
+    private void verifyUseOnce() throws Exception {
+        String alreadyEnabled="com.android.chrome";
+        android.content.Context c=getTargetContext();
+        c.getSharedPreferences("use_once_session",0).edit().clear().commit();
+        c.getSharedPreferences("auto_freeze",0).edit()
+                .putBoolean("skip_charging",false)
+                .putBoolean("skip_foreground_apps",false)
+                .putBoolean("skip_active_notifications",false).commit();
+        c.getSharedPreferences("launch_enable_rules",0).edit()
+                .putString(FIXTURE,BROWSER+"\n"+alreadyEnabled).commit();
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("appops set "+EDGE+" GET_USAGE_STATS allow");
+        shell("pm enable --user 0 "+alreadyEnabled);
+        shell("pm disable-user --user 0 "+BROWSER);
+        shell("pm disable-user --user 0 "+FIXTURE);
+        require(shell("pm list packages -e").contains("package:"+alreadyEnabled),"Enabled witness was unavailable");
+        require(shell("pm list packages -d").contains("package:"+BROWSER),"Use once helper did not start frozen");
+        openUseOncePanel();
+        require(tapText("Search apps & settings"),"Use once search field unavailable");
+        shell("input text Edge%sTest%sApp");
+        long until=SystemClock.elapsedRealtime()+20000;
+        boolean longPressed=false;
+        while(SystemClock.elapsedRealtime()<until){
+            AccessibilityNodeInfo row=lookup(ui.getRootInActiveWindow(),EDGE,"Edge Test App",false);
+            if(row!=null){
+                android.graphics.Rect b=new android.graphics.Rect();
+                row.getBoundsInScreen(b);
+                if(!b.isEmpty()){
+                    shell("input swipe "+b.centerX()+" "+b.centerY()+" "+b.centerX()+" "+b.centerY()+" 700");
+                    longPressed=true;break;
+                }
+            }
+            SystemClock.sleep(200);
+        }
+        require(longPressed&&tapText("Use once"),"Use once option not found: "+summarize(ui.getRootInActiveWindow(),0));
+        assertOpened("Use once");
+        SharedPreferences ownership=c.getSharedPreferences("use_once_session",0);
+        require(ownership.getAll().keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList(FIXTURE,BROWSER))),
+                "Session must own only the owner/helper it woke: "+ownership.getAll().keySet());
+        require(shell("pm list packages -e").contains("package:"+BROWSER),"Use once helper was not thawed");
+        shell("input keyevent KEYCODE_HOME");
+        SystemClock.sleep(1200);
+        openUseOncePanel();
+        require(tapText("End Use once session"),"End session action not visible: "+summarize(ui.getRootInActiveWindow(),0));
+        until=SystemClock.elapsedRealtime()+26000;
+        while(!ownership.getAll().isEmpty()&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(200);
+        String disabled=shell("pm list packages -d");
+        require(ownership.getAll().isEmpty()&&disabled.contains("package:"+FIXTURE)
+                &&disabled.contains("package:"+BROWSER)&&!disabled.contains("package:"+alreadyEnabled),
+                "End session did not restore only its own changes: "+ownership.getAll().keySet());
+        status("PASS: Use once and End session restored the original freeze state through the floating panel.");
+    }
+
+    private void openUseOncePanel() throws Exception{
+        shell("am start -W -a "+EDGE+".action.OPEN_SEARCH -n "+EDGE+"/.OpenSearchActivity");
     }
 
     private static final String AUTO_SITE="incoming_route_open_supported_sites";

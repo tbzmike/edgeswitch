@@ -29,6 +29,11 @@ public final class FreezerQuickActivity extends Activity {
         FreezerBulkAction action=FreezerBulkAction.fromAction(getIntent().getAction());
         if(state!=null || action==null || !ACTIVE.compareAndSet(false,true)){finish();return;}
         ownsAttempt=true;
+        if(action==FreezerBulkAction.UNDO){
+            startActivity(AutoFreezeActivity.bulkIntent(this,action));
+            finish();
+            return;
+        }
         final Context app=getApplicationContext();
         Set<String> selected=action.freeze?AutoFreeze.scheduled(app):AutoFreeze.selected(app);
         int limit=action.freeze?2*AutoFreeze.LIMIT:AutoFreeze.LIMIT;
@@ -71,6 +76,23 @@ public final class FreezerQuickActivity extends Activity {
 
     private static void apply(Context app,KeyguardManager lock,Set<String> selected,
                               FreezerBulkAction action) {
+        if(!FreezeBatchUndo.acquire()){
+            ACTIVE.set(false);
+            new Handler(Looper.getMainLooper()).post(()->message(app,"Another Freezer batch is running."));
+            return;
+        }
+        if(action.freeze){
+            final FreezeBatchUndo.Result report;
+            java.util.LinkedHashMap<String,String> targets=new java.util.LinkedHashMap<>();
+            for(String pkg:selected)targets.put(pkg,pkg);
+            try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"bulk"):null){
+                report=FreezeBatchUndo.freeze(app,targets,access,()->canProceed(app,lock),true,checked->{});
+            } finally { FreezeBatchUndo.release(); ACTIVE.set(false); }
+            new Handler(Looper.getMainLooper()).post(()->message(app,"Frozen: "+report.frozen
+                    +(report.failed+report.skipped>0?" · Review the last Freeze All report in Freezer.":"")
+                    +(report.frozen>0?" · Search Undo Freeze All to restore.":"")));
+            return;
+        }
         int done=0,failed=0,skipped=0;
         boolean available=false;
         long end=SystemClock.elapsedRealtime()+45_000L;
@@ -78,28 +100,26 @@ public final class FreezerQuickActivity extends Activity {
             available=AutoFreeze.provider(app)==AutoFreeze.Provider.SHIZUKU
                     ?(access!=null&&access.connected(35_000))||AutoFreeze.rootFallback(app)
                     :AutoFreeze.available(app);
-            if(!action.freeze&&!java.util.Collections.disjoint(selected,DhizukuFreezer.owned(app)))
+            if(!java.util.Collections.disjoint(selected,DhizukuFreezer.owned(app)))
                 available|=DhizukuFreezer.ready(app);
             if(available)for(String pkg:selected) {
                 if(!canProceed(app,lock)||SystemClock.elapsedRealtime()>=end)break;
-                if(!AutoFreeze.isSelected(app,pkg)&&(!action.freeze||!AutoFreeze.selected(app,true).contains(pkg))){
+                if(!AutoFreeze.isSelected(app,pkg)){
                     skipped++;
                     continue;
                 }
-                boolean changed=action.freeze
-                        ?AutoFreeze.freezeSelected(app,pkg,true,access,()->canProceed(app,lock),true)
-                        :AutoFreeze.manual(app,pkg,false,false,access,()->canProceed(app,lock));
+                boolean changed=AutoFreeze.manual(app,pkg,false,false,access,()->canProceed(app,lock));
                 if(changed)done++;else failed++;
             }
         }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
         catch(RuntimeException unavailable){/* Return only verified changes below. */}
-        finally {ACTIVE.set(false);}
+        finally {FreezeBatchUndo.release();ACTIVE.set(false);}
         final int remaining=selected.size()-done-failed-skipped;
         final String result;
         if(!available) {
             result="No apps changed. Check the provider in Auto Freeze settings.";
         } else {
-            result=(action.freeze?"Frozen: ":"Defrosted: ")+done
+            result="Defrosted: "+done
                     +(failed>0?" · Could not confirm: "+failed:"")
                     +(remaining+skipped>0?" · Skipped: "+(remaining+skipped):"");
         }

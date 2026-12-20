@@ -250,10 +250,11 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
     }
     private boolean change(String pkg,boolean freeze,boolean dhizuku,ShizukuRecents access,
                            boolean shizukuReady,java.util.function.BooleanSupplier allowed) throws InterruptedException {
-        if(!allowed.getAsBoolean()||!EnableRules.valid(app,pkg))return false;
+        if(!allowed.getAsBoolean()||!EnableRules.valid(app,pkg)||freeze&&UseOnceSession.owns(app,pkg))return false;
+        java.util.function.BooleanSupplier permitted=()->allowed.getAsBoolean()&&(!freeze||!UseOnceSession.owns(app,pkg));
         boolean ok;
         if(dhizuku){
-            ok=DhizukuFreezer.change(app,pkg,null,freeze,allowed);
+            ok=DhizukuFreezer.change(app,pkg,null,freeze,permitted);
         }else{
             PackageManager pm=app.getPackageManager();
             ApplicationInfo info;
@@ -261,9 +262,9 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
             catch(PackageManager.NameNotFoundException gone){return false;}
             if(!AutoFreeze.manageable(app,info)||freeze&&(AutoFreeze.system(info)
                     ||AppLaunch.isDisabled(pm,info)))return false;
-            if(!allowed.getAsBoolean()||freeze&&!AutoFreeze.safeState(app))return false;
+            if(!permitted.getAsBoolean()||freeze&&!AutoFreeze.safeState(app))return false;
             if(access!=null){
-                if(!shizukuReady||!allowed.getAsBoolean()||freeze&&!AutoFreeze.safeState(app))return false;
+                if(!shizukuReady||!permitted.getAsBoolean()||freeze&&!AutoFreeze.safeState(app))return false;
                 ok=access.setFrozen(pkg,freeze,0);
             }else if(Ui.prefs(app).getBoolean(AppLaunch.ROOT_OPT_IN,false)){
                 int uid=android.os.Process.myUid();
@@ -272,7 +273,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
             }else return false;
         }
         boolean verified=ok&&EnableRules.enabled(app,pkg)!=freeze;
-        if(verified)AutoFreeze.rememberChanged(pkg);
+        if(verified)AutoFreeze.rememberChanged(app,pkg);
         return verified;
     }
 }

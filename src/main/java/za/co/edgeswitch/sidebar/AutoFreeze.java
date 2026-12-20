@@ -13,6 +13,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.FutureTask;
 import fr.neamar.kiss.freeform.FreeformOverlayService;
+import za.co.edgeswitch.sidebar.FreezeRunReport.Decision;
 
 /** One alarm per screen-off session, only while the user-enabled sidebar is running. */
 public final class AutoFreeze extends BroadcastReceiver {
@@ -92,7 +93,7 @@ public final class AutoFreeze extends BroadcastReceiver {
         return ops!=null&&ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,
                 android.os.Process.myUid(),c.getPackageName())==AppOpsManager.MODE_ALLOWED;
     }
-    private static Set<String> recentForeground(Context c,long end){
+    static Set<String> recentForeground(Context c,long end){
         if(!usageGranted(c))return null;
         UsageStatsManager stats=c.getSystemService(UsageStatsManager.class);
         if(stats==null)return null;
@@ -153,49 +154,64 @@ public final class AutoFreeze extends BroadcastReceiver {
     static boolean powerException(Context c){
         return prefs(c).getBoolean(CHARGE,true)&&powered(c);
     }
-    static boolean safeState(Context c){
+    static boolean safeState(Context c){return safetyBlock(c)==null;}
+    static Decision safetyBlock(Context c){
         AudioManager a=c.getSystemService(AudioManager.class);
-        if(a==null)return false;
-        return AutoFreezePolicy.safe(powered(c),prefs(c).getBoolean(CHARGE,true),
-                a.isMusicActive()||a.getMode()!=AudioManager.MODE_NORMAL,FreeformOverlayService.hasManaged(c));
+        if(a==null)return Decision.STATE_UNKNOWN;
+        if(powerException(c))return Decision.CHARGING;
+        if(a.isMusicActive())return Decision.MEDIA;
+        if(a.getMode()!=AudioManager.MODE_NORMAL)return Decision.CALL;
+        if(FreeformOverlayService.hasManaged(c))return Decision.WINDOWS;
+        return null;
     }
     static final class ExceptionSnapshot {
         final Set<String> foreground, notifications;
         final String error;
+        final Decision reason;
         ExceptionSnapshot(Set<String> foreground,Set<String> notifications,String error){
-            this.foreground=foreground;this.notifications=notifications;this.error=error;
+            this(foreground,notifications,error,null);
+        }
+        ExceptionSnapshot(Set<String> foreground,Set<String> notifications,String error,Decision reason){
+            this.foreground=foreground;this.notifications=notifications;this.error=error;this.reason=reason;
         }
         boolean blocks(Set<String> candidates){
             return AutoFreezePolicy.blocksIdle(error!=null,candidates,foreground,notifications);
         }
     }
-    private static ExceptionSnapshot blocked(String reason){
-        return new ExceptionSnapshot(Collections.emptySet(),Collections.emptySet(),reason);
+    private static ExceptionSnapshot blocked(Decision reason){
+        return new ExceptionSnapshot(Collections.emptySet(),Collections.emptySet(),"Skipped: "+reason.text,reason);
     }
     private static ExceptionSnapshot exceptions(Context c,Set<String> candidates,long foregroundAt,
             ShizukuRecents access,long deadline,java.util.function.BooleanSupplier current)
             throws InterruptedException {
-        if(!safeState(c))return blocked("Skipped: charging, media, a call, or floating windows.");
+        return exceptions(c,candidates,foregroundAt,access,deadline,current,null);
+    }
+    private static ExceptionSnapshot exceptions(Context c,Set<String> candidates,long foregroundAt,
+            ShizukuRecents access,long deadline,java.util.function.BooleanSupplier current,
+            Set<String> verifiedForeground) throws InterruptedException {
+        Decision unsafe=safetyBlock(c);
+        if(unsafe!=null)return blocked(unsafe);
         if(candidates.isEmpty())return new ExceptionSnapshot(Collections.emptySet(),Collections.emptySet(),null);
         SharedPreferences settings=prefs(c);
         boolean keepForeground=settings.getBoolean(KEEP_FOREGROUND,true);
-        Set<String> foreground=keepForeground?recentForeground(c,foregroundAt):Collections.emptySet();
-        if(foreground==null)return blocked("Skipped: couldn’t verify foreground apps. Check Usage Access.");
-        if(!current.getAsBoolean())return blocked("Skipped: interrupted.");
+        Set<String> foreground=verifiedForeground!=null?new HashSet<>(verifiedForeground)
+                :keepForeground?recentForeground(c,foregroundAt):Collections.emptySet();
+        if(foreground==null)return blocked(Decision.FOREGROUND_UNKNOWN);
+        if(!current.getAsBoolean())return blocked(Decision.NOT_CHECKED);
         if(keepForeground&&RecentTaskSnapshot.enabled(c)){
             Set<String> recent=AppLaunch.recentPackages(c);
             if(!Collections.disjoint(recent,candidates)){
                 Map<String,Integer> live=access==null?null:access.read(2000);
                 if(live==null&&RecentTaskSnapshot.rootAllowed(c))live=RecentTaskSnapshot.readRoot();
-                if(live==null)return blocked("Skipped: couldn’t verify live recent apps. Check Live Recents access.");
+                if(live==null)return blocked(Decision.RECENTS_UNKNOWN);
                 recent.retainAll(live.keySet());
                 foreground.addAll(recent);
             }
         }
-        if(!current.getAsBoolean())return blocked("Skipped: interrupted.");
+        if(!current.getAsBoolean())return blocked(Decision.NOT_CHECKED);
         if(access!=null&&SystemClock.elapsedRealtime()<deadline)
             access.connected(Math.max(0,Math.min(2500,deadline-SystemClock.elapsedRealtime())));
-        if(!current.getAsBoolean())return blocked("Skipped: interrupted.");
+        if(!current.getAsBoolean())return blocked(Decision.NOT_CHECKED);
         Set<String> notifications=Collections.emptySet();
         if(settings.getBoolean(KEEP_NOTIFICATIONS,false)){
             notifications=access==null?null:access.notificationPackages(0);
@@ -203,7 +219,7 @@ public final class AutoFreeze extends BroadcastReceiver {
             if(notifications==null&&rootFallback(c))notifications=activeNotifications(
                     new String[]{"su","-c","exec /system/bin/cmd notification list"},
                     android.os.Process.myUid()/100000);
-            if(notifications==null)return blocked("Skipped: couldn’t check active notifications. Check Freezer access.");
+            if(notifications==null)return blocked(Decision.NOTIFICATION_UNKNOWN);
         }
         return new ExceptionSnapshot(foreground,notifications,null);
     }
@@ -211,8 +227,14 @@ public final class AutoFreeze extends BroadcastReceiver {
             long deadline,java.util.function.BooleanSupplier current) throws InterruptedException {
         return exceptions(c,candidates,System.currentTimeMillis(),access,deadline,current);
     }
-    static boolean blocksIdle(Context c,long foregroundAt){
-        if(!safeState(c))return true;
+    static ExceptionSnapshot sessionExceptions(Context c,Set<String> candidates,Set<String> verifiedForeground,
+            ShizukuRecents access,long deadline,java.util.function.BooleanSupplier current) throws InterruptedException {
+        if(verifiedForeground==null)return blocked(Decision.FOREGROUND_UNKNOWN);
+        return exceptions(c,candidates,System.currentTimeMillis(),access,deadline,current,verifiedForeground);
+    }
+    static String idleBlockReason(Context c,long foregroundAt){
+        Decision unsafe=safetyBlock(c);
+        if(unsafe!=null)return unsafe.text;
         Set<String> active=scheduled(c);
         PackageManager pm=c.getPackageManager();
         active.removeIf(pkg->{
@@ -223,12 +245,16 @@ public final class AutoFreeze extends BroadcastReceiver {
                         ||!FreezerSystemTargets.canAutoFreeze(c,pkg)));
             }catch(PackageManager.NameNotFoundException missing){return true;}
         });
-        if(active.isEmpty())return false;
+        if(active.isEmpty())return null;
         try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(c,"idle"):null){
-            return exceptions(c,active,foregroundAt,access,SystemClock.elapsedRealtime()+6000L,
-                    ()->!Thread.currentThread().isInterrupted()).blocks(active);
-        }catch(InterruptedException stopped){Thread.currentThread().interrupt();return true;}
-        catch(RuntimeException unavailable){return true;}
+            ExceptionSnapshot checks=exceptions(c,active,foregroundAt,access,SystemClock.elapsedRealtime()+6000L,
+                    ()->!Thread.currentThread().isInterrupted());
+            if(checks.error!=null)return checks.reason==null?checks.error:checks.reason.text;
+            if(!Collections.disjoint(active,checks.foreground))return "A selected app was protected as foreground or in Live Recents.";
+            if(!Collections.disjoint(active,checks.notifications))return "A selected app had an active notification.";
+            return null;
+        }catch(InterruptedException stopped){Thread.currentThread().interrupt();return Decision.STATE_UNKNOWN.text;}
+        catch(RuntimeException unavailable){return Decision.STATE_UNKNOWN.text;}
     }
     static boolean system(ApplicationInfo info){
         return (info.flags&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0;
@@ -286,7 +312,7 @@ public final class AutoFreeze extends BroadcastReceiver {
             if(freeze)return interactive.getAsBoolean()&&(!requireSelected||isSelected(c,pkg)
                     ||allowSystem&&selected(c,true).contains(pkg));
             boolean changed=DhizukuFreezer.change(c,pkg,null,false,interactive);
-            if(changed)rememberChanged(pkg);
+            if(changed)rememberChanged(c,pkg);
             return changed;
         }
         PackageManager pm=c.getPackageManager();
@@ -306,12 +332,14 @@ public final class AutoFreeze extends BroadcastReceiver {
             boolean useDhizuku=provider(c)==Provider.DHIZUKU;
             boolean changed=change(c,session,pkg,freeze,stillAllowed,combinedShortcut&&allowSystem);
             boolean confirmed=useDhizuku?changed:SearchAction.frozen(c,pkg)==freeze;
-            if(confirmed)rememberChanged(pkg);
+            if(confirmed)rememberChanged(c,pkg);
             return confirmed;
         }catch(InterruptedException stopped){Thread.currentThread().interrupt();return false;}
         catch(PackageManager.NameNotFoundException|RuntimeException ex){return false;}
     }
-    static void rememberChanged(String pkg) {
+    static void rememberChanged(Context c,String pkg) {
+        FreezeBatchUndo.noteChanged(c,pkg);
+        UseOnceSession.changedElsewhere(c,pkg);
         if(RECHECK.size()>=64)RECHECK.clear();
         RECHECK.add(pkg);
     }
@@ -356,12 +384,17 @@ public final class AutoFreeze extends BroadcastReceiver {
         busy=true;
         new Thread(()->{
             long deadline=SystemClock.elapsedRealtime()+6_000L;
+            FreezeRunReport.Run report=null;
             try (ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"auto"):null) {
                 final Set<String> candidates=scheduled(app);
+                report=new FreezeRunReport.Run(candidates);
                 ExceptionSnapshot protections=exceptions(app,candidates,offTime,access,deadline,
                         ()->stillDue(app,token,delay));
                 if(protections.error!=null){
-                    if(stillDue(app,token,delay))status(app,protections.error);
+                    if(stillDue(app,token,delay)){
+                        report.blockRemaining(protections.reason);
+                        status(app,protections.error);
+                    }
                     return;
                 }
                 if(!stillDue(app,token,delay))return;
@@ -371,33 +404,60 @@ public final class AutoFreeze extends BroadcastReceiver {
                 PackageManager pm=app.getPackageManager();
                 for(String pkg:candidates) {
                     if(SystemClock.elapsedRealtime()>=deadline){expired=true;break;}
-                    if(!stillDue(app,token,delay)||!safeState(app))break;
+                    if(!stillDue(app,token,delay))break;
+                    Decision unsafe=safetyBlock(app);
+                    if(unsafe!=null){report.blockRemaining(unsafe);break;}
                     try {
                         ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
-                        if(AppLaunch.isDisabled(pm,info)||DhizukuFreezer.owns(app,pkg)
-                                ||!manageable(app,info)||!stillSelected(app,info))continue;
+                        if(UseOnceSession.owns(app,pkg)){report.record(pkg,Decision.SESSION);continue;}
+                        if(AppLaunch.isDisabled(pm,info)||DhizukuFreezer.owns(app,pkg)){
+                            report.record(pkg,Decision.ALREADY_FROZEN);continue;
+                        }
+                        if(!manageable(app,info)||!stillSelected(app,info)){
+                            report.record(pkg,Decision.NOT_ELIGIBLE);continue;
+                        }
                         AutoFreezePolicy.ExceptionRule exception=AutoFreezePolicy.exceptionFor(pkg,foreground,notifications);
-                        if(exception==AutoFreezePolicy.ExceptionRule.FOREGROUND){keptForeground++;continue;}
-                        if(exception==AutoFreezePolicy.ExceptionRule.NOTIFICATIONS){keptNotifications++;continue;}
-                        if(system(info)&&(provider(app)==Provider.DHIZUKU||!FreezerSystemTargets.canAutoFreeze(app,pkg)))continue;
+                        if(exception==AutoFreezePolicy.ExceptionRule.FOREGROUND){
+                            keptForeground++;report.record(pkg,Decision.FOREGROUND);continue;
+                        }
+                        if(exception==AutoFreezePolicy.ExceptionRule.NOTIFICATIONS){
+                            keptNotifications++;report.record(pkg,Decision.NOTIFICATION);continue;
+                        }
+                        if(system(info)&&(provider(app)==Provider.DHIZUKU||!FreezerSystemTargets.canAutoFreeze(app,pkg))){
+                            report.record(pkg,Decision.PROTECTED_SYSTEM);continue;
+                        }
                         boolean useDhizuku=provider(app)==Provider.DHIZUKU;
                         boolean changed=change(app,access,pkg,true,()->SystemClock.elapsedRealtime()<deadline
                                 && stillDue(app,token,delay)&&safeState(app)&&stillSelected(app,info)
+                                && !UseOnceSession.owns(app,pkg)
                                 && (!system(info)||FreezerSystemTargets.canAutoFreeze(app,pkg)));
-                        if(!changed&&(!stillDue(app,token,delay)||!safeState(app)))break;
+                        if(!changed){
+                            if(!stillDue(app,token,delay))break;
+                            Decision nowUnsafe=safetyBlock(app);
+                            if(nowUnsafe!=null){report.blockRemaining(nowUnsafe);break;}
+                            if(UseOnceSession.owns(app,pkg)){report.record(pkg,Decision.SESSION);continue;}
+                        }
                         if(useDhizuku?changed:SearchAction.frozen(app,pkg)){
                             count++;
-                            rememberChanged(pkg);
-                        } else failed++;
-                    } catch(PackageManager.NameNotFoundException|RuntimeException gone) { /* No package to change. */ }
+                            report.record(pkg,Decision.FROZEN);
+                            rememberChanged(app,pkg);
+                        } else {failed++;report.record(pkg,Decision.FAILED);}
+                    } catch(PackageManager.NameNotFoundException gone) {
+                        report.record(pkg,Decision.NOT_ELIGIBLE);
+                    } catch(RuntimeException unknown) {
+                        report.record(pkg,Decision.STATE_UNKNOWN);
+                    }
                 }
                 if(stillDue(app,token,delay))status(app,"Last run: "+count+" frozen."+ (failed>0?" "+failed+" could not be frozen. Check Freezer access.":"")
                         +(keptForeground>0?" Foreground kept: "+keptForeground+".":"")
                         +(keptNotifications>0?" With notifications kept: "+keptNotifications+".":"")
                         +(expired?" Stopped at the time limit.":""));
             } catch(InterruptedException stopped){Thread.currentThread().interrupt();}
-            catch(RuntimeException ex){status(app,"Auto Freeze could not finish.");}
-            finally{ARMED.compareAndSet(token,-1);busy=false;pending.finish();}
+            catch(RuntimeException ex){if(report!=null)report.blockRemaining(Decision.STATE_UNKNOWN);status(app,"Auto Freeze could not finish.");}
+            finally{
+                try {if(report!=null)report.save(app);}
+                finally {ARMED.compareAndSet(token,-1);busy=false;pending.finish();}
+            }
         },"EdgeSwitch auto freeze").start();
     }
     private static void status(Context c,String message){prefs(c).edit().putString(LAST,message).apply();}

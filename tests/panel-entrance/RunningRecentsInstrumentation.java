@@ -44,7 +44,7 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
                 catch(Throwable failure){error.set(failure);}
             });
             if(error.get()!=null)throw new AssertionError(error.get());
-            report.putString("stream","\nPASS: running count groups green dots in both panel modes and restores the original timeline.\nPASS: Running tab tracks background apps and restores the last tab.\nPASS: Compact Running appears and disappears, and both panel modes share the auto-links toggle.\n");
+            report.putString("stream","\nPASS: running count groups green dots in both panel modes and restores the original timeline.\nPASS: Running tab tracks background apps and restores the last tab.\nPASS: Compact Running appears and disappears, and both panel modes share the auto-links toggle.\nPASS: the green dot shows the attributed last Auto Freeze decision without inspecting another package.\n");
             result=Activity.RESULT_OK;
         }catch(Throwable failure){
             report.putString("stream",android.util.Log.getStackTraceString(failure));
@@ -137,6 +137,20 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
                 ==((android.view.ViewGroup)recent.getParent()).indexOfChild(recent)+1,"Running tab is not next to Recent");
         require(running.performClick()&&running.isSelected(),"Could not select Running tab");
         checkRows(list,Arrays.asList("Fixture app"));
+        FreezeRunReport.Run decisions=new FreezeRunReport.Run(Arrays.asList(target,"com.android.settings"));
+        decisions.record(target,FreezeRunReport.Decision.NOTIFICATION);
+        decisions.blockRemaining(FreezeRunReport.Decision.CHARGING);
+        decisions.save(app);
+        require(FreezeRunReport.explain(app,"com.android.settings").contains("Charging protection"),
+                "Global outcome did not reach an otherwise unchecked app");
+        require(!FreezeRunReport.explain(app,"demo.notinstalled").contains("Charging"),
+                "Run assigned an outcome to a package it did not check");
+        View rendered=list.getAdapter().getView(0,null,list);
+        View dot=(View)get(rendered,"running");
+        require(dot.performLongClick(),"Green-dot explanation gesture unavailable");
+        require(containsText((View)get(service,"itemMenu"),"Protected by an active notification."),
+                "The explanation did not show the package-specific reason");
+        invoke(service,"dismissItemMenu");
         invoke(service,"closePanel");
         require(handle.performClick(),"Failed to reopen on remembered Running");
         applySnapshot(service,live);
@@ -255,6 +269,15 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
             if(view.getLayoutParams() instanceof WindowManager.LayoutParams
                     &&title.contentEquals(((WindowManager.LayoutParams)view.getLayoutParams()).getTitle()))return view;
         return null;
+    }
+
+    private static boolean containsText(View view,String needle){
+        if(view instanceof TextView&&((TextView)view).getText().toString().contains(needle))return true;
+        if(view instanceof android.view.ViewGroup){
+            android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)if(containsText(group.getChildAt(i),needle))return true;
+        }
+        return false;
     }
 
     private static void require(boolean ok,String message){if(!ok)throw new AssertionError(message);}

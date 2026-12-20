@@ -33,7 +33,7 @@ import android.content.Context;
 import android.os.Handler;
 import java.util.*;
 
-final class AutoFreeze { static void rememberChanged(String pkg){} }
+final class AutoFreeze { static void rememberChanged(Context c,String pkg){} }
 final class AppLaunch {
  static final String ROOT_OPT_IN="root";
  static final int MATCH_INACTIVE=1;

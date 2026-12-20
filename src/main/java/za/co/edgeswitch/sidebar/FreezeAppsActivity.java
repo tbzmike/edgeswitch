@@ -36,6 +36,7 @@ public final class FreezeAppsActivity extends Activity {
     private Set<String> selected=Collections.emptySet();
     private static final String SYSTEM_WARNING="Freezing system apps can break calls, the home screen, or other phone features. Android may refuse to freeze some packages.";
     private Thread scan,bulkThread;
+    private Runnable authorizedRecovery;
     private boolean mayUseSystem(int epoch){
         return system&&resumed&&tabEpoch==epoch&&FreezerSystemTargets.unlocked(this);
     }
@@ -194,7 +195,15 @@ public final class FreezeAppsActivity extends Activity {
         page.setFocusableInTouchMode(true);page.requestFocus();
         setContentView(page);
     }
-    @Override protected void onResume(){super.onResume();if(isFinishing())return;resumed=true;openSystemIfReady();if(!busy)load();}
+    @Override protected void onResume(){
+        super.onResume();
+        if(isFinishing())return;
+        resumed=true;openSystemIfReady();
+        Runnable pending=authorizedRecovery;
+        authorizedRecovery=null;
+        if(pending!=null)pending.run();
+        if(!busy)load();
+    }
     private void load(){
         if(scan!=null&&scan.isAlive())return;
         scan=new Thread(()->{
@@ -229,7 +238,8 @@ public final class FreezeAppsActivity extends Activity {
                 if(pendingBulk!=null&&resumed&&!system&&!busy){
                     FreezerBulkAction action=pendingBulk;
                     pendingBulk=null;
-                    if(action.freeze)openFreezeAllReview();
+                    if(action==FreezerBulkAction.UNDO)showUndo();
+                    else if(action.freeze)openFreezeAllReview();
                     else bulkPicker(false);
                 }
             });
@@ -471,8 +481,12 @@ public final class FreezeAppsActivity extends Activity {
     private void bulkMenu(){
         if(busy||(system&&!mayUseSystem(tabEpoch)))return;
         showDialog(new AlertDialog.Builder(this).setTitle("Bulk actions")
-                .setItems(new String[]{"Freeze all checked apps","Unfreeze all checked apps"},
-                        (d,i)->bulkPicker(i==0))
+                .setItems(new String[]{"Freeze all checked apps","Unfreeze all checked apps",
+                        "Undo Freeze All","Last Freeze All report"},(d,i)->{
+                    if(i==2)showUndo();
+                    else if(i==3)showFreezeReport();
+                    else bulkPicker(i==0);
+                })
                 .setNegativeButton("Cancel",null).create());
     }
     private void openFreezeAllReview(){
@@ -528,9 +542,69 @@ public final class FreezeAppsActivity extends Activity {
                 }).create();
         showDialog(picker);
     }
+    private void showFreezeReport(){
+        Runnable show=()->{
+            if(alive()&&resumed&&!busy)new AlertDialog.Builder(this).setTitle("Last Freeze All report")
+                    .setMessage(FreezeBatchUndo.report(this)).setPositiveButton("Done",null).show();
+        };
+        if(!FreezeBatchUndo.reportHasSystem(this)||mayUseSystem(tabEpoch))show.run();
+        else authorizeRecovery("Unlock Freeze All report",show);
+    }
+
+    private void showUndo(){
+        if(busy||!alive()||!resumed)return;
+        if(!FreezeBatchUndo.hasRecord(this)){toast("Nothing to undo from the last Freeze All.");return;}
+        boolean needsSystem=FreezeBatchUndo.hasSystem(this);
+        Runnable review=()->{
+            if(!alive()||!resumed||busy)return;
+            showDialog(new AlertDialog.Builder(this).setTitle("Undo Freeze All?")
+                    .setMessage("Re-enable only apps frozen by the last manual batch. Apps that changed since are skipped. Your selections stay the same.")
+                    .setNegativeButton("Cancel",null)
+                    .setPositiveButton("Restore",(d,w)->runUndo(needsSystem)).create());
+        };
+        if(!needsSystem||mayUseSystem(tabEpoch))review.run();
+        else authorizeRecovery("Unlock to restore system apps",review);
+    }
+
+    private void authorizeRecovery(String reason,Runnable next){
+        auth.start(reason,ok->{
+            if(!ok||!alive())return;
+            if(resumed)next.run();
+            else authorizedRecovery=next;
+        });
+    }
+
+    private void runUndo(boolean systemAuthorized){
+        if(!alive()||!resumed||busy)return;
+        if(!FreezeBatchUndo.acquire()){toast("Another Freezer batch is running.");return;}
+        busy=true;
+        final int epoch=tabEpoch;
+        AlertDialog progress=new AlertDialog.Builder(this).setTitle("Undo Freeze All")
+                .setMessage("Checking the last batch and restoring unchanged apps…")
+                .setCancelable(false).create();
+        progress.show();
+        android.content.Context app=getApplicationContext();
+        bulkThread=new Thread(()->{
+            final FreezeBatchUndo.Result report;
+            try{
+                report=FreezeBatchUndo.restore(app,()->resumed&&tabEpoch==epoch,systemAuthorized);
+            }finally{FreezeBatchUndo.release();}
+            runOnUiThread(()->{
+                busy=false;bulkThread=null;
+                if(!alive())return;
+                progress.dismiss();load();
+                if(systemAuthorized&&!FreezerSystemTargets.unlocked(this))return;
+                new AlertDialog.Builder(this).setTitle("Undo Freeze All complete")
+                        .setMessage(report.undoSummary()).setPositiveButton("Done",null).show();
+            });
+        },"EdgeSwitch undo freeze batch");
+        bulkThread.start();
+    }
+
     private void runBulk(List<RowData> targets,boolean freeze,java.util.function.BooleanSupplier authorized,
                          boolean combinedShortcut){
         if(busy||!authorized.getAsBoolean())return;
+        if(!FreezeBatchUndo.acquire()){toast("Another Freezer batch is running.");return;}
         busy=true;
         String verb=freeze?"Freeze":"Unfreeze";
         AlertDialog progress=new AlertDialog.Builder(this).setTitle(verb+" checked apps")
@@ -548,34 +622,59 @@ public final class FreezeAppsActivity extends Activity {
             boolean allowed=false;
             int done=0,failed=0;
             long end=android.os.SystemClock.elapsedRealtime()+45000L;
+            FreezeBatchUndo.Result freezeReport=null;
+            java.util.function.IntConsumer tick=checked->runOnUiThread(()->{
+                if(alive()&&progress.isShowing()&&progress.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled())
+                    progress.setMessage(checked+" of "+targets.size()+" checked");
+            });
             try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"bulk"):null){
-            allowed=AutoFreeze.provider(app)==AutoFreeze.Provider.SHIZUKU
-                    ?(access!=null&&access.connected(35000))||AutoFreeze.rootFallback(app)
-                    :AutoFreeze.available(app);
-            if(allowed)for(RowData target:targets){
-                if(Thread.currentThread().isInterrupted()||!ManualData.interactive(app)
-                        ||android.os.SystemClock.elapsedRealtime()>=end||!authorized.getAsBoolean())break;
-                String pkg=target.app.packageName;
-                boolean systemApp=AutoFreeze.system(target.app);
-                if(!AutoFreeze.selected(app,systemApp).contains(pkg))continue;
-                boolean changed=freeze?AutoFreeze.freezeSelected(app,pkg,systemApp,access,authorized,combinedShortcut):
-                        AutoFreeze.manual(app,pkg,false,systemApp,access,authorized);
-                if(changed)done++;else failed++;
-                final int checked=done+failed;
-                runOnUiThread(()->{if(alive()&&progress.isShowing()
-                        &&progress.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled())
-                    progress.setMessage(checked+" of "+targets.size()+" checked");});
-            }
+                if(freeze){
+                    LinkedHashMap<String,String> batch=new LinkedHashMap<>();
+                    for(RowData target:targets)batch.put(target.app.packageName,target.label);
+                    freezeReport=FreezeBatchUndo.freeze(app,batch,access,authorized,combinedShortcut,tick);
+                }else{
+                    allowed=AutoFreeze.provider(app)==AutoFreeze.Provider.SHIZUKU
+                            ?(access!=null&&access.connected(35000))||AutoFreeze.rootFallback(app)
+                            :AutoFreeze.available(app);
+                    if(!allowed){
+                        for(RowData target:targets)if(DhizukuFreezer.owns(app,target.app.packageName)){
+                            allowed=DhizukuFreezer.ready(app);break;
+                        }
+                    }
+                    if(allowed)for(RowData target:targets){
+                        if(Thread.currentThread().isInterrupted()||!ManualData.interactive(app)
+                                ||android.os.SystemClock.elapsedRealtime()>=end||!authorized.getAsBoolean())break;
+                        String pkg=target.app.packageName;
+                        boolean systemApp=AutoFreeze.system(target.app);
+                        if(!AutoFreeze.selected(app,systemApp).contains(pkg))continue;
+                        if(AutoFreeze.manual(app,pkg,false,systemApp,access,authorized))done++;
+                        else failed++;
+                        tick.accept(done+failed);
+                    }
+                }
             }catch(InterruptedException canceled){Thread.currentThread().interrupt();}
+            catch(RuntimeException unavailable){/* Show only confirmed changes. */}
+            finally{FreezeBatchUndo.release();}
             final int ok=done, errors=failed;
             final boolean accessAvailable=allowed;
+            final FreezeBatchUndo.Result report=freezeReport;
             runOnUiThread(()->{
                 busy=false;bulkThread=null;
                 if(!alive())return;
                 progress.dismiss();load();
+                if((system||combinedShortcut)&&!authorized.getAsBoolean())return;
+                if(report!=null){
+                    AlertDialog.Builder result=new AlertDialog.Builder(this).setTitle("Freeze All report")
+                            .setMessage(report.freezeSummary()+"\nYour selection is unchanged.")
+                            .setPositiveButton("Done",null);
+                    if(report.frozen>0&&FreezeBatchUndo.hasRecord(this))
+                        result.setNeutralButton("Undo Freeze All",(d,w)->showUndo());
+                    showDialog(result.create());
+                    return;
+                }
                 if(!accessAvailable){toast("No apps changed. Check the provider in Auto Freeze settings.");return;}
                 new AlertDialog.Builder(this).setTitle(verb+" complete")
-                        .setMessage((freeze?"Frozen: ":"Unfrozen: ")+ok+"\nCould not confirm: "+errors
+                        .setMessage("Unfrozen: "+ok+"\nCould not confirm: "+errors
                                 +"\nNot attempted: "+(targets.size()-ok-errors)+"\nYour selection is unchanged.")
                         .setPositiveButton("Done",null).show();
             });

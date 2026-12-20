@@ -1,0 +1,93 @@
+package za.co.edgeswitch.sidebar;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.text.format.DateFormat;
+import org.json.JSONObject;
+
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** One bounded last-run record. No task queries, notification text or package reads. */
+final class FreezeRunReport {
+    static final String KEY="last_freeze_decisions";
+    private static final int LIMIT=2*AutoFreeze.LIMIT;
+
+    enum Decision {
+        NOT_CHECKED("Auto Freeze stopped before checking this app."),
+        FOREGROUND("Protected as a foreground or live recent app."),
+        NOTIFICATION("Protected by an active notification."),
+        CHARGING("Charging protection was on."),
+        MEDIA("Media playback was active."),
+        CALL("A call or communication session was active."),
+        WINDOWS("An EdgeSwitch floating window was open."),
+        FOREGROUND_UNKNOWN("Could not verify the foreground app. Check Usage Access."),
+        RECENTS_UNKNOWN("Could not verify Live Recents. Check its access settings."),
+        NOTIFICATION_UNKNOWN("Could not check active notifications. Check Freezer access."),
+        STATE_UNKNOWN("Could not verify the phone’s current state."),
+        PROTECTED_SYSTEM("Protected system app or unsupported freezer method."),
+        SESSION("Protected by an active Use once session."),
+        ALREADY_FROZEN("The app was already frozen."),
+        NOT_ELIGIBLE("It was no longer selected or available for Auto Freeze."),
+        FROZEN("Auto Freeze confirmed that this app was frozen."),
+        FAILED("The app’s frozen state could not be confirmed. Check Freezer access.");
+
+        final String text;
+        Decision(String text){this.text=text;}
+    }
+
+    static final class Run {
+        private final long when=System.currentTimeMillis();
+        private final Map<String,Decision> choices=new LinkedHashMap<>();
+
+        Run(Iterable<String> packages) {
+            for(String pkg:packages){
+                if(choices.size()>=LIMIT)break;
+                choices.put(pkg,Decision.NOT_CHECKED);
+            }
+        }
+
+        void record(String pkg,Decision result){
+            if(choices.containsKey(pkg))choices.put(pkg,result);
+        }
+
+        void blockRemaining(Decision reason){
+            if(reason==null)return;
+            choices.replaceAll((pkg,result)->result==Decision.NOT_CHECKED?reason:result);
+        }
+
+        void save(Context c){
+            if(choices.isEmpty())return;
+            try{
+                JSONObject data=new JSONObject(), items=new JSONObject();
+                for(Map.Entry<String,Decision> row:choices.entrySet())
+                    items.put(row.getKey(),row.getValue().name());
+                data.put("at",when);
+                data.put("apps",items);
+                AutoFreeze.prefs(c).edit().putString(KEY,data.toString()).apply();
+            }catch(org.json.JSONException ignored){/* No effect on Auto Freeze. */}
+        }
+    }
+
+    static String explain(Context c,String pkg){
+        SharedPreferences settings=AutoFreeze.prefs(c);
+        String live=settings.getInt(AutoFreeze.DELAY,0)==0?"Auto Freeze is off now."
+                :!AutoFreeze.scheduled(c).contains(pkg)?"This app is not selected for Auto Freeze now.":"";
+        try{
+            JSONObject stored=new JSONObject(settings.getString(KEY,"{}"));
+            JSONObject apps=stored.optJSONObject("apps");
+            String result=apps==null?"":apps.optString(pkg,"");
+            if(!result.isEmpty()&&stored.optLong("at")>0){
+                long stamp=stored.getLong("at");
+                String at=DateFormat.getMediumDateFormat(c).format(new Date(stamp))+" "
+                        +DateFormat.getTimeFormat(c).format(new Date(stamp));
+                return "Last Auto Freeze decision · "+at+"\n"+Decision.valueOf(result).text
+                        +(live.isEmpty()?"":"\n\n"+live);
+            }
+        }catch(org.json.JSONException|IllegalArgumentException ignored){ }
+        return live.isEmpty()?"No Auto Freeze decision has been recorded for this app yet.":live;
+    }
+
+    private FreezeRunReport(){}
+}
