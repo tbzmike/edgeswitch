@@ -81,7 +81,7 @@ jobs:
             adb install --no-incremental build/previous.apk
             adb install --no-incremental -r dist/EdgeSwitch-1.0.39.apk
             adb uninstall za.co.edgeswitch.sidebar
-            TEST_AUTO_SITE=1 TEST_HANDOFF_RULES=1 bash tests/saved-enable-device.sh
+            TEST_AUTO_SITE=1 TEST_HANDOFF_RULES=1 TEST_DEFAULT_BROWSER_HANDOFF=1 bash tests/saved-enable-device.sh
       - uses: actions/upload-artifact@v4
         with:
           name: edgeswitch-1.0.39-release

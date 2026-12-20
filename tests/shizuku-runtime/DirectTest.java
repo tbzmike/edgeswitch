@@ -31,6 +31,7 @@ public final class DirectTest extends Instrumentation {
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        defaultBrowserHandoff=args!=null&&"true".equals(args.getString("defaultBrowserHandoff"));
         handoffRulesTest=args!=null&&"true".equals(args.getString("handoffRulesTest"));
         autoSiteTest=args!=null&&"true".equals(args.getString("autoSiteTest"));
         useOnceTest=args!=null&&"true".equals(args.getString("useOnceTest"));
@@ -114,7 +115,8 @@ public final class DirectTest extends Instrumentation {
                 // from this end-to-end handoff scenario to avoid competing windows.
                 if(!handoffRulesTest)verifyWebLinkTester();
             }
-            if(handoffRulesTest)verifyHandoffRules();
+            if(handoffRulesTest){verifyHandoffRules();verifyMailHandoff();}
+            if(defaultBrowserHandoff)verifyDefaultBrowserHandoff();
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
             if(bluetoothTest)verifyBluetoothRules();
@@ -1110,6 +1112,37 @@ public final class DirectTest extends Instrumentation {
         status("PASS: automatic site routing is opt-in, exact, works frozen through Shizuku, and preserves the chooser and defaults.");
     }
 
+    private void verifyDefaultBrowserHandoff() throws Exception {
+        android.content.Context c=getTargetContext();
+        SharedPreferences defaults=c.getSharedPreferences("incoming_route_choices",0);
+        defaults.edit().clear().commit();
+        prefs.edit().remove(AUTO_SITE).remove("incoming_route_open_remembered_directly").commit();
+        runOnMainSync(()->c.getPackageManager().setComponentEnabledSetting(
+                new ComponentName(EDGE,EDGE+".WebLinkReceiver"),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,PackageManager.DONT_KILL_APP));
+        shell("cmd role add-role-holder --user 0 android.app.role.BROWSER "+EDGE);
+        long until=SystemClock.elapsedRealtime()+10000;
+        android.app.role.RoleManager roles=c.getSystemService(android.app.role.RoleManager.class);
+        while(roles!=null&&!roles.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER)
+                &&SystemClock.elapsedRealtime()<until)SystemClock.sleep(150);
+        require(roles!=null&&roles.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER),"EdgeSwitch did not hold the Android browser role.");
+        shell("pm set-app-links-allowed --user 0 --package "+BROWSER+" false");
+        String exact="https://"+HOST+"/product/default-browser?q=exact&second=value#details";
+        require(shell("pm disable-user --user 0 "+BROWSER).contains("disabled-user"),"Target not frozen");
+        // An ordinary source app starts an implicit, unaddressed browser intent.
+        shell("am start -W -n "+FIXTURE+"/.FixtureFileSender --es mode external-web");
+        status(shell("cmd package resolve-activity --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://"+HOST+"/product/default-browser"));
+        awaitHandoffText("Open "+HOST);
+        require(tapText("Remember app for this site (or browser fallback)"),"Android did not route to the EdgeSwitch chooser");
+        require(tapText("Fixture Store · Frozen"),"Frozen supported app didn't appear");
+        assertWebOpened(exact);
+        require(shell("pm disable-user --user 0 "+BROWSER).contains("disabled-user"),"Target not refrozen");
+        prefs.edit().putBoolean(AUTO_SITE,true).commit();
+        shell("am start -W -n "+FIXTURE+"/.FixtureFileSender --es mode external-web");
+        assertWebOpened(exact);
+        status("PASS: Android default browser received a normal external link and thawed the remembered site app with the full URL.");
+    }
+
     private void verifyHandoffRules() throws Exception {
         android.content.Context c=getTargetContext();
         SharedPreferences rules=c.getSharedPreferences("launch_enable_rules",0);
@@ -1154,7 +1187,7 @@ public final class DirectTest extends Instrumentation {
             SystemClock.sleep(100);
         require(reports.getString(BROWSER,"").contains("wasn’t found"),"Uninstalled helper failure was not reported");
         awaitHandoffText("Choose an app that supports this exact link.");
-        require(!summarize(ui.getRootInActiveWindow(),0).contains("WEB_OPEN_OK"),"Opened despite incomplete enable rule");
+        require(!containsHandoffText(ui.getRootInActiveWindow(),"WEB_OPEN_OK",0),"Opened despite incomplete enable rule");
         rules.edit().remove(BROWSER).commit();
         status("PASS: an unavailable helper blocked the link before delivery.");
     }
@@ -1177,10 +1210,41 @@ public final class DirectTest extends Instrumentation {
     private void awaitHandoffText(String wanted) {
         long until=SystemClock.elapsedRealtime()+18000;
         while(SystemClock.elapsedRealtime()<until){
-            if(summarize(ui.getRootInActiveWindow(),0).contains(wanted))return;
+            if(containsHandoffText(ui.getRootInActiveWindow(),wanted,0))return;
             SystemClock.sleep(150);
         }
         throw new AssertionError("Missing "+wanted+": "+summarize(ui.getRootInActiveWindow(),0));
+    }
+
+    private boolean containsHandoffText(AccessibilityNodeInfo node,String wanted,int depth) {
+        if(node==null||depth>32)return false;
+        if(String.valueOf(node.getText()).contains(wanted)
+                ||String.valueOf(node.getContentDescription()).contains(wanted))return true;
+        for(int i=0;i<node.getChildCount();i++)
+            if(containsHandoffText(node.getChild(i),wanted,depth+1))return true;
+        return false;
+    }
+
+    private void verifyMailHandoff() throws Exception{
+        android.content.Context c=getTargetContext();
+        SharedPreferences rules=c.getSharedPreferences("launch_enable_rules",0);
+        SharedPreferences reports=c.getSharedPreferences("enable_rule_last_run",0);
+        String helper="za.co.edgeswitch.handoffhelper";
+        rules.edit().putString(BROWSER,helper).commit();
+        freezeHandoff(helper,true);
+        runOnMainSync(()->c.getPackageManager().setComponentEnabledSetting(
+                new ComponentName(EDGE,EDGE+".MailLinkReceiver"),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,PackageManager.DONT_KILL_APP));
+        String draft="mailto:sample@example.com?body=hello%20world";
+        startActivitySync(new Intent(Intent.ACTION_SENDTO,android.net.Uri.parse(draft))
+                .setComponent(new ComponentName(EDGE,EDGE+".MailLinkReceiver"))
+                .putExtra(Intent.EXTRA_SUBJECT,"Draft test").putExtra("untrusted","discard this")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        require(tapText("Fixture Email · Frozen"),"Frozen mail client wasn't offered");
+        awaitHandoffText("COMPOSE_OK "+draft+" | Draft test");
+        assertHandoffHelper(reports,helper);
+        rules.edit().remove(BROWSER).commit();
+        status("PASS: mailto woke the frozen mail app and its helper, preserved the draft, and stripped unrelated data.");
     }
 
     private void verifyWebLinkTester() throws Exception{
@@ -1281,7 +1345,7 @@ public final class DirectTest extends Instrumentation {
         startActivitySync(request);
     }
 
-    private boolean ruleDiagnosticsTest, autoSiteTest, handoffRulesTest;
+    private boolean ruleDiagnosticsTest, autoSiteTest, handoffRulesTest, defaultBrowserHandoff;
 
     private boolean tapText(String label){
         long until=SystemClock.elapsedRealtime()+14000;
