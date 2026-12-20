@@ -38,10 +38,12 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
             startActivitySync(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(()->app.startForegroundService(new Intent(app,SidebarService.class)));
             View handle=waitForHandle();
+            AtomicReference<Throwable> error=new AtomicReference<>();
             runOnMainSync(()->{
                 try{verify(handle);verifyRunningTab(handle);}
-                catch(ReflectiveOperationException failure){throw new AssertionError(failure);}
+                catch(Throwable failure){error.set(failure);}
             });
+            if(error.get()!=null)throw new AssertionError(error.get());
             report.putString("stream","\nPASS: running count groups green dots in both panel modes and restores the original timeline.\nPASS: Running tab tracks background apps and restores the last tab.\nPASS: Compact Running appears and disappears, and both panel modes share the auto-links toggle.\n");
             result=Activity.RESULT_OK;
         }catch(Throwable failure){
