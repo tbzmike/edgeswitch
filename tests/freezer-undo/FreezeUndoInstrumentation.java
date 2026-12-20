@@ -28,6 +28,10 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
         Bundle report=new Bundle();
         try{
             app=getTargetContext();ui=getUiAutomation();
+            runOnMainSync(()->app.stopService(new Intent().setComponent(
+                    new ComponentName(APP,APP+".SidebarService"))));
+            status("Undo test: starting the first manual freeze.");
+
             app.getSharedPreferences("auto_freeze",0).edit().remove("lock_freezer_entry")
                     .putString("freeze_provider","SHIZUKU").commit();
             save(Collections.emptySet(),true);
@@ -39,6 +43,7 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
             has("Frozen: 2");
             expect(A,DISABLED_USER);expect(B,DISABLED_USER);
             // Simulate a later Android settings change without removing package data.
+            status("Undo test: first batch froze both apps.");
             shell("pm enable --user 0 "+B);
             require(enabled(B),"The external change did not enable the second app.");
             undo();
@@ -48,6 +53,7 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
             require(enabled(B),"Undo altered the app that was enabled outside EdgeSwitch.");
             tap("Done");
 
+            status("Undo test: restored only the unchanged app; testing an app already frozen.");
             shell("pm disable-user --user 0 "+B);
             expect(B,DISABLED_USER);
             freeze();
@@ -74,9 +80,10 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
         require(Boolean.TRUE.equals(method.invoke(null,app,pkgs,system)),"Could not set only test packages.");
     }
     private void freeze(){
-        startActivitySync(new Intent(APP+".action.FREEZE_ALL")
+        Intent open=new Intent(APP+".action.FREEZE_ALL")
                 .setComponent(new ComponentName(APP,APP+".AutoFreezeActivity"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        runOnMainSync(()->app.startActivity(open));
         tap("Freeze 2");
         has("Freeze All report");
     }
@@ -127,5 +134,6 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
             byte[] bytes=new byte[512];while(s.read(bytes)!=-1){} // Wait for command completion.
         }
     }
+    private void status(String message){Bundle b=new Bundle();b.putString("stream","\n"+message+"\n");sendStatus(1,b);}
     private static void require(boolean ok,String message){if(!ok)throw new AssertionError(message);}
 }
