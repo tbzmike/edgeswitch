@@ -76,6 +76,7 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
           script: |
+            mkdir -p diagnostics
             adb install --no-incremental build/previous.apk
             adb install --no-incremental -r dist/EdgeSwitch-1.0.36.apk
             adb uninstall za.co.edgeswitch.sidebar
