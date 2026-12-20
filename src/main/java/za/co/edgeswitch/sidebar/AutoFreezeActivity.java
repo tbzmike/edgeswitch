@@ -91,6 +91,9 @@ public final class AutoFreezeActivity extends Activity {
             return;
         }
         Ui.place(this,body,Ui.label(this,"Auto Freeze",26,colors.text),4);
+        TextView controls=Ui.action(this,"Freeze controls",false,colors);
+        controls.setOnClickListener(v->FreezeControls.show(this));
+        Ui.place(this,body,controls,8);
         Ui.place(this,body,Ui.label(this,
                 "Freeze checked user and eligible system apps after the screen has been off for the selected delay. Uses the selected provider and requires the EdgeSwitch sidebar. It stops when the screen wakes. Android may delay the run to save battery.",14,colors.sub),8);
         Ui.place(this,body,Ui.label(this,

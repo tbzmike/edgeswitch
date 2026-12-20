@@ -988,14 +988,64 @@ public final class DirectTest extends Instrumentation {
         shell("input keyevent KEYCODE_HOME");
         SystemClock.sleep(1200);
         openUseOncePanel();
+        // Disable starting new sessions mid-session; the existing session still must be endable.
+        runOnMainSync(()->prefs.edit().putBoolean("freeze_controls_use_once",false).commit());
         require(tapText("End Use once session"),"End session action not visible: "+summarize(ui.getRootInActiveWindow(),0));
+        require(waitExact("Review End session"),"End session did not open a read-only review");
+        require(positionReviewControl("Refreeze 2 apps")!=null,"Review did not find the two eligible owned apps: "+summarize(ui.getRootInActiveWindow(),0));
+        require(shell("pm list packages -e").contains("package:"+FIXTURE)
+                        &&shell("pm list packages -e").contains("package:"+BROWSER),
+                "Preview changed package state before confirmation");
+        require(tapReviewControl("Cancel"),"Could not cancel the End session review");
+        require(ownership.getAll().size()==2,"Cancel changed the active session");
+        require(tapText("End Use once session")&&tapReviewControl("Refreeze 2 apps"),
+                "Could not review and confirm ending a session after Use once was disabled");
         until=SystemClock.elapsedRealtime()+26000;
         while(!ownership.getAll().isEmpty()&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(200);
         String disabled=shell("pm list packages -d");
         require(ownership.getAll().isEmpty()&&disabled.contains("package:"+FIXTURE)
                 &&disabled.contains("package:"+BROWSER)&&!disabled.contains("package:"+alreadyEnabled),
                 "End session did not restore only its own changes: "+ownership.getAll().keySet());
+        prefs.edit().putBoolean("freeze_controls_use_once",true).commit();
         status("PASS: Use once and End session restored the original freeze state through the floating panel.");
+        status("PASS: End session preview was read-only and cancel-safe; existing sessions can end after disabling Use once.");
+    }
+
+    private boolean waitExact(String label){
+        long until=SystemClock.elapsedRealtime()+22000;
+        do{
+            if(lookup(ui.getRootInActiveWindow(),EDGE,label,false)!=null)return true;
+            SystemClock.sleep(150);
+        }while(SystemClock.elapsedRealtime()<until);
+        return false;
+    }
+
+    private boolean tapReviewControl(String label){
+        AccessibilityNodeInfo node=positionReviewControl(label);
+        return node!=null&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+    }
+
+    private AccessibilityNodeInfo positionReviewControl(String label){
+        long until=SystemClock.elapsedRealtime()+30000;
+        do{
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+            AccessibilityNodeInfo target=lookup(root,EDGE,label,false);
+            if(target!=null&&target.isVisibleToUser())return target;
+            AccessibilityNodeInfo sheet=findReviewScroll(root);
+            if(sheet!=null)sheet.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+            SystemClock.sleep(240);
+        }while(SystemClock.elapsedRealtime()<until);
+        return null;
+    }
+
+    private AccessibilityNodeInfo findReviewScroll(AccessibilityNodeInfo node){
+        if(node==null)return null;
+        if(node.isScrollable()&&"android.widget.ScrollView".contentEquals(String.valueOf(node.getClassName())))return node;
+        for(int i=0;i<node.getChildCount();i++){
+            AccessibilityNodeInfo result=findReviewScroll(node.getChild(i));
+            if(result!=null)return result;
+        }
+        return null;
     }
 
     private void openUseOncePanel() throws Exception{

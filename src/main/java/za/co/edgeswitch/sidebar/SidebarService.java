@@ -112,7 +112,7 @@ public final class SidebarService extends Service {
     private LinearLayout itemMenu;
     private int menuGeneration;
     private Future<?> menuLoad;
-    private boolean menuLaunching;
+    private boolean menuLaunching,showingFreezeExplanation;
     private java.util.Map<String,Integer> recentTasks=java.util.Collections.emptyMap();
     private Future<?> recentTaskWork;
     private ShizukuRecents recentShizuku;
@@ -148,7 +148,7 @@ public final class SidebarService extends Service {
     private String lastIdleBlock;
     private long lastIdleBlockAt;
     private void rememberIdleBlock(String reason){
-        if(reason==null){lastIdleBlock=null;lastIdleBlockAt=0;return;}
+        if(reason==null||!FreezeControls.reasonsEnabled(this)){lastIdleBlock=null;lastIdleBlockAt=0;return;}
         if(reason.equals(lastIdleBlock))return;
         lastIdleBlock=reason;
         lastIdleBlockAt=System.currentTimeMillis();
@@ -232,6 +232,13 @@ public final class SidebarService extends Service {
             }
         } else if (AppearanceSpec.KEY.equals(key)||PanelButtonSize.PREF.equals(key)||PanelPreferences.isArrangement(key)) {
             invalidateAppearance();
+        } else if (FreezeControls.CLEAR_REASONS.equals(key)) {
+            rememberIdleBlock(null);
+            if(panel!=null&&showingFreezeExplanation)dismissItemMenu();
+        } else if (FreezeControls.REASONS.equals(key)||FreezeControls.DOT.equals(key)
+                ||FreezeControls.USE_ONCE.equals(key)||FreezeControls.UNDO.equals(key)) {
+            if(!FreezeControls.reasonsEnabled(this))rememberIdleBlock(null);
+            if(panel!=null){dismissItemMenu();renderList();}
         } else if (RoutePrefs.AUTO_SITE.equals(key)) {
             if(panel!=null)panel.autoLinks.setChecked(RoutePrefs.autoSite(this));
         } else if (PanelPreferences.isAppName(key)) {
@@ -2180,7 +2187,9 @@ public final class SidebarService extends Service {
                 java.util.EnumMap<SettingsSearch.AppPage,String> appQueries=new java.util.EnumMap<>(SettingsSearch.AppPage.class);
                 for(SettingsSearch.AppPage appPage:SettingsSearch.AppPage.values())
                     appQueries.put(appPage,SettingsSearch.appTarget(searchKey,appPage));
+                boolean showUndo=FreezeControls.undoEnabled(this);
                 if(catalog!=null) for (Entry app : catalog) {
+                    if(!showUndo&&app.action!=null&&app.action.bulkAction()==FreezerBulkAction.UNDO)continue;
                     int ordinary = searchKey.startsWith("tag ") ? SearchRank.NO_MATCH
                             : app.match(searchKey,app.appPage==null?"":appQueries.get(app.appPage));
                     if(!searchKey.startsWith("tag ")) {
@@ -2284,6 +2293,7 @@ public final class SidebarService extends Service {
         renameParent=null;
         ++menuGeneration;
         menuLaunching=false;
+        showingFreezeExplanation=false;
         if(menuLoad!=null) {menuLoad.cancel(true);menuLoad=null;}
         if(itemMenu!=null) itemMenu.removeAllViews();
         if(panel!=null&&panel.actions!=null) panel.actions.setVisibility(View.GONE);
@@ -2321,8 +2331,8 @@ public final class SidebarService extends Service {
     private void showItemMenu(Entry app){
         if(!startItemMenu(app))return;
         if(app.name!=null&&!getPackageName().equals(app.name.getPackageName())){
-            menuButton("Use once",()->beginUseOnce(app),true);
-            menuButton("Why is this app still awake?",()->showFreezeReason(app),true);
+            if(FreezeControls.useOnceEnabled(this))menuButton("Use once",()->beginUseOnce(app),true);
+            if(FreezeControls.reasonsEnabled(this))menuButton("Why is this app still awake?",()->showFreezeReason(app),true);
         }
         if(app.name!=null) menuButton("Rename app",()->editAppName(app),true);
         if(app.name!=null) menuButton("Create app pair",()->beginSplit(app,true),true);
@@ -2343,23 +2353,32 @@ public final class SidebarService extends Service {
     }
 
     private void showFreezeReason(Entry app){
-        if(app.name==null||!startItemMenu(app))return;
-        TextView title=Ui.label(windowContext,"Why is this app still awake?",16,colors.text);
-        title.setAccessibilityHeading(true);
-        Ui.place(windowContext,itemMenu,title,4);
+        if(app.name==null||!FreezeControls.reasonsEnabled(this)||!startItemMenu(app))return;
+        showingFreezeExplanation=true;
+        explanationHeading("Why this app stayed enabled");
         Ui.place(windowContext,itemMenu,Ui.label(windowContext,
                 FreezeRunReport.explain(this,app.name.getPackageName()),14,colors.text),4);
+        explanationHeading("Why the sidebar didn’t sleep");
+        String explanation="No blocked sidebar sleep has been recorded in this session.";
         if(lastIdleBlock!=null){
             String at=android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(lastIdleBlockAt));
-            Ui.place(windowContext,itemMenu,Ui.label(windowContext,
-                    "Last blocked sidebar sleep ("+at+")\n"+lastIdleBlock,14,colors.sub),6);
+            explanation="Last checked at "+at+"\n"+lastIdleBlock;
         }
+        Ui.place(windowContext,itemMenu,Ui.label(windowContext,explanation,14,colors.sub),4);
         menuButton("Done",this::dismissItemMenu,true);
+    }
+
+    private void explanationHeading(String text){
+        TextView title=Ui.label(windowContext,text,16,colors.text);
+        title.setAccessibilityHeading(true);
+        Ui.emphasize(title);
+        Ui.place(windowContext,itemMenu,title,6);
     }
 
     private void beginUseOnce(Entry app){
         final Panel owner=panel;
-        if(owner==null||app.name==null||inSplitPicker()||filesPanel!=null||hasViewer())return;
+        if(owner==null||app.name==null||inSplitPicker()||filesPanel!=null||hasViewer()
+                ||!FreezeControls.useOnceEnabled(this))return;
         cancelEnableRule();
         noteSidebarUse();
         dismissItemMenu();
@@ -2380,11 +2399,84 @@ public final class SidebarService extends Service {
     private void endUseOnce(Panel owner){
         if(panel!=owner||hasPanelSubpage())return;
         noteSidebarUse();
-        if(!UseOnceSession.end(this,owner.useOnceActive::get,outcome->{
-            if(panel!=owner||destroyed)return;
-            Toast.makeText(this,outcome.message,Toast.LENGTH_LONG).show();
+        if(!FreezeControls.askEnd(this)){
+            runEndUseOnce(owner,null);
+            return;
+        }
+        if(!openSessionSheet(owner))return;
+        explanationHeading("Review End session");
+        Ui.place(windowContext,itemMenu,Ui.label(windowContext,"Checking which apps can be refrozen…",14,colors.sub),4);
+        menuButton("Cancel",this::dismissItemMenu,true);
+        int reviewGeneration=menuGeneration;
+        if(!UseOnceSession.preview(this,owner.useOnceActive::get,preview->{
+            if(panel!=owner||destroyed||menuGeneration!=reviewGeneration)return;
+            itemMenu.removeAllViews();
+            explanationHeading("Review End session");
+            Ui.place(windowContext,itemMenu,Ui.label(windowContext,preview.message,14,colors.sub),4);
+            for(UseOnceSession.Row row:preview.rows){
+                String category=row.state==UseOnceSession.ReviewState.ELIGIBLE?"Can refreeze":
+                        row.state==UseOnceSession.ReviewState.PROTECTED?"Keep enabled":"Will skip";
+                String label=row.label.replaceAll("[\\p{Cntrl}\u202a-\u202e\u2066-\u2069]"," ").trim();
+                if(label.length()>100)label=label.substring(0,100);
+                String key=lineSafePackage(row.pkg);
+                Ui.place(windowContext,itemMenu,Ui.label(windowContext,
+                        label+" · "+category+(key.isEmpty()||key.equals(label)?"":"\n"+key)
+                                +"\n"+row.reason,14,colors.text),7);
+            }
+            if(preview.eligible>0){
+                menuButton(preview.eligible==1?"Refreeze 1 app":"Refreeze "+preview.eligible+" apps",
+                        ()->runEndUseOnce(owner,preview),true);
+            }else if(preview.stale>0&&preview.deferred==0){
+                menuButton("Close stale session",()->runEndUseOnce(owner,preview),true);
+            }
+            if(preview.deferred>0)menuButton("Retry check",()->{
+                dismissItemMenu();
+                endUseOnce(owner);
+            },true);
+            menuButton("Cancel",this::dismissItemMenu,true);
+        })){
+            dismissItemMenu();
+            Toast.makeText(this,"Use once is already working or has ended.",Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static String lineSafePackage(String pkg){
+        return pkg!=null&&pkg.matches("[a-zA-Z0-9_.]{1,255}")?pkg:"";
+    }
+
+    private boolean openSessionSheet(Panel owner){
+        if(panel!=owner||itemMenu==null||filesPanel!=null||inSplitPicker()||hasViewer())return false;
+        hideKeyboard();
+        owner.requestFocus();
+        dismissItemMenu();
+        owner.actions.scrollTo(0,0);
+        owner.actions.setVisibility(View.VISIBLE);
+        updatePanelBackButton();
+        return true;
+    }
+
+    private void runEndUseOnce(Panel owner,UseOnceSession.Preview review){
+        if(panel!=owner||!openSessionSheet(owner))return;
+        int applyingGeneration=menuGeneration;
+        explanationHeading("Ending Use once session");
+        Ui.place(windowContext,itemMenu,Ui.label(windowContext,"Rechecking protections…",14,colors.sub),4);
+        UseOnceSession.Result complete=outcome->{
+            if(panel!=owner||destroyed||menuGeneration!=applyingGeneration)return;
+            dismissItemMenu();
             renderList();
-        })) Toast.makeText(this,"Use once is already working or has ended.",Toast.LENGTH_SHORT).show();
+            if(UseOnceSession.hasActive(this)&&openSessionSheet(owner)){
+                explanationHeading("Apps kept enabled");
+                Ui.place(windowContext,itemMenu,Ui.label(windowContext,outcome.message,14,colors.text),5);
+                menuButton("Retry remaining apps",()->{dismissItemMenu();endUseOnce(owner);},true);
+                menuButton("Done",this::dismissItemMenu,true);
+            }else Toast.makeText(this,outcome.message,Toast.LENGTH_LONG).show();
+        };
+        boolean accepted=review==null?UseOnceSession.end(this,owner.useOnceActive::get,complete)
+                :UseOnceSession.end(this,owner.useOnceActive::get,review,complete);
+        if(!accepted){
+            dismissItemMenu();
+            Toast.makeText(this,"Use once is already working or has ended.",Toast.LENGTH_SHORT).show();
+        }
     }
 
     private String customName(Entry app) {
@@ -3084,6 +3176,10 @@ public final class SidebarService extends Service {
 
     private void runQuickFreezer(FreezerBulkAction action){
         if(panel==null||inSplitPicker()||filesPanel!=null||hasViewer())return;
+        if(action==FreezerBulkAction.UNDO&&!FreezeControls.undoEnabled(this)){
+            Toast.makeText(this,"Undo Freeze All is off in Freeze controls.",Toast.LENGTH_SHORT).show();
+            return;
+        }
         cancelEnableRule();
         hideKeyboard();
         try{
@@ -4431,7 +4527,8 @@ public final class SidebarService extends Service {
             int live=runningAt(index);
             String runningText=live==RecentTaskState.FOREGROUND?"In foreground":live==RecentTaskState.IN_MEMORY?"Running in background":"";
             row.running.setVisibility(runningText.isEmpty()||disabled?View.GONE:View.VISIBLE);
-            boolean reason=!runningText.isEmpty()&&!disabled&&!pickingSplit&&e.name!=null;
+            boolean reason=!runningText.isEmpty()&&!disabled&&!pickingSplit&&e.name!=null
+                    &&FreezeControls.greenDot(SidebarService.this);
             row.running.setOnLongClickListener(reason?v->{showFreezeReason(e);return true;}:null);
             row.running.setLongClickable(reason);
             row.running.setImportantForAccessibility(reason?View.IMPORTANT_FOR_ACCESSIBILITY_YES

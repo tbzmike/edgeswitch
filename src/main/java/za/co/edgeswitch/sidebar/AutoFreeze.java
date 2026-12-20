@@ -387,7 +387,7 @@ public final class AutoFreeze extends BroadcastReceiver {
             FreezeRunReport.Run report=null;
             try (ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"auto"):null) {
                 final Set<String> candidates=scheduled(app);
-                report=new FreezeRunReport.Run(candidates);
+                report=new FreezeRunReport.Run(app,candidates);
                 ExceptionSnapshot protections=exceptions(app,candidates,offTime,access,deadline,
                         ()->stillDue(app,token,delay));
                 if(protections.error!=null){

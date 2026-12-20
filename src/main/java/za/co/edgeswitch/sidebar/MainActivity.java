@@ -507,6 +507,7 @@ public final class MainActivity extends Activity {
                 "Clear downloaded descriptions|remove local descriptions","View last download report|progress failures");
         sub(autoFreeze,3,AutoFreezeActivity.class,"Usage Access|Android permission","Shizuku access|non root freeze",
                 "Optional root fallback|magisk","Manage user and system apps|choose freezer apps",
+                "Freeze controls|use once end session refreeze undo freeze all green dot explanations report",
                 "Lock Freezer on entry|biometric password","Choose user apps to freeze|select apps",
                 "Screen-off delay|time minutes auto freeze","Charging|skip when charging power",
                 "Apps with notifications|skip notification exceptions","Apps on foreground|skip active apps");

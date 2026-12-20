@@ -282,3 +282,5 @@ Turn on **Auto links** in either floating-panel mode, or use **Settings → Web 
 - Hold a green dot or choose **Why is this app still awake?** in an app’s menu to see the last recorded Auto Freeze decision. If a condition held the sidebar awake instead, it is shown separately. This is a record of a past decision, not a live activity or CPU monitor.
 
 App changes use the freezer permissions already configured on the device.
+
+**Settings → Auto Freeze → Freeze controls** contains independent switches for Use once, Undo Freeze All, and Freeze explanations. End Use once review is on by default. It shows which apps can be refrozen, which are protected, and which changed. Confirmation rechecks the same apps; it never adds newly eligible apps that were not approved. Turn off starting sessions without losing the option to end a session already active. Undo can show or hide the after-batch shortcut and detailed restore review. Green-dot hold is optional, and recorded app decisions and blocked sidebar sleep reasons are kept separate.

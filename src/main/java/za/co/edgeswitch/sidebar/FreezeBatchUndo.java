@@ -7,7 +7,11 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.SystemClock;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.UUID;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
@@ -16,7 +20,7 @@ import org.json.JSONObject;
 
 /** On-device history for one manual Freeze All, never for screen-off Auto Freeze. */
 final class FreezeBatchUndo {
-    private static final String RECORDS="records", REPORT="report", SYSTEM="report_has_system";
+    private static final String RECORDS="records", REPORT="report", SYSTEM="report_has_system", BATCH="batch";
     private static final AtomicBoolean ACTIVE=new AtomicBoolean();
     private static final long BUDGET_MS=45_000;
     private FreezeBatchUndo(){}
@@ -27,17 +31,12 @@ final class FreezeBatchUndo {
         return c.getSharedPreferences("freeze_batch_undo",Context.MODE_PRIVATE);
     }
     static boolean hasRecord(Context c){return read(c).length()>0;}
-    static boolean hasSystem(Context c){
-        JSONObject rows=read(c);
-        for(java.util.Iterator<String> i=rows.keys();i.hasNext();){
-            JSONObject row=rows.optJSONObject(i.next());
-            if(row!=null&&row.optBoolean("system"))return true;
-        }
-        return false;
-    }
     static boolean reportHasSystem(Context c){return prefs(c).getBoolean(SYSTEM,false);}
     static String report(Context c){return prefs(c).getString(REPORT,"No Freeze All report yet.");}
-    private static synchronized boolean clearForBatch(Context c){return prefs(c).edit().remove(RECORDS).commit();}
+    private static synchronized boolean clearForBatch(Context c){
+        return prefs(c).edit().remove(RECORDS).putString(BATCH,UUID.randomUUID().toString()).commit();
+    }
+    private static String batch(Context c){return prefs(c).getString(BATCH,"legacy");}
     private static synchronized JSONObject read(Context c){
         try{return new JSONObject(prefs(c).getString(RECORDS,"{}"));}
         catch(JSONException|RuntimeException invalid){return new JSONObject();}
@@ -93,16 +92,69 @@ final class FreezeBatchUndo {
         }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){/* Hidden packages may be invisible. */}
         return null;
     }
-    private static boolean matches(Context c,String pkg,JSONObject row){
-        if(row.optBoolean("changed"))return false;
+    private static boolean matches(Context c,String pkg,JSONObject row){return skipReason(c,pkg,row)==null;}
+    private static String skipReason(Context c,String pkg,JSONObject row){
+        if(row.optBoolean("changed"))return "A later change to this app was recorded.";
         long first=row.optLong("first",-1),updated=row.optLong("updated",-1);
         int setting=row.optInt("state",-1),uid=row.optInt("uid",-1);
-        if(first<0||updated<0||setting<0||uid<0)return false;
-        boolean hidden=row.optBoolean("hidden");
+        if(first<0||updated<0||setting<0||uid<0)return "The original package identity was not recorded.";
         Snapshot now=state(c,pkg);
-        return now!=null&&now.frozen()&&now.first==first&&now.updated==updated
-                &&now.uid==uid&&now.hidden==hidden&&now.setting==setting&&now.system==row.optBoolean("system");
+        if(now==null)return "The app is missing or Android cannot verify its identity.";
+        if(now.first!=first||now.updated!=updated||now.uid!=uid||now.system!=row.optBoolean("system"))
+            return "The app was updated, reinstalled, or its identity changed.";
+        if(!now.frozen())return "The app is already enabled.";
+        if(now.hidden!=row.optBoolean("hidden")||now.setting!=setting)
+            return "The app's frozen state changed after the batch.";
+        return null;
     }
+
+    static final class Candidate {
+        final String pkg,display,skip;
+        final boolean system;
+        Candidate(String pkg,JSONObject row,String skip){
+            this.pkg=pkg;this.display=row.optString("label",pkg)+" ("+pkg+")";this.skip=skip;
+            this.system=row.optBoolean("system");
+        }
+    }
+    static final class Review {
+        final String batch;
+        final List<Candidate> rows;
+        final boolean system;
+        final int eligible;
+        Review(String batch,List<Candidate> rows){
+            this.batch=batch;this.rows=Collections.unmodifiableList(new ArrayList<>(rows));
+            int count=0; boolean hasSystem=false;
+            for(Candidate row:rows){if(row.skip==null)count++;hasSystem|=row.system;}
+            eligible=count;system=hasSystem;
+        }
+        String summary(){
+            StringBuilder restore=new StringBuilder("Will try to re-enable ("+eligible+"):");
+            StringBuilder skip=new StringBuilder("Will skip ("+(rows.size()-eligible)+"):");
+            for(Candidate row:rows){
+                if(row.skip==null)restore.append('\n').append(row.display);
+                else skip.append('\n').append(row.display).append(": ").append(row.skip);
+            }
+            if(eligible==0)restore.append("\nNone");
+            if(rows.size()==eligible)skip.append("\nNone");
+            return restore+"\n\n"+skip+"\n\nEdgeSwitch rechecks every app before changing it. Your selections stay the same.";
+        }
+    }
+    static Review review(Context c){
+        final String batchId;
+        final JSONObject rows;
+        synchronized(FreezeBatchUndo.class){batchId=batch(c);rows=read(c);}
+        List<Candidate> items=new ArrayList<>();
+        for(java.util.Iterator<String> i=rows.keys();i.hasNext();){
+            String pkg=i.next();
+            JSONObject row=rows.optJSONObject(pkg);
+            if(row!=null)items.add(new Candidate(pkg,row,skipReason(c,pkg,row)));
+        }
+        items.sort(java.util.Comparator.comparing((Candidate row)->row.display,String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(row->row.pkg));
+        return new Review(batchId,items);
+    }
+    static boolean current(Context c,Review review){return review.batch.equals(batch(c));}
+
     private static boolean valid(BooleanSupplier authorized,long deadline){
         return !Thread.currentThread().isInterrupted()&&SystemClock.elapsedRealtime()<deadline&&authorized.getAsBoolean();
     }
@@ -193,35 +245,43 @@ final class FreezeBatchUndo {
         return result;
     }
 
-    static Result restore(Context c,BooleanSupplier authorized,boolean systemAuthorized){
+    static Result restore(Context c,Review review,BooleanSupplier authorized,boolean systemAuthorized){
         Result result=new Result();
-        JSONObject rows=read(c);
+        if(!current(c,review)){
+            result.skipped=review.rows.size();
+            result.reason("Undo","A new batch replaced this review. Open Undo Freeze All again.");
+            return result;
+        }
+        BooleanSupplier enabled=()->FreezeControls.undoEnabled(c)&&current(c,review)&&authorized.getAsBoolean();
         long deadline=SystemClock.elapsedRealtime()+BUDGET_MS;
         try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(c,"undo-freeze"):null){
             Boolean ready=null;
-            for(java.util.Iterator<String> i=rows.keys();i.hasNext();){
-                String pkg=i.next();
-                JSONObject row=rows.optJSONObject(pkg);
-                if(row==null)continue;
-                String name=row.optString("label",pkg)+" ("+pkg+")";
-                boolean system=row.optBoolean("system");
-                if(!valid(authorized,deadline)||!interactiveUnlocked(c)){result.skipped++;continue;}
-                JSONObject current=read(c).optJSONObject(pkg);
-                if(current==null||!matches(c,pkg,current)){
-                    result.changedLater++;consume(c,pkg);
-                    result.reason(name,"The package or its frozen state changed after the batch.");
+            for(Candidate picked:review.rows){
+                String pkg=picked.pkg,name=picked.display;
+                if(!valid(enabled,deadline)||!interactiveUnlocked(c)){
+                    result.skipped++;result.reason(name,"Undo was turned off, the batch changed, or authorization expired.");continue;
+                }
+                if(picked.system&&(!systemAuthorized||!FreezerSystemTargets.unlocked(c))){
+                    result.skipped++;result.reason(name,"Unlock the phone to restore system apps.");continue;
+                }
+                if(picked.skip!=null){
+                    result.changedLater++;result.reason(name,picked.skip);
+                    // An excluded app must not become eligible in this already-reviewed operation.
                     continue;
                 }
-                if(system&&(!systemAuthorized||!FreezerSystemTargets.unlocked(c))){
-                    result.skipped++;result.reason(name,"Unlock the phone to restore system apps.");continue;
+                JSONObject row=read(c).optJSONObject(pkg);
+                String reason=row==null?"No longer part of this batch.":skipReason(c,pkg,row);
+                if(reason!=null){
+                    result.changedLater++;result.reason(name,reason);
+                    continue;
                 }
                 if(row.optBoolean("hidden")?!DhizukuFreezer.ready(c):
                         !(ready==null?(ready=ready(c,access)):ready)){
                     result.failed++;result.reason(name,"The freeze provider is unavailable.");continue;
                 }
-                boolean restored=AutoFreeze.manual(c,pkg,false,system,access,
-                        ()->valid(authorized,deadline)&&interactiveUnlocked(c)
-                                &&(!system||FreezerSystemTargets.unlocked(c))
+                boolean restored=AutoFreeze.manual(c,pkg,false,picked.system,access,
+                        ()->valid(enabled,deadline)&&interactiveUnlocked(c)
+                                &&(!picked.system||FreezerSystemTargets.unlocked(c))
                                 &&stillRecorded(c,pkg));
                 Snapshot after=state(c,pkg);
                 if(restored&&after!=null&&!after.frozen()){
@@ -232,7 +292,7 @@ final class FreezeBatchUndo {
             }
         }catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
         catch(RuntimeException unavailable){result.reason("Undo","Stopped because the freezer could not continue.");}
-        result.skipped+=Math.max(0,rows.length()-result.restored-result.changedLater-result.failed-result.skipped);
+        result.skipped+=Math.max(0,review.rows.size()-result.restored-result.changedLater-result.failed-result.skipped);
         return result;
     }
     private static boolean stillRecorded(Context c,String pkg){

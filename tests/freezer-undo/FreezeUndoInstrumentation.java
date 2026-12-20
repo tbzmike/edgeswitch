@@ -21,6 +21,8 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
     private static final String APP="za.co.edgeswitch.sidebar";
     private static final String A="za.co.edgeswitch.testfixture",B="za.co.edgeswitch.filehandler";
     private static final int DISABLED_USER=PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER;
+    private static final String MASTER="freeze_controls_undo", AFTER="freeze_controls_undo_after",
+            REVIEW="freeze_controls_undo_review";
     Context app;
     UiAutomation ui;
     @Override public void onCreate(Bundle b){super.onCreate(b);start();}
@@ -28,6 +30,7 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
         Bundle report=new Bundle();
         try{
             app=getTargetContext();ui=getUiAutomation();
+            option(MASTER,true);option(AFTER,true);option(REVIEW,true);
             runOnMainSync(()->app.stopService(new Intent().setComponent(
                     new ComponentName(APP,APP+".SidebarService"))));
             status("Undo test: starting the first manual freeze.");
@@ -46,7 +49,13 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
             status("Undo test: first batch froze both apps.");
             shell("pm enable --user 0 "+B);
             require(enabled(B),"The external change did not enable the second app.");
-            undo();
+            tap("Undo Freeze All");
+            has("Will try to re-enable (1)");
+            has(A);
+            has("Will skip (1)");
+            has(B);
+            has("The app is already enabled.");
+            restore();
             has("Restored: 1");
             has("Skipped because the app changed: 1");
             require(enabled(A),"Undo did not re-enable the first app.");
@@ -56,24 +65,61 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
             status("Undo test: restored only the unchanged app; testing an app already frozen.");
             shell("pm disable-user --user 0 "+B);
             expect(B,DISABLED_USER);
+            option(AFTER,false);option(REVIEW,false);
             tap("Bulk actions");
             tap("Freeze all checked apps");
             tap("Freeze 2");
             has("Freeze All report");
             has("Frozen: 1");
             has("Already frozen: 1");
-            undo();
-            require(enabled(A),"Undo did not re-enable the only app changed by the batch.");
+            absent("Undo Freeze All");
+            tap("Done");
+            tap("Bulk actions");
+            tap("Undo Freeze All");
+            has("Re-enable 1 app from the last manual batch?");
+            absent(A);
+            option(MASTER,false);
+            tap("Restore");
+            has("Bulk actions");
+            expect(A,DISABLED_USER);
+            tap("Bulk actions");
+            has("Last Freeze All report");
+            absent("Undo Freeze All");
+            tap("Cancel");
+            option(MASTER,true);
+            tap("Bulk actions");
+            tap("Undo Freeze All");
+            restore();
+            require(enabled(A),"Re-enabling Undo did not restore the original batch.");
             expect(B,DISABLED_USER);
             tap("Done");
 
-            report.putString("stream","\nPASS: Freeze All and Undo restore only unchanged apps modified by their batch; pre-frozen and externally changed apps retain their state.\n");
+            status("Undo test: checking an app changed after the review opens.");
+            option(AFTER,true);option(REVIEW,true);
+            shell("pm enable --user 0 "+B);
+            tap("Bulk actions");
+            tap("Freeze all checked apps");
+            tap("Freeze 2");
+            has("Frozen: 2");
+            tap("Undo Freeze All");
+            has("Will try to re-enable (2)");
+            has(A);has(B);
+            shell("pm enable --user 0 "+B);
+            restore();
+            has("Restored: 1");
+            has("Skipped because the app changed: 1");
+            require(enabled(A)&&enabled(B),"Reviewed changes were not preserved.");
+            tap("Done");
+
+            report.putString("stream","\nPASS: Freeze All and Undo restore only unchanged apps modified by their batch; pre-frozen and externally changed apps retain their state.\n"
+                    +"PASS: Undo review lists exact packages and reasons, rechecks after review, and honors master, review, and after-batch settings.\n");
             finish(Activity.RESULT_OK,report);
         }catch(Throwable failure){
             report.putString("stream","\nFAIL: "+android.util.Log.getStackTraceString(failure));
             finish(Activity.RESULT_CANCELED,report);
         }finally{
-            try{shell("pm enable --user 0 "+A);shell("pm enable --user 0 "+B);}catch(Exception ignored){}
+            try{shell("pm enable --user 0 "+A);shell("pm enable --user 0 "+B);
+                option(MASTER,true);option(AFTER,true);option(REVIEW,true);}catch(Exception ignored){}
         }
     }
     private void save(Set<String> pkgs,boolean system)throws Exception{
@@ -90,10 +136,12 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
         tap("Freeze 2");
         has("Freeze All report");
     }
-    private void undo(){
-        tap("Undo Freeze All");
-        tap("Restore");
-        has("Undo Freeze All complete");
+    private void option(String option,boolean value){
+        app.getSharedPreferences("sidebar",0).edit().putBoolean(option,value).commit();
+    }
+    private void restore(){tap("Restore");has("Undo Freeze All complete");}
+    private void absent(String label){
+        require(find(ui.getRootInActiveWindow(),label,false)==null,"Unexpectedly displayed "+label);
     }
     private boolean enabled(String pkg)throws Exception{
         int state=app.getPackageManager().getApplicationEnabledSetting(pkg);

@@ -12,12 +12,15 @@ import android.os.SystemClock;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import za.co.edgeswitch.sidebar.FreezeRunReport.Decision;
 
 /** An explicit, local session. Package operations happen only on its two user actions. */
 final class UseOnceSession {
     private static final String PREFS="use_once_session";
     private static final int LIMIT=32;
     private static final AtomicBoolean BUSY=new AtomicBoolean();
+    private static long revision;
     private UseOnceSession(){}
 
     interface Result { void finished(Outcome outcome); }
@@ -27,6 +30,50 @@ final class UseOnceSession {
         Outcome(int changed,int deferred,int failed,String message){
             this.changed=changed;this.deferred=deferred;this.failed=failed;this.message=message;
         }
+    }
+    enum ReviewState { ELIGIBLE, PROTECTED, STALE }
+    static final class Row {
+        final String pkg,label,reason;
+        final ReviewState state;
+        private Row(String pkg,String label,ReviewState state,String reason) {
+            this.pkg=pkg;this.label=label;this.state=state;this.reason=reason;
+        }
+    }
+    static final class Preview {
+        final List<Row> rows;
+        final int eligible,deferred,stale;
+        final String message;
+        private final UseOnceReviewGate gate;
+
+        private Preview(List<Row> rows,String message,UseOnceReviewGate gate) {
+            List<Row> sorted=new ArrayList<>(rows);
+            sorted.sort(Comparator.comparing((Row r)->r.state)
+                    .thenComparing(r->r.label,String.CASE_INSENSITIVE_ORDER).thenComparing(r->r.pkg));
+            this.rows=Collections.unmodifiableList(sorted);
+            this.message=message;
+            this.gate=gate;
+            int e=0,d=0,s=0;
+            for(Row row:rows) {
+                if(row.state==ReviewState.ELIGIBLE)e++;
+                else if(row.state==ReviewState.PROTECTED)d++;
+                else s++;
+            }
+            eligible=e;deferred=d;stale=s;
+        }
+        private static Preview unavailable(String message) {
+            return new Preview(Collections.emptyList(),message,
+                    new UseOnceReviewGate(-1,Collections.emptyMap(),Collections.emptyMap()));
+        }
+    }
+    private static final class Snapshot {
+        final long revision;
+        final Map<String,?> ownership;
+        Snapshot(long revision,Map<String,?> ownership){
+            this.revision=revision;this.ownership=ownership;
+        }
+    }
+    private static synchronized Snapshot snapshot(Context c){
+        return new Snapshot(revision,new HashMap<>(prefs(c).getAll()));
     }
     private static final class State {
         final PackageInfo info;
@@ -58,7 +105,10 @@ final class UseOnceSession {
         catch(ClassCastException invalid){return false;}
     }
     static synchronized void changedElsewhere(Context c,String pkg){
-        if(pkg!=null&&prefs(c).contains(pkg))prefs(c).edit().remove(pkg).commit();
+        if(pkg!=null&&prefs(c).contains(pkg)){
+            prefs(c).edit().remove(pkg).commit();
+            revision++;
+        }
     }
     static synchronized void observePackageChange(Context c,String pkg){
         if(pkg==null)return;
@@ -69,18 +119,50 @@ final class UseOnceSession {
     }
     private static synchronized boolean remember(Context c,String pkg,UseOnceRecord record){
         if(UseOnceRecord.decode(record.encode())==null)return false;
-        return prefs(c).edit().putString(pkg,record.encode()).commit();
+        boolean saved=prefs(c).edit().putString(pkg,record.encode()).commit();
+        revision++;
+        return saved;
     }
-    private static synchronized void dropIfOwned(Context c,String pkg,UseOnceRecord record){
-        if(record.encode().equals(prefs(c).getAll().get(pkg)))prefs(c).edit().remove(pkg).commit();
+    private static void dropIfOwned(Context c,String pkg,UseOnceRecord record){
+        dropIfUnchanged(c,pkg,record.encode());
+    }
+    private static synchronized void dropIfUnchanged(Context c,String pkg,Object record){
+        if(record!=null&&record.equals(prefs(c).getAll().get(pkg))){
+            prefs(c).edit().remove(pkg).commit();
+            revision++;
+        }
     }
 
     static boolean begin(Context c,String owner,BooleanSupplier active,Result done) {
-        if(!EnableRules.valid(c,owner))return false;
+        if(!FreezeControls.useOnceEnabled(c)||!EnableRules.valid(c,owner))return false;
         return start(c,active,done,(app,current)->prepare(app,owner,current));
     }
     static boolean end(Context c,BooleanSupplier active,Result done) {
-        return start(c,active,done,UseOnceSession::restore);
+        return start(c,active,done,(app,current)->restore(app,current,null));
+    }
+    static boolean end(Context c,BooleanSupplier active,Preview preview,Result done) {
+        return preview!=null&&start(c,active,done,(app,current)->restore(app,current,preview));
+    }
+    static boolean preview(Context c,BooleanSupplier active,Consumer<Preview> done){
+        if(!BUSY.compareAndSet(false,true))return false;
+        Context app=c.getApplicationContext();
+        Handler main=new Handler(Looper.getMainLooper());
+        long deadline=SystemClock.elapsedRealtime()+45_000L;
+        new Thread(()->{
+            Preview result;
+            try{
+                result=review(app,()->active.getAsBoolean()&&!Thread.currentThread().isInterrupted()
+                        &&SystemClock.elapsedRealtime()<deadline&&ManualData.interactive(app)&&unlocked(app));
+            }catch(InterruptedException stopped){
+                Thread.currentThread().interrupt();
+                result=Preview.unavailable("Review interrupted. Open End session again to retry.");
+            }catch(RuntimeException unavailable){
+                result=Preview.unavailable("Couldn’t check this session. No apps were refrozen.");
+            }finally{BUSY.set(false);}
+            Preview completed=result;
+            main.post(()->done.accept(completed));
+        },"EdgeSwitch Review End session").start();
+        return true;
     }
     private interface Operation {Outcome run(Context c,BooleanSupplier current) throws InterruptedException;}
     private static boolean start(Context c,BooleanSupplier active,Result done,Operation operation){
@@ -127,6 +209,7 @@ final class UseOnceSession {
     }
 
     private static Outcome prepare(Context c,String owner,BooleanSupplier current) throws InterruptedException{
+        if(!FreezeControls.useOnceEnabled(c))return new Outcome(0,0,1,"Use once is off in Settings.");
         if(hasActive(c))return new Outcome(0,0,1,"End the current Use once session first.");
         if(!current.getAsBoolean())return new Outcome(0,0,1,"Open Use once from the visible panel.");
         Set<String> targets=new LinkedHashSet<>();
@@ -169,30 +252,117 @@ final class UseOnceSession {
                 :changed==0?"No frozen apps needed waking.":changed+" app(s) woken temporarily.");
     }
 
-    private static Outcome restore(Context c,BooleanSupplier current) throws InterruptedException{
-        Map<String,UseOnceRecord> candidates=new LinkedHashMap<>();
-        int stale=0;
-        for(Map.Entry<String,?> item:prefs(c).getAll().entrySet()){
-            String pkg=item.getKey();
-            UseOnceRecord record=UseOnceRecord.decode(item.getValue());
-            if(record==null||!EnableRules.valid(c,pkg)){changedElsewhere(c,pkg);continue;}
-            State app=state(c,pkg);
-            if(app==null||!app.matches(record)){dropIfOwned(c,pkg,record);stale++;continue;}
-            candidates.put(pkg,record);
+    private static Preview review(Context c,BooleanSupplier current) throws InterruptedException{
+        Snapshot snapshot=snapshot(c);
+        List<Row> rows=new ArrayList<>();
+        Map<String,Object> eligible=new HashMap<>(), stale=new HashMap<>();
+        Map<String,State> candidates=new LinkedHashMap<>();
+        Set<String> protectedApps=FreezerSystemTargets.active(c);
+        for(Map.Entry<String,?> entry:snapshot.ownership.entrySet()){
+            String pkg=entry.getKey();
+            UseOnceRecord record=UseOnceRecord.decode(entry.getValue());
+            State state=EnableRules.valid(c,pkg)?state(c,pkg):null;
+            if(record==null||state==null||!state.matches(record)){
+                stale.put(pkg,entry.getValue());
+                rows.add(new Row(pkg,label(c,pkg,state),ReviewState.STALE,
+                        "App unavailable or state changed since it was woken."));
+            }else if(!manageable(c,pkg,state,protectedApps)){
+                rows.add(new Row(pkg,label(c,pkg,state),ReviewState.PROTECTED,
+                        "Protected app, or the phone lock must be unlocked."));
+            }else candidates.put(pkg,state);
         }
-        if(candidates.isEmpty())return new Outcome(0,0,0,stale>0
-                ?"No session-owned apps remain. Later app changes were left alone."
-                :"No apps are waiting to be refrozen.");
+        String blocked=null;
+        if(!candidates.isEmpty()){
+            Decision reason=AutoFreeze.safetyBlock(c);
+            if(!current.getAsBoolean())blocked="This review is no longer active.";
+            else if(reason!=null)blocked=reason.text;
+            if(blocked!=null){
+                for(Map.Entry<String,State> entry:candidates.entrySet()){
+                    String pkg=entry.getKey();
+                    rows.add(new Row(pkg,label(c,pkg,entry.getValue()),ReviewState.PROTECTED,blocked));
+                }
+            }else try(ShizukuRecents access=bind(c)){
+                AutoFreeze.ExceptionSnapshot exceptions=AutoFreeze.sessionExceptions(
+                        c,candidates.keySet(),foreground(c,access),access,SystemClock.elapsedRealtime()+12000L,current);
+                for(Map.Entry<String,State> entry:candidates.entrySet()){
+                    String pkg=entry.getKey();
+                    String detail=exceptions.error;
+                    ReviewState classification=ReviewState.PROTECTED;
+                    State now=state(c,pkg);
+                    Object raw=snapshot.ownership.get(pkg);
+                    UseOnceRecord record=UseOnceRecord.decode(raw);
+                    if(now==null||!now.matches(record)||!raw.equals(prefs(c).getAll().get(pkg))){
+                        classification=ReviewState.STALE;
+                        detail="App unavailable or state changed during review.";
+                        stale.put(pkg,raw);
+                    }else if(detail==null){
+                        if(!current.getAsBoolean())detail="This review is no longer active.";
+                        else if(exceptions.foreground.contains(pkg))detail=Decision.FOREGROUND.text;
+                        else if(exceptions.notifications.contains(pkg))detail=Decision.NOTIFICATION.text;
+                        else if(!manageable(c,pkg,now,FreezerSystemTargets.active(c)))
+                            detail="Protected app, or the phone lock must be unlocked.";
+                        else if(!backendAvailable(c,access,record.wasHidden))
+                            detail="Couldn’t verify Freezer access for this app.";
+                        else {
+                            classification=ReviewState.ELIGIBLE;
+                            detail="Ready to refreeze if still eligible at confirmation.";
+                            eligible.put(pkg,raw);
+                        }
+                    }
+                    rows.add(new Row(pkg,label(c,pkg,now),classification,detail));
+                }
+            }
+        }
+        String message=rows.isEmpty()?"No apps are waiting to be refrozen."
+                :blocked!=null?blocked:"No apps were changed by this review.";
+        return new Preview(rows,message,new UseOnceReviewGate(snapshot.revision,eligible,stale));
+    }
+
+    private static String label(Context c,String pkg,State state){
+        if(state!=null)try {
+            CharSequence label=state.info.applicationInfo.loadLabel(c.getPackageManager());
+            if(label!=null&&label.length()!=0)return label.toString();
+        }catch(RuntimeException unavailable){/* Package may have changed. */}
+        return EnableRules.valid(c,pkg)?pkg:"Unavailable app";
+    }
+    private static boolean backendAvailable(Context c,ShizukuRecents access,boolean hidden){
+        return hidden?DhizukuFreezer.ready(c):access!=null&&ShizukuEnable.allowed()
+                ||AutoFreeze.rootFallback(c)||Ui.prefs(c).getBoolean(AppLaunch.ROOT_OPT_IN,false);
+    }
+
+    private static Outcome restore(Context c,BooleanSupplier current,Preview preview) throws InterruptedException{
+        if(!current.getAsBoolean())return new Outcome(0,0,1,"Review or End session is no longer active.");
+        Snapshot snapshot=snapshot(c);
+        UseOnceReviewGate gate=preview==null?null:preview.gate;
+        if(gate!=null&&!gate.isCurrent(snapshot.revision))
+            return new Outcome(0,0,1,"The session changed. Review End session again.");
+        Map<String,UseOnceRecord> candidates=new LinkedHashMap<>();
+        int stale=0, previouslyProtected=preview==null?0:preview.deferred;
+        for(Map.Entry<String,?> item:snapshot.ownership.entrySet()){
+            String pkg=item.getKey();
+            Object raw=item.getValue();
+            UseOnceRecord record=UseOnceRecord.decode(raw);
+            boolean permitted=gate==null||gate.mayFreeze(pkg,raw);
+            boolean discardPermitted=permitted||gate.mayDiscard(pkg,raw);
+            if(!discardPermitted)continue;
+            State app=record!=null&&EnableRules.valid(c,pkg)?state(c,pkg):null;
+            if(app==null||!app.matches(record)){dropIfUnchanged(c,pkg,raw);stale++;continue;}
+            if(permitted)candidates.put(pkg,record);
+        }
+        if(candidates.isEmpty())return new Outcome(0,previouslyProtected,0,previouslyProtected>0
+                ?"No reviewed apps can be refrozen. Protected apps were left alone."
+                :stale>0?"No session-owned apps remain. Later app changes were left alone."
+                :"No reviewed apps are waiting to be refrozen.");
         if(!current.getAsBoolean()||!AutoFreeze.safeState(c))
-            return new Outcome(0,candidates.size(),0,"End session paused by a freeze protection. Try again when it clears.");
-        int changed=0, deferred=0, failed=0;
+            return new Outcome(0,candidates.size()+previouslyProtected,0,"End session paused by a freeze protection. Try again when it clears.");
+        int changed=0, deferred=previouslyProtected, failed=0;
         try(ShizukuRecents access=bind(c)){
             Set<String> foreground=foreground(c,access);
             if(foreground==null)
-                return new Outcome(0,candidates.size(),0,"Couldn’t verify foreground apps. Check Shizuku or Usage Access.");
+                return new Outcome(0,candidates.size()+previouslyProtected,0,"Couldn’t verify foreground apps. Check Shizuku or Usage Access.");
             AutoFreeze.ExceptionSnapshot exceptions=AutoFreeze.sessionExceptions(
                     c,candidates.keySet(),foreground,access,SystemClock.elapsedRealtime()+12000L,current);
-            if(exceptions.error!=null)return new Outcome(0,candidates.size(),0,exceptions.error);
+            if(exceptions.error!=null)return new Outcome(0,candidates.size()+previouslyProtected,0,exceptions.error);
             foreground.addAll(exceptions.foreground);
             Set<String> protectedApps=FreezerSystemTargets.active(c);
             for(Map.Entry<String,UseOnceRecord> entry:candidates.entrySet()){

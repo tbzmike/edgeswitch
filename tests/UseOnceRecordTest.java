@@ -17,6 +17,28 @@ public final class UseOnceRecordTest {
                 "10052:2:4:0:0","10052:2:4:2:0","10052:2:4:1:yes","10052:2:4:1:1:more"})
             check(UseOnceRecord.decode(invalid)==null);
         System.out.println("PASS: Use once exact post-thaw state, changed package, Dhizuku method and malformed ledger checks.");
+        java.util.Map<String,Object> eligible=new java.util.HashMap<>();
+        java.util.Map<String,Object> stale=new java.util.HashMap<>();
+        String owned="10052:2:4:1:0", replaced="10052:2:5:1:0";
+        eligible.put("com.example.allowed",owned);
+        stale.put("com.example.stale",replaced);
+        UseOnceReviewGate review=new UseOnceReviewGate(7,eligible,stale);
+        // A UI-supplied map is copied, and protected/unshown apps are absent by design.
+        eligible.put("com.example.protected",owned);
+        stale.clear();
+        check(review.isCurrent(7)&&!review.isCurrent(8));
+        check(review.mayFreeze("com.example.allowed",owned));
+        check(!review.mayFreeze("com.example.allowed",replaced));
+        check(!review.mayFreeze("com.example.protected",owned));
+        check(!review.mayFreeze("com.example.stale",replaced));
+        check(review.mayDiscard("com.example.stale",replaced));
+        check(!review.mayDiscard("com.example.stale",owned));
+        check(!review.mayDiscard("com.example.allowed",owned));
+        check(!review.mayFreeze("com.example.allowed",null));
+        UseOnceReviewGate empty=new UseOnceReviewGate(7,java.util.Collections.emptyMap(),stale);
+        check(empty.isCurrent(7)&&!empty.mayFreeze("com.example.allowed",owned));
+        check(!new UseOnceReviewGate(-1,eligible,stale).isCurrent(-1));
+        System.out.println("PASS: Use once review gates exact approved records only, protects stale rows from refreeze, and rejects outdated reviews.");
     }
     private static void check(boolean condition){if(!condition)throw new AssertionError();}
 }

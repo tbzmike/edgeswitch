@@ -35,6 +35,7 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
         try{
             Ui.prefs(app).edit().putBoolean(Ui.COMPACT_PANEL,true)
                     .putInt("tab",1).putInt(PanelEntrance.PREF,PanelEntrance.NONE).commit();
+            verifyFreezeSettings();
             startActivitySync(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(()->app.startForegroundService(new Intent(app,SidebarService.class)));
             View handle=waitForHandle();
@@ -44,7 +45,7 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
                 catch(Throwable failure){error.set(failure);}
             });
             if(error.get()!=null)throw new AssertionError(error.get());
-            report.putString("stream","\nPASS: running count groups green dots in both panel modes and restores the original timeline.\nPASS: Running tab tracks background apps and restores the last tab.\nPASS: Compact Running appears and disappears, and both panel modes share the auto-links toggle.\nPASS: the green dot shows the attributed last Auto Freeze decision without inspecting another package.\n");
+            report.putString("stream","\nPASS: running count groups green dots in both panel modes and restores the original timeline.\nPASS: Running tab tracks background apps and restores the last tab.\nPASS: Compact Running appears and disappears, and both panel modes share the auto-links toggle.\nPASS: the green dot shows the attributed last Auto Freeze decision without inspecting another package.\nPASS: Freeze controls settings toggle, retain preferences and clear the recorded report.\n");
             result=Activity.RESULT_OK;
         }catch(Throwable failure){
             report.putString("stream",android.util.Log.getStackTraceString(failure));
@@ -52,6 +53,71 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
             runOnMainSync(()->app.stopService(new Intent(app,SidebarService.class)));
         }
         finish(result,report);
+    }
+
+    private void verifyFreezeSettings(){
+        Activity activity=startActivitySync(new Intent(app,AutoFreezeActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        AtomicReference<Throwable> error=new AtomicReference<>();
+        runOnMainSync(()->{
+            try{
+                View control=findLabel(activity.getWindow().getDecorView(),"Freeze controls");
+                require(control!=null&&control.performClick(),"Freeze controls was not in Auto Freeze settings");
+            }catch(Throwable failure){error.set(failure);}
+        });
+        if(error.get()!=null)throw new AssertionError(error.get());
+        runOnMainSync(()->{
+            try{
+                android.widget.Switch use=(android.widget.Switch)findGlobalLabel("Use once");
+                android.widget.Switch ask=(android.widget.Switch)findGlobalLabel("Ask before refreezing");
+                android.widget.Switch undo=(android.widget.Switch)findGlobalLabel("Undo Freeze All");
+                android.widget.Switch review=(android.widget.Switch)findGlobalLabel("Review apps before restoring");
+                android.widget.Switch reasons=(android.widget.Switch)findGlobalLabel("Freeze explanations");
+                android.widget.Switch dot=(android.widget.Switch)findGlobalLabel("Show on green-dot hold");
+                require(use!=null&&ask!=null&&undo!=null&&review!=null&&reasons!=null&&dot!=null,
+                        "Freeze controls switches missing");
+                require(use.isChecked()&&ask.isChecked()&&undo.isChecked()&&review.isChecked()&&reasons.isChecked()
+                        &&dot.isChecked(),"Default protection and review options must be on");
+                use.setChecked(false);undo.setChecked(false);reasons.setChecked(false);
+                require(!FreezeControls.useOnceEnabled(app)&&!FreezeControls.undoEnabled(app)
+                        &&!FreezeControls.reasonsEnabled(app)&&!ask.isEnabled()&&!review.isEnabled()&&!dot.isEnabled(),
+                        "Turning off a feature did not disable its dependent controls");
+                use.setChecked(true);undo.setChecked(true);reasons.setChecked(true);
+                ask.setChecked(false);review.setChecked(false);dot.setChecked(false);
+                require(!FreezeControls.askEnd(app)&&!FreezeControls.reviewUndo(app)&&!FreezeControls.greenDot(app),
+                        "The independent options did not persist");
+                ask.setChecked(true);review.setChecked(true);dot.setChecked(true);
+                FreezeRunReport.Run report=new FreezeRunReport.Run(app,Arrays.asList("com.android.settings"));
+                report.record("com.android.settings",FreezeRunReport.Decision.CHARGING);report.save(app);
+                require(AutoFreeze.prefs(app).contains(FreezeRunReport.KEY),"Expected a recorded report");
+                View clear=findGlobalLabel("Clear last reason report");
+                require(clear!=null&&clear.performClick()&&!AutoFreeze.prefs(app).contains(FreezeRunReport.KEY),
+                        "Clear last reason report did not clear the stored app record");
+                // Simulate an in-flight write: clearing the report also rejects old writes.
+                report.save(app);
+                require(!AutoFreeze.prefs(app).contains(FreezeRunReport.KEY),"An old write restored the deleted report");
+                View done=findGlobalLabel("Done");
+                if(done!=null)done.performClick();
+                activity.finish();
+            }catch(Throwable failure){error.set(failure);}
+        });
+        if(error.get()!=null)throw new AssertionError(error.get());
+    }
+
+    private static View findGlobalLabel(String text){
+        for(View window:WindowInspector.getGlobalWindowViews()){
+            View found=findLabel(window,text);
+            if(found!=null)return found;
+        }
+        return null;
+    }
+    private static View findLabel(View v,String text){
+        if(v instanceof TextView&&text.contentEquals(((TextView)v).getText()))return v;
+        if(v instanceof android.view.ViewGroup){
+            android.view.ViewGroup g=(android.view.ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++){View found=findLabel(g.getChildAt(i),text);if(found!=null)return found;}
+        }
+        return null;
     }
 
     private void verify(View handle) throws ReflectiveOperationException {
@@ -137,7 +203,7 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
                 ==((android.view.ViewGroup)recent.getParent()).indexOfChild(recent)+1,"Running tab is not next to Recent");
         require(running.performClick()&&running.isSelected(),"Could not select Running tab");
         checkRows(list,Arrays.asList("Fixture app"));
-        FreezeRunReport.Run decisions=new FreezeRunReport.Run(Arrays.asList(target,"com.android.settings"));
+        FreezeRunReport.Run decisions=new FreezeRunReport.Run(app,Arrays.asList(target,"com.android.settings"));
         decisions.record(target,FreezeRunReport.Decision.NOTIFICATION);
         decisions.blockRemaining(FreezeRunReport.Decision.CHARGING);
         decisions.save(app);

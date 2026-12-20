@@ -480,12 +480,14 @@ public final class FreezeAppsActivity extends Activity {
     }
     private void bulkMenu(){
         if(busy||(system&&!mayUseSystem(tabEpoch)))return;
+        List<String> items=new ArrayList<>(Arrays.asList("Freeze all checked apps","Unfreeze all checked apps"));
+        if(FreezeControls.undoEnabled(this))items.add("Undo Freeze All");
+        items.add("Last Freeze All report");
         showDialog(new AlertDialog.Builder(this).setTitle("Bulk actions")
-                .setItems(new String[]{"Freeze all checked apps","Unfreeze all checked apps",
-                        "Undo Freeze All","Last Freeze All report"},(d,i)->{
-                    if(i==2)showUndo();
-                    else if(i==3)showFreezeReport();
-                    else bulkPicker(i==0);
+                .setItems(items.toArray(new String[0]),(d,i)->{
+                    if(i<2)bulkPicker(i==0);
+                    else if("Undo Freeze All".equals(items.get(i)))showUndo();
+                    else showFreezeReport();
                 })
                 .setNegativeButton("Cancel",null).create());
     }
@@ -553,17 +555,37 @@ public final class FreezeAppsActivity extends Activity {
 
     private void showUndo(){
         if(busy||!alive()||!resumed)return;
+        if(!FreezeControls.undoEnabled(this)){toast("Undo Freeze All is off in settings.");return;}
         if(!FreezeBatchUndo.hasRecord(this)){toast("Nothing to undo from the last Freeze All.");return;}
-        boolean needsSystem=FreezeBatchUndo.hasSystem(this);
-        Runnable review=()->{
-            if(!alive()||!resumed||busy)return;
-            showDialog(new AlertDialog.Builder(this).setTitle("Undo Freeze All?")
-                    .setMessage("Re-enable only apps frozen by the last manual batch. Apps that changed since are skipped. Your selections stay the same.")
-                    .setNegativeButton("Cancel",null)
-                    .setPositiveButton("Restore",(d,w)->runUndo(needsSystem)).create());
-        };
-        if(!needsSystem||mayUseSystem(tabEpoch))review.run();
-        else authorizeRecovery("Unlock to restore system apps",review);
+        busy=true;
+        final int epoch=tabEpoch;
+        android.content.Context app=getApplicationContext();
+        new Thread(()->{
+            FreezeBatchUndo.Review review=FreezeBatchUndo.review(app);
+            runOnUiThread(()->{
+                busy=false;
+                if(!alive()||!resumed||epoch!=tabEpoch||!FreezeControls.undoEnabled(this))return;
+                if(review.rows.isEmpty()){toast("Nothing to undo from the last Freeze All.");return;}
+                Runnable present=()->presentUndo(review,epoch);
+                if(!review.system||mayUseSystem(epoch))present.run();
+                else authorizeRecovery("Unlock to restore system apps",present);
+            });
+        },"EdgeSwitch review freezer undo").start();
+    }
+
+    private void presentUndo(FreezeBatchUndo.Review review,int epoch){
+        if(!alive()||!resumed||busy||epoch!=tabEpoch||!FreezeControls.undoEnabled(this))return;
+        if(review.system&&!FreezerSystemTargets.unlocked(this))return;
+        if(!FreezeBatchUndo.current(this,review)){toast("A new batch replaced this review. Open Undo Freeze All again.");return;}
+        boolean details=FreezeControls.reviewUndo(this);
+        String message=details?review.summary():review.eligible==0?"No apps from this batch are eligible to restore."
+                :"Re-enable "+review.eligible+" app"+(review.eligible==1?"":"s")+" from the last manual batch?"
+                +" Apps that changed since are skipped. Your selections stay the same.";
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Undo Freeze All?").setMessage(message);
+        if(review.eligible>0)dialog.setNegativeButton("Cancel",null)
+                .setPositiveButton("Restore",(d,w)->runUndo(review));
+        else dialog.setPositiveButton("Done",null);
+        showDialog(dialog.create());
     }
 
     private void authorizeRecovery(String reason,Runnable next){
@@ -574,8 +596,10 @@ public final class FreezeAppsActivity extends Activity {
         });
     }
 
-    private void runUndo(boolean systemAuthorized){
-        if(!alive()||!resumed||busy)return;
+    private void runUndo(FreezeBatchUndo.Review review){
+        if(!alive()||!resumed||busy||!FreezeControls.undoEnabled(this))return;
+        if(!FreezeBatchUndo.current(this,review)){toast("A new batch replaced this review. Open Undo Freeze All again.");return;}
+        final boolean systemAuthorized=review.system;
         if(!FreezeBatchUndo.acquire()){toast("Another Freezer batch is running.");return;}
         busy=true;
         final int epoch=tabEpoch;
@@ -587,7 +611,7 @@ public final class FreezeAppsActivity extends Activity {
         bulkThread=new Thread(()->{
             final FreezeBatchUndo.Result report;
             try{
-                report=FreezeBatchUndo.restore(app,()->resumed&&tabEpoch==epoch,systemAuthorized);
+                report=FreezeBatchUndo.restore(app,review,()->resumed&&tabEpoch==epoch,systemAuthorized);
             }finally{FreezeBatchUndo.release();}
             runOnUiThread(()->{
                 busy=false;bulkThread=null;
@@ -667,7 +691,8 @@ public final class FreezeAppsActivity extends Activity {
                     AlertDialog.Builder result=new AlertDialog.Builder(this).setTitle("Freeze All report")
                             .setMessage(report.freezeSummary()+"\nYour selection is unchanged.")
                             .setPositiveButton("Done",null);
-                    if(report.frozen>0&&FreezeBatchUndo.hasRecord(this))
+                    if(report.frozen>0&&FreezeControls.undoEnabled(this)&&FreezeControls.showUndoAfterBatch(this)
+                            &&FreezeBatchUndo.hasRecord(this))
                         result.setNeutralButton("Undo Freeze All",(d,w)->showUndo());
                     showDialog(result.create());
                     return;

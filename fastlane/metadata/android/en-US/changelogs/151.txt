@@ -1,0 +1,1 @@
+Freeze controls brings together Use once, Undo Freeze All, and Freeze explanations. Review which apps can refreeze or restore before confirming, and keep protected apps enabled. No additional background monitoring.

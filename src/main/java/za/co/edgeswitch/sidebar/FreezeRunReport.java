@@ -38,10 +38,12 @@ final class FreezeRunReport {
     }
 
     static final class Run {
-        private final long when=System.currentTimeMillis();
+        private final long when=System.currentTimeMillis(),clearToken;
         private final Map<String,Decision> choices=new LinkedHashMap<>();
 
-        Run(Iterable<String> packages) {
+        Run(Context c,Iterable<String> packages) {
+            clearToken=Ui.prefs(c).getLong(FreezeControls.CLEAR_REASONS,0);
+            if(!FreezeControls.reasonsEnabled(c))return;
             for(String pkg:packages){
                 if(choices.size()>=LIMIT)break;
                 choices.put(pkg,Decision.NOT_CHECKED);
@@ -58,7 +60,11 @@ final class FreezeRunReport {
         }
 
         void save(Context c){
-            if(choices.isEmpty())return;
+            synchronized(FreezeRunReport.class){saveLocked(c);}
+        }
+        private void saveLocked(Context c){
+            if(choices.isEmpty()||!FreezeControls.reasonsEnabled(c)
+                    ||clearToken!=Ui.prefs(c).getLong(FreezeControls.CLEAR_REASONS,0))return;
             try{
                 JSONObject data=new JSONObject(), items=new JSONObject();
                 for(Map.Entry<String,Decision> row:choices.entrySet())
@@ -87,6 +93,11 @@ final class FreezeRunReport {
             }
         }catch(org.json.JSONException|IllegalArgumentException ignored){ }
         return live.isEmpty()?"No Auto Freeze decision has been recorded for this app yet.":live;
+    }
+
+    static synchronized void clear(Context c){
+        Ui.prefs(c).edit().putLong(FreezeControls.CLEAR_REASONS,System.nanoTime()).apply();
+        AutoFreeze.prefs(c).edit().remove(KEY).apply();
     }
 
     private FreezeRunReport(){}

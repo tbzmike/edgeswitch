@@ -30,6 +30,7 @@ public final class FreezerQuickActivity extends Activity {
         if(state!=null || action==null || !ACTIVE.compareAndSet(false,true)){finish();return;}
         ownsAttempt=true;
         if(action==FreezerBulkAction.UNDO){
+            if(!FreezeControls.undoEnabled(this)){message(this,"Undo Freeze All is off in Freeze controls.");finish();return;}
             startActivity(AutoFreezeActivity.bulkIntent(this,action));
             finish();
             return;
@@ -90,7 +91,7 @@ public final class FreezerQuickActivity extends Activity {
             } finally { FreezeBatchUndo.release(); ACTIVE.set(false); }
             new Handler(Looper.getMainLooper()).post(()->message(app,"Frozen: "+report.frozen
                     +(report.failed+report.skipped>0?" · Review the last Freeze All report in Freezer.":"")
-                    +(report.frozen>0?" · Search Undo Freeze All to restore.":"")));
+                    +(report.frozen>0&&FreezeControls.showUndoAfterBatch(app)?" · Search Undo Freeze All to restore.":"")));
             return;
         }
         int done=0,failed=0,skipped=0;
