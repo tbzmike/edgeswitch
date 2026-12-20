@@ -270,3 +270,7 @@ No background tracker or polling is required; rows without recorded times are le
 In **Enable rules**, choose **Enable app-launch detection**, then enable **EdgeSwitch app-launch rules** in Android Accessibility. Only configured app packages generate window-state callbacks; this service does not read screen content or poll in the background. Panel and EdgeSwitch shortcut launches still enable helpers before launching; for other apps the window event arrives just after the app opens. Root/Shizuku or a configured supported thaw method is still required.
 
 Choose EdgeSwitch from Android's Open with menu to search all installed apps, with compatible file viewers listed first (including disabled viewers). A selected compatible frozen app is enabled before the original URI is delivered. An app without a compatible Android file-view activity is listed but cannot be made to read the file. Set a default by checking the remember box; clear automatically applied defaults in **Apps & links → Clear Open and Share defaults**. The original exact URI must have a valid read grant; only read access to that URI is forwarded.
+
+### Open site links in apps automatically
+
+Turn on **Auto links** in either floating-panel mode, or use **Settings → Web and email link routing**. EdgeSwitch skips its chooser when it already knows a compatible app you selected or Android approves the app for that site. Unverified matches still ask you first. Compact mode shows **Running** next to **Recent** only while background apps are detected.
