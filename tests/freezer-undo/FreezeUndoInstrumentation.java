@@ -39,24 +39,26 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
             has("Frozen: 2");
             expect(A,DISABLED_USER);expect(B,DISABLED_USER);
             // Simulate a later Android settings change without removing package data.
-            shell("pm disable --user 0 "+B);
-            expect(B,PackageManager.COMPONENT_ENABLED_STATE_DISABLED);
+            shell("pm enable --user 0 "+B);
+            require(enabled(B),"The external change did not enable the second app.");
             undo();
             has("Restored: 1");
             has("Skipped because the app changed: 1");
             require(enabled(A),"Undo did not re-enable the first app.");
-            expect(B,PackageManager.COMPONENT_ENABLED_STATE_DISABLED);
+            require(enabled(B),"Undo altered the app that was enabled outside EdgeSwitch.");
             tap("Done");
 
+            shell("pm disable-user --user 0 "+B);
+            expect(B,DISABLED_USER);
             freeze();
             has("Frozen: 1");
             has("Already frozen: 1");
             undo();
             require(enabled(A),"Undo did not re-enable the only app changed by the batch.");
-            expect(B,PackageManager.COMPONENT_ENABLED_STATE_DISABLED);
+            expect(B,DISABLED_USER);
             tap("Done");
 
-            report.putString("stream","\nPASS: Freeze All and Undo restore only unchanged apps modified by their batch; pre-frozen and externally changed apps stay disabled.\n");
+            report.putString("stream","\nPASS: Freeze All and Undo restore only unchanged apps modified by their batch; pre-frozen and externally changed apps retain their state.\n");
             finish(Activity.RESULT_OK,report);
         }catch(Throwable failure){
             report.putString("stream","\nFAIL: "+android.util.Log.getStackTraceString(failure));
