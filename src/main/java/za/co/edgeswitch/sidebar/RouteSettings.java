@@ -27,6 +27,9 @@ final class RouteSettings {
         Ui.place(activity,page,Ui.label(activity,
             "Route links that Android sends to EdgeSwitch. Links kept inside Chrome are not intercepted. No link history is saved here.",
             15,colors.text),8);
+        TextView tester=Ui.action(activity,"Test a web link",false,colors);
+        tester.setOnClickListener(v->WebLinkTester.show(activity));
+        Ui.place(activity,page,tester,8);
         Switch web=new Switch(activity);
         web.setText("Offer EdgeSwitch for web links");
         web.setTextColor(colors.text);

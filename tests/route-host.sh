@@ -28,5 +28,15 @@ for p in ['IncomingRouteActivity.java','RoutePrefs.java','MailLinkRouting.java']
  content=(r/p).read_text()
  for blocked in ['JobScheduler','AlarmManager','HttpURLConnection','WebView','Service.class']:
   assert blocked not in content
+for p in ['WebLinkTester.java','IncomingRoutePlan.java']:
+ content=(r/p).read_text()
+ for blocked in ['startActivity','HttpURLConnection','WebView','getSharedPreferences','RoutePrefs.save(',
+                 'RoutePrefs.clear(','RoutePrefs.set(','WebLinkRouting.open','EnableActivity','getPrimaryClip']:
+  assert blocked not in content, (p,blocked)
+activity=(r/'IncomingRouteActivity.java').read_text()
+tester=(r/'WebLinkTester.java').read_text()
+assert 'IncomingRoutePlan.read(' in activity and 'IncomingRoutePlan.read(' in tester
+assert 'SharedWebLinks.parse(' in activity and 'SharedWebLinks.parse(' in tester
+print('PASS: tester and live routing share exact parsing and route decisions; tester has no side effects')
 print('PASS: entry points default off; no background, grants, or attachment forwarding')
 PY

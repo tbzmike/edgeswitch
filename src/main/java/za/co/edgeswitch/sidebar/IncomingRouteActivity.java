@@ -10,7 +10,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.net.URI;
-import java.util.ArrayList;
 import java.util.List;
 
 /** Only runs for a foreground link handoff. No network fetches or browsing log. */
@@ -119,24 +118,10 @@ public final class IncomingRouteActivity extends Activity {
     }
 
     private void show(List<WebLinkRouting.Choice> items){
-        List<WebLinkRouting.Choice> apps=new ArrayList<>(),browsers=new ArrayList<>();
-        for(WebLinkRouting.Choice item:items){
-            if(item.website)apps.add(item);
-            else if(!mail)browsers.add(item);
-        }
-        boolean autoSite=auto&&!mail&&RoutePrefs.autoSite(this);
-        boolean canAuto=auto&&(RoutePrefs.direct(this)||autoSite);
+        IncomingRoutePlan plan=IncomingRoutePlan.read(this,uri,items,mail,auto);
         auto=false;
         String siteKey=mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri);
-        ComponentName savedApp=RoutePrefs.get(this,siteKey);
-        ComponentName savedBrowser=mail?null:RoutePrefs.get(this,RoutePrefs.FALLBACK);
-        WebLinkRouting.Choice preferred=RoutePrefs.match(savedApp,apps);
-        WebLinkRouting.Choice fallback=RoutePrefs.match(savedBrowser,browsers);
-        if(autoSite){
-            WebLinkRouting.Choice selected=preferred!=null?preferred:WebLinkRouting.automaticSite(this,uri,apps);
-            if(selected!=null&&open(selected,null,preferred==null))return;
-            if(selected==null&&apps.isEmpty()&&fallback!=null&&open(fallback,null,false))return;
-        }
+        if(plan.autoSite&&plan.automatic!=null&&open(plan.automatic,null,plan.requireApproval))return;
         if(quiet){
             quiet=false;
             scroll.setVisibility(android.view.View.VISIBLE);
@@ -147,31 +132,22 @@ public final class IncomingRouteActivity extends Activity {
         remember.setTextColor(colors.text);
         remember.setText(mail?"Remember email app":"Remember app for this site (or browser fallback)");
         Ui.place(this,rows,remember,6);
-        if(preferred!=null)moveFirst(apps,preferred);
-        if(fallback!=null)moveFirst(browsers,fallback);
         if(mail){
-            status.setText(apps.isEmpty()?"No compatible email app found.":"Opens a draft. EdgeSwitch doesn’t send email.");
+            status.setText(plan.apps.isEmpty()?"No compatible email app found.":"Opens a draft. EdgeSwitch doesn’t send email.");
         }else{
-            status.setText(apps.isEmpty()?(browsers.isEmpty()?"No compatible browser or app found.":"No site app found. Choose a browser.")
+            status.setText(plan.apps.isEmpty()?(plan.browsers.isEmpty()?"No compatible browser or app found.":"No site app found. Choose a browser.")
                 :"Choose an app that supports this exact link.");
         }
-        if(savedApp!=null)clearChoice(mail?"Clear default email app":"Clear default for this site",siteKey,true,items);
-        if(!mail)clearChoice("Clear default browser",RoutePrefs.FALLBACK,savedBrowser!=null,items);
-        else if(savedApp==null)clearChoice("Clear default email app",siteKey,false,items);
-        if(!mail&&!apps.isEmpty())Ui.place(this,rows,Ui.label(this,"Site apps",14,colors.sub),6);
-        for(WebLinkRouting.Choice item:apps)choice(item,siteKey,item==preferred);
-        if(!browsers.isEmpty())Ui.place(this,rows,Ui.label(this,"Browsers",14,colors.sub),6);
-        for(WebLinkRouting.Choice item:browsers)choice(item,RoutePrefs.FALLBACK,item==fallback);
+        if(plan.savedApp!=null)clearChoice(mail?"Clear default email app":"Clear default for this site",siteKey,true,items);
+        if(!mail)clearChoice("Clear default browser",RoutePrefs.FALLBACK,plan.savedBrowser!=null,items);
+        else if(plan.savedApp==null)clearChoice("Clear default email app",siteKey,false,items);
+        if(!mail&&!plan.apps.isEmpty())Ui.place(this,rows,Ui.label(this,"Site apps",14,colors.sub),6);
+        for(WebLinkRouting.Choice item:plan.apps)choice(item,siteKey,item==plan.preferred);
+        if(!plan.browsers.isEmpty())Ui.place(this,rows,Ui.label(this,"Browsers",14,colors.sub),6);
+        for(WebLinkRouting.Choice item:plan.browsers)choice(item,RoutePrefs.FALLBACK,item==plan.fallback);
         TextView cancel=Ui.action(this,"Cancel",false,colors);
         cancel.setOnClickListener(v->finish());Ui.place(this,rows,cancel,8);
-        if(!canAuto||autoSite)return;
-        if(preferred!=null){open(preferred,null,false);return;}
-        // A browser fallback is automatic only when no exact site handler is available.
-        if(!mail&&apps.isEmpty()&&fallback!=null)open(fallback,null,false);
-    }
-
-    private static void moveFirst(List<WebLinkRouting.Choice> list,WebLinkRouting.Choice item){
-        if(list.remove(item))list.add(0,item);
+        if(!plan.autoSite&&plan.automatic!=null)open(plan.automatic,null,false);
     }
 
     private void clearChoice(String label,String key,boolean hasDefault,List<WebLinkRouting.Choice> items){
@@ -196,12 +172,10 @@ public final class IncomingRouteActivity extends Activity {
     private boolean open(WebLinkRouting.Choice item,String key,boolean requireApproval){
         if(waiting||stopped||isFinishing()||!available())return false;
         WebLinkRouting.Choice live=mail?MailLinkRouting.find(this,uri,item.component):
-                WebLinkRouting.find(this,uri,item.component);
+                WebLinkRouting.revalidated(this,uri,item,requireApproval);
         if(live==null||live.website!=item.website){
             status.setText("That app no longer handles this action.");return false;
         }
-        if(requireApproval&&(!RoutePrefs.autoSite(this)
-                ||WebLinkRouting.approval(this,uri,live.component.getPackageName())==0))return false;
         // Remember the compatible selection before asking Android to thaw it.
         // A declined or failed enable is separate from the user's explicit default choice.
         RoutePrefs.save(this,key,live.component);

@@ -392,6 +392,8 @@ final class BackupData {
                 SharedPreferences p=prefs(c,group);
                 Map<String,Object> wanted=snapshot.groups.get(group);
                 SharedPreferences.Editor e=p.edit();
+                // Import is not a user setting edit; any old undo card would describe pre-import data.
+                if(SIDEBAR.equals(group)) e.remove(SettingsRollback.RECORD);
                 for (String key:p.getAll().keySet())
                     if(kind(group,key)!=null && !wanted.containsKey(key)) e.remove(key);
                 for (Map.Entry<String,Object> row:wanted.entrySet()) {

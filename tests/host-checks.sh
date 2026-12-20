@@ -9,6 +9,8 @@ compile() {
  else java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$ANDROID_JAR" -d "$out" "$@"; fi
 }
 src=src/main/java/za/co/edgeswitch/sidebar
+compile "$src/PanelProfileOrder.java" tests/PanelProfileOrderTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.PanelProfileOrderTest
 compile "$src/RecentLaunchTime.java" tests/RecentLaunchTimeTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.RecentLaunchTimeTest
 compile "$src"/{RecentSessionMatch,UsageSessions}.java tests/RecentSessionMatchTest.java

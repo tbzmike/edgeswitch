@@ -14,19 +14,26 @@ import android.os.Build;
 import android.os.SystemClock;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** Listens only while the existing sidebar is running and there is a saved rule. */
+/** One protected system listener for enabled rules and panel profiles while the sidebar runs. */
 final class BluetoothRuleReceiver extends BroadcastReceiver {
     private final Context app;
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(0,1,1,TimeUnit.SECONDS,
             new LinkedBlockingQueue<>(24),task->new Thread(task,"EdgeSwitch Bluetooth rule"));
     private final Map<String,Session> sessions=new HashMap<>();
+    private final BluetoothPanelProfilePolicy profileLinks=new BluetoothPanelProfilePolicy();
+    private final SharedPreferences.OnSharedPreferenceChangeListener profileChanges=(p,key)->update();
+    private BluetoothPanelProfiles.Profile activeProfile;
+    private Set<String> profileAddresses=java.util.Collections.emptySet();
+    private Set<String> watched=java.util.Collections.emptySet();
     private final SharedPreferences.OnSharedPreferenceChangeListener changes=(p,key)->{
         if(BluetoothRules.isRuleKey(key)){
             synchronized(sessions){
@@ -45,7 +52,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
             sleepChanged();
         }
     };
-    private final Runnable onSleepStateChanged;
+    private final Runnable onSleepStateChanged,onPanelProfileChanged;
     private Context appContext(){return app;}
     private boolean registered,stateRegistered,radioOn;
     private final BroadcastReceiver adapterState=new BroadcastReceiver(){
@@ -64,10 +71,27 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
     }
 
     BluetoothRuleReceiver(Context context,Runnable onSleepStateChanged){
+        this(context,onSleepStateChanged,()->{});
+    }
+
+    BluetoothRuleReceiver(Context context,Runnable onSleepStateChanged,Runnable onPanelProfileChanged){
         app=context.getApplicationContext();
         this.onSleepStateChanged=onSleepStateChanged;
+        this.onPanelProfileChanged=onPanelProfileChanged;
         BluetoothRules.prefs(app).registerOnSharedPreferenceChangeListener(changes);
+        BluetoothPanelProfiles.prefs(app).registerOnSharedPreferenceChangeListener(profileChanges);
         update();
+    }
+
+    BluetoothPanelProfiles.Profile panelProfile(){
+        return !closed&&radioOn&&BluetoothRules.permitted(app)?activeProfile:null;
+    }
+    private void updatePanelProfile(){
+        String id=radioOn?profileLinks.active(profileAddresses):null;
+        BluetoothPanelProfiles.Profile next=BluetoothPanelProfiles.load(app,id);
+        if(java.util.Objects.equals(activeProfile,next))return;
+        activeProfile=next;
+        if(!closed)onPanelProfileChanged.run();
     }
 
     private void sleepChanged(){if(!closed)onSleepStateChanged.run();}
@@ -88,7 +112,11 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
     }
 
     private void update(){
-        boolean want=!closed&&BluetoothRules.permitted(app)&&!BluetoothRules.addresses(app).isEmpty();
+        profileAddresses=closed?java.util.Collections.emptySet():new HashSet<>(BluetoothPanelProfiles.addresses(app));
+        watched=new HashSet<>(BluetoothRules.addresses(app));
+        watched.addAll(profileAddresses);
+        profileLinks.retain(watched);
+        boolean want=!closed&&BluetoothRules.permitted(app)&&!watched.isEmpty();
         if(want!=stateRegistered){
             if(!want){
                 app.unregisterReceiver(adapterState);
@@ -103,8 +131,9 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
                 }catch(RuntimeException unavailable){radioOn=false;}
             }
         }
-        if(!want)radioOn=false;
+        if(!want){radioOn=false;profileLinks.clear();}
         listenForLinks(want&&stateRegistered&&radioOn);
+        updatePanelProfile();
     }
 
     private void listenForLinks(boolean want){
@@ -112,6 +141,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
         if(!want){app.unregisterReceiver(this);registered=false;return;}
         IntentFilter filter=new IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED);
         filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
         try{registerSystem(this,filter);registered=true;}
         catch(SecurityException unavailable){registered=false;}
     }
@@ -124,6 +154,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
         }else if(state==BluetoothAdapter.STATE_OFF){
             radioOn=false;
             listenForLinks(false);
+            profileLinks.clear();
             // Treat a switched-off radio as disconnecting all observed devices,
             // even on builds that omit the final ACL disconnect broadcast.
             List<String> disconnected=new ArrayList<>();
@@ -136,12 +167,14 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
             }
             for(String id:disconnected)onLink(id,0,false);
         }
+        updatePanelProfile();
         sleepChanged();
     }
 
     void close(){
         closed=true;
         BluetoothRules.prefs(app).unregisterOnSharedPreferenceChangeListener(changes);
+        BluetoothPanelProfiles.prefs(app).unregisterOnSharedPreferenceChangeListener(profileChanges);
         update();
         synchronized(sessions){sessions.clear();}
         worker.shutdownNow();
@@ -150,18 +183,26 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
         if(closed||!radioOn||intent==null||!BluetoothRules.permitted(app))return;
         String action=intent.getAction();
         boolean connect=BluetoothDevice.ACTION_ACL_CONNECTED.equals(action);
-        if(!connect&&!BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action))return;
+        boolean unpaired=BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(action)
+                &&intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE,BluetoothDevice.ERROR)==BluetoothDevice.BOND_NONE;
+        if(!connect&&!BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action)&&!unpaired)return;
         try{
             BluetoothDevice device=Build.VERSION.SDK_INT>=33
                     ?intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE,BluetoothDevice.class)
                     :intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-            if(device==null||device.getBondState()!=BluetoothDevice.BOND_BONDED)return;
+            if(device==null)return;
             String id=BluetoothRulePolicy.address(device.getAddress());
             if(id==null)return;
+            if(unpaired){profileLinks.remove(id);updatePanelProfile();return;}
+            if(device.getBondState()!=BluetoothDevice.BOND_BONDED)return;
             onLink(id,intent.getIntExtra("android.bluetooth.device.extra.TRANSPORT",0),connect);
         }catch(RuntimeException unavailable){/* Permission or device changed before delivery. */}
     }
     private void onLink(String id,int transport,boolean connect){
+        if(radioOn&&watched.contains(id)){
+            profileLinks.link(id,transport,connect);
+            updatePanelProfile();
+        }
         BluetoothRules.Rule rule=BluetoothRules.load(app,id);
         if(rule==null)return;
         Session session;

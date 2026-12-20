@@ -118,7 +118,7 @@ public final class MainActivity extends Activity {
         panelDock.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Panel position")
                 .setSingleChoiceItems(new String[]{"Left","Centre","Right"},readPanelDock(),(dialog,which)->{
-                    Ui.prefs(this).edit().putInt(SidebarPlacement.PREF,which).apply();
+                    SettingsRollback.set(this,SidebarPlacement.PREF,which);
                     dialog.dismiss();
                     refreshPanelSettings();
                 }).setNegativeButton("Cancel",null).show());
@@ -127,7 +127,7 @@ public final class MainActivity extends Activity {
         panelOpening.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Panel entrance")
                 .setSingleChoiceItems(PanelEntrance.OPTIONS,Ui.panelEntrance(this),(dialog,which)->{
-                            Ui.prefs(this).edit().putInt(PanelEntrance.PREF,which).remove(PanelEntrance.FROM_TOP).apply();
+                            SettingsRollback.set(this,PanelEntrance.PREF,which);
                             dialog.dismiss();
                             refreshPanelSettings();
                         }).setNegativeButton("Cancel",null).show());
@@ -136,7 +136,7 @@ public final class MainActivity extends Activity {
         panelSpeed.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Panel entrance speed")
                 .setSingleChoiceItems(PanelEntrance.SPEEDS,Ui.panelEntranceSpeed(this)-1,(dialog,which)->{
-                    Ui.prefs(this).edit().putInt(PanelEntrance.SPEED_PREF,which+1).apply();
+                    SettingsRollback.set(this,PanelEntrance.SPEED_PREF,which+1);
                     dialog.dismiss();
                     refreshPanelSettings();
                 }).setNegativeButton("Cancel",null).show());
@@ -145,7 +145,7 @@ public final class MainActivity extends Activity {
         idleSleep.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
                 .setTitle("Idle sleep")
                 .setSingleChoiceItems(SidebarIdle.LABELS,idleSleepIndex(),(dialog,which)->{
-                    Ui.prefs(this).edit().putInt(SidebarIdle.PREF,SidebarIdle.MINUTES[which]).apply();
+                    SettingsRollback.set(this,SidebarIdle.PREF,SidebarIdle.MINUTES[which]);
                     refreshPanelSettings();
                     dialog.dismiss();
                 }).setNegativeButton("Cancel",null).show());
@@ -169,7 +169,7 @@ public final class MainActivity extends Activity {
         compactPanel.setMinHeight(Ui.dp(this,48));
         compactPanel.setChecked(Ui.prefs(this).getBoolean(Ui.COMPACT_PANEL,false));
         compactPanel.setOnCheckedChangeListener((button,checked) ->
-                Ui.prefs(this).edit().putBoolean(Ui.COMPACT_PANEL,checked).apply());
+                SettingsRollback.set(this,Ui.COMPACT_PANEL,checked));
         Ui.place(this,staging,compactPanel,8);
         Ui.place(this,staging,Ui.label(this,
                 "Open to Recents. Show the keyboard to search in the same panel.",13,colors.sub),0);
@@ -241,7 +241,7 @@ public final class MainActivity extends Activity {
         keyboardOnLaunch.setMinHeight(Ui.dp(this,48));
         keyboardOnLaunch.setChecked(Ui.prefs(this).getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
         keyboardOnLaunch.setOnCheckedChangeListener((button,checked) ->
-                Ui.prefs(this).edit().putBoolean(Ui.KEYBOARD_ON_LAUNCH,checked).apply());
+                SettingsRollback.set(this,Ui.KEYBOARD_ON_LAUNCH,checked));
         Ui.place(this,staging,keyboardOnLaunch,8);
         Ui.place(this,staging,Ui.label(this,
                 "Focus search and show the keyboard when you open the sidebar.",13,colors.sub),0);
@@ -251,7 +251,7 @@ public final class MainActivity extends Activity {
         panelBack.setMinHeight(Ui.dp(this,48));
         panelBack.setChecked(Ui.prefs(this).getBoolean(PanelPreferences.BACK_NAVIGATION,true));
         panelBack.setOnCheckedChangeListener((button,checked) ->
-                Ui.prefs(this).edit().putBoolean(PanelPreferences.BACK_NAVIGATION,checked).apply());
+                SettingsRollback.set(this,PanelPreferences.BACK_NAVIGATION,checked));
         Ui.place(this,staging,panelBack,8);
         Ui.place(this,staging,Ui.label(this,
                 "Turn off to close EdgeSwitch with Android Back. On-screen Back buttons still work.",13,colors.sub),0);
@@ -261,7 +261,7 @@ public final class MainActivity extends Activity {
         pixelSwipe.setMinHeight(Ui.dp(this,48));
         pixelSwipe.setChecked(Ui.prefs(this).getBoolean(PixelSwipePolicy.PREF, true));
         pixelSwipe.setOnCheckedChangeListener((button,checked) ->
-                Ui.prefs(this).edit().putBoolean(PixelSwipePolicy.PREF,checked).apply());
+                SettingsRollback.set(this,PixelSwipePolicy.PREF,checked));
         Ui.place(this,staging,pixelSwipe,8);
         Ui.place(this,staging,Ui.label(this,
                 "Requires the Pixel Swipe Bridge. Turning this off keeps the search-bar tap working. No restart needed.",
@@ -313,7 +313,7 @@ public final class MainActivity extends Activity {
             new android.app.AlertDialog.Builder(this)
                     .setTitle("App icon size")
                     .setSingleChoiceItems(sizes,AppIconSize.step(this),(dialog,step)->{
-                        Ui.prefs(this).edit().putInt(AppIconSize.PREF,step).apply();
+                        SettingsRollback.set(this,AppIconSize.PREF,step);
                         appIconSize.setText("App icon size · "+sizes[step]);
                         dialog.dismiss();
                     })
@@ -326,7 +326,7 @@ public final class MainActivity extends Activity {
         panelButtonSize.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
                 .setTitle("Panel button size")
                 .setSingleChoiceItems(PanelButtonSize.LABELS,PanelButtonSize.selected(this),(dialog,choice)->{
-                    Ui.prefs(this).edit().putInt(PanelButtonSize.PREF,choice).apply();
+                    SettingsRollback.set(this,PanelButtonSize.PREF,choice);
                     panelButtonSize.setText("Panel button size · "+PanelButtonSize.LABELS[choice]);
                     dialog.dismiss();
                 })
@@ -342,7 +342,7 @@ public final class MainActivity extends Activity {
             new android.app.AlertDialog.Builder(this)
                     .setTitle("Panel row layout")
                     .setSingleChoiceItems(labels,PanelRowLayout.selected(this).ordinal(),(dialog,choice)->{
-                        Ui.prefs(this).edit().putInt(PanelRowLayout.PREF,choice).apply();
+                        SettingsRollback.set(this,PanelRowLayout.PREF,choice);
                         rowLayout.setText("Panel row layout · "+labels[choice]);
                         dialog.dismiss();
                     })
@@ -370,6 +370,9 @@ public final class MainActivity extends Activity {
         backups.setOnClickListener(v->startActivity(new Intent(this,BackupActivity.class)));
         Ui.pressMotion(backups);
         Ui.place(this,staging,backups,8);
+        TextView rollback=Ui.action(this,"Undo last settings change",false,colors);
+        rollback.setOnClickListener(v->SettingsRollback.show(this,this::recreate));
+        Ui.place(this,staging,rollback,8);
         TextView exportApps=Ui.action(this,"Export app list",false,colors);
         exportApps.setOnClickListener(v->exportAppList());
         Ui.place(this,staging,exportApps,8);
@@ -397,7 +400,7 @@ public final class MainActivity extends Activity {
         motion = Ui.action(this,"",false,colors);
         motion.setOnClickListener(v -> {
             boolean reduce = !Ui.prefs(this).getBoolean(Ui.REDUCE_MOTION,false);
-            Ui.prefs(this).edit().putBoolean(Ui.REDUCE_MOTION,reduce).apply();
+            SettingsRollback.set(this,Ui.REDUCE_MOTION,reduce);
             refreshMotion();
         });
         Ui.place(this,staging,motion,8);
@@ -475,6 +478,8 @@ public final class MainActivity extends Activity {
                 target->liveNotifications.performClick());
         sectionByView.put(usage,4); finder.add(usage,4,"App usage","screen time foreground duration Android usage access permission rootless",target->usage.performClick());
         sectionByView.put(backups,5); finder.add(backups,5,"Backup and restore","export import migrate archive data",target->backups.performClick());
+        sectionByView.put(rollback,5); finder.add(rollback,5,"Undo last settings change",
+                "rollback restore previous layout search arrangement sleep settings",target->rollback.performClick());
         sectionByView.put(exportApps,5); finder.add(exportApps,5,"Export app list","installed packages versions frozen status");
         sectionByView.put(updates,5); finder.add(updates,5,"Check for updates","github updater version update apk");
         sectionByView.put(notifications,0); finder.add(notifications,0,"Allow sidebar notification","foreground notification permission");
@@ -500,7 +505,7 @@ public final class MainActivity extends Activity {
         sub(linkRouting,3,t->RouteSettings.show(this,t),"Offer EdgeSwitch for web links|http https",
                 "Set as default browser|android browser role","Offer EdgeSwitch for email links|mailto",
                 "Open supported sites in apps automatically|auto app links skip chooser",
-                "Open remembered link apps directly|saved defaults",
+                "Open remembered link apps directly|saved defaults","Test a web link|preview dry run route URL",
                 "Clear default link browser|forget browser for incoming links","Clear remembered link apps|forget site defaults");
         sub(descriptions,2,AppDescriptionsActivity.class,"Search app descriptions in the main panel|metadata in search",
                 "Download or refresh descriptions|stores catalog","Stop download|cancel download",
@@ -511,7 +516,8 @@ public final class MainActivity extends Activity {
                 "Lock Freezer on entry|biometric password","Choose user apps to freeze|select apps",
                 "Screen-off delay|time minutes auto freeze","Charging|skip when charging power",
                 "Apps with notifications|skip notification exceptions","Apps on foreground|skip active apps");
-        sub(enableRules,3,EnableRulesActivity.class,"Add enable rule|edit delete helper apps every detected game");
+        sub(enableRules,3,EnableRulesActivity.class,"Add enable rule|edit delete helper apps every detected game",
+                "Bluetooth panel profiles|car Mazda paired devices app order");
         sub(backups,5,BackupActivity.class,"Create backup|export archive data","Restore from backup|import archived data");
         sub(savedShortcuts,2,ShortcutCaptureActivity.class,"Start shortcut capture|pinned launcher shortcuts",
                 "Saved shortcuts|manage remove","Index and save launcher shortcuts|refresh launcher",
@@ -730,7 +736,7 @@ public final class MainActivity extends Activity {
             for(int i=0;i<engines.length;i++)labels[i]=engines[i].label;
             new android.app.AlertDialog.Builder(this).setTitle("Search engine")
                     .setSingleChoiceItems(labels,WebSearch.engine(prefs).ordinal(),(d,i)->{
-                        prefs.edit().putString(WebSearch.ENGINE,engines[i].id).apply();
+                        SettingsRollback.set(this,WebSearch.ENGINE,engines[i].id);
                         engine.setText("Search engine: "+engines[i].label);
                         d.dismiss();
                     }).setNegativeButton("Cancel",null).show();
@@ -824,7 +830,7 @@ public final class MainActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Recents limit").setView(body)
                 .setNegativeButton("Cancel",null).setPositiveButton("Save",(dialog,which)->{
                     picker.clearFocus();
-                    Ui.prefs(this).edit().putInt(RecentLimit.PREF,picker.getValue()).apply();
+                    SettingsRollback.set(this,RecentLimit.PREF,picker.getValue());
                     refreshPanelSettings();
                 }).show();
     }
@@ -838,9 +844,7 @@ public final class MainActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Panel arrangement")
                 .setMultiChoiceItems(labels,selected,(dialog,index,checked)->selected[index]=checked)
                 .setNegativeButton("Cancel",null).setPositiveButton("Save",(dialog,which)->{
-                    android.content.SharedPreferences.Editor editor=prefs.edit();
-                    for(int i=0;i<keys.length;i++)editor.putBoolean(keys[i],selected[i]);
-                    editor.apply();
+                    SettingsRollback.setArrangement(this,selected);
                 }).show();
     }
 

@@ -1,0 +1,51 @@
+package za.co.edgeswitch.sidebar;
+
+import android.content.ComponentName;
+import android.content.Context;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+
+/** One side-effect-free choice policy used by both real incoming links and the settings tester. */
+final class IncomingRoutePlan {
+    enum Reason { REMEMBERED_SITE, APPROVED_SITE, REMEMBERED_BROWSER, ASK, NO_HANDLER }
+    final List<WebLinkRouting.Choice> apps=new ArrayList<>(),browsers=new ArrayList<>();
+    final ComponentName savedApp,savedBrowser;
+    final WebLinkRouting.Choice preferred,fallback,automatic;
+    final boolean autoSite,requireApproval;
+    final Reason reason;
+
+    private IncomingRoutePlan(Context c,URI uri,List<WebLinkRouting.Choice> items,boolean mail,boolean auto){
+        for(WebLinkRouting.Choice item:items){
+            if(item.website)apps.add(item);
+            else if(!mail)browsers.add(item);
+        }
+        autoSite=auto&&!mail&&RoutePrefs.autoSite(c);
+        boolean canAuto=auto&&(RoutePrefs.direct(c)||autoSite);
+        String site=mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri);
+        savedApp=RoutePrefs.get(c,site);
+        savedBrowser=mail?null:RoutePrefs.get(c,RoutePrefs.FALLBACK);
+        preferred=RoutePrefs.match(savedApp,apps);
+        fallback=RoutePrefs.match(savedBrowser,browsers);
+        if(preferred!=null&&apps.remove(preferred))apps.add(0,preferred);
+        if(fallback!=null&&browsers.remove(fallback))browsers.add(0,fallback);
+
+        WebLinkRouting.Choice selected=null;
+        Reason selectedReason=apps.isEmpty()&&browsers.isEmpty()?Reason.NO_HANDLER:Reason.ASK;
+        if(canAuto&&preferred!=null){selected=preferred;selectedReason=Reason.REMEMBERED_SITE;}
+        else if(autoSite){
+            selected=WebLinkRouting.automaticSite(c,uri,apps);
+            if(selected!=null)selectedReason=Reason.APPROVED_SITE;
+        }
+        if(canAuto&&selected==null&&!mail&&apps.isEmpty()&&fallback!=null){
+            selected=fallback;selectedReason=Reason.REMEMBERED_BROWSER;
+        }
+        automatic=selected;
+        reason=selectedReason;
+        requireApproval=reason==Reason.APPROVED_SITE;
+    }
+
+    static IncomingRoutePlan read(Context c,URI uri,List<WebLinkRouting.Choice> choices,boolean mail,boolean auto){
+        return new IncomingRoutePlan(c,uri,choices,mail,auto);
+    }
+}

@@ -153,6 +153,12 @@ final class WebLinkRouting {
         collect(c,c.getPackageManager(),link,selected.getPackageName(),found);
         return found.get(selected);
     }
+    static Choice revalidated(Context c,URI link,Choice selected,boolean requireApproval){
+        Choice live=find(c,link,selected.component);
+        if(live==null||live.website!=selected.website)return null;
+        if(requireApproval&&(!RoutePrefs.autoSite(c)||approval(c,link,live.component.getPackageName())==0))return null;
+        return live;
+    }
     static boolean open(Context c,URI link,ComponentName selected) {
         Choice live=find(c,link,selected);
         if(live==null||live.frozen)return false;

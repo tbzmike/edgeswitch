@@ -107,7 +107,7 @@ public final class DirectTest extends Instrumentation {
             status("Verified the second launch never attached a chooser.");
             assertOpened("second");
             if(browserTest)verifyFrozenSearchBrowser();
-            if(autoSiteTest)verifyAutomaticSiteRoute();
+            if(autoSiteTest){verifyAutomaticSiteRoute();verifyWebLinkTester();}
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
             if(bluetoothTest)verifyBluetoothRules();
@@ -1101,6 +1101,84 @@ public final class DirectTest extends Instrumentation {
         require(tapText("Clear default for this site"),"Turning automatic mode off should restore Clear default");
         require(c.getSharedPreferences("incoming_route_choices",0).getAll().isEmpty(),"Clear default did not clear the saved site");
         status("PASS: automatic site routing is opt-in, exact, works frozen through Shizuku, and preserves the chooser and defaults.");
+    }
+
+    private void verifyWebLinkTester() throws Exception{
+        android.content.Context c=getTargetContext();
+        // Android domain approval and Shizuku come from the disposable fixture emulator.
+        // The tester itself must not unfreeze this browser or change incoming defaults.
+        shell("pm set-app-links --package "+BROWSER+" 2 "+HOST);
+        require(shell("pm disable-user --user 0 "+BROWSER).contains("disabled-user"),"Tester fixture did not freeze");
+        prefs.edit().putBoolean(AUTO_SITE,true).commit();
+        try{
+            Activity settings=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".MainActivity"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            Class<?> routing=c.getClassLoader().loadClass(EDGE+".RouteSettings");
+            java.lang.reflect.Method show=routing.getDeclaredMethod("show",Activity.class);
+            show.setAccessible(true);
+            runOnMainSync(()->{
+                try{show.invoke(null,settings);}
+                catch(ReflectiveOperationException failure){throw new AssertionError(failure);}
+            });
+            android.content.SharedPreferences defaults=c.getSharedPreferences("incoming_route_choices",0);
+            java.util.Map<String,?> before=new java.util.HashMap<>(defaults.getAll());
+            require(tapText("Test a web link"),"No web link tester action in routing settings");
+
+            typeWebLink("https://"+HOST+"/product/123?only-in-tester=1#exact");
+            require(findPreview("Would open in Fixture Store",12000),"Tester did not select approved site handler.");
+            require(findPreview("Frozen; requires waking",3000),"Tester omitted frozen-state explanation.");
+            require(findPreview("Android approves this app",3000),"Tester omitted Android approval reason.");
+            require(shell("pm list packages -d").contains("package:"+BROWSER),"A read-only test thawed the fixture.");
+
+            typeWebLink("https://"+HOST+"/no-matching-path?q=chooser");
+            require(findPreview("Would ask you to choose a browser",12000),"Tester ignored exact manifest path matching.");
+            require(findPreview("Fixture Browser",3000),"Tester omitted browser choices.");
+
+            typeWebLink("file:///sdcard/invalid-test.txt");
+            require(findPreview("Enter one complete HTTP or HTTPS URL",3000),"Tester accepted an unsupported scheme.");
+            require(before.equals(defaults.getAll()),"A read-only test changed remembered destinations.");
+            require(shell("pm list packages -d").contains("package:"+BROWSER),"Browser was no longer frozen after testing.");
+            require(tapText("Done"),"Tester did not stay in EdgeSwitch.");
+            require(tapText("Done"),"Routing settings did not remain open.");
+            status("PASS: web link tester checks the same exact route, explains frozen state and chooser, and never opens, thaws or changes defaults.");
+        }finally{
+            prefs.edit().putBoolean(AUTO_SITE,false).commit();
+            shell("pm enable --user 0 "+BROWSER);
+        }
+    }
+
+    private void typeWebLink(String url){
+        long deadline=SystemClock.elapsedRealtime()+8000;
+        do{
+            AccessibilityNodeInfo field=description(ui.getRootInActiveWindow(),"Web link to test");
+            if(field!=null){
+                Bundle args=new Bundle();
+                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,url);
+                if(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args)){
+                    require(tapText("Check link"),"Tester did not let the user check a URL.");
+                    return;
+                }
+            }
+            SystemClock.sleep(100);
+        }while(SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError("Web link input unavailable.");
+    }
+
+    private boolean findPreview(String text,long timeout){
+        long deadline=SystemClock.elapsedRealtime()+timeout;
+        do{
+            if(hasPreviewText(ui.getRootInActiveWindow(),text))return true;
+            SystemClock.sleep(100);
+        }while(SystemClock.elapsedRealtime()<deadline);
+        return false;
+    }
+
+    private boolean hasPreviewText(AccessibilityNodeInfo node,String text){
+        if(node==null)return false;
+        if(EDGE.contentEquals(String.valueOf(node.getPackageName()))
+                &&String.valueOf(node.getText()).contains(text))return true;
+        for(int i=0;i<node.getChildCount();i++)if(hasPreviewText(node.getChild(i),text))return true;
+        return false;
     }
 
     private void requestSite(String url) throws Exception{

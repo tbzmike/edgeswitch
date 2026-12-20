@@ -531,7 +531,7 @@ public final class SidebarService extends Service {
                 watching = true;
             }
             running = !searchOnly;
-            if(running&&bluetoothRules==null)bluetoothRules=new BluetoothRuleReceiver(this,this::reevaluateIdle);
+            if(running&&bluetoothRules==null)bluetoothRules=new BluetoothRuleReceiver(this,this::reevaluateIdle,this::onBluetoothPanelProfileChanged);
             if(!running&&bluetoothRules!=null){bluetoothRules.close();bluetoothRules=null;}
             if(running){
                 SleepRadios.get(this).recoverOnScreen();
@@ -604,7 +604,7 @@ public final class SidebarService extends Service {
     }
     private void dockPanel(Panel owner,int dock,boolean save) {
         if(panel!=owner || !owner.isAttachedToWindow()) return;
-        if(save) prefs.edit().putInt(SidebarPlacement.PREF,dock).apply();
+        if(save) SettingsRollback.set(this,SidebarPlacement.PREF,dock);
         WindowManager.LayoutParams lp=(WindowManager.LayoutParams)owner.getLayoutParams();
         if(owner.customSize) {
             Point size=safeSize();
@@ -1172,6 +1172,12 @@ public final class SidebarService extends Service {
         });
         frame.quickLinks.addView(frame.autoLinks,new LinearLayout.LayoutParams(-2,-2));
         Ui.place(windowContext,frame,frame.quickLinks,0);
+        frame.panelProfile=Ui.label(windowContext,"",13,colors.sub);
+        frame.panelProfile.setPadding(dp(10),dp(3),dp(10),dp(2));
+        frame.panelProfile.setSingleLine(true);
+        frame.panelProfile.setEllipsize(TextUtils.TruncateAt.END);
+        frame.panelProfile.setVisibility(View.GONE);
+        Ui.place(windowContext,frame,frame.panelProfile,0);
         frame.endSession=PanelButtonSize.action(windowContext,"End Use once session",false,colors);
         frame.endSession.setVisibility(View.GONE);
         frame.endSession.setOnClickListener(v->endUseOnce(frame));
@@ -1231,7 +1237,7 @@ public final class SidebarService extends Service {
             closePanel();
         });
         TextView mode=footerAction(getString(R.string.sidebar_go_compact),0,false);
-        mode.setOnClickListener(v->prefs.edit().putBoolean(Ui.COMPACT_PANEL,!frame.compact).apply());
+        mode.setOnClickListener(v->SettingsRollback.set(this,Ui.COMPACT_PANEL,!frame.compact));
         frame.modeButton=mode;
         TextView keyboard=footerAction("",R.drawable.ic_sidebar_keyboard,true);
         keyboard.setContentDescription(getString(R.string.sidebar_show_keyboard));
@@ -2146,8 +2152,18 @@ public final class SidebarService extends Service {
         if(rows.reversed&&rows.getCount()>0)list.setSelection(rows.getCount()-1);
     }
 
+    private boolean profileAffectsSelection(){
+        return panel!=null&&searchKey.isEmpty()&&selected>=0&&selected<=2
+                &&!inSplitPicker()&&filesPanel==null&&!hasViewer();
+    }
+
+    private void onBluetoothPanelProfileChanged(){
+        if(profileAffectsSelection())renderList();
+    }
+
     private void renderList() {
         if (panel == null) return;
+        panel.panelProfile.setVisibility(View.GONE);
         updatePanelBackButton();
         syncArchiveLookup();
         panel.updateCompactVisibility();
@@ -2267,15 +2283,35 @@ public final class SidebarService extends Service {
             int limit=AppLaunch.recentLimit(prefs);
             if(visible.size()>limit)visible.subList(limit,visible.size()).clear();
         }
+        int profilePrefix=0;
+        if(profileAffectsSelection()&&catalog!=null&&bluetoothRules!=null){
+            BluetoothPanelProfiles.Profile profile=bluetoothRules.panelProfile();
+            if(profile!=null){
+                PanelProfileOrder.Layout<Entry> layout=PanelProfileOrder.apply(visible,catalog,profile.packages,
+                        row->row.name==null?null:row.name.getPackageName(),row->row.key);
+                // Apply the prefix after the ordinary All apps sort below, not to stored pins/recents.
+                if(layout.prefix>0){
+                    if(selected==2&&!appNames.isEmpty()){
+                        Collator names=Collator.getInstance();
+                        layout.rows.subList(layout.prefix,layout.rows.size())
+                                .sort((a,b)->names.compare(displayName(a),displayName(b)));
+                    }
+                    visible=layout.rows;
+                    profilePrefix=layout.prefix;
+                    panel.panelProfile.setText("Bluetooth profile: "+profile.title);
+                    panel.panelProfile.setVisibility(View.VISIBLE);
+                }
+            }
+        }
         empty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
         empty.setText(checkingFirstLetter?"Checking recent searches…":catalog==null ? (query!=null?"Loading apps…":panel.compact?"No app data yet. Try opening search.":"Tap Refresh to load data.") : !searchKey.isEmpty() ? (panel.compact?"No matches.":"No matches. Tap Refresh if data has changed.") : selected == 0 ? "Open All apps and hold an app to pin it."
                 : selected == 1 ? "Apps, settings, shortcuts and contacts you open here appear in Recent." : selected == 3 ? "No disabled apps with a launcher screen." : selected == 4 ? "No supported Android Settings shortcuts found." : "No launchable apps found.");
-        if(searchKey.isEmpty() && (selected==2||selected==3) && !appNames.isEmpty()) {
+        if(profilePrefix==0 && searchKey.isEmpty() && (selected==2||selected==3) && !appNames.isEmpty()) {
             Collator names=Collator.getInstance();
             visible.sort((a,b)->names.compare(displayName(a),displayName(b)));
         }
         syncRecentDurations(visible);
-        setPanelRows(new Rows(visible,pins));
+        setPanelRows(new Rows(visible,pins,false,profilePrefix));
         syncWebFallback(visible.size());
         syncRecentTasks();
         if(panelAppearanceDirty&&!hasPanelSubpage()){
@@ -3419,6 +3455,7 @@ public final class SidebarService extends Service {
         panel.header.setVisibility(View.GONE);
         panel.compactGrip.setVisibility(View.GONE);
         panel.quickLinks.setVisibility(View.GONE);
+        panel.panelProfile.setVisibility(View.GONE);
         panel.endSession.setVisibility(View.GONE);
         panel.pinUndo.setAvailable(false);
         panel.tabs.setVisibility(View.GONE);
@@ -3844,7 +3881,7 @@ public final class SidebarService extends Service {
         private LinearLayout quickLinks,compactTabs;
         private TextView compactRecent,compactRunning;
         private android.widget.Switch autoLinks;
-        private TextView endSession;
+        private TextView endSession,panelProfile;
         private final java.util.concurrent.atomic.AtomicBoolean useOnceActive=
                 new java.util.concurrent.atomic.AtomicBoolean(true);
         private boolean compactImeSeen;
@@ -4438,10 +4475,11 @@ public final class SidebarService extends Service {
         private List<Entry> entries;
         private List<String> pins;
         private final boolean pickingSplit,reversed;
+        private final int profilePrefix;
         private final Map<Entry,Integer> runningRows=new HashMap<>();
-        Rows(List<Entry> e,List<String> p) { this(e,p,false); }
-        Rows(List<Entry> e,List<String> p,boolean split) {
-            timeline=e; pins=p; pickingSplit=split; reversed=bottomUpSearch();
+        Rows(List<Entry> e,List<String> p,boolean split){this(e,p,split,0);}
+        Rows(List<Entry> e,List<String> p,boolean split,int prefix) {
+            timeline=e; pins=p; pickingSplit=split; reversed=bottomUpSearch();profilePrefix=prefix;
             rebuildRecentOrder();
         }
         void updatePins(List<String> p) { pins=p; notifyDataSetChanged(); }
@@ -4456,16 +4494,19 @@ public final class SidebarService extends Service {
             runningRows.clear();
             if(pickingSplit||!recentTaskListVisible()||recentTasks.isEmpty())return;
             java.util.Set<String> marked=new java.util.HashSet<>();
-            List<Entry> first=selected==1&&panel.runningFirst?new ArrayList<>():null;
-            for(Entry entry:timeline){
+            List<Entry> first=selected==1&&panel.runningFirst
+                    ?new ArrayList<>(timeline.subList(0,profilePrefix)):null;
+            for(int index=0;index<timeline.size();index++){
+                Entry entry=timeline.get(index);
                 String target=AppLaunch.recentTarget(prefs,entry.key);
                 Integer live=target==null?null:recentTasks.get(target);
                 if(live==null||live==RecentTaskState.NOT_RUNNING||currentlyDisabled(entry)||!marked.add(target))continue;
                 runningRows.put(entry,live);
-                if(first!=null)first.add(entry);
+                if(first!=null&&index>=profilePrefix)first.add(entry);
             }
-            if(first!=null&&!first.isEmpty()){
-                for(Entry entry:timeline)if(!runningRows.containsKey(entry))first.add(entry);
+            if(first!=null&&first.size()>profilePrefix){
+                for(Entry entry:timeline.subList(profilePrefix,timeline.size()))
+                    if(!runningRows.containsKey(entry))first.add(entry);
                 entries=first;
             }
         }

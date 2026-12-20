@@ -7,4 +7,6 @@
         android:targetPackage="za.co.edgeswitch.sidebar" />
     <instrumentation android:name="za.co.edgeswitch.sidebar.RunningRecentsInstrumentation"
         android:targetPackage="za.co.edgeswitch.sidebar" />
+    <instrumentation android:name="za.co.edgeswitch.sidebar.BluetoothProfileSettingsInstrumentation"
+        android:targetPackage="za.co.edgeswitch.sidebar" />
 </manifest>

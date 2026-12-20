@@ -284,3 +284,9 @@ Turn on **Auto links** in either floating-panel mode, or use **Settings → Web 
 App changes use the freezer permissions already configured on the device.
 
 **Settings → Auto Freeze → Freeze controls** contains independent switches for Use once, Undo Freeze All, and Freeze explanations. End Use once review is on by default. It shows which apps can be refrozen, which are protected, and which changed. Confirmation rechecks the same apps; it never adds newly eligible apps that were not approved. Turn off starting sessions without losing the option to end a session already active. Undo can show or hide the after-batch shortcut and detailed restore review. Green-dot hold is optional, and recorded app decisions and blocked sidebar sleep reasons are kept separate.
+
+### Bluetooth panel profiles, web link testing and Settings rollback
+
+- In **Settings → Enable rules → Bluetooth panel profiles**, select an already paired device and order the apps to show first. Compact and full panels apply that list to Recent, Pinned and All apps while the connected device is observed. Disconnecting restores the normal order. A profile itself never runs, enables or freezes an app. If EdgeSwitch starts after the device connected, reconnect it once so the sidebar sees the event.
+- In **Settings → Web and email link routing → Test a web link**, enter an exact web URL to see the app, browser or chooser EdgeSwitch would use, including frozen status. The preview resolves locally; it does not open a page, run a browser, unfreeze an app, or save the URL.
+- In Settings, search for **Undo last settings change** to compare and restore the previous supported layout, search or idle-sleep preference. This is a single operation, not a backup restore. It does not edit permissions, connectivity, freeze selections, histories or app states.

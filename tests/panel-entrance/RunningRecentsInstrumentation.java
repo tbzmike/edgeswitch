@@ -36,16 +36,17 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
             Ui.prefs(app).edit().putBoolean(Ui.COMPACT_PANEL,true)
                     .putInt("tab",1).putInt(PanelEntrance.PREF,PanelEntrance.NONE).commit();
             verifyFreezeSettings();
+            verifySettingsRollback();
             startActivitySync(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(()->app.startForegroundService(new Intent(app,SidebarService.class)));
             View handle=waitForHandle();
             AtomicReference<Throwable> error=new AtomicReference<>();
             runOnMainSync(()->{
-                try{verify(handle);verifyRunningTab(handle);}
+                try{verify(handle);verifyRunningTab(handle);verifyBluetoothProfile(handle);}
                 catch(Throwable failure){error.set(failure);}
             });
             if(error.get()!=null)throw new AssertionError(error.get());
-            report.putString("stream","\nPASS: running count groups green dots in both panel modes and restores the original timeline.\nPASS: Running tab tracks background apps and restores the last tab.\nPASS: Compact Running appears and disappears, and both panel modes share the auto-links toggle.\nPASS: the green dot shows the attributed last Auto Freeze decision without inspecting another package.\nPASS: Freeze controls settings toggle, retain preferences and clear the recorded report.\n");
+            report.putString("stream","\nPASS: running count groups green dots in both panel modes and restores the original timeline.\nPASS: Running tab tracks background apps and restores the last tab.\nPASS: Compact Running appears and disappears, and both panel modes share the auto-links toggle.\nPASS: the green dot shows the attributed last Auto Freeze decision without inspecting another package.\nPASS: Freeze controls settings toggle, retain preferences and clear the recorded report.\nPASS: Bluetooth profile reorders the actual Compact and full panels and restores the original layout without changing packages.\nPASS: Settings rollback previews exact sleep values, rejects stale confirmations, and restores a supported setting once.\n");
             result=Activity.RESULT_OK;
         }catch(Throwable failure){
             report.putString("stream",android.util.Log.getStackTraceString(failure));
@@ -102,6 +103,80 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
             }catch(Throwable failure){error.set(failure);}
         });
         if(error.get()!=null)throw new AssertionError(error.get());
+    }
+
+    private void verifySettingsRollback() throws ReflectiveOperationException{
+        Ui.prefs(app).edit().putInt(SidebarIdle.PREF,30).remove(SettingsRollback.RECORD).commit();
+        Activity activity=startActivitySync(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        View idle=(View)get(activity,"idleSleep");
+        View undo=findLabel(activity.getWindow().getDecorView(),"Undo last settings change");
+        require(undo!=null,"Undo last settings change entry not found");
+        checkedMain(()->require(idle.performClick(),"Idle sleep did not open"));
+        chooseIdle(7,"45 minutes");
+        require(Ui.prefs(app).getInt(SidebarIdle.PREF,0)==45,"New sleep delay not saved");
+        checkedMain(()->require(undo.performClick(),"Undo did not open"));
+        checkedMain(()->{
+            require(anyWindowContains("Current: 45 minutes")&&anyWindowContains("Restore: 30 minutes"),"Undo showed the wrong settings values");
+            View cancel=findGlobalLabel("Cancel");
+            require(cancel!=null&&cancel.performClick(),"Undo confirmation could not be canceled");
+        });
+        require(Ui.prefs(app).getInt(SidebarIdle.PREF,0)==45,"Cancel modified the setting");
+        checkedMain(()->require(undo.performClick(),"Undo did not reopen"));
+        checkedMain(()->{
+            Ui.prefs(app).edit().putInt(SidebarIdle.PREF,20).commit();
+            View restore=findGlobalLabel("Restore");
+            require(restore!=null&&restore.performClick(),"Restore button missing");
+        });
+        require(Ui.prefs(app).getInt(SidebarIdle.PREF,0)==20,"Rollback overwrote a newer setting");
+
+        checkedMain(()->require(idle.performClick(),"Idle sleep did not reopen"));
+        chooseIdle(7,"45 minutes");
+        checkedMain(()->require(undo.performClick(),"Fresh rollback did not open"));
+        checkedMain(()->{
+            require(anyWindowContains("Restore: 20 minutes"),"Latest rollback did not retain the previous value");
+            View restore=findGlobalLabel("Restore");
+            require(restore!=null&&restore.performClick(),"Fresh Restore button missing");
+        });
+        require(Ui.prefs(app).getInt(SidebarIdle.PREF,0)==20&&!Ui.prefs(app).contains(SettingsRollback.RECORD),
+                "Rollback did not restore 20 minutes exactly once");
+        Ui.prefs(app).edit().putInt(SidebarIdle.PREF,30).commit();
+    }
+
+    private void chooseIdle(int position,String label){
+        checkedMain(()->{
+            for(View window:WindowInspector.getGlobalWindowViews()){
+                ListView list=findChoice(window,position,label);
+                if(list==null)continue;
+                require(list.performItemClick(list.getChildAt(position-list.getFirstVisiblePosition()),position,list.getItemIdAtPosition(position)),
+                        "Could not select "+label);
+                return;
+            }
+            throw new AssertionError("Idle sleep choice missing: "+label);
+        });
+    }
+
+    private static ListView findChoice(View v,int position,String label){
+        if(v instanceof ListView){
+            ListView list=(ListView)v;
+            if(list.getCount()>position&&label.contentEquals(String.valueOf(list.getItemAtPosition(position))))return list;
+        }
+        if(v instanceof android.view.ViewGroup){
+            android.view.ViewGroup group=(android.view.ViewGroup)v;
+            for(int i=0;i<group.getChildCount();i++){
+                ListView test=findChoice(group.getChildAt(i),position,label);
+                if(test!=null)return test;
+            }
+        }
+        return null;
+    }
+    private boolean anyWindowContains(String text){
+        for(View v:WindowInspector.getGlobalWindowViews())if(containsText(v,text))return true;
+        return false;
+    }
+    private void checkedMain(Runnable call){
+        AtomicReference<Throwable> result=new AtomicReference<>();
+        runOnMainSync(()->{try{call.run();}catch(Throwable failure){result.set(failure);}});
+        if(result.get()!=null)throw new AssertionError(result.get());
     }
 
     private static View findGlobalLabel(String text){
@@ -281,6 +356,63 @@ public final class RunningRecentsInstrumentation extends Instrumentation {
         require(handle.performClick(),"Could not reopen Pairs");
         View actions=(View)get(find("EdgeSwitch panel"),"actions");
         require(actions.getVisibility()==View.VISIBLE,"Pairs tab was not restored");
+    }
+
+    private void verifyBluetoothProfile(View handle) throws ReflectiveOperationException{
+        Object service=get(find("EdgeSwitch panel"),"this$0");
+        invoke(service,"closePanel");
+        String firstPkg="za.co.edgeswitch.testfixture", secondPkg="za.co.edgeswitch.filehandler";
+        String device="02:11:22:33:44:55";
+        SidebarService.Entry normal=entry("com.android.settings","Normal","Normal entry",false);
+        SidebarService.Entry first=entry(firstPkg,"FixtureActivity","Fixture profile app",false);
+        SidebarService.Entry second=entry(secondPkg,"WebBrowser","Browser profile app",false);
+        List<SidebarService.Entry> catalog=Arrays.asList(normal,first,second);
+        String recent=AppOrder.encode(Arrays.asList(normal.key,first.key)), pinned=AppOrder.encode(Arrays.asList(normal.key));
+        Ui.prefs(app).edit().putString("recent",recent).putString("pins",pinned).putInt("tab",1)
+                .putBoolean(Ui.COMPACT_PANEL,true).apply();
+        ManualData.current=new ManualData.Snapshot(new SidebarService.Catalog(catalog,
+                Collections.emptyMap(),Collections.emptyList(),Collections.emptyList(),false),
+                ContactSearch.Index.EMPTY,"",null);
+        int beforeFirst=app.getPackageManager().getApplicationEnabledSetting(firstPkg);
+        int beforeSecond=app.getPackageManager().getApplicationEnabledSetting(secondPkg);
+        BluetoothPanelProfiles.save(app,device,"Test Mazda",Arrays.asList(secondPkg,firstPkg));
+        Object receiver=get(service,"bluetoothRules");
+        require(receiver!=null,"Normal sidebar must have a Bluetooth receiver");
+        Method adapter=receiver.getClass().getDeclaredMethod("setAdapterState",int.class);
+        adapter.setAccessible(true);
+        adapter.invoke(receiver,android.bluetooth.BluetoothAdapter.STATE_ON);
+        Method event=receiver.getClass().getDeclaredMethod("onLink",String.class,int.class,boolean.class);
+        event.setAccessible(true);
+        require(handle.performClick(),"Failed to open Compact panel");
+        ListView list=(ListView)get(service,"list");
+        TextView label=(TextView)get(find("EdgeSwitch panel"),"panelProfile");
+        checkRows(list,Arrays.asList("Normal entry","Fixture profile app"));
+        require(label.getVisibility()==View.GONE,"Profile appeared while disconnected");
+        event.invoke(receiver,device,1,true);
+        require(!((BluetoothRuleReceiver)receiver).blocksSleep(),"A layout-only profile must not block idle sleep");
+        checkRows(list,Arrays.asList("Browser profile app","Fixture profile app","Normal entry"));
+        BluetoothPanelProfiles.save(app,device,"Test Mazda",Arrays.asList(firstPkg,secondPkg));
+        checkRows(list,Arrays.asList("Fixture profile app","Browser profile app","Normal entry"));
+        BluetoothPanelProfiles.save(app,device,"Test Mazda",Arrays.asList(secondPkg,firstPkg));
+        require(label.isShown()&&label.getText().toString().contains("Test Mazda"),"Profile label missing");
+        android.widget.EditText query=(android.widget.EditText)get(service,"search");
+        query.setText("Normal entry");
+        require(label.getVisibility()==View.GONE,"Profile badge expected outside search only");
+        require(((SidebarService.Entry)list.getAdapter().getItem(0)).label.equals("Normal entry"),
+                "Profile changed the search ranking");
+        query.setText("");
+        Ui.prefs(app).edit().putBoolean(Ui.COMPACT_PANEL,false).apply();
+        TextView pinnedTab=(TextView)get(service,"pinnedTab");
+        require(pinnedTab.performClick(),"Could not open Pinned in full panel");
+        checkRows(list,Arrays.asList("Browser profile app","Fixture profile app","Normal entry"));
+        event.invoke(receiver,device,1,false);
+        checkRows(list,Arrays.asList("Normal entry"));
+        require(label.getVisibility()==View.GONE,"Disconnect left the profile applied");
+        require(recent.equals(Ui.prefs(app).getString("recent",""))&&pinned.equals(Ui.prefs(app).getString("pins","")),
+                "Bluetooth events must not rewrite the normal layout");
+        require(beforeFirst==app.getPackageManager().getApplicationEnabledSetting(firstPkg)
+                &&beforeSecond==app.getPackageManager().getApplicationEnabledSetting(secondPkg),
+                "A layout-only connection changed package enabled state");
     }
 
     private static void applySnapshot(Object service,Map<String,Integer> live) throws ReflectiveOperationException{

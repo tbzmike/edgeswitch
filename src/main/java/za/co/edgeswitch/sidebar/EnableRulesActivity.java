@@ -47,7 +47,7 @@ public final class EnableRulesActivity extends Activity {
     private String testingOwner;
 
     private IconPacks.Pack iconPack;
-    private static final int NEARBY_REQUEST=309;
+    private static final int NEARBY_REQUEST=309,PROFILE_NEARBY_REQUEST=310;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener bluetoothStatus=(prefs,key)->{
         if(!isFinishing()&&!isDestroyed()&&(dialog==null||!dialog.isShowing()))render();
     };
@@ -216,8 +216,7 @@ public final class EnableRulesActivity extends Activity {
         });
         Ui.place(this,content,Ui.label(this,"Enable EdgeSwitch app-launch rules in Accessibility. Only window events from apps you selected are used; no screen content is read.",13,colors.sub),4);
         action(ready?"Add enable rule":"Finding installed apps…",ready?()->pick(null):null);
-        SettingsFinder.reveal(this,content);
-        if(!ready)return;
+        if(!ready){SettingsFinder.reveal(this,content);return;}
         for(String owner:EnableRules.targets(this)){
             List<String> helpers=EnableRules.helpers(this,owner);
             boolean includeGames=EnableRules.allGames(this,owner);
@@ -245,7 +244,9 @@ public final class EnableRulesActivity extends Activity {
         }
         if(EnableRules.targets(this).isEmpty())
             Ui.place(this,content,Ui.label(this,"No app-launch rules yet.",14,colors.sub),10);
+        showBluetoothPanelProfiles();
         showBluetoothRules();
+        SettingsFinder.reveal(this,content);
     }
 
     private void confirmTest(App trigger){
@@ -275,10 +276,109 @@ public final class EnableRulesActivity extends Activity {
         Map<String,String> out=new java.util.TreeMap<>();
         for(BluetoothDevice device:BluetoothRules.paired(this))try{
             String address=BluetoothRulePolicy.address(device.getAddress());
-            if(address!=null)out.put(address,device.getName()==null?"Paired device":device.getName());
+            if(address!=null)out.put(address,BluetoothPanelProfiles.title(device.getName()));
         }catch(SecurityException denied){}
         return out;
     }
+    private void showBluetoothPanelProfiles(){
+        Ui.place(this,content,Ui.label(this,"Bluetooth panel profiles",22,colors.text),18);
+        Ui.place(this,content,Ui.label(this,
+                "Show your chosen apps first while a paired device is connected. Normal order returns on disconnect. Profiles do not enable, freeze, or launch apps.",
+                14,colors.sub),6);
+        Ui.place(this,content,Ui.label(this,
+                "EdgeSwitch uses connection changes while the sidebar runs. Reconnect an already-connected device if it has not been detected.",
+                13,colors.sub),4);
+        action("Add Bluetooth panel profile",()->choosePairedDevice(true));
+        for(String id:BluetoothPanelProfiles.addresses(this)){
+            BluetoothPanelProfiles.Profile profile=BluetoothPanelProfiles.load(this,id);
+            if(profile==null)continue;
+            Ui.place(this,content,Ui.label(this,profile.title+" · "+id,15,colors.text),8);
+            List<String> labels=new ArrayList<>();
+            for(int i=0;i<Math.min(profile.packages.size(),5);i++)labels.add(app(profile.packages.get(i)).label);
+            String summary=String.join(" → ",labels);
+            if(profile.packages.size()>5)summary+=" · "+(profile.packages.size()-5)+" more";
+            Ui.place(this,content,Ui.label(this,summary,13,colors.sub),4);
+            action("Edit panel profile: "+profile.title,()->editBluetoothPanelProfile(id,profile.title));
+        }
+    }
+
+    private void editBluetoothPanelProfile(String id,String name){
+        BluetoothPanelProfiles.Profile prior=BluetoothPanelProfiles.load(this,id);
+        LinkedHashSet<String> selected=new LinkedHashSet<>();
+        if(prior!=null)selected.addAll(prior.packages);
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
+        int pad=Ui.dp(this,14);form.setPadding(pad,0,pad,pad);
+        scroll.addView(form);
+        Ui.place(this,form,Ui.label(this,id,13,colors.sub),4);
+        EditText title=new EditText(this);
+        title.setSingleLine(true);title.setHint("Profile name");
+        title.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(64)});
+        title.setText(BluetoothPanelProfiles.title(name));
+        Ui.place(this,form,title,4);
+        TextView pick=Ui.action(this,"",false,colors);
+        Ui.place(this,form,pick,6);
+        Ui.place(this,form,Ui.label(this,"Apps appear in this order. Use Up or Down to move them.",13,colors.sub),4);
+        LinearLayout rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);
+        Ui.place(this,form,rows,4);
+        TextView validation=Ui.label(this,"",13,colors.onContainer);
+        validation.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        Ui.place(this,form,validation,6);
+        Runnable refresh=new Runnable(){
+            @Override public void run(){
+                pick.setText("Choose apps for panel ("+selected.size()+")");
+                rows.removeAllViews();
+                List<String> order=new ArrayList<>(selected);
+                for(int i=0;i<order.size();i++){
+                    final int position=i;
+                    String pkg=order.get(i);
+                    App app=app(pkg);
+                    LinearLayout row=new LinearLayout(EnableRulesActivity.this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                    row.addView(appRow(app,false,false),new LinearLayout.LayoutParams(0,-2,1f));
+                    LinearLayout moves=new LinearLayout(EnableRulesActivity.this);
+                    moves.setOrientation(LinearLayout.VERTICAL);
+                    TextView up=Ui.action(EnableRulesActivity.this,"Up",false,colors);
+                    TextView down=Ui.action(EnableRulesActivity.this,"Down",false,colors);
+                    up.setContentDescription("Move "+app.label+" up");
+                    down.setContentDescription("Move "+app.label+" down");
+                    up.setEnabled(i>0);down.setEnabled(i+1<order.size());
+                    up.setOnClickListener(v->moveProfileApp(selected,position,-1,this));
+                    down.setOnClickListener(v->moveProfileApp(selected,position,1,this));
+                    moves.addView(up);moves.addView(down);
+                    row.addView(moves,new LinearLayout.LayoutParams(Ui.dp(EnableRulesActivity.this,76),-2));
+                    Ui.place(EnableRulesActivity.this,rows,row,4);
+                }
+            }
+        };
+        refresh.run();
+        pick.setOnClickListener(v->pickBluetoothApps("Choose apps for panel",selected,refresh,true));
+        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Bluetooth panel profile")
+                .setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Save profile",null);
+        if(prior!=null)builder.setNeutralButton("Remove profile",(d,w)->{BluetoothPanelProfiles.remove(this,id);render();});
+        dialog=builder.show();
+        AlertDialog editor=dialog;
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(selected.isEmpty()){validation.setText("Choose at least one app for this profile.");return;}
+            if(prior==null&&!pairedNames().containsKey(id)){
+                validation.setText("Pair this device again in Android settings, then retry.");return;
+            }
+            if(!BluetoothPanelProfiles.save(this,id,title.getText().toString(),new ArrayList<>(selected))){
+                validation.setText("Could not save this profile. Remove an old profile or choose fewer apps.");return;
+            }
+            editor.dismiss();render();
+        });
+    }
+
+    private static void moveProfileApp(LinkedHashSet<String> selected,int from,int direction,Runnable changed){
+        List<String> order=new ArrayList<>(selected);
+        int to=from+direction;
+        if(from<0||from>=order.size()||to<0||to>=order.size())return;
+        java.util.Collections.swap(order,from,to);
+        selected.clear();selected.addAll(order);changed.run();
+    }
+
     private void showBluetoothRules(){
         Ui.place(this,content,Ui.label(this,"Bluetooth rules",22,colors.text),18);
         Ui.place(this,content,Ui.label(this,
@@ -301,9 +401,11 @@ public final class EnableRulesActivity extends Activity {
         }
     }
 
-    private void chooseBluetoothDevice(){
+    private void chooseBluetoothDevice(){choosePairedDevice(false);}
+
+    private void choosePairedDevice(boolean forProfile){
         if(!BluetoothRules.permitted(this)&&android.os.Build.VERSION.SDK_INT>=31){
-            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},NEARBY_REQUEST);
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},forProfile?PROFILE_NEARBY_REQUEST:NEARBY_REQUEST);
             return;
         }
         Map<String,String> names=pairedNames();
@@ -317,13 +419,19 @@ public final class EnableRulesActivity extends Activity {
         CharSequence[] rows=new CharSequence[addresses.size()];
         for(int i=0;i<rows.length;i++)rows[i]=names.get(addresses.get(i))+" · "+addresses.get(i);
         dialog=new AlertDialog.Builder(this).setTitle("Choose a paired Bluetooth device")
-                .setItems(rows,(d,i)->editBluetoothRule(addresses.get(i),names.get(addresses.get(i))))
+                .setItems(rows,(d,i)->{
+                    String id=addresses.get(i);
+                    BluetoothPanelProfiles.Profile profile=forProfile?BluetoothPanelProfiles.load(this,id):null;
+                    if(forProfile)editBluetoothPanelProfile(id,profile==null?names.get(id):profile.title);
+                    else editBluetoothRule(id,names.get(id));
+                })
                 .setNegativeButton("Cancel",null).show();
     }
 
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(request,permissions,grants);
         if(request==NEARBY_REQUEST&&BluetoothRules.permitted(this))chooseBluetoothDevice();
+        if(request==PROFILE_NEARBY_REQUEST&&BluetoothRules.permitted(this))choosePairedDevice(true);
     }
 
     private void editBluetoothRule(String id,String name){
@@ -402,6 +510,10 @@ public final class EnableRulesActivity extends Activity {
     }
 
     private void pickBluetoothApps(String title,LinkedHashSet<String> selection,Runnable changed){
+        pickBluetoothApps(title,selection,changed,false);
+    }
+
+    private void pickBluetoothApps(String title,LinkedHashSet<String> selection,Runnable changed,boolean launcherOnly){
         LinkedHashSet<String> pending=new LinkedHashSet<>(selection);
         LinearLayout box=new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -425,8 +537,8 @@ public final class EnableRulesActivity extends Activity {
         Runnable filter=()->{
             shown.clear();
             String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
-            for(App app:apps)if(app.matches(q))shown.add(app);
-            for(String pkg:pending){App item=app(pkg);if(item.info==null&&item.component==null&&item.matches(q)
+            for(App app:apps)if((!launcherOnly||app.component!=null)&&app.matches(q))shown.add(app);
+            for(String pkg:pending){App item=app(pkg);if((item.info==null||launcherOnly)&&item.component==null&&item.matches(q)
                     &&shown.stream().noneMatch(existing->existing.pkg.equals(pkg)))shown.add(item);}
             adapter.notifyDataSetChanged();
             tally.run();
