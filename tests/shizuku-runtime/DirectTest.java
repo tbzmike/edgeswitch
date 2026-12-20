@@ -976,9 +976,11 @@ public final class DirectTest extends Instrumentation {
         require(c.getSharedPreferences("incoming_route_choices",0).getAll().isEmpty(),
                 "Automatic site launches must not save default choices");
 
-        shell("pm set-app-links --package "+BROWSER+" 0 "+HOST);
+        status("PASS: Android-approved site opened directly after frozen app thaw, with its complete URL.");
+        shell("pm set-app-links --package "+BROWSER+" 3 "+HOST);
+        status(shell("pm get-app-links --user 0 "+BROWSER));
         requestSite(exact);
-        require(tapText("Remember app for this site"),"Unverified app should require an explicit pick");
+        require(tapText("Remember app for this site (or browser fallback)"),"Unverified app should require an explicit pick: "+summarize(ui.getRootInActiveWindow(),0));
         require(tapText("Fixture Store"),"Unverified app should remain available in the chooser");
         assertWebOpened(exact);
         requestSite(frozen);
