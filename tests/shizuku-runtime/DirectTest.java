@@ -951,13 +951,14 @@ public final class DirectTest extends Instrumentation {
         runOnMainSync(()->c.getPackageManager().setComponentEnabledSetting(
                 new ComponentName(EDGE,EDGE+".WebLinkReceiver"),
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,PackageManager.DONT_KILL_APP));
-        shell("pm set-app-links --package "+BROWSER+" 2 "+HOST);
-        shell("pm set-app-links-allowed --user 0 --package "+BROWSER+" true");
         String exact="https://"+HOST+"/product/123?q=one%20two&x=3#details";
         requestSite(exact);
-        require(tapText("Fixture Store"),"Default-off should present a choice");
+        require(tapText("Fixture Store"),"Default-off should present a choice: "+summarize(ui.getRootInActiveWindow(),0));
         assertWebOpened(exact);
 
+        shell("pm set-app-links --package "+BROWSER+" 2 "+HOST);
+        shell("pm set-app-links-allowed --user 0 --package "+BROWSER+" true");
+        status(shell("pm get-app-links --user 0 "+BROWSER));
         // Android trust must not serve as a site fallback for URLs outside the exact path filter.
         prefs.edit().putBoolean(AUTO_SITE,true).commit();
         requestSite("https://"+HOST+"/no-matching-path?q=wrong-path");
@@ -991,8 +992,9 @@ public final class DirectTest extends Instrumentation {
 
     private void requestSite(String url) throws Exception{
         shell("am force-stop "+BROWSER);
-        shell("am start -W -n "+EDGE+"/.WebLinkReceiver -a android.intent.action.VIEW"
-                +" -c android.intent.category.BROWSABLE -d '"+url+"'");
+        startActivitySync(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url))
+                .setComponent(new ComponentName(EDGE,EDGE+".WebLinkReceiver"))
+                .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     private void startPicker(String query){
