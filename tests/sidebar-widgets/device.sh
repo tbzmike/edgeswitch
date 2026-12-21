@@ -70,15 +70,16 @@ a shell input tap $p
 expect "Widget not added."
 expect "No widgets yet*"
 echo 'PASS: Android widget bind denial leaves no visible widget.'
-# Use the emulator shell's explicit test-only grant to avoid OEM permission-dialog labels
-# in the next checks. No programmatic grant exists in EdgeSwitch itself.
-a shell cmd appwidget grantbind --package "$pkg" --user 0
+# Exercise the actual Android consent dialog on both successful bind attempts.
+# Don't grant ongoing bind access: each widget must explicitly be approved.
 pick
-tap "Cancel proof widget"
+tap 'Create'
+tap 'Cancel proof widget'
 expect "Widget not added."
 expect "No widgets yet*"
 pick
-tap "Save proof widget"
+tap 'Create'
+tap 'Save proof widget'
 expect "Active EdgeSwitch proof widget"
 tap "Full screen"
 expect "Floating view"
