@@ -18,7 +18,7 @@ xy(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 needle=sys.argv[1].casefold()
 for n in E.parse(sys.stdin).iter("node"):
- if n.get("class")=="android.widget.EditText" and needle not in ("search edgeswitch settings","find a tutorial"):
+ if n.get("class")=="android.widget.EditText" and needle not in ("search edgeswitch settings","find a tutorial","search phone"):
   continue
  values=(n.get("text","").casefold(),n.get("content-desc","").casefold())
  if any(v==needle or needle.endswith("*") and v.startswith(needle[:-1]) for v in values):
