@@ -34,7 +34,11 @@ start(){ a shell am start -W -n "$pkg/.MainActivity" >/dev/null; }
 reset(){ a shell am force-stop "$pkg"; start; }
 open_settings_help(){
  tap "Search EdgeSwitch settings"
+ sleep .7
  a shell input text "getting%sstarted"
+ sleep .4
+ a shell input keyevent KEYCODE_BACK
+ sleep .5
  tap "Getting started*"
  findxy "Skip all tutorials" >/dev/null
 }
@@ -95,7 +99,11 @@ assert any(n.get("text")=="Skip all tutorials" and n.get("checked")=="true" for 
 tap 'Help & tutorials'
 findxy 'Find a tutorial' >/dev/null
 tap 'Find a tutorial'
+sleep .7
 a shell input text barcode
+sleep .4
+a shell input keyevent KEYCODE_BACK
+sleep .5
 tap 'QR and barcode scanner'
 findxy '1. Hold the handle still*' >/dev/null
 absent 'Bluetooth rules'

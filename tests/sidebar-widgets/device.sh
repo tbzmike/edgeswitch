@@ -34,6 +34,7 @@ start_widgets(){
  a shell am force-stop "$pkg"
  a shell am start -W -n "$pkg/.MainActivity"
  tap "Search EdgeSwitch settings"
+ sleep .7
  a shell input text widgets
  # Dismiss the IME before tapping the Settings result. Gboard can overlap it
  # during layout and apply an autocorrect suggestion instead of opening it.
