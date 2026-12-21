@@ -120,8 +120,13 @@ public final class DirectTest extends Instrumentation {
             }
             if(handoffRulesTest){verifyHandoffRules();verifyMailHandoff();}
             if(defaultBrowserHandoff)verifyDefaultBrowserHandoff();
-            if(batteryOptimizationTest)verifyBatteryOptimization();
-            if(smartFeaturesTest){verifySmartSearch();verifyHelperSuggestions();}
+            if(smartFeaturesTest){
+                java.util.List<String> failures=new java.util.ArrayList<>();
+                if(batteryOptimizationTest)featureCheck("Battery optimization",this::verifyBatteryOptimization,failures);
+                featureCheck("Scoped search",this::verifySmartSearch,failures);
+                featureCheck("Helper suggestions",this::verifyHelperSuggestions,failures);
+                require(failures.isEmpty(),String.join("\n",failures));
+            }else if(batteryOptimizationTest)verifyBatteryOptimization();
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
             if(bluetoothTest)verifyBluetoothRules();
@@ -134,6 +139,19 @@ public final class DirectTest extends Instrumentation {
             android.util.Log.e("EdgeSwitchDirect","Shizuku end-to-end failure",t);
             out.putString("stream","\nFAIL: "+ t + "\n"+android.util.Log.getStackTraceString(t));
             finish(Activity.RESULT_CANCELED,out);
+        }
+    }
+
+    private interface FeatureCheck { void run() throws Exception; }
+    private void featureCheck(String name,FeatureCheck task,java.util.List<String> failures){
+        try{task.run();}
+        catch(Exception|AssertionError e){
+            String summary=name+": "+e;
+            status(summary+"\n"+android.util.Log.getStackTraceString(e)+"\n"+summarize(ui.getRootInActiveWindow(),0));
+            failures.add(summary);
+        }finally{
+            try{shell("input keyevent KEYCODE_HOME");}
+            catch(Exception e){failures.add("Could not return Home: "+e);}
         }
     }
 
@@ -1004,7 +1022,10 @@ public final class DirectTest extends Instrumentation {
                 "Undo failed to restore the mixed prior state or modified an unchanged exemption");
         require(power.isIgnoringBatteryOptimizations(held),"Undo removed a system-app exemption");
         checkDisabled();
-        require(!containsHandoffText(ui.getRootInActiveWindow(),"Undo last battery change",0),"Completed battery Undo stayed actionable");
+        SharedPreferences undoRecord=c.getSharedPreferences("battery_optimization_undo",0);
+        require(!undoRecord.contains("last"),"Undo left unverified packages: "+undoRecord.getString("last",""));
+        awaitRadio("completed Undo button disappears",()->!containsHandoffText(ui.getRootInActiveWindow(),
+                "Undo last battery change",0),8000);
         status("PASS: Battery Undo restored a mixed state after reopening Settings without touching a frozen app’s freeze state.");
         require(tapText("Don’t optimize any user apps"),"Exempt button missing after Undo");
         awaitBatteryStatus("Exempt: ");
