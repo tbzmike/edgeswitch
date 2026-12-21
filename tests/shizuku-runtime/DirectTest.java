@@ -1841,7 +1841,8 @@ public final class DirectTest extends Instrumentation {
                 require(!containsHandoffText(ui.getRootInActiveWindow(),"Secret test title",0),"Exposed a secret notification");
                 require(!containsHandoffText(ui.getRootInActiveWindow(),"Group summary test title",0),"Listed a duplicate summary");
                 require(tapText("Back to app actions"),"Existing app actions did not open");
-                require(containsHandoffText(ui.getRootInActiveWindow(),"Rename app",0),"Lost existing app menu");
+                awaitRadio("existing Rename app action after the dialog transition",
+                        ()->containsHandoffText(ui.getRootInActiveWindow(),"Rename app",0),8000);
                 require(tapText("View notifications"),"App menu entry could not open preview");
                 shell("am broadcast -a cancel -n "+fixture);
                 awaitRadio("preview clears when dismissed",()->containsHandoffText(ui.getRootInActiveWindow(),"No active notifications.",0),8000);
