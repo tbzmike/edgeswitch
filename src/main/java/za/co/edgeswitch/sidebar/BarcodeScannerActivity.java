@@ -44,6 +44,7 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
     private boolean visible,scanning,loading,picking,permissionPending,torchOn,disposed;
     private int frames,imageRequest=100,scanGeneration;
     private boolean cameraAsked;
+    private boolean browsingHistory;
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
@@ -130,6 +131,7 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
 
     private void showScanner(){
         scanning=true;
+        browsingHistory=false;
         screen("QR and barcode scanner",false);
         status=Ui.label(this,"Point the camera at a code, or choose an image.",14,colors.sub);
         Ui.place(this,rows,status,6);
@@ -144,6 +146,7 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
         action("Choose image",false,this::chooseImage);
         torch=action("Turn torch on",false,this::toggleTorch);
         torch.setVisibility(View.GONE);
+        action("Scan history",false,this::showHistory);
         action("Close",false,this::finish);
         syncPermission();
         startCamera();
@@ -367,12 +370,56 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
         });
     }
 
-    private void showResult(Result result){
-        scanning=false;
+    private void showHistory(){
+        ++scanGeneration;
+        scanning=loading=picking=false;
+        browsingHistory=true;
         stopCamera();
-        String value=result.getText();
+        screen("Scan history",true);
+        android.widget.Switch save=new android.widget.Switch(this);
+        save.setText("Save future scans on this device");
+        save.setTextColor(colors.text);
+        save.setMinHeight(Ui.dp(this,48));
+        save.setChecked(ScanHistory.enabled(this));
+        save.setOnCheckedChangeListener((v,enabled)->ScanHistory.enable(this,enabled));
+        Ui.place(this,rows,save,8);
+        Ui.place(this,rows,Ui.label(this,"History is off by default. Turning it off keeps existing scans until you clear them. "
+                +"Wi-Fi and authenticator setup codes aren’t saved.",14,colors.sub),6);
+        List<ScanHistory.Entry> items=ScanHistory.list(this);
+        if(items.isEmpty())Ui.place(this,rows,Ui.label(this,"No saved scans.",16,colors.sub),10);
+        else{
+            action("Clear scan history",false,()->new android.app.AlertDialog.Builder(this)
+                    .setTitle("Clear scan history?")
+                    .setMessage("This removes saved scans from this device.")
+                    .setPositiveButton("Clear",(dialog,which)->{ScanHistory.clear(this);showHistory();})
+                    .setNegativeButton("Cancel",null).show());
+        }
+        action("Back to scanner",false,this::showScanner);
+        int ordinal=0;
+        for(ScanHistory.Entry item:items){
+            ++ordinal;
+            URI route=ScanDecoder.route(item.value);
+            String detail=route!=null&&route.getHost()!=null?route.getHost()
+                    :ScanDecoder.retail(item.format,item.value)?item.value:"Saved code #"+ordinal;
+            java.util.Date at=new java.util.Date(item.at);
+            String when=android.text.format.DateFormat.getMediumDateFormat(this).format(at)+" "
+                    +android.text.format.DateFormat.getTimeFormat(this).format(at);
+            action(item.format.name().replace('_',' ')+" · "+detail+" · "+when,false,
+                    ()->showResult(item.format,item.value,item));
+        }
+    }
+
+    private void showResult(Result result){
+        ScanHistory.remember(this,result.getBarcodeFormat(),result.getText());
+        showResult(result.getBarcodeFormat(),result.getText(),null);
+    }
+
+    private void showResult(com.google.zxing.BarcodeFormat format,String value,ScanHistory.Entry archived){
+        scanning=false;
+        browsingHistory=archived!=null;
+        stopCamera();
         screen("Scan result",true);
-        Ui.place(this,rows,Ui.label(this,result.getBarcodeFormat().toString().replace('_',' '),14,colors.sub),8);
+        Ui.place(this,rows,Ui.label(this,format.name().replace('_',' '),14,colors.sub),8);
         TextView text=Ui.label(this,value,18,colors.text);
         text.setTextDirection(View.TEXT_DIRECTION_LTR);
         Ui.place(this,rows,text,8);
@@ -381,7 +428,7 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
             if(route.getHost()!=null)Ui.place(this,rows,Ui.label(this,"Website: "+route.getHost(),14,colors.sub),6);
             action("Open with EdgeSwitch",true,()->open(route));
         }
-        if(ScanDecoder.retail(result)&&Ui.prefs(this).getBoolean(WebSearch.ENABLED,false))
+        if(ScanDecoder.retail(format,value)&&Ui.prefs(this).getBoolean(WebSearch.ENABLED,false))
             action("Search web for this barcode",true,()->{
                 WebSearch.LaunchResult outcome=WebSearch.launch(this,WebSearch.engine(Ui.prefs(this)),value,
                         Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false));
@@ -389,8 +436,20 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
                     android.widget.Toast.makeText(this,"No compatible browser found.",android.widget.Toast.LENGTH_SHORT).show();
             });
         action("Copy result",false,()->copy(value));
+        if(archived!=null){
+            action("Delete this scan",false,()->new android.app.AlertDialog.Builder(this)
+                    .setTitle("Delete this scan?")
+                    .setPositiveButton("Delete",(dialog,which)->{ScanHistory.remove(this,archived);showHistory();})
+                    .setNegativeButton("Cancel",null).show());
+        }
+        action("Scan history",false,this::showHistory);
         action("Scan another",false,this::showScanner);
         action("Close",false,this::finish);
+    }
+
+    @Override public void onBackPressed(){
+        if(browsingHistory){showScanner();return;}
+        super.onBackPressed();
     }
 
     private void open(URI route){

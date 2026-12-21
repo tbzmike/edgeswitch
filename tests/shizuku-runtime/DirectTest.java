@@ -1178,6 +1178,8 @@ public final class DirectTest extends Instrumentation {
         picker.addDataType("image/*");
         Instrumentation.ActivityMonitor monitor=addMonitor(picker,
                 new Instrumentation.ActivityResult(Activity.RESULT_OK,new Intent().setData(image)),true);
+        SharedPreferences journal=c.getSharedPreferences("barcode_scan_history",0);
+        journal.edit().clear().commit();
         ComponentName web=new ComponentName(EDGE,EDGE+".WebLinkReceiver");
         PackageManager pm=c.getPackageManager();
         int prior=pm.getComponentEnabledSetting(web);
@@ -1188,7 +1190,33 @@ public final class DirectTest extends Instrumentation {
             awaitHandoffText("Scan result");
             require(monitor.getHits()==1,"Scanner did not use Android's document picker contract");
             awaitHandoffText(exact);
-            require(shell("pm list packages -d").contains("package:"+BROWSER),"Scanning alone woke the app");
+            require(!journal.contains("scans"),"History stored a payload while off");
+            require(tapText("Scan history"),"History action missing");
+            awaitHandoffText("No saved scans.");
+            require(tapText("Save future scans on this device"),"History opt-in switch missing");
+            awaitRadio("history setting saved",()->journal.getBoolean("enabled",false),4000);
+            require(tapText("Back to scanner")&&tapText("Choose image"),"Could not rescan with history on");
+            awaitHandoffText(exact);
+            require(monitor.getHits()==2,"Second scan did not use the chosen image");
+            awaitRadio("retrieved full result stored locally",()->journal.getString("scans","").contains("q=exact&from=qr"),4000);
+            require(tapText("Scan history"),"Saved history unavailable");
+            require(tapText("Save future scans on this device"),"Could not turn history off");
+            awaitRadio("history turned off",()->!journal.getBoolean("enabled",true),4000);
+            org.json.JSONArray saved=new org.json.JSONArray(journal.getString("scans","[]"));
+            require(saved.length()==1,"History-off deleted the existing result");
+            java.util.Date savedAt=new java.util.Date(saved.getJSONObject(0).getLong("at"));
+            String when=android.text.format.DateFormat.getMediumDateFormat(c).format(savedAt)+" "
+                    +android.text.format.DateFormat.getTimeFormat(c).format(savedAt);
+            require(tapText("QR CODE · "+HOST+" · "+when),"Could not reopen the saved result");
+            awaitHandoffText(exact);
+            require(shell("pm list packages -d").contains("package:"+BROWSER),"Scanning or opening history alone woke the app");
+            require(tapText("Scan history")&&tapText("Clear scan history"),"Could not request history clear");
+            require(tapDialogButton(android.R.id.button1,"Clear"),"Could not confirm history clear");
+            awaitHandoffText("No saved scans.");
+            require(!journal.contains("scans"),"Clear did not delete history");
+            require(tapText("Back to scanner")&&tapText("Choose image"),"Could not retrieve image after clearing");
+            awaitHandoffText(exact);
+            require(!journal.contains("scans"),"History no longer honored opt-out");
             require(tapText("Open with EdgeSwitch"),"Explicit open action missing");
             awaitHandoffText("Open "+HOST);
             require(tapText("Fixture Store · Frozen"),"Frozen match missing with external routing disabled");
@@ -1197,10 +1225,11 @@ public final class DirectTest extends Instrumentation {
                     "Scanner silently enabled external link handling");
         }finally{
             pm.setComponentEnabledSetting(web,prior,PackageManager.DONT_KILL_APP);
+            journal.edit().clear().commit();
             removeMonitor(monitor);
             c.getContentResolver().delete(image,null,null);
         }
-        status("PASS: stationary handle hold opened the live scanner, drag and tap still worked, and imported QR opened the exact link in a frozen app without enabling external routing.");
+        status("PASS: stationary handle hold opened the live scanner, drag and tap still worked, and imported QR opened the exact link in a frozen app without enabling external routing. Opt-in history saved and reopened a result, and clear removed it.");
     }
 
     private android.net.Uri scannerFixtureImage(android.content.Context c,String payload) throws Exception{
@@ -1267,16 +1296,21 @@ public final class DirectTest extends Instrumentation {
             awaitHandoffText("Enable on Bluetooth disconnection");
             require(before.equals(bt.getString(address,"")),"Bluetooth overlap check wrote rule settings");
             require(tapDialogButton(android.R.id.button2,"Back to edit"),"Could not return to Bluetooth editor");
-            AtomicBoolean changedMode=new AtomicBoolean();
-            runOnMainSync(()->{
-                for(View window:android.view.inspector.WindowInspector.getGlobalWindowViews()){
-                    View mode=window.findViewById(5000);
-                    if(mode!=null&&mode.isShown()&&mode.isEnabled()&&mode.performClick()){
-                        changedMode.set(true);break;
+            awaitRadio("Bluetooth disconnect mode changed",()->{
+                AtomicBoolean changedMode=new AtomicBoolean();
+                runOnMainSync(()->{
+                    for(View window:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                        View mode=window.findViewById(5000);
+                        if(mode instanceof android.widget.RadioButton&&mode.isShown()&&mode.isEnabled()){
+                            android.widget.RadioButton radio=(android.widget.RadioButton)mode;
+                            if(!radio.isChecked())radio.performClick();
+                            changedMode.set(radio.isChecked());
+                            if(changedMode.get())break;
+                        }
                     }
-                }
-            });
-            require(changedMode.get(),"Could not change Bluetooth disconnect mode");
+                });
+                return changedMode.get();
+            },6000);
             require(tapDialogButton(android.R.id.button1,"Save rule"),"Could not request edited Bluetooth save");
             awaitHandoffText("An active Bluetooth rule keeps the EdgeSwitch panel awake");
             require(!containsHandoffText(ui.getRootInActiveWindow(),"Enable on Bluetooth disconnection",0),

@@ -54,7 +54,7 @@ jobs:
           while IFS= read -r path; do
             git show "$GITHUB_SHA:$path"
           done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets/1.0.43 | grep '/apk-') | gzip -d > dist/EdgeSwitch-1.0.43.apk
-          printf '%s  %s\n' 774df0597375cd7f6a9a3eca03f54e90840b016ae319f79ff08deff8ce1a05ab dist/EdgeSwitch-1.0.43.apk | sha256sum -c
+          printf '%s  %s\n' cc573d81594aec42cc8f93c675e72126f8cacf3b515867c77551180972876b7c dist/EdgeSwitch-1.0.43.apk | sha256sum -c
           "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.43.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
           "$BUILD_TOOLS/zipalign" -c 4 dist/EdgeSwitch-1.0.43.apk
           "$BUILD_TOOLS/aapt2" dump badging dist/EdgeSwitch-1.0.43.apk > dist/version-info.txt
@@ -122,7 +122,7 @@ jobs:
           (cd dist; sha256sum EdgeSwitch-1.0.43.apk EdgeSwitch-1.0.43-source.zip) >sha256.txt
           gh release create v1.0.43 dist/EdgeSwitch-1.0.43.apk dist/EdgeSwitch-1.0.43-source.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.43' \
-            --notes 'Pause scheduled Auto Freeze for one app at a time. Review possible Auto Freeze conflicts before saving app-enabling rules. Hold the handle still and release to open the offline QR and barcode scanner; hold and drag still moves the handle.'
+            --notes 'Pause scheduled Auto Freeze for one app at a time. Review possible Auto Freeze conflicts before saving app-enabling rules. Hold the handle still and release to open the offline QR and barcode scanner; hold and drag still moves the handle. Optional local scan history is off by default.'
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.43 ]]
           gh release download v1.0.43 --repo "$GITHUB_REPOSITORY" --dir downloaded
           (cd downloaded; sha256sum -c ../sha256.txt)

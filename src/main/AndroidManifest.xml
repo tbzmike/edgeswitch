@@ -136,7 +136,7 @@
     <application android:label="EdgeSwitch" android:icon="@drawable/ic_sidebar"
         android:theme="@style/AppTheme" android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:supportsRtl="true">
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
-        <activity android:name=".BarcodeScannerActivity" android:exported="false"
+        <activity android:name=".BarcodeScannerActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity="" />
         <activity android:name=".DeviceSetupActivity" android:exported="false" />
         <activity android:name=".PopupLaunchActivity" android:exported="false" />

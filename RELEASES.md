@@ -191,3 +191,4 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 - Adds per-app scheduled Auto Freeze pauses and pre-save rule conflict checks. Neither feature adds a background monitor.
 - Opens the offline QR and barcode scanner directly from a stationary handle hold and release. Hold and drag retains handle positioning. Compatible links use the existing frozen-app handoff.
+- Optional local scan history stores up to 50 recent results, can be cleared, and excludes Wi-Fi and authenticator setup codes.

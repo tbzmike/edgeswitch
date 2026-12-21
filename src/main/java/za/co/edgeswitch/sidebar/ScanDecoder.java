@@ -22,7 +22,8 @@ final class ScanDecoder {
     static {
         NORMAL.put(DecodeHintType.POSSIBLE_FORMATS,Arrays.asList(
                 BarcodeFormat.QR_CODE,BarcodeFormat.DATA_MATRIX,BarcodeFormat.AZTEC,
-                BarcodeFormat.PDF_417,BarcodeFormat.EAN_13,BarcodeFormat.EAN_8,
+                BarcodeFormat.PDF_417,BarcodeFormat.MAXICODE,BarcodeFormat.RSS_14,
+                BarcodeFormat.RSS_EXPANDED,BarcodeFormat.EAN_13,BarcodeFormat.EAN_8,
                 BarcodeFormat.UPC_A,BarcodeFormat.UPC_E,BarcodeFormat.CODE_39,
                 BarcodeFormat.CODE_93,BarcodeFormat.CODE_128,BarcodeFormat.ITF,BarcodeFormat.CODABAR));
         THOROUGH.putAll(NORMAL);
@@ -68,10 +69,9 @@ final class ScanDecoder {
         return mail==null||mail.getRawSchemeSpecificPart().startsWith("?")?null:mail;
     }
 
-    static boolean retail(Result result){
-        BarcodeFormat f=result.getBarcodeFormat();
+    static boolean retail(BarcodeFormat f,String value){
         return (f==BarcodeFormat.UPC_A||f==BarcodeFormat.UPC_E||f==BarcodeFormat.EAN_8||f==BarcodeFormat.EAN_13)
-                &&result.getText().matches("[0-9]{8,13}");
+                &&value!=null&&value.matches("[0-9]{8,13}");
     }
 
     private ScanDecoder(){}
