@@ -1725,7 +1725,13 @@ public final class DirectTest extends Instrumentation {
         shell("pm grant "+FIXTURE+" android.permission.POST_NOTIFICATIONS");
         shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
         try{
-            shell("am broadcast -a post -n "+fixture);
+            shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
+            awaitHandoffText("Edge Test App opened");
+            shell("am broadcast --include-stopped-packages -a post -n "+fixture);
+            awaitRadio("synthetic notifications present before granting the listener",()->{
+                try{return shell("dumpsys notification --noredact").contains("Preview sample title");}
+                catch(Exception rejected){return false;}
+            },6500);
             openNotificationPreviewSettings();
             require(tapDialogButton(android.R.id.button3,"Turn on"),"Opt-in setting missing");
             awaitRadio("opt-in saved",()->consent.getBoolean("panel_notification_previews",false),5000);
@@ -1738,7 +1744,7 @@ public final class DirectTest extends Instrumentation {
                 prefs.edit().putBoolean("compact_panel",compact).commit();
                 openSmartPanel();
                 setSearch("Edge Test App");
-                require(tapText(badge),"Notification badge was missing in mode "+compact);
+                require(tapText(badge),"Notification badge was missing in mode "+compact+": "+summarize(ui.getRootInActiveWindow(),0)+"; fixture active="+shell("dumpsys notification --noredact").contains("Preview sample title"));
                 awaitRadio("preview body",()->containsHandoffText(ui.getRootInActiveWindow(),"Preview sample body",0),8000);
                 require(!containsHandoffText(ui.getRootInActiveWindow(),"Secret test title",0),"Exposed a secret notification");
                 require(!containsHandoffText(ui.getRootInActiveWindow(),"Group summary test title",0),"Listed a duplicate summary");
@@ -1750,7 +1756,7 @@ public final class DirectTest extends Instrumentation {
                 require(!containsHandoffText(ui.getRootInActiveWindow(),"Preview sample body",0),"Held dismissed text in the UI");
                 require(tapText("Done"),"Preview could not be dismissed");
                 awaitRadio("badge cleared",()->description(ui.getRootInActiveWindow(),badge)==null,8000);
-                shell("am broadcast -a post -n "+fixture);
+                shell("am broadcast --include-stopped-packages -a post -n "+fixture);
             }
             awaitRadio("badge updates when a notification is posted",()->description(ui.getRootInActiveWindow(),badge)!=null,8000);
             shell("cmd notification disallow_listener "+component+" 0");
