@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.50
+- **Settings → Sidebar handle → Swipe up actions** adds an offline calculator and configurable quick actions. One action opens directly; several open a menu. No action is selected by default, and the existing inward/down swipes and long presses are unchanged.
+
 ## New in 1.0.49
 - Optional notification badges and current notification previews in Compact and Full modes. In Settings, search for **Panel notification previews**. Requires separate Android Notification Access; nothing is saved or sent, and existing app actions stay available.
 

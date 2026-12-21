@@ -26,7 +26,7 @@ public final class DirectTest extends Instrumentation {
     private UiAutomation ui;
     private SharedPreferences prefs;
     private String shortcutPhase;
-    private boolean argsNotificationPreviews;
+    private boolean argsNotificationPreviews,swipeUpTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -34,6 +34,7 @@ public final class DirectTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
+        swipeUpTest=args!=null&&"true".equals(args.getString("swipeUpTest"));
         pinnedFoldersTest=args!=null&&"true".equals(args.getString("pinnedFoldersTest"));
         handleSwipeTest=args!=null&&"true".equals(args.getString("handleSwipeTest"));
         barcodeScannerTest=args!=null&&"true".equals(args.getString("barcodeScannerTest"));
@@ -144,6 +145,7 @@ public final class DirectTest extends Instrumentation {
             if(ruleConflictsTest)featureCheck("Rule conflicts",this::verifyRuleConflicts,failures);
             if(barcodeScannerTest)featureCheck("Handle scanner",this::verifyBarcodeScanner,failures);
             if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
+            if(swipeUpTest)featureCheck("Swipe up actions",this::verifySwipeUpActions,failures);
             if(handleSwipeTest)featureCheck("Handle swipe",this::verifyHandleSwipe,failures);
             if(pinnedFoldersTest)featureCheck("Pinned folders",this::verifyPinnedFolders,failures);
             require(failures.isEmpty(),String.join("\n",failures));
@@ -1149,6 +1151,61 @@ public final class DirectTest extends Instrumentation {
         shell("input swipe "+x+" "+y+" "+(x+dx)+" "+(y+dy)+" 160");
     }
 
+    private void configureSwipeUpInSettings(String... enabled) throws Exception {
+        Activity page=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".MainActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        Class<?> settings=getTargetContext().getClassLoader().loadClass(EDGE+".HandleSettings");
+        java.lang.reflect.Method show=settings.getDeclaredMethod("show",Activity.class);
+        show.setAccessible(true);
+        runOnMainSync(()->{
+            try{show.invoke(null,page);}
+            catch(ReflectiveOperationException failed){throw new AssertionError(failed);}
+        });
+        require(clickEdgeText("Swipe up actions"),"Missing swipe-up settings in Sidebar handle");
+        for(String action:enabled)require(tapText(action),"Could not select "+action);
+        require(tapDialogButton(android.R.id.button1,"Save actions"),"Could not save swipe-up choices");
+        shell("input keyevent KEYCODE_HOME");
+        SystemClock.sleep(650);
+    }
+
+    private void verifySwipeUpActions() throws Exception {
+        final String key="sidebar_handle_swipe_up_actions";
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        prefs.edit().remove(key).putInt("sidebar_handle_open",2).putInt("sidebar_handle_x",950)
+                .putInt("sidebar_handle_y",500).commit();
+        startPersistentScannerHandle();
+        SystemClock.sleep(550);
+        swipeHandle(0,-105);
+        awaitRadio("unconfigured upward gesture retains the old panel behavior",this::smartPanelVisible,10000);
+        leaveSmartPanel();
+        configureSwipeUpInSettings("Calculator");
+        require(prefs.getInt(key,0)==1,"Settings did not save Calculator as the only action");
+        swipeHandle(0,-105);
+        awaitHandoffText("Close calculator");
+        require(!smartPanelVisible()&&!runningStripVisible(),"Direct swipe opened more than the calculator");
+        require(tapText("7")&&tapText("Plus")&&tapText("5")&&tapText("Equals"),"Calculator keys did not accept 7 + 5");
+        require(waitExact("12"),"Calculator did not show 12");
+        require(tapText("Close calculator"),"Could not close the calculator");
+
+        configureSwipeUpInSettings("QR and barcode scanner","Wi-Fi settings");
+        require(prefs.getInt(key,0)==(1|2|8),"Settings did not preserve the chosen actions");
+        swipeHandle(0,-105);
+        awaitHandoffText("Swipe up actions");
+        require(waitExact("QR and barcode scanner")&&waitExact("Wi-Fi settings"),
+                "Menu did not list the selected EdgeSwitch and Android actions");
+        require(!containsHandoffText(ui.getRootInActiveWindow(),"Bluetooth settings",0),
+                "Menu listed an unselected action");
+        require(tapText("Calculator"),"Menu did not open the selected calculator");
+        awaitHandoffText("Close calculator");
+        require(tapText("Close calculator"),"Could not close the calculator from the menu");
+        SystemClock.sleep(550);
+        swipeHandle(-105,5);
+        awaitRadio("inward swipe still opens the panel with swipe up on",this::smartPanelVisible,10000);
+        leaveSmartPanel();
+        prefs.edit().putInt(key,1).commit();
+        status("PASS: swipe up is opt-in, opens Calculator directly or from a selected-actions menu, and preserves inward swipe.");
+    }
+
     private void verifyHandleSwipe() throws Exception{
         shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
         shell("pm enable --user 0 "+FIXTURE);
@@ -1161,7 +1218,9 @@ public final class DirectTest extends Instrumentation {
         swipeHandle(0,100);
         awaitRadio("the previous swipe still opens the normal panel when the feature is off",this::smartPanelVisible,10000);
         leaveSmartPanel();
-        prefs.edit().putBoolean("sidebar_handle_running_on_swipe_down",true).commit();
+        SharedPreferences.Editor downConfig=prefs.edit().putBoolean("sidebar_handle_running_on_swipe_down",true);
+        if(swipeUpTest)downConfig.putInt("sidebar_handle_swipe_up_actions",1);
+        downConfig.commit();
         shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
         awaitHandoffText("Edge Test App opened");
         shell("input keyevent KEYCODE_HOME");

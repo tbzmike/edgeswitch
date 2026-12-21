@@ -1,10 +1,13 @@
 package za.co.edgeswitch.sidebar;
 
-/** A downward swipe has its own narrow direction and is decided only on release. */
+/** Dedicated vertical swipes have a narrow direction and is decided only on release. */
 final class HandleSwipe {
     private HandleSwipe() {}
     static boolean running(boolean enabled,boolean moved,float dx,float dy,int minimum) {
         return enabled&&moved&&dy>=minimum&&Math.abs(dx)<=dy*.55f;
+    }
+    static boolean actions(boolean enabled,boolean moved,float dx,float dy,int minimum){
+        return enabled&&moved&&dy<=-minimum&&Math.abs(dx)<=-dy*.55f;
     }
     static boolean beyondHold(float dx,float dy,int touchSlop,int minimum){
         return Math.max(Math.abs(dx),Math.abs(dy))>Math.max(touchSlop,minimum);

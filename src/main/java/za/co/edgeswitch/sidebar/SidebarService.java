@@ -711,7 +711,8 @@ public final class SidebarService extends Service {
         tap.setContentDescription((options.swipe==HandleSettings.SWIPE_ONLY
                 ?"Swipe to open EdgeSwitch sidebar. Hold and release to scan."
                 :"Open EdgeSwitch sidebar. Hold and release to scan.")
-                +(options.runningOnSwipeDown?" Swipe down for running apps.":""));
+                +(options.runningOnSwipeDown?" Swipe down for running apps.":"")
+                +(options.upActions!=0?" Swipe up for quick actions.":""));
         tap.setFocusable(true);
         tap.setOnClickListener(v->{
             KeyguardManager locks=getSystemService(KeyguardManager.class);
@@ -748,6 +749,20 @@ public final class SidebarService extends Service {
         }catch(RuntimeException unavailable){
             Log.w("EdgeSwitch","Could not launch the handle scanner",unavailable);
             Toast.makeText(this,"Could not open the scanner.",Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openHandleActions(){
+        if(!HandleActionsActivity.unlocked(this))return;
+        int[] choices=HandleActionsPolicy.selected(HandleActionsActivity.config(this));
+        if(choices.length==0)return;
+        if(choices.length==1&&choices[0]==HandleActionsPolicy.SEARCH){
+            showPanel(true,true);
+            return;
+        }
+        noteSidebarUse();
+        if(HandleActionsActivity.launch(this,choices.length==1?choices[0]:0)){
+            if(panel!=null)closePanel();else closeRunningIcons();
         }
     }
 
@@ -1019,8 +1034,11 @@ public final class SidebarService extends Service {
                                 &&Math.max(Math.abs(releasedX),Math.abs(releasedY))>=dp(24));
                         boolean downForRunning=active&&!held&&HandleSwipe.running(options.runningOnSwipeDown,
                                 swiped,releasedX,releasedY,dp(24));
+                        boolean upForActions=active&&!held&&HandleSwipe.actions(options.upActions!=0,
+                                swiped||elapsed<timeout,releasedX,releasedY,dp(24));
                         active=armed=false;
-                        if(scan)openBarcodeScanner();
+                        if(upForActions)openHandleActions();
+                        else if(scan)openBarcodeScanner();
                         else if(downForRunning)openRunningIcons();
                         else if(click)view.performClick();else fitCurrentHandle();
                     }

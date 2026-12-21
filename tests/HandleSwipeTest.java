@@ -11,6 +11,17 @@ public final class HandleSwipeTest {
         check(!HandleSwipe.running(true,true,80,80,24),"diagonal remains normal");
         check(HandleSwipe.running(true,true,-15,70,24),"natural downward swipe");
         check(HandleSwipe.running(true,true,15,70,24),"natural downward swipe mirrored");
+        check(!HandleSwipe.actions(false,true,0,-100,24),"up disabled");
+        check(!HandleSwipe.actions(true,true,0,100,24),"down remains separate");
+        check(!HandleSwipe.actions(true,false,0,-100,24),"drag not up");
+        check(!HandleSwipe.actions(true,true,0,-23,24),"short up");
+        check(!HandleSwipe.actions(true,true,-100,-20,24),"right inward remains a panel swipe");
+        check(!HandleSwipe.actions(true,true,100,-20,24),"left inward remains a panel swipe");
+        check(HandleSwipe.actions(true,true,-15,-70,24),"natural upward swipe");
+        check(HandleActionsPolicy.selected(0).length==0,"no actions");
+        check(HandleActionsPolicy.selected(1).length==1,"one direct action");
+        check(java.util.Arrays.equals(HandleActionsPolicy.selected(19),new int[]{1,2,16}),"menu order");
+        check(HandleActionsPolicy.selected(64).length==0,"unknown config disabled");
         check(HandleSwipe.beside(0,40,400,60,4)==44,"left");
         check(HandleSwipe.beside(360,40,400,60,4)==296,"right");
         check(HandleSwipe.beside(160,50,400,60,4)==214,"movable handle");

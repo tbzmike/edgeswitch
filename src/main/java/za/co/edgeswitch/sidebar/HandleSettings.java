@@ -28,7 +28,7 @@ final class HandleSettings {
     static final String RUNNING_LABEL="Swipe down for running apps";
     static final int TAP_ONLY=0, TAP_OR_SWIPE=1, SWIPE_ONLY=2;
     final boolean placed,horizontal,locked,snap,haptic,legacyLeft,runningOnSwipeDown;
-    final int x,y,length,thickness,style,swipe,color,opacity;
+    final int x,y,length,thickness,style,swipe,color,opacity,upActions;
 
     HandleSettings(SharedPreferences p) {
         placed=p.contains(X);
@@ -46,6 +46,7 @@ final class HandleSettings {
         locked=p.getBoolean(LOCK,false);
         haptic=p.getBoolean(HAPTIC,true);
         runningOnSwipeDown=p.getBoolean(RUNNING,false);
+        upActions=HandleActionsPolicy.safe(p.getInt(HandleActionsPolicy.PREF,0));
     }
     static boolean isHandleKey(String key) {
         return key!=null&&(key.startsWith(PREFIX)||key.equals("left")||key.equals("handle_y"));
@@ -141,6 +142,10 @@ final class HandleSettings {
         Spinner behavior=choice(activity,column,colors,"Open with",current.swipe,"Tap","Tap or swipe","Swipe only");
         Switch running=check(activity,column,RUNNING_LABEL,current.runningOnSwipeDown);
         Ui.place(activity,column,Ui.label(activity,"Shows app icons beside the handle. Requires Live Recents.",13,colors.sub),0);
+        TextView up=Ui.action(activity,HandleActionsActivity.LABEL,false,colors);
+        up.setOnClickListener(v->HandleActionsActivity.configure(activity));
+        Ui.place(activity,column,up,4);
+        Ui.place(activity,column,Ui.label(activity,"Choose one action to open directly or several to see a menu.",13,colors.sub),0);
         TextView hiddenApps=Ui.action(activity,HandleHiddenApps.LABEL,false,colors);
         hiddenApps.setOnClickListener(v->HandleHiddenApps.show(activity));
         Ui.place(activity,column,hiddenApps,4);
@@ -161,7 +166,7 @@ final class HandleSettings {
                 .setNegativeButton("Cancel",null).setNeutralButton("Reset",(d,w)->{
                     SharedPreferences.Editor editor=prefs.edit();
                     for(String key:new String[]{X,Y,LENGTH,THICKNESS,STYLE,ORIENTATION,OPEN,LOCK,SNAP,HAPTIC,COLOR,OPACITY,
-                            RUNNING,"left","handle_y"})editor.remove(key);
+                            RUNNING,HandleActionsPolicy.PREF,"left","handle_y"})editor.remove(key);
                     editor.apply();
                 }).setPositiveButton("Save",null).create();
         dialog.show();

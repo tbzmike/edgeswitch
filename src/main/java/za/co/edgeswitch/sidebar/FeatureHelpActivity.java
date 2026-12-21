@@ -44,6 +44,9 @@ public final class FeatureHelpActivity extends Activity {
         {"Notifications","archive live capture history notification access",
             "Open Settings → Live notification capture and turn it on, then grant Notification Access if you want new notifications captured.\n\n"
             +"Message previews can be included. Live capture does not bring back notifications already dismissed. You can turn it off and remove Android access any time."},
+        {"Swipe up actions","gesture handle calculator qr search wifi bluetooth quick settings",
+            "Find Swipe up actions in Settings → Sidebar handle, or search EdgeSwitch settings. Select Calculator, Scan QR and barcodes, Search phone, Wi-Fi settings, Bluetooth settings or Android settings.\n\n"
+            +"One selected action opens directly. Several open a menu. Choose Turn off to restore the previous behavior. Swiping inward, swiping down, holding to scan, and holding to move are unchanged."},
         {"Panel notification previews","badge alerts current unread notification access",
             "In Settings, search for Panel notification previews, turn it on, and allow EdgeSwitch notification previews in Android’s Notification Access settings.\n\n"
             +"Tap a badge beside an app in Compact or Full mode, or hold the app and choose View notifications. This does not save notifications or turn on the archive. Dismissed notifications disappear."},
