@@ -696,13 +696,15 @@ public final class SidebarService extends Service {
         HandleSettings.Mark mark=new HandleSettings.Mark(windowContext,options);
         tap.addView(mark,new android.widget.FrameLayout.LayoutParams(-1,-1));
         tap.setContentDescription(options.swipe==HandleSettings.SWIPE_ONLY
-                ?"Swipe to open EdgeSwitch sidebar":"Open EdgeSwitch sidebar");
+                ?"Swipe to open EdgeSwitch sidebar. Hold and release to scan."
+                :"Open EdgeSwitch sidebar. Hold and release to scan.");
         tap.setFocusable(true);
         tap.setOnClickListener(v->{
             KeyguardManager locks=getSystemService(KeyguardManager.class);
             if(locks!=null&&locks.isKeyguardLocked())return;
             if(panel==null)showPanel(false,true);else closePanel();
         });
+        tap.setOnLongClickListener(v->{openBarcodeScanner();return true;});
         WindowManager.LayoutParams layout=handleParams(options);
         HandleDrag drag=new HandleDrag(tap,layout,options,mark);
         mark.placeHorizontally(layout.x,handleSafeFrame(false).width(),options.placed||options.snap);
@@ -719,6 +721,18 @@ public final class SidebarService extends Service {
         } catch(RuntimeException ex) {
             Log.w("EdgeSwitch","Overlay handle rejected",ex);
             return false;
+        }
+    }
+
+    private void openBarcodeScanner() {
+        KeyguardManager locks=getSystemService(KeyguardManager.class);
+        if(locks!=null&&locks.isKeyguardLocked())return;
+        try{
+            startActivity(new Intent(this,BarcodeScannerActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            if(panel!=null)closePanel();
+        }catch(RuntimeException unavailable){
+            Toast.makeText(this,"Could not open the scanner.",Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -787,14 +801,14 @@ public final class SidebarService extends Service {
                     startX=HandlePosition.fit(location[0]-safe.left,width,layout.width);
                     startY=HandlePosition.fit(location[1]-safe.top,visibleHeight,layout.height);
                     active=true;armed=moved=swiped=false;
-                    if(!options.locked)view.postDelayed(hold,ViewConfiguration.getLongPressTimeout());
+                    view.postDelayed(hold,ViewConfiguration.getLongPressTimeout());
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if(!active)return true;
                     int dx=Math.round(e.getRawX()-downX),dy=Math.round(e.getRawY()-downY);
                     boolean beyond=Math.abs(dx)>slop||Math.abs(dy)>slop;
-                    if(!armed) {
-                        if(beyond) {swiped=true;view.removeCallbacks(hold);}
+                    if(!armed||options.locked) {
+                        if(beyond) {armed=false;swiped=true;view.removeCallbacks(hold);}
                     } else if(moved||beyond) {
                         moved=true;
                         currentX=HandlePosition.fit(startX+dx,width,layout.width);
@@ -817,11 +831,14 @@ public final class SidebarService extends Service {
                         // Keep an already-delivered gesture synchronous but rebuild only once.
                         main.removeCallbacks(refreshHandle);main.post(refreshHandle);
                     } else {
+                        boolean scan=active&&armed&&!moved&&!swiped
+                                &&Math.abs(e.getRawX()-downX)<=slop&&Math.abs(e.getRawY()-downY)<=slop;
                         boolean click=active&&!armed&&(!swiped?options.swipe!=HandleSettings.SWIPE_ONLY
                                 :options.swipe!=HandleSettings.TAP_ONLY
                                 &&Math.max(Math.abs(e.getRawX()-downX),Math.abs(e.getRawY()-downY))>=dp(24));
                         active=armed=false;
-                        if(click)view.performClick();else fitCurrentHandle();
+                        if(scan)openBarcodeScanner();
+                        else if(click)view.performClick();else fitCurrentHandle();
                     }
                     return true;
                 case MotionEvent.ACTION_POINTER_DOWN:

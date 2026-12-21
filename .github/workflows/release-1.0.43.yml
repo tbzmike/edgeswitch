@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: edgeswitch-release-1043
+  group: edgeswitch-release-1043-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
@@ -37,6 +37,7 @@ jobs:
           bash tests/helper-suggestions-host.sh
           bash tests/freeze-pause-host.sh
           bash tests/rule-conflicts-host.sh
+          bash tests/barcode-scanner-host.sh
           bash tests/host-checks.sh
           bash tests/backup/host-check.sh
           bash tests/file-opener-host.sh
@@ -53,7 +54,7 @@ jobs:
           while IFS= read -r path; do
             git show "$GITHUB_SHA:$path"
           done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets/1.0.43 | grep '/apk-') | gzip -d > dist/EdgeSwitch-1.0.43.apk
-          printf '%s  %s\n' 11aa046c9dfa83c096c9eb18916d69cb00af4c09a51052771e5eb5515cfe771d dist/EdgeSwitch-1.0.43.apk | sha256sum -c
+          printf '%s  %s\n' 774df0597375cd7f6a9a3eca03f54e90840b016ae319f79ff08deff8ce1a05ab dist/EdgeSwitch-1.0.43.apk | sha256sum -c
           "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.43.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
           "$BUILD_TOOLS/zipalign" -c 4 dist/EdgeSwitch-1.0.43.apk
           "$BUILD_TOOLS/aapt2" dump badging dist/EdgeSwitch-1.0.43.apk > dist/version-info.txt
@@ -65,7 +66,9 @@ jobs:
         run: |
           bash build.sh
           TEST_HANDOFF_RULES=1 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=dist/EdgeSwitch-1.0.43.apk TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
-          for entry in classes.dex AndroidManifest.xml resources.arsc; do
+          mapfile -t dex < <(unzip -Z1 dist/EdgeSwitch-1.0.43.apk | grep -E '^classes[0-9]*\.dex$')
+          [[ ${#dex[@]} -ge 1 ]]
+          for entry in "${dex[@]}" AndroidManifest.xml resources.arsc; do
             cmp <(unzip -p dist/EdgeSwitch-1.0.43.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
           done
           while IFS= read -r path; do
@@ -74,20 +77,20 @@ jobs:
           echo '93373fa19438c7ff3af1b575cb50f765524bf2ef5d94d0d220073cd13384accd  build/previous.apk' | sha256sum -c
           curl -fsSL --retry 3 https://github.com/rushiranpise/Shizuku-Next/releases/download/v14.0.43-next/shizuku-next.apk -o build/shizuku-next.apk
           echo '9b4745bfebc16714c14a30b2aac6639a87948a9eb8c6ac03d3afa777b512520b  build/shizuku-next.apk' | sha256sum -c
-      - name: Test freeze pauses, rule review, and earlier features
+      - name: Test freeze pauses, rule review, scanner, and earlier features
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
           script: |
             mkdir -p diagnostics
             adb install --no-incremental build/previous.apk
             adb install --no-incremental -r dist/EdgeSwitch-1.0.43.apk
             adb uninstall za.co.edgeswitch.sidebar
-            TEST_RULE_CONFLICTS=1 TEST_FREEZE_PAUSE=1 TEST_SMART_FEATURES=1 TEST_BATTERY_OPTIMIZATION=1 TEST_AUTO_SITE=1 TEST_HANDOFF_RULES=1 TEST_DEFAULT_BROWSER_HANDOFF=1 bash tests/saved-enable-device.sh
+            TEST_BARCODE_SCANNER=1 TEST_RULE_CONFLICTS=1 TEST_FREEZE_PAUSE=1 TEST_SMART_FEATURES=1 TEST_BATTERY_OPTIMIZATION=1 TEST_AUTO_SITE=1 TEST_HANDOFF_RULES=1 TEST_DEFAULT_BROWSER_HANDOFF=1 bash tests/saved-enable-device.sh
       - uses: actions/upload-artifact@v4
         with:
           name: edgeswitch-1.0.43-release
@@ -119,7 +122,7 @@ jobs:
           (cd dist; sha256sum EdgeSwitch-1.0.43.apk EdgeSwitch-1.0.43-source.zip) >sha256.txt
           gh release create v1.0.43 dist/EdgeSwitch-1.0.43.apk dist/EdgeSwitch-1.0.43-source.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.43' \
-            --notes 'Pause scheduled Auto Freeze for one app at a time. Review possible Auto Freeze conflicts before saving app-enabling rules.'
+            --notes 'Pause scheduled Auto Freeze for one app at a time. Review possible Auto Freeze conflicts before saving app-enabling rules. Hold the handle still and release to open the offline QR and barcode scanner; hold and drag still moves the handle.'
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.43 ]]
           gh release download v1.0.43 --repo "$GITHUB_REPOSITORY" --dir downloaded
           (cd downloaded; sha256sum -c ../sha256.txt)

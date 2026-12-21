@@ -1,0 +1,418 @@
+package za.co.edgeswitch.sidebar;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.ImageDecoder;
+import android.hardware.Camera;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PersistableBundle;
+import android.view.Gravity;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import com.google.zxing.Result;
+import java.io.IOException;
+import java.net.URI;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Foreground-only camera. Does not retain pictures, results, or a scan history. */
+@SuppressWarnings("deprecation")
+public final class BarcodeScannerActivity extends Activity implements SurfaceHolder.Callback {
+    private static final int CAMERA_PERMISSION=41, MAX_IMAGE=1600;
+    private final ExecutorService decoder=Executors.newSingleThreadExecutor(r->new Thread(r,"EdgeSwitch scan decode"));
+    private Ui.Palette colors;
+    private LinearLayout rows;
+    private TextView status,torch,permission;
+    private FrameLayout preview;
+    private SurfaceView surface;
+    private Camera camera;
+    private boolean visible,scanning,loading,picking,permissionPending,torchOn,disposed;
+    private int frames,imageRequest=100,scanGeneration;
+    private boolean cameraAsked;
+
+    @Override protected void onCreate(Bundle state){
+        super.onCreate(state);
+        colors=new Ui.Palette(this);
+        if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(false);
+        // Results can contain private data such as Wi-Fi keys; never save or show them in Recents.
+        showScanner();
+        if(state==null)requestCamera();
+        else{
+            cameraAsked=state.getBoolean("cameraAsked");
+            imageRequest=state.getInt("imageRequest",100);
+            picking=state.getBoolean("picking");
+        }
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        setIntent(intent);
+        ++scanGeneration;
+        picking=loading=false;
+        stopCamera();
+        showScanner();
+        if(!cameraAsked)requestCamera();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        visible=true;
+        syncPermission();
+        startCamera();
+    }
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        state.putBoolean("cameraAsked",cameraAsked);
+        state.putBoolean("picking",picking);
+        state.putInt("imageRequest",imageRequest);
+    }
+    @Override protected void onPause(){
+        visible=false;
+        stopCamera();
+        super.onPause();
+    }
+    @Override protected void onDestroy(){
+        disposed=true;
+        stopCamera();
+        decoder.shutdownNow();
+        super.onDestroy();
+    }
+
+    private void screen(String title,boolean scroll){
+        rows=new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setBackgroundColor(colors.bg);
+        int gap=Ui.dp(this,16);
+        rows.setPadding(gap,gap,gap,gap);
+        // SDK 36 enforces edge-to-edge; keep scanner controls inside the visible safe region.
+        rows.setOnApplyWindowInsetsListener((v,insets)->{
+            if(Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        |android.view.WindowInsets.Type.displayCutout());
+                v.setPadding(gap+safe.left,gap+safe.top,gap+safe.right,gap+safe.bottom);
+            }else v.setPadding(gap+insets.getSystemWindowInsetLeft(),gap+insets.getSystemWindowInsetTop(),
+                    gap+insets.getSystemWindowInsetRight(),gap+insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        if(scroll){
+            ScrollView s=new ScrollView(this);
+            s.setFillViewport(true);
+            s.setBackgroundColor(colors.bg);
+            s.addView(rows);
+            setContentView(s);
+        }else setContentView(rows);
+        TextView heading=Ui.label(this,title,24,colors.text);
+        Ui.emphasize(heading);
+        Ui.place(this,rows,heading,0);
+        rows.requestApplyInsets();
+    }
+
+    private TextView action(String label,boolean primary,Runnable run){
+        TextView v=Ui.action(this,label,primary,colors);
+        v.setFocusable(true);
+        v.setOnClickListener(w->run.run());
+        Ui.place(this,rows,v,8);
+        return v;
+    }
+
+    private void showScanner(){
+        scanning=true;
+        screen("QR and barcode scanner",false);
+        status=Ui.label(this,"Point the camera at a code, or choose an image.",14,colors.sub);
+        Ui.place(this,rows,status,6);
+        preview=new FrameLayout(this);
+        preview.setBackgroundColor(Color.BLACK);
+        surface=new SurfaceView(this);
+        surface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        preview.addView(surface,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        rows.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
+        surface.getHolder().addCallback(this);
+        permission=action("Enable camera",true,this::enableCamera);
+        action("Choose image",false,this::chooseImage);
+        torch=action("Turn torch on",false,this::toggleTorch);
+        torch.setVisibility(View.GONE);
+        action("Close",false,this::finish);
+        syncPermission();
+        startCamera();
+    }
+
+    private boolean cameraAllowed(){
+        return checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED;
+    }
+    private void syncPermission(){
+        if(!scanning||permission==null||preview==null)return;
+        boolean allowed=cameraAllowed();
+        preview.setVisibility(allowed?View.VISIBLE:View.GONE);
+        permission.setVisibility(allowed?View.GONE:View.VISIBLE);
+        if(!allowed){
+            permission.setText("Enable camera");
+            permission.setOnClickListener(v->enableCamera());
+        }
+        if(!allowed)status.setText("Allow camera access to scan live, or choose an image without camera access.");
+    }
+    private void enableCamera(){
+        if(cameraAsked&&!cameraAllowed()&&!shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)){
+            try{
+                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package",getPackageName(),null)));
+                return;
+            }catch(RuntimeException ignored){/* Keep image import usable. */}
+        }
+        requestCamera();
+    }
+    private void requestCamera(){
+        if(cameraAllowed()||permissionPending)return;
+        permissionPending=true;
+        cameraAsked=true;
+        requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_PERMISSION);
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] names,int[] results){
+        super.onRequestPermissionsResult(code,names,results);
+        if(code!=CAMERA_PERMISSION)return;
+        permissionPending=false;
+        syncPermission();
+        startCamera();
+    }
+
+    @Override public void surfaceCreated(SurfaceHolder holder){startCamera();}
+    @Override public void surfaceChanged(SurfaceHolder holder,int format,int width,int height){
+        if(camera!=null)fitPreview();
+        else startCamera();
+    }
+    @Override public void surfaceDestroyed(SurfaceHolder holder){
+        if(surface!=null&&holder==surface.getHolder())stopCamera();
+    }
+
+    private void startCamera(){
+        if(disposed||!visible||!scanning||picking||loading||camera!=null||!cameraAllowed()
+                ||surface==null||!surface.getHolder().getSurface().isValid())return;
+        try{
+            int count=Camera.getNumberOfCameras();
+            if(count==0){status.setText("No camera found. You can still choose an image.");return;}
+            Camera.CameraInfo info=new Camera.CameraInfo();
+            int cameraId=0;
+            for(int i=0;i<count;i++){
+                Camera.getCameraInfo(i,info);
+                if(info.facing==Camera.CameraInfo.CAMERA_FACING_BACK){cameraId=i;break;}
+            }
+            Camera.getCameraInfo(cameraId,info);
+            camera=Camera.open(cameraId);
+            Camera.Parameters p=camera.getParameters();
+            Camera.Size best=null;
+            for(Camera.Size candidate:p.getSupportedPreviewSizes()){
+                int pixels=candidate.width*candidate.height;
+                if(pixels<=1280*960&&(best==null||pixels>best.width*best.height))best=candidate;
+            }
+            if(best!=null)p.setPreviewSize(best.width,best.height);
+            p.setPreviewFormat(android.graphics.ImageFormat.NV21);
+            List<String> focus=p.getSupportedFocusModes();
+            if(focus!=null&&focus.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE))
+                p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
+            camera.setParameters(p);
+            int rotation=getDisplayRotation();
+            int orientation=info.facing==Camera.CameraInfo.CAMERA_FACING_FRONT
+                    ?(360-(info.orientation+rotation)%360)%360:(info.orientation-rotation+360)%360;
+            camera.setDisplayOrientation(orientation);
+            camera.setPreviewDisplay(surface.getHolder());
+            camera.startPreview();
+            Camera.Size size=camera.getParameters().getPreviewSize();
+            sensorWidth=orientation%180==0?size.width:size.height;
+            sensorHeight=orientation%180==0?size.height:size.width;
+            fitPreview();
+            List<String> flash=camera.getParameters().getSupportedFlashModes();
+            torchOn=false;
+            if(torch!=null){
+                torch.setText("Turn torch on");
+                torch.setVisibility(flash!=null&&flash.contains(Camera.Parameters.FLASH_MODE_TORCH)
+                        &&flash.contains(Camera.Parameters.FLASH_MODE_OFF)?View.VISIBLE:View.GONE);
+            }
+            frames=0;
+            status.setText("Point the camera at a code.");
+            nextFrame(camera);
+        }catch(RuntimeException|IOException problem){
+            stopCamera();
+            if(status!=null)status.setText("Camera unavailable. Try again or choose an image.");
+            if(permission!=null){permission.setText("Retry camera");permission.setOnClickListener(v->startCamera());
+                permission.setVisibility(View.VISIBLE);}
+        }
+    }
+
+    private int sensorWidth,sensorHeight;
+    private int getDisplayRotation(){
+        int value=getWindowManager().getDefaultDisplay().getRotation();
+        return value==Surface.ROTATION_90?90:value==Surface.ROTATION_180?180:value==Surface.ROTATION_270?270:0;
+    }
+    private void fitPreview(){
+        if(preview==null||surface==null||sensorWidth<1||sensorHeight<1)return;
+        int width=preview.getWidth(),height=preview.getHeight();
+        if(width<1||height<1)return;
+        float scale=Math.min((float)width/sensorWidth,(float)height/sensorHeight);
+        int w=Math.max(1,Math.round(sensorWidth*scale)),h=Math.max(1,Math.round(sensorHeight*scale));
+        FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)surface.getLayoutParams();
+        if(p.width==w&&p.height==h)return;
+        p.width=w;p.height=h;
+        surface.setLayoutParams(p);
+    }
+
+    private void nextFrame(Camera expected){
+        if(expected!=camera||!visible||!scanning||loading||picking)return;
+        try{
+            Camera.Size size=expected.getParameters().getPreviewSize();
+            expected.setOneShotPreviewCallback((bytes,source)->{
+                if(source!=camera||!visible||disposed||!scanning)return;
+                final boolean thorough=++frames%3==0;
+                decoder.execute(()->{
+                    Result result;
+                    try{result=ScanDecoder.frame(bytes,size.width,size.height,thorough);}
+                    catch(RuntimeException invalid){result=null;}
+                    Result found=result;
+                    runOnUiThread(()->{
+                        if(source!=camera||!visible||disposed||!scanning)return;
+                        if(found!=null)showResult(found);
+                        else surface.postDelayed(()->nextFrame(source),120);
+                    });
+                });
+            });
+        }catch(RuntimeException unavailable){stopCamera();}
+    }
+
+    private void toggleTorch(){
+        if(camera==null)return;
+        try{
+            Camera.Parameters p=camera.getParameters();
+            p.setFlashMode(torchOn?Camera.Parameters.FLASH_MODE_OFF:Camera.Parameters.FLASH_MODE_TORCH);
+            camera.setParameters(p);
+            torchOn=!torchOn;
+            torch.setText(torchOn?"Turn torch off":"Turn torch on");
+        }catch(RuntimeException unavailable){status.setText("Torch unavailable on this camera.");}
+    }
+
+    private void stopCamera(){
+        Camera old=camera;
+        camera=null;
+        if(old!=null){
+            try{old.setPreviewCallback(null);old.stopPreview();}catch(RuntimeException ignored){}
+            try{old.release();}catch(RuntimeException ignored){}
+        }
+        torchOn=false;
+        if(torch!=null)torch.setVisibility(View.GONE);
+    }
+
+    private void chooseImage(){
+        if(loading||picking)return;
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+        try{
+            picking=true;
+            stopCamera();
+            imageRequest=imageRequest>=60000?100:imageRequest+1;
+            startActivityForResult(i,imageRequest);
+        }catch(RuntimeException missing){
+            picking=false;
+            status.setText("No image picker is available.");
+            startCamera();
+        }
+    }
+    @Override protected void onActivityResult(int code,int result,Intent data){
+        super.onActivityResult(code,result,data);
+        if(code!=imageRequest||!picking)return;
+        picking=false;
+        if(result!=RESULT_OK||data==null||data.getData()==null){startCamera();return;}
+        Uri image=data.getData();
+        if(!"content".equals(image.getScheme())){status.setText("Choose an image from the image picker.");return;}
+        status.setText("Looking for a code in the image…");
+        loading=true;
+        final int generation=scanGeneration;
+        decoder.execute(()->{
+            Result read=null;
+            Bitmap bitmap=null;
+            try{
+                bitmap=ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),image),
+                        (dec,metadata,source)->{
+                            int width=metadata.getSize().getWidth(),height=metadata.getSize().getHeight();
+                            float scale=Math.min(1f,(float)MAX_IMAGE/Math.max(width,height));
+                            dec.setTargetSize(Math.max(1,Math.round(width*scale)),Math.max(1,Math.round(height*scale)));
+                            dec.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                        });
+                int w=bitmap.getWidth(),h=bitmap.getHeight();
+                if(w>0&&h>0&&w<=MAX_IMAGE&&h<=MAX_IMAGE){
+                    int[] pixels=new int[w*h];
+                    bitmap.getPixels(pixels,0,w,0,0,w,h);
+                    read=ScanDecoder.image(pixels,w,h);
+                }
+            }catch(IOException|RuntimeException invalid){/* An unreadable item is not a code. */}
+            finally{if(bitmap!=null)bitmap.recycle();}
+            final Result found=read;
+            runOnUiThread(()->{
+                if(disposed||generation!=scanGeneration||!scanning)return;
+                loading=false;
+                if(found!=null)showResult(found);
+                else{
+                    startCamera();
+                    status.setText("No readable code found in that image. Try a clearer image.");
+                }
+            });
+        });
+    }
+
+    private void showResult(Result result){
+        scanning=false;
+        stopCamera();
+        String value=result.getText();
+        screen("Scan result",true);
+        Ui.place(this,rows,Ui.label(this,result.getBarcodeFormat().toString().replace('_',' '),14,colors.sub),8);
+        TextView text=Ui.label(this,value,18,colors.text);
+        text.setTextDirection(View.TEXT_DIRECTION_LTR);
+        Ui.place(this,rows,text,8);
+        URI route=ScanDecoder.route(value);
+        if(route!=null){
+            if(route.getHost()!=null)Ui.place(this,rows,Ui.label(this,"Website: "+route.getHost(),14,colors.sub),6);
+            action("Open with EdgeSwitch",true,()->open(route));
+        }
+        if(ScanDecoder.retail(result)&&Ui.prefs(this).getBoolean(WebSearch.ENABLED,false))
+            action("Search web for this barcode",true,()->{
+                WebSearch.LaunchResult outcome=WebSearch.launch(this,WebSearch.engine(Ui.prefs(this)),value,
+                        Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false));
+                if(outcome==WebSearch.LaunchResult.NO_BROWSER)
+                    android.widget.Toast.makeText(this,"No compatible browser found.",android.widget.Toast.LENGTH_SHORT).show();
+            });
+        action("Copy result",false,()->copy(value));
+        action("Scan another",false,this::showScanner);
+        action("Close",false,this::finish);
+    }
+
+    private void open(URI route){
+        // Explicit, user-initiated handoff, even if EdgeSwitch isn't the default browser.
+        boolean mail="mailto".equals(route.getScheme());
+        Intent i=new Intent(mail?Intent.ACTION_SENDTO:Intent.ACTION_VIEW,
+                Uri.parse(route.toASCIIString()),this,ScannedRouteActivity.class);
+        try{startActivity(i);}
+        catch(RuntimeException unavailable){
+            android.widget.Toast.makeText(this,"Could not open this link.",android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void copy(String value){
+        ClipboardManager clipboard=getSystemService(ClipboardManager.class);
+        if(clipboard==null)return;
+        ClipData clip=ClipData.newPlainText("Scanned code",value);
+        PersistableBundle flags=new PersistableBundle();
+        flags.putBoolean("android.content.extra.IS_SENSITIVE",true);
+        clip.getDescription().setExtras(flags);
+        clipboard.setPrimaryClip(clip);
+        if(Build.VERSION.SDK_INT<33)
+            android.widget.Toast.makeText(this,"Copied.",android.widget.Toast.LENGTH_SHORT).show();
+    }
+}

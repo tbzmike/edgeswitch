@@ -1,6 +1,7 @@
 # EdgeSwitch
 
 ## New in 1.0.43
+- Hold the EdgeSwitch handle still, then release to open the QR and barcode scanner directly. Hold and drag still moves the handle. Scans stay on the phone unless you choose to open or search a result.
 - Long-press an app in the floating panel to pause scheduled Auto Freeze for 15 minutes, one hour, or until you resume it. Resuming removes only that app's pause.
 - Review potential rule conflicts before saving. The review explains when Auto Freeze could freeze an app enabled by a rule without changing the rule or any app state.
 

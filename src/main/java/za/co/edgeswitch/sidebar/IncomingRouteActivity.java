@@ -13,7 +13,7 @@ import java.net.URI;
 import java.util.List;
 
 /** Only runs for a foreground link handoff. No network fetches or browsing log. */
-public final class IncomingRouteActivity extends Activity {
+public class IncomingRouteActivity extends Activity {
     private int sequence=313, awaiting;
     private URI uri;
     private String attemptedPackage;
@@ -62,7 +62,7 @@ public final class IncomingRouteActivity extends Activity {
         boolean allowed=Intent.ACTION_VIEW.equals(action)||mail&&Intent.ACTION_SENDTO.equals(action);
         uri=!allowed?null:mail?RouteInput.mail(raw):SharedWebLinks.parse(raw,false);
         if(uri==null||!available()){finish();return;}
-        auto=saved==null;
+        auto=saved==null&&externalRouteEnabled();
         if(saved!=null&&saved.getBoolean("waiting")){
             waiting=true;
             awaiting=saved.getInt("awaiting");
@@ -88,11 +88,16 @@ public final class IncomingRouteActivity extends Activity {
         Ui.place(this,rows,status,8);
     }
 
+    // This is a class property, not any extra supplied by an external caller.
+    boolean fromScanner(){return false;}
+    private boolean externalRouteEnabled(){return RoutePrefs.enabled(this,mail?RoutePrefs.MAIL:RoutePrefs.WEB);}
+    private boolean oneOff(){return fromScanner()&&!externalRouteEnabled();}
+
     private boolean available(){
         try{
             KeyguardManager keyguard=getSystemService(KeyguardManager.class);
             return ManualData.interactive(this)&&(keyguard==null||!keyguard.isKeyguardLocked())
-                &&RoutePrefs.enabled(this,mail?RoutePrefs.MAIL:RoutePrefs.WEB);
+                &&(fromScanner()||externalRouteEnabled());
         }catch(RuntimeException unavailable){return false;}
     }
 
@@ -139,7 +144,8 @@ public final class IncomingRouteActivity extends Activity {
     }
 
     private void show(List<WebLinkRouting.Choice> items){
-        IncomingRoutePlan plan=IncomingRoutePlan.read(this,uri,items,mail,auto);
+        boolean oneOff=oneOff();
+        IncomingRoutePlan plan=IncomingRoutePlan.read(this,uri,items,mail,auto&&!oneOff,oneOff);
         if(attemptedPackage==null)report(plan.reason==IncomingRoutePlan.Reason.NO_HANDLER?HandoffReport.Outcome.NO_MATCH:HandoffReport.Outcome.CHOOSER);
         auto=false;
         String siteKey=mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri);
@@ -153,7 +159,7 @@ public final class IncomingRouteActivity extends Activity {
         remember=new CheckBox(this);
         remember.setTextColor(colors.text);
         remember.setText(mail?"Remember email app":"Remember app for this site (or browser fallback)");
-        Ui.place(this,rows,remember,6);
+        if(!oneOff)Ui.place(this,rows,remember,6);
         if(mail){
             status.setText(plan.apps.isEmpty()?"No compatible email app found.":"Opens a draft. EdgeSwitch doesn’t send email.");
         }else if(plan.siteMode==SiteRoutePolicy.Mode.BROWSER){
@@ -163,9 +169,11 @@ public final class IncomingRouteActivity extends Activity {
             status.setText(plan.apps.isEmpty()?(plan.browsers.isEmpty()?"No compatible browser or app found.":"No site app found. Choose a browser.")
                 :"Choose an app that supports this exact link.");
         }
-        if(plan.savedApp!=null)clearChoice(mail?"Clear default email app":"Clear default for this site",siteKey,true,items);
-        if(!mail)clearChoice("Clear default browser",RoutePrefs.FALLBACK,plan.savedBrowser!=null,items);
-        else if(plan.savedApp==null)clearChoice("Clear default email app",siteKey,false,items);
+        if(!oneOff){
+            if(plan.savedApp!=null)clearChoice(mail?"Clear default email app":"Clear default for this site",siteKey,true,items);
+            if(!mail)clearChoice("Clear default browser",RoutePrefs.FALLBACK,plan.savedBrowser!=null,items);
+            else if(plan.savedApp==null)clearChoice("Clear default email app",siteKey,false,items);
+        }
         if(!mail&&!plan.apps.isEmpty())Ui.place(this,rows,Ui.label(this,"Site apps",14,colors.sub),6);
         for(WebLinkRouting.Choice item:plan.apps)choice(item,siteKey,item==plan.preferred);
         if(!plan.browsers.isEmpty())Ui.place(this,rows,Ui.label(this,"Browsers",14,colors.sub),6);
@@ -224,15 +232,15 @@ public final class IncomingRouteActivity extends Activity {
         }
         // Remember the compatible selection before asking Android to thaw it.
         // A declined or failed enable is separate from the user's explicit default choice.
-        RoutePrefs.save(this,key,live.component);
+        if(!oneOff())RoutePrefs.save(this,key,live.component);
         try{
             if(live.frozen||EnableRules.configured(this,live.component.getPackageName())){
                 Intent enable=mail?MailLinkRouting.request(uri,getIntent())
                         .putExtra(MailLinkRouting.PRIVATE_REQUEST,true):
                         WebLinkRouting.view(uri).putExtra(WebLinkRouting.PRIVATE_REQUEST,true);
                 enable.setClass(this,EnableActivity.class).putExtra(EnableActivity.TARGET,live.component.flattenToString())
-                        .putExtra("incoming_route_entry",mail?RoutePrefs.MAIL:RoutePrefs.WEB)
                         .putExtra(WebLinkRouting.REQUIRE_SITE_APPROVAL,requireApproval);
+                if(!fromScanner())enable.putExtra("incoming_route_entry",mail?RoutePrefs.MAIL:RoutePrefs.WEB);
                 if(sequence==65535)sequence=313;
                 awaiting=++sequence;
                 waiting=true;

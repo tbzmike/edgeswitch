@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="za.co.edgeswitch.sidebar" android:versionCode="157" android:versionName="1.0.43">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -132,6 +136,8 @@
     <application android:label="EdgeSwitch" android:icon="@drawable/ic_sidebar"
         android:theme="@style/AppTheme" android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:supportsRtl="true">
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
+        <activity android:name=".BarcodeScannerActivity" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity="" />
         <activity android:name=".DeviceSetupActivity" android:exported="false" />
         <activity android:name=".PopupLaunchActivity" android:exported="false" />
         <activity android:name=".PhoneWindowActivity" android:exported="false" android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
@@ -166,6 +172,8 @@
             android:theme="@style/FilePickerTheme" android:excludeFromRecents="true" android:taskAffinity="" />
         <activity android:name=".LinkSupportActivity" android:exported="false" />
         <activity android:name=".IncomingRouteActivity" android:exported="false" android:documentLaunchMode="always"
+            android:theme="@style/FilePickerTheme" android:excludeFromRecents="true" android:taskAffinity="" />
+        <activity android:name=".ScannedRouteActivity" android:exported="false"
             android:theme="@style/FilePickerTheme" android:excludeFromRecents="true" android:taskAffinity="" />
         <activity-alias android:name=".WebLinkReceiver" android:targetActivity=".IncomingRouteActivity"
             android:enabled="false" android:exported="true" android:label="EdgeSwitch">

@@ -34,7 +34,16 @@ fi
 (cd "$out/dhizuku" && sha256sum --strict --check "../../third-party/dhizuku/$dhizuku_version.sha256")
 unzip -p "$out/dhizuku/dhizuku.aar" classes.jar > "$out/dhizuku/dhizuku.jar"
 shizuku_jars+=("$out/dhizuku/dhizuku.jar")
-classpath="$ANDROID_JAR"
+zxing_version=3.5.3
+zxing_jar="$out/core-$zxing_version.jar"
+if [[ -n "${ZXING_CORE_JAR:-}" ]]; then
+    cp "$ZXING_CORE_JAR" "$zxing_jar"
+else
+    curl -fsSL --retry 4 --retry-max-time 90 --connect-timeout 10 --max-time 25 \
+        "https://repo.maven.apache.org/maven2/com/google/zxing/core/$zxing_version/core-$zxing_version.jar" -o "$zxing_jar"
+fi
+(cd "$out" && sha256sum --strict --check "../third-party/zxing/$zxing_version.sha256")
+classpath="$ANDROID_JAR:$zxing_jar"
 for jar in "${shizuku_jars[@]}"; do classpath="$classpath:$jar"; done
 "$BUILD_TOOLS/aapt2" compile --dir src/main/res -o "$out/resources.zip"
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest src/main/AndroidManifest.xml \
@@ -67,7 +76,7 @@ else
     java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$classpath" -d "$out/java" "${sources[@]}"
 fi
 mapfile -t classes < <(find "$out/java" -name '*.class' | sort)
-"$BUILD_TOOLS/d8" --release --min-api 28 --lib "$ANDROID_JAR" --output "$out/dex" "${classes[@]}" "${shizuku_jars[@]}"
+"$BUILD_TOOLS/d8" --release --min-api 28 --lib "$ANDROID_JAR" --output "$out/dex" "${classes[@]}" "${shizuku_jars[@]}" "$zxing_jar"
 python3 - "$out" <<'PY'
 import pathlib, sys, zipfile, shutil
 p = pathlib.Path(sys.argv[1])
@@ -86,6 +95,10 @@ with zipfile.ZipFile(p/'unsigned-unaligned.apk','a',zipfile.ZIP_DEFLATED) as z:
     notice.create_system = 3
     notice.external_attr = 0o100644 << 16
     z.writestr(notice, pathlib.Path('third-party/shizuku/LICENSE').read_bytes())
+    zxing = zipfile.ZipInfo('assets/licenses/zxing-Apache-2.0.txt', (1980,1,1,0,0,0))
+    zxing.create_system = 3
+    zxing.external_attr = 0o100644 << 16
+    z.writestr(zxing, pathlib.Path('third-party/zxing/LICENSE').read_bytes())
 PY
 "$BUILD_TOOLS/zipalign" -f 4 "$out/unsigned-unaligned.apk" "$out/unsigned.apk"
 if [[ -n "${SIGNING_KEYSTORE:-}" ]]; then

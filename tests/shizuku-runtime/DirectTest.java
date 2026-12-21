@@ -26,12 +26,13 @@ public final class DirectTest extends Instrumentation {
     private UiAutomation ui;
     private SharedPreferences prefs;
     private String shortcutPhase;
-    private boolean freezePauseTest,ruleConflictsTest;
+    private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        barcodeScannerTest=args!=null&&"true".equals(args.getString("barcodeScannerTest"));
         ruleConflictsTest=args!=null&&"true".equals(args.getString("ruleConflictsTest"));
         freezePauseTest=args!=null&&"true".equals(args.getString("freezePauseTest"));
         smartFeaturesTest=args!=null&&"true".equals(args.getString("smartFeaturesTest"));
@@ -130,10 +131,11 @@ public final class DirectTest extends Instrumentation {
                 featureCheck("Helper suggestions",this::verifyHelperSuggestions,failures);
                 require(failures.isEmpty(),String.join("\n",failures));
             }else if(batteryOptimizationTest)verifyBatteryOptimization();
-            if(ruleConflictsTest||freezePauseTest){
+            if(ruleConflictsTest||freezePauseTest||barcodeScannerTest){
                 java.util.List<String> failures=new java.util.ArrayList<>();
                 if(ruleConflictsTest)featureCheck("Rule conflicts",this::verifyRuleConflicts,failures);
                 if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
+                if(barcodeScannerTest)featureCheck("Handle scanner",this::verifyBarcodeScanner,failures);
                 require(failures.isEmpty(),String.join("\n",failures));
             }
             if(useOnceTest)verifyUseOnce();
@@ -1099,6 +1101,130 @@ public final class DirectTest extends Instrumentation {
             if(!clicked.get())SystemClock.sleep(150);
         }
         return clicked.get();
+    }
+
+    private android.graphics.Rect scannerHandle() {
+        android.graphics.Rect result=new android.graphics.Rect();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                View handle=scannerHandleView(root);
+                if(handle!=null&&handle.isShown()){
+                    int[] xy=new int[2];handle.getLocationOnScreen(xy);
+                    result.set(xy[0],xy[1],xy[0]+handle.getWidth(),xy[1]+handle.getHeight());
+                    if(!result.isEmpty())return;
+                }
+            }
+        });
+        return result;
+    }
+
+    private View scannerHandleView(View view){
+        CharSequence name=view.getContentDescription();
+        if(name!=null&&name.toString().contains("Hold and release to scan."))return view;
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++){
+                View found=scannerHandleView(group.getChildAt(i));
+                if(found!=null)return found;
+            }
+        }
+        return null;
+    }
+
+    private void scannerTouch(long down,int action,float x,float y){
+        android.view.MotionEvent event=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
+        event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        try{require(ui.injectInputEvent(event,true),"Could not inject handle gesture");}
+        finally{event.recycle();}
+    }
+
+    private void verifyBarcodeScanner() throws Exception{
+        android.content.Context c=getTargetContext();
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("pm grant "+EDGE+" android.permission.CAMERA");
+        prefs.edit().putBoolean("sidebar_handle_lock",false)
+                .putInt("sidebar_handle_open",0).putInt("sidebar_handle_x",950)
+                .putInt("sidebar_handle_y",500).commit();
+        openSmartPanel();
+        leaveSmartPanel();
+        awaitRadio("handle present on launcher",()->!scannerHandle().isEmpty(),12000);
+        android.graphics.Rect handle=scannerHandle();
+        int x=handle.centerX(),y=handle.centerY();
+        long down=SystemClock.uptimeMillis();
+        scannerTouch(down,android.view.MotionEvent.ACTION_DOWN,x,y);
+        SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout()+250);
+        require(!containsHandoffText(ui.getRootInActiveWindow(),"QR and barcode scanner",0),
+                "Scanner opened before release");
+        scannerTouch(down,android.view.MotionEvent.ACTION_MOVE,x-80,y-100);
+        scannerTouch(down,android.view.MotionEvent.ACTION_UP,x-80,y-100);
+        awaitRadio("hold and drag still repositions the handle",
+                ()->!scannerHandle().isEmpty()&&Math.abs(scannerHandle().centerY()-y)>25,6000);
+        require(!containsHandoffText(ui.getRootInActiveWindow(),"QR and barcode scanner",0),
+                "Moving the handle opened the scanner");
+        handle=scannerHandle();
+        shell("input tap "+handle.centerX()+" "+handle.centerY());
+        awaitRadio("normal handle tap still opens panel",this::smartPanelVisible,10000);
+        leaveSmartPanel();
+        handle=scannerHandle();
+        require(!handle.isEmpty(),"Handle disappeared after normal panel dismissal");
+        shell("input swipe "+handle.centerX()+" "+handle.centerY()+" "+handle.centerX()+" "+handle.centerY()+" 850");
+        awaitHandoffText("QR and barcode scanner");
+        awaitHandoffText("Point the camera at a code.");
+
+        String exact="https://"+HOST+"/product/scan?q=exact&from=qr#details";
+        android.net.Uri image=scannerFixtureImage(c,exact);
+        android.content.IntentFilter picker=new android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.addDataType("image/*");
+        Instrumentation.ActivityMonitor monitor=addMonitor(picker,
+                new Instrumentation.ActivityResult(Activity.RESULT_OK,new Intent().setData(image)),true);
+        ComponentName web=new ComponentName(EDGE,EDGE+".WebLinkReceiver");
+        PackageManager pm=c.getPackageManager();
+        int prior=pm.getComponentEnabledSetting(web);
+        try{
+            pm.setComponentEnabledSetting(web,PackageManager.COMPONENT_ENABLED_STATE_DISABLED,PackageManager.DONT_KILL_APP);
+            require(shell("pm disable-user --user 0 "+BROWSER).contains("disabled-user"),"Scanner route target was not frozen");
+            require(tapText("Choose image"),"Could not select the scanner image action");
+            awaitHandoffText("Scan result");
+            require(monitor.getHits()==1,"Scanner did not use Android's document picker contract");
+            awaitHandoffText(exact);
+            require(shell("pm list packages -d").contains("package:"+BROWSER),"Scanning alone woke the app");
+            require(tapText("Open with EdgeSwitch"),"Explicit open action missing");
+            awaitHandoffText("Open "+HOST);
+            require(tapText("Fixture Store · Frozen"),"Frozen match missing with external routing disabled");
+            assertWebOpened(exact);
+            require(pm.getComponentEnabledSetting(web)==PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    "Scanner silently enabled external link handling");
+        }finally{
+            pm.setComponentEnabledSetting(web,prior,PackageManager.DONT_KILL_APP);
+            removeMonitor(monitor);
+            c.getContentResolver().delete(image,null,null);
+        }
+        status("PASS: stationary handle hold opened the live scanner, drag and tap still worked, and imported QR opened the exact link in a frozen app without enabling external routing.");
+    }
+
+    private android.net.Uri scannerFixtureImage(android.content.Context c,String payload) throws Exception{
+        ClassLoader code=c.getClassLoader();
+        Class<?> format=code.loadClass("com.google.zxing.BarcodeFormat");
+        Object qr=format.getField("QR_CODE").get(null);
+        Class<?> writer=code.loadClass("com.google.zxing.MultiFormatWriter");
+        Object matrix=writer.getMethod("encode",String.class,format,int.class,int.class)
+                .invoke(writer.getConstructor().newInstance(),payload,256,256);
+        java.lang.reflect.Method get=matrix.getClass().getMethod("get",int.class,int.class);
+        int[] pixels=new int[256*256];
+        for(int y=0;y<256;y++)for(int x=0;x<256;x++)
+            pixels[y*256+x]=(Boolean)get.invoke(matrix,x,y)?0xff000000:0xffffffff;
+        android.graphics.Bitmap png=android.graphics.Bitmap.createBitmap(pixels,256,256,
+                android.graphics.Bitmap.Config.ARGB_8888);
+        android.content.ContentValues row=new android.content.ContentValues();
+        row.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,"edgeswitch-scanner-ci-"+SystemClock.uptimeMillis()+".png");
+        row.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"image/png");
+        android.net.Uri image=c.getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,row);
+        require(image!=null,"Could not create disposable QR drawing");
+        try(java.io.OutputStream out=c.getContentResolver().openOutputStream(image)){
+            require(out!=null&&png.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out),"Could not save QR drawing");
+        }finally{png.recycle();}
+        return image;
     }
 
     private void verifyRuleConflicts() throws Exception{

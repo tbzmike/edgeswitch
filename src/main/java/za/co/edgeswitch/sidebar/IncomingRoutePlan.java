@@ -16,8 +16,8 @@ final class IncomingRoutePlan {
     final Reason reason;
     final SiteRoutePolicy.Mode siteMode;
 
-    private IncomingRoutePlan(Context c,URI uri,List<WebLinkRouting.Choice> items,boolean mail,boolean auto){
-        siteMode=SiteRoutePolicy.effective(RoutePrefs.autoSite(c),mail,mail?null:SiteRouteSettings.get(c,uri));
+    private IncomingRoutePlan(Context c,URI uri,List<WebLinkRouting.Choice> items,boolean mail,boolean auto,boolean oneOff){
+        siteMode=oneOff?SiteRoutePolicy.Mode.DEFAULT:SiteRoutePolicy.effective(RoutePrefs.autoSite(c),mail,mail?null:SiteRouteSettings.get(c,uri));
         for(WebLinkRouting.Choice item:items){
             if(item.website){if(siteMode!=SiteRoutePolicy.Mode.BROWSER)apps.add(item);}
             else if(!mail)browsers.add(item);
@@ -25,8 +25,8 @@ final class IncomingRoutePlan {
         autoSite=auto&&!mail&&RoutePrefs.autoSite(c);
         boolean canAuto=auto&&(RoutePrefs.direct(c)||autoSite);
         String site=mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri);
-        savedApp=RoutePrefs.get(c,site);
-        savedBrowser=mail?null:RoutePrefs.get(c,RoutePrefs.FALLBACK);
+        savedApp=oneOff?null:RoutePrefs.get(c,site);
+        savedBrowser=oneOff||mail?null:RoutePrefs.get(c,RoutePrefs.FALLBACK);
         preferred=RoutePrefs.match(savedApp,apps);
         fallback=RoutePrefs.match(savedBrowser,browsers);
         if(preferred!=null&&apps.remove(preferred))apps.add(0,preferred);
@@ -52,6 +52,10 @@ final class IncomingRoutePlan {
     }
 
     static IncomingRoutePlan read(Context c,URI uri,List<WebLinkRouting.Choice> choices,boolean mail,boolean auto){
-        return new IncomingRoutePlan(c,uri,choices,mail,auto);
+        return read(c,uri,choices,mail,auto,false);
+    }
+
+    static IncomingRoutePlan read(Context c,URI uri,List<WebLinkRouting.Choice> choices,boolean mail,boolean auto,boolean oneOff){
+        return new IncomingRoutePlan(c,uri,choices,mail,auto,oneOff);
     }
 }

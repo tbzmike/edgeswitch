@@ -1,1 +1,1 @@
-Pause scheduled Auto Freeze for one app for 15 minutes, one hour, or until resumed. Review potential Auto Freeze conflicts before saving app-enabling rules.
+Pause scheduled Auto Freeze for one app for 15 minutes, one hour, or until resumed. Review potential Auto Freeze conflicts before saving app-enabling rules. Hold the sidebar handle still and release to scan QR codes and barcodes. Hold and drag still moves it.
