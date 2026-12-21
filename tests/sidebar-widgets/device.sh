@@ -44,7 +44,16 @@ start_widgets(){
 }
 pick(){
  tap 'Add widget'
- tap 'EdgeSwitch configurable proof widget*'
+ local p center x y
+ for _ in {1..7}; do
+   if p=$(xy 'EdgeSwitch configurable proof widget*'); then a shell input tap $p; return; fi
+   center=$(xy 'Drive quick actions*' || xy 'Chrome search*' || printf '540 1300\\n')
+   read -r x y <<< "$center"
+   a shell input swipe "$x" "$y" "$x" "$((y-290))" 330
+   sleep .35
+ done
+ echo 'Widget fixture was not in the installed provider list' >&2
+ return 1
 }
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
