@@ -201,3 +201,6 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 1.0.45
 
 - The handle’s scanner shortcut tolerates small finger movements after a long press. A deliberate hold-and-drag still moves the handle, and a quick downward swipe still shows running app icons when enabled.
+
+## 1.0.46
+- Opt-in QR web-link opening and product barcode searches from new scanner results. Use current frozen defaults or the last available remembered browser; saved scans never auto-open.

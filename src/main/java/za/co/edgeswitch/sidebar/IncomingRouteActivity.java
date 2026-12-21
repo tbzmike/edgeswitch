@@ -25,7 +25,7 @@ public class IncomingRouteActivity extends Activity {
     private void report(HandoffReport.Outcome outcome){
         HandoffReport.record(this,kind(),outcome,attemptedPackage,attemptedFrozen);
     }
-    private boolean mail,waiting,auto,quiet;
+    private boolean mail,waiting,auto,quiet,scannerAuto;
     private volatile boolean stopped;
     private Thread lookup;
     private CheckBox remember;
@@ -69,7 +69,8 @@ public class IncomingRouteActivity extends Activity {
             sequence=Math.max(sequence,awaiting);
             waiting=awaiting!=0;
         }
-        quiet=!mail&&auto&&RoutePrefs.autoSite(this);
+        scannerAuto=saved==null&&!mail&&fromScanner()&&source.getBooleanExtra(ScannedRouteActivity.AUTO,false);
+        quiet=scannerAuto||!mail&&auto&&RoutePrefs.autoSite(this);
         int dim=android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND;
         if(quiet)getWindow().clearFlags(dim);
         else getWindow().addFlags(dim);
@@ -144,12 +145,15 @@ public class IncomingRouteActivity extends Activity {
     }
 
     private void show(List<WebLinkRouting.Choice> items){
+        final boolean scan=scannerAuto;
+        scannerAuto=false;
         boolean oneOff=oneOff();
-        IncomingRoutePlan plan=IncomingRoutePlan.read(this,uri,items,mail,auto&&!oneOff,oneOff);
+        IncomingRoutePlan plan=scan?IncomingRoutePlan.automaticScan(this,uri,items)
+                :IncomingRoutePlan.read(this,uri,items,mail,auto&&!oneOff,oneOff);
         if(attemptedPackage==null)report(plan.reason==IncomingRoutePlan.Reason.NO_HANDLER?HandoffReport.Outcome.NO_MATCH:HandoffReport.Outcome.CHOOSER);
         auto=false;
         String siteKey=mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri);
-        if(plan.autoSite&&plan.automatic!=null&&open(plan.automatic,null,plan.requireApproval))return;
+        if((scan||plan.autoSite)&&plan.automatic!=null&&open(plan.automatic,null,plan.requireApproval))return;
         if(quiet){
             quiet=false;
             scroll.setVisibility(android.view.View.VISIBLE);
@@ -180,7 +184,7 @@ public class IncomingRouteActivity extends Activity {
         for(WebLinkRouting.Choice item:plan.browsers)choice(item,RoutePrefs.FALLBACK,item==plan.fallback);
         TextView cancel=Ui.action(this,"Cancel",false,colors);
         cancel.setOnClickListener(v->finish());Ui.place(this,rows,cancel,8);
-        if(!plan.autoSite&&plan.automatic!=null)open(plan.automatic,null,false);
+        if(!scan&&!plan.autoSite&&plan.automatic!=null)open(plan.automatic,null,false);
         if(problem!=null&&!waiting)showRecovery();
     }
 

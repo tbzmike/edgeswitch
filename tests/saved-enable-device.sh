@@ -77,6 +77,7 @@ grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on fir
 if [[ ${TEST_BARCODE_SCANNER:-0} == 1 ]]; then
     grep -F 'PASS: stationary handle hold opened the live scanner' diagnostics/saved-enable.txt
     grep -F 'PASS: scanner hold opened with small downward finger movement and swipe-down enabled.' diagnostics/saved-enable.txt
+    grep -F 'PASS: scanner auto-open thawed the exact site default and last available browser' diagnostics/saved-enable.txt
 fi
 if [[ ${TEST_RULE_CONFLICTS:-0} == 1 ]]; then
     grep -F 'PASS: helper and Bluetooth conflict warnings were read-only' diagnostics/saved-enable.txt

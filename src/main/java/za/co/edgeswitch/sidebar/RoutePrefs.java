@@ -8,6 +8,18 @@ import android.content.pm.PackageManager;
 final class RoutePrefs {
     static final String WEB="WebLinkReceiver",MAIL="MailLinkReceiver";
     static final String FALLBACK="browser-fallback",COMPOSE="mail-compose";
+    private static final String LAST_BROWSER="scanner_last_default_browser",
+            PREVIOUS_BROWSER="scanner_previous_default_browser";
+    static String lastBrowser(Context c){return Ui.prefs(c).getString(LAST_BROWSER,null);}
+    static String previousBrowser(Context c){return Ui.prefs(c).getString(PREVIOUS_BROWSER,null);}
+    static void noteBrowserDefault(Context c,String pkg){
+        if(pkg==null||c.getPackageName().equals(pkg))return;
+        String old=lastBrowser(c);
+        if(pkg.equals(old))return;
+        SharedPreferences.Editor edit=Ui.prefs(c).edit().putString(LAST_BROWSER,pkg);
+        if(old!=null)edit.putString(PREVIOUS_BROWSER,old);
+        edit.apply();
+    }
     private static final String DIRECT="incoming_route_open_remembered_directly";
     static final String AUTO_SITE="incoming_route_open_supported_sites";
     private RoutePrefs() {}
@@ -50,7 +62,15 @@ final class RoutePrefs {
         SharedPreferences.Editor edit=db.edit();
         if(db.getAll().size()>=100&&!db.contains(key))return;
         edit.putString(key,item.flattenToString()).apply();
+        if(FALLBACK.equals(key))noteBrowserDefault(c,item.getPackageName());
     }
-    static void clear(Context c,String key){store(c).edit().remove(key).apply();}
-    static void clear(Context c){store(c).edit().clear().apply();}
+    static void clear(Context c,String key){
+        if(FALLBACK.equals(key))preserveOldBrowser(c);
+        store(c).edit().remove(key).apply();
+    }
+    static void clear(Context c){preserveOldBrowser(c);store(c).edit().clear().apply();}
+    private static void preserveOldBrowser(Context c){
+        ComponentName old=get(c,FALLBACK);
+        if(old!=null&&lastBrowser(c)==null)noteBrowserDefault(c,old.getPackageName());
+    }
 }

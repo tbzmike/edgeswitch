@@ -30,7 +30,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Foreground-only camera. Does not retain pictures, results, or a scan history. */
+/** Foreground-only camera. Never retains pictures; scan history is optional. */
 @SuppressWarnings("deprecation")
 public final class BarcodeScannerActivity extends Activity implements SurfaceHolder.Callback {
     private static final int CAMERA_PERMISSION=41, MAX_IMAGE=1600;
@@ -45,6 +45,8 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
     private int frames,imageRequest=100,scanGeneration;
     private boolean cameraAsked;
     private boolean browsingHistory;
+    private Runnable pendingAuto;
+    private static final String AUTO="barcode_auto_open_search";
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
@@ -73,6 +75,7 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
         visible=true;
         syncPermission();
         startCamera();
+        dispatchPending();
     }
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
@@ -130,11 +133,13 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
     }
 
     private void showScanner(){
+        pendingAuto=null;
         scanning=true;
         browsingHistory=false;
         screen("QR and barcode scanner",false);
         status=Ui.label(this,"Point the camera at a code, or choose an image.",14,colors.sub);
         Ui.place(this,rows,status,6);
+        autoToggle();
         preview=new FrameLayout(this);
         preview.setBackgroundColor(Color.BLACK);
         surface=new SurfaceView(this);
@@ -150,6 +155,27 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
         action("Close",false,this::finish);
         syncPermission();
         startCamera();
+    }
+
+    private boolean autoEnabled(){return Ui.prefs(this).getBoolean(AUTO,false);}
+
+    private void autoToggle(){
+        android.widget.Switch toggle=new android.widget.Switch(this);
+        toggle.setText("Auto-open QR links and search barcodes");
+        toggle.setTextColor(colors.text);
+        toggle.setMinHeight(Ui.dp(this,48));
+        toggle.setChecked(autoEnabled());
+        toggle.setOnCheckedChangeListener((v,enabled)->Ui.prefs(this).edit().putBoolean(AUTO,enabled).apply());
+        Ui.place(this,rows,toggle,6);
+        Ui.place(this,rows,Ui.label(this,"For new scans. Opens web links and sends product barcodes to your search engine.",13,colors.sub),2);
+    }
+
+    private void dispatchPending(){
+        if(!visible||disposed||isFinishing()||pendingAuto==null)return;
+        Runnable next=pendingAuto;
+        pendingAuto=null;
+        android.app.KeyguardManager keyguard=getSystemService(android.app.KeyguardManager.class);
+        if(autoEnabled()&&ManualData.interactive(this)&&(keyguard==null||!keyguard.isKeyguardLocked()))next.run();
     }
 
     private boolean cameraAllowed(){
@@ -371,6 +397,7 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
     }
 
     private void showHistory(){
+        pendingAuto=null;
         ++scanGeneration;
         scanning=loading=picking=false;
         browsingHistory=true;
@@ -412,6 +439,12 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
     private void showResult(Result result){
         ScanHistory.remember(this,result.getBarcodeFormat(),result.getText());
         showResult(result.getBarcodeFormat(),result.getText(),null);
+        if(!autoEnabled())return;
+        URI web=SharedWebLinks.parse(result.getText(),false);
+        if(web!=null)pendingAuto=()->open(web,true);
+        else if(ScanDecoder.retail(result.getBarcodeFormat(),result.getText()))
+            pendingAuto=()->searchBarcode(result.getText(),true);
+        dispatchPending();
     }
 
     private void showResult(com.google.zxing.BarcodeFormat format,String value,ScanHistory.Entry archived){
@@ -426,15 +459,11 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
         URI route=ScanDecoder.route(value);
         if(route!=null){
             if(route.getHost()!=null)Ui.place(this,rows,Ui.label(this,"Website: "+route.getHost(),14,colors.sub),6);
-            action("Open with EdgeSwitch",true,()->open(route));
+            action("Open with EdgeSwitch",true,()->open(route,false));
         }
-        if(ScanDecoder.retail(format,value)&&Ui.prefs(this).getBoolean(WebSearch.ENABLED,false))
-            action("Search web for this barcode",true,()->{
-                WebSearch.LaunchResult outcome=WebSearch.launch(this,WebSearch.engine(Ui.prefs(this)),value,
-                        Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false));
-                if(outcome==WebSearch.LaunchResult.NO_BROWSER)
-                    android.widget.Toast.makeText(this,"No compatible browser found.",android.widget.Toast.LENGTH_SHORT).show();
-            });
+        if(ScanDecoder.retail(format,value)&&(autoEnabled()||Ui.prefs(this).getBoolean(WebSearch.ENABLED,false)))
+            action("Search web for this barcode",true,()->searchBarcode(value,false));
+        if(archived==null)autoToggle();
         action("Copy result",false,()->copy(value));
         if(archived!=null){
             action("Delete this scan",false,()->new android.app.AlertDialog.Builder(this)
@@ -452,11 +481,18 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
         super.onBackPressed();
     }
 
-    private void open(URI route){
-        // Explicit, user-initiated handoff, even if EdgeSwitch isn't the default browser.
+    private void searchBarcode(String value,boolean automatic){
+        WebSearch.LaunchResult outcome=WebSearch.launch(this,WebSearch.engine(Ui.prefs(this)),value,
+                Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false),automatic);
+        if(outcome==WebSearch.LaunchResult.NO_BROWSER)
+            android.widget.Toast.makeText(this,"No compatible browser found.",android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    private void open(URI route,boolean automatic){
+        // The private route also works if EdgeSwitch isn't the system default browser.
         boolean mail="mailto".equals(route.getScheme());
         Intent i=new Intent(mail?Intent.ACTION_SENDTO:Intent.ACTION_VIEW,
-                Uri.parse(route.toASCIIString()),this,ScannedRouteActivity.class);
+                Uri.parse(route.toASCIIString()),this,ScannedRouteActivity.class).putExtra(ScannedRouteActivity.AUTO,automatic);
         try{startActivity(i);}
         catch(RuntimeException unavailable){
             android.widget.Toast.makeText(this,"Could not open this link.",android.widget.Toast.LENGTH_SHORT).show();

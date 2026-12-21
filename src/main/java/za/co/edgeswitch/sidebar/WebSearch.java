@@ -32,11 +32,25 @@ final class WebSearch {
         return WebSearchPolicy.Engine.from(p.getString(ENGINE,"google"));
     }
     static LaunchResult launch(Context context,WebSearchPolicy.Engine engine,String raw,boolean useAccountSession){
+        return launch(context,engine,raw,useAccountSession,false);
+    }
+
+    static LaunchResult launch(Context context,WebSearchPolicy.Engine engine,String raw,boolean useAccountSession,
+                               boolean scannerAuto){
         String url=WebSearchPolicy.resultUrl(engine,raw);
         if(url==null)return LaunchResult.INVALID_QUERY;
-        String remembered=browserDefault(context);
-        LaunchResult result=dispatch(context,engine,raw,remembered,useAccountSession,false);
-        if(result==LaunchResult.OPENED||result==LaunchResult.ENABLING_BROWSER)return result;
+        LinkedHashSet<String> preferred=new LinkedHashSet<>();
+        preferred.add(browserDefault(context));
+        if(scannerAuto){
+            ComponentName links=RoutePrefs.get(context,RoutePrefs.FALLBACK);
+            if(links!=null)preferred.add(links.getPackageName());
+            preferred.add(RoutePrefs.lastBrowser(context));
+            preferred.add(RoutePrefs.previousBrowser(context));
+        }
+        for(String pkg:preferred){
+            LaunchResult result=dispatch(context,engine,raw,pkg,useAccountSession,false);
+            if(result==LaunchResult.OPENED||result==LaunchResult.ENABLING_BROWSER)return result;
+        }
         try {
             context.startActivity(new Intent(context,WebBrowserPickerActivity.class)
                     .putExtra(WebBrowserPickerActivity.QUERY,WebSearchPolicy.query(raw))
@@ -73,8 +87,13 @@ final class WebSearch {
 
     static String browserDefault(Context c){return Ui.prefs(c).getString(BROWSER_DEFAULT,null);}
     static void setBrowserDefault(Context c,String pkg){
-        if(pkg==null)Ui.prefs(c).edit().remove(BROWSER_DEFAULT).apply();
-        else if(!c.getPackageName().equals(pkg))Ui.prefs(c).edit().putString(BROWSER_DEFAULT,pkg).apply();
+        if(pkg==null){
+            if(RoutePrefs.lastBrowser(c)==null)RoutePrefs.noteBrowserDefault(c,browserDefault(c));
+            Ui.prefs(c).edit().remove(BROWSER_DEFAULT).apply();
+        }else if(!c.getPackageName().equals(pkg)){
+            Ui.prefs(c).edit().putString(BROWSER_DEFAULT,pkg).apply();
+            RoutePrefs.noteBrowserDefault(c,pkg);
+        }
     }
 
     static final class Browser {

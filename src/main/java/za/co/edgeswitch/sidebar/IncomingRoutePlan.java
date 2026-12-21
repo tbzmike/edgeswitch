@@ -16,14 +16,14 @@ final class IncomingRoutePlan {
     final Reason reason;
     final SiteRoutePolicy.Mode siteMode;
 
-    private IncomingRoutePlan(Context c,URI uri,List<WebLinkRouting.Choice> items,boolean mail,boolean auto,boolean oneOff){
+    private IncomingRoutePlan(Context c,URI uri,List<WebLinkRouting.Choice> items,boolean mail,boolean auto,boolean oneOff,boolean scannerAuto){
         siteMode=oneOff?SiteRoutePolicy.Mode.DEFAULT:SiteRoutePolicy.effective(RoutePrefs.autoSite(c),mail,mail?null:SiteRouteSettings.get(c,uri));
         for(WebLinkRouting.Choice item:items){
             if(item.website){if(siteMode!=SiteRoutePolicy.Mode.BROWSER)apps.add(item);}
             else if(!mail)browsers.add(item);
         }
         autoSite=auto&&!mail&&RoutePrefs.autoSite(c);
-        boolean canAuto=auto&&(RoutePrefs.direct(c)||autoSite);
+        boolean canAuto=scannerAuto||auto&&(RoutePrefs.direct(c)||autoSite);
         String site=mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri);
         savedApp=oneOff?null:RoutePrefs.get(c,site);
         savedBrowser=oneOff||mail?null:RoutePrefs.get(c,RoutePrefs.FALLBACK);
@@ -37,7 +37,7 @@ final class IncomingRoutePlan {
         if(siteMode==SiteRoutePolicy.Mode.ASK){
             // Explicitly show the picker, even when an app is remembered.
         }else if(siteMode==SiteRoutePolicy.Mode.BROWSER){
-            if(auto&&fallback!=null){selected=fallback;selectedReason=Reason.SITE_BROWSER;}
+            if((auto||scannerAuto)&&fallback!=null){selected=fallback;selectedReason=Reason.SITE_BROWSER;}
         }else if(canAuto&&preferred!=null){selected=preferred;selectedReason=Reason.REMEMBERED_SITE;}
         else if(autoSite){
             selected=WebLinkRouting.automaticSite(c,uri,apps);
@@ -45,6 +45,13 @@ final class IncomingRoutePlan {
         }
         if(siteMode==SiteRoutePolicy.Mode.DEFAULT&&canAuto&&selected==null&&!mail&&apps.isEmpty()&&fallback!=null){
             selected=fallback;selectedReason=Reason.REMEMBERED_BROWSER;
+        }
+        if(scannerAuto&&selected==null&&siteMode!=SiteRoutePolicy.Mode.ASK){
+            selected=fallback;
+            if(selected==null)selected=browserFor(WebSearch.browserDefault(c));
+            if(selected==null)selected=browserFor(RoutePrefs.lastBrowser(c));
+            if(selected==null)selected=browserFor(RoutePrefs.previousBrowser(c));
+            if(selected!=null)selectedReason=Reason.REMEMBERED_BROWSER;
         }
         automatic=selected;
         reason=selectedReason;
@@ -56,6 +63,16 @@ final class IncomingRoutePlan {
     }
 
     static IncomingRoutePlan read(Context c,URI uri,List<WebLinkRouting.Choice> choices,boolean mail,boolean auto,boolean oneOff){
-        return new IncomingRoutePlan(c,uri,choices,mail,auto,oneOff);
+        return new IncomingRoutePlan(c,uri,choices,mail,auto,oneOff,false);
+    }
+
+    static IncomingRoutePlan automaticScan(Context c,URI uri,List<WebLinkRouting.Choice> choices){
+        return new IncomingRoutePlan(c,uri,choices,false,true,false,true);
+    }
+
+    private WebLinkRouting.Choice browserFor(String pkg){
+        if(pkg!=null)for(WebLinkRouting.Choice candidate:browsers)
+            if(pkg.equals(candidate.component.getPackageName()))return candidate;
+        return null;
     }
 }

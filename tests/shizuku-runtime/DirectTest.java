@@ -1385,6 +1385,9 @@ public final class DirectTest extends Instrumentation {
             assertWebOpened(exact);
             require(pm.getComponentEnabledSetting(web)==PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                     "Scanner silently enabled external link handling");
+            removeMonitor(monitor);
+            verifyScannerAuto(c,picker);
+
         }finally{
             pm.setComponentEnabledSetting(web,prior,PackageManager.DONT_KILL_APP);
             journal.edit().clear().commit();
@@ -1394,10 +1397,102 @@ public final class DirectTest extends Instrumentation {
         status("PASS: stationary handle hold opened the live scanner, drag and tap still worked, and imported QR opened the exact link in a frozen app without enabling external routing. Opt-in history saved and reopened a result, and clear removed it.");
     }
 
+    private void verifyScannerAuto(android.content.Context c,android.content.IntentFilter picker) throws Exception{
+        SharedPreferences route=c.getSharedPreferences("incoming_route_choices",0);
+        java.util.Map<String,?> originalRoutes=route.getAll();
+        java.util.Map<String,?> originalPrefs=prefs.getAll();
+        String key="website:https://"+HOST;
+        String exact="https://"+HOST+"/product/automatic?q=selected#keep";
+        try{
+            route.edit().putString(key,BROWSER+"/.AutoRouteTest").commit();
+            shell("pm disable-user --user 0 "+BROWSER);
+            Activity scanner=startScannerForAuto();
+            require(tapText("Auto-open QR links and search barcodes"),"Scanner auto toggle is missing");
+            require(prefs.getBoolean("barcode_auto_open_search",false),"Scanner auto toggle didn't save");
+            scanFixture(c,picker,exact,"QR_CODE",()->assertWebOpened(exact));
+            runOnMainSync(scanner::finish);
+
+            route.edit().remove(key).remove("browser-fallback").commit();
+            java.lang.reflect.Method setter=c.getClassLoader().loadClass(EDGE+".WebSearch")
+                    .getDeclaredMethod("setBrowserDefault",android.content.Context.class,String.class);
+            setter.setAccessible(true);
+            setter.invoke(null,c,BROWSER);
+            setter.invoke(null,c,"za.co.edgeswitch.nonexistent");
+            require(BROWSER.equals(prefs.getString("scanner_previous_default_browser",null)),
+                    "Former browser was lost when a new default was selected");
+            String fallback="https://scanner-fallback.example/verify?q=unchanged#keep";
+            shell("pm disable-user --user 0 "+BROWSER);
+            scanner=startScannerForAuto();
+            scanFixture(c,picker,fallback,"QR_CODE",()->assertWebOpened(fallback));
+            runOnMainSync(scanner::finish);
+
+            shell("pm disable-user --user 0 "+BROWSER);
+            prefs.edit().putBoolean("web_search_account_session",true).putString("web_search_engine","bing").commit();
+            scanner=startScannerForAuto();
+            String barcode="6009612470649";
+            scanFixture(c,picker,barcode,"EAN_13",()->assertWebOpened("https://www.bing.com/search?q="+barcode));
+            runOnMainSync(scanner::finish);
+
+            shell("pm disable-user --user 0 "+BROWSER);
+            scanner=startScannerForAuto();
+            scanFixture(c,picker,"WIFI:T:WPA;S:fixture;P:localonly;;","QR_CODE",()->{
+                awaitHandoffText("Scan result");
+                require(shell("pm list packages -d").contains("package:"+BROWSER),"Non-web QR thawed the browser");
+            });
+            require(tapText("Auto-open QR links and search barcodes"),"Scanner result switch could not be disabled");
+            require(!prefs.getBoolean("barcode_auto_open_search",true),"Scanner result switch didn't persist off");
+            runOnMainSync(scanner::finish);
+        }finally{
+            for(String p:new String[]{"barcode_auto_open_search","web_search_browser_default",
+                    "scanner_last_default_browser","scanner_previous_default_browser","web_search_engine"}){
+                Object before=originalPrefs.get(p);
+                if(before instanceof String)prefs.edit().putString(p,(String)before).commit();
+                else if(before instanceof Boolean)prefs.edit().putBoolean(p,(Boolean)before).commit();
+                else prefs.edit().remove(p).commit();
+            }
+            Object sessions=originalPrefs.get("web_search_account_session");
+            if(sessions instanceof Boolean)prefs.edit().putBoolean("web_search_account_session",(Boolean)sessions).commit();
+            else prefs.edit().remove("web_search_account_session").commit();
+            for(String keyToRestore:new String[]{key,"browser-fallback"}){
+                Object before=originalRoutes.get(keyToRestore);
+                route.edit().putString(keyToRestore,before instanceof String?(String)before:null).commit();
+            }
+        }
+        status("PASS: scanner auto-open thawed the exact site default and last available browser; barcode used the selected engine, and non-web QR stayed local.");
+    }
+
+    private Activity startScannerForAuto() throws Exception{
+        Activity a=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".BarcodeScannerActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_MULTIPLE_TASK));
+        awaitHandoffText("QR and barcode scanner");
+        return a;
+    }
+
+    private interface Scenario {void run() throws Exception;}
+
+    private void scanFixture(android.content.Context c,android.content.IntentFilter picker,String payload,String format,
+                             Scenario scenario) throws Exception{
+        android.net.Uri image=scannerFixtureImage(c,payload,format);
+        Instrumentation.ActivityMonitor monitor=addMonitor(picker,
+                new Instrumentation.ActivityResult(Activity.RESULT_OK,new Intent().setData(image)),true);
+        try{
+            require(tapText("Choose image"),"Could not select fixture code");
+            scenario.run();
+            require(monitor.getHits()==1,"Scanner used the image input more than once");
+        }finally{
+            removeMonitor(monitor);
+            c.getContentResolver().delete(image,null,null);
+        }
+    }
+
     private android.net.Uri scannerFixtureImage(android.content.Context c,String payload) throws Exception{
+        return scannerFixtureImage(c,payload,"QR_CODE");
+    }
+
+    private android.net.Uri scannerFixtureImage(android.content.Context c,String payload,String type) throws Exception{
         ClassLoader code=c.getClassLoader();
         Class<?> format=code.loadClass("com.google.zxing.BarcodeFormat");
-        Object qr=format.getField("QR_CODE").get(null);
+        Object qr=format.getField(type).get(null);
         Class<?> writer=code.loadClass("com.google.zxing.MultiFormatWriter");
         Object matrix=writer.getMethod("encode",String.class,format,int.class,int.class)
                 .invoke(writer.getConstructor().newInstance(),payload,qr,256,256);
