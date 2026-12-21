@@ -55,7 +55,7 @@ jobs:
           while IFS= read -r path; do
             git show "$GITHUB_SHA:$path"
           done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets/1.0.47 | grep '/apk-') | gzip -d > dist/EdgeSwitch-1.0.47.apk
-          printf '%s  %s\n' 461b6b7d4ba45cf85565468decd82f6d7f328ebb46e6664d96face5f3bac4936 dist/EdgeSwitch-1.0.47.apk | sha256sum -c
+          printf '%s  %s\n' d04cbc85cd00e3c304a2043bd59918c9477c00ea2c25fe05a82b03ce5bdf1778 dist/EdgeSwitch-1.0.47.apk | sha256sum -c
           "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.47.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
           "$BUILD_TOOLS/zipalign" -c 4 dist/EdgeSwitch-1.0.47.apk
           "$BUILD_TOOLS/aapt2" dump badging dist/EdgeSwitch-1.0.47.apk > dist/version-info.txt
@@ -121,7 +121,7 @@ jobs:
           (cd dist; sha256sum EdgeSwitch-1.0.47.apk EdgeSwitch-1.0.47-source.zip) >sha256.txt
           gh release create v1.0.47 dist/EdgeSwitch-1.0.47.apk dist/EdgeSwitch-1.0.47-source.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.47' \
-            --notes 'Adds skippable first-install setup, clear permission guidance, and optional one-time inline tutorials. Upgrades do not show the welcome screen.'
+            --notes 'Adds skippable first-install setup, clear permission guidance, optional one-time inline tips, and searchable, offline help for individual features. Upgrades do not show the welcome screen.'
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.47 ]]
           gh release download v1.0.47 --repo "$GITHUB_REPOSITORY" --dir downloaded
           (cd downloaded; sha256sum -c ../sha256.txt)

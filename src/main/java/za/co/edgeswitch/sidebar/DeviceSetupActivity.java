@@ -115,10 +115,6 @@ public final class DeviceSetupActivity extends Activity {
         entered=true;
     }
     @Override protected void onDestroy(){Shizuku.removeRequestPermissionResultListener(permission);super.onDestroy();}
-    @Override public void finish(){
-        getSharedPreferences("edge_first_setup",MODE_PRIVATE).edit().putBoolean("seen",true).apply();
-        super.finish();
-    }
     private void scan(boolean force){
         boolean running=false;
         try{running=Shizuku.pingBinder();}catch(RuntimeException ignored){}

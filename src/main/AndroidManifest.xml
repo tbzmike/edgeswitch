@@ -138,6 +138,7 @@
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
         <activity android:name=".BarcodeScannerActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity="" />
+        <activity android:name=".FeatureHelpActivity" android:exported="false" />
         <activity android:name=".GettingStartedActivity" android:exported="false" android:enableOnBackInvokedCallback="false" />
         <activity android:name=".DeviceSetupActivity" android:exported="false" />
         <activity android:name=".PopupLaunchActivity" android:exported="false" />

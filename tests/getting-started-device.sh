@@ -83,6 +83,16 @@ dump | python3 -c '
 import sys,xml.etree.ElementTree as E
 assert any(n.get("text")=="Skip all tutorials" and n.get("checked")=="true" for n in E.parse(sys.stdin).iter("node"))
 '
+tap 'Help & tutorials'
+findxy 'Find a tutorial' >/dev/null
+tap 'Find a tutorial'
+a shell input text barcode
+tap 'QR and barcode scanner'
+findxy '1. Hold the handle still*' >/dev/null
+absent 'Bluetooth rules'
+tap 'Back'
+findxy 'Skip all tutorials' >/dev/null
+echo 'PASS: searchable feature help remains available with all automatic tutorials skipped.'
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell input keyevent KEYCODE_HOME
 reset

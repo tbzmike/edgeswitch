@@ -165,6 +165,9 @@ public final class MainActivity extends Activity {
         TextView gettingStarted=Ui.action(this,"Getting started · permissions & tutorials",false,colors);
         gettingStarted.setOnClickListener(v->startActivity(new Intent(this,GettingStartedActivity.class)));
         Ui.place(this,staging,gettingStarted,8);
+        TextView featureHelp=Ui.action(this,"Help & tutorials",false,colors);
+        featureHelp.setOnClickListener(v->startActivity(new Intent(this,FeatureHelpActivity.class)));
+        Ui.place(this,staging,featureHelp,8);
         TextView deviceSetup=Ui.action(this,"Device setup",false,colors);
         deviceSetup.setOnClickListener(v->startActivity(new Intent(this,DeviceSetupActivity.class)));
         Ui.place(this,staging,deviceSetup,8);
@@ -451,6 +454,9 @@ public final class MainActivity extends Activity {
         sectionByView.put(gettingStarted,0);
         finder.add(gettingStarted,0,"Getting started","first install permissions tutorials skip quick tips onboarding",
                 target->gettingStarted.performClick());
+        sectionByView.put(featureHelp,0);
+        finder.add(featureHelp,0,"Help & tutorials","guide manual feature tutorials help learn instructions",
+                target->featureHelp.performClick());
         sectionByView.put(deviceSetup,0); finder.add(deviceSetup,0,"Device setup",
                 "first installation scan hardware feature support shizuku next download and setup",
                 target->deviceSetup.performClick());

@@ -62,6 +62,8 @@ public final class GettingStartedActivity extends Activity {
         finish=button("",true,this::complete);
         if(first)button("Skip setup for now",false,this::exitWithoutStarting);
 
+        button("Help & tutorials",false,()->startActivity(new Intent(this,FeatureHelpActivity.class)));
+
         heading("Optional: unlock more features",20);
         info("Set up only what you want. You can come back here anytime.");
         info("Usage Access adds Android app activity and session durations to Recents.");
