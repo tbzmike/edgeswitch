@@ -9,9 +9,9 @@ dump(){ a shell uiautomator dump /sdcard/edgeswitch-onboarding.xml >/dev/null &&
 trap 'dump >diagnostics/getting-started.xml || true; a shell dumpsys activity activities >diagnostics/getting-started-activities.txt || true; a shell logcat -d >diagnostics/getting-started.log || true' ERR
 xy(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
-needle=sys.argv[1]
+needle=sys.argv[1].casefold()
 for n in E.parse(sys.stdin).iter("node"):
- values=(n.get("text",""),n.get("content-desc",""))
+ values=(n.get("text","").casefold(),n.get("content-desc","").casefold())
  if any(v==needle or needle.endswith("*") and v.startswith(needle[:-1]) for v in values):
   l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
   if l<r and t<b:
@@ -29,9 +29,26 @@ open_settings_help(){
  tap "Getting started*"
  findxy "Skip all tutorials" >/dev/null
 }
+handle_xy(){
+ a shell dumpsys window windows | python3 -c '
+import re,sys
+for w in re.split(r"\n\s*Window #\d+",sys.stdin.read())[1:]:
+ if "EdgeSwitch handle}" in w.splitlines()[0] and ("Surface: shown=true" in w or "mDrawState=HAS_DRAWN" in w):
+  m=re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",w)
+  if m:
+   l,t,r,b=map(int,m.groups());print((l+r)//2,(t+b)//2);break
+else:sys.exit(1)
+'
+}
 open_panel(){
  a shell input keyevent KEYCODE_HOME
- local p; p=$(findxy 'Open EdgeSwitch sidebar.*')
+ local p=
+ for _ in {1..15}; do
+  if p=$(handle_xy); then break; fi
+  sleep .35
+ done
+ [[ -n "$p" ]] || { echo "Could not find drawn sidebar handle" >&2; return 1; }
+ sleep .65
  a shell input tap $p
  findxy 'Search phone' >/dev/null
 }
