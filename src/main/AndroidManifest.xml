@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="162" android:versionName="1.0.48">
+    package="za.co.edgeswitch.sidebar" android:versionCode="163" android:versionName="1.0.49">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
@@ -254,6 +254,11 @@
             android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
         <activity android:name=".LiveArchiveSettingsActivity" android:exported="false" />
         <service android:name=".LiveNotificationArchive" android:label="EdgeSwitch live notification archive"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:enabled="false"
+            android:exported="true">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
+        <service android:name=".PanelNotifications" android:label="EdgeSwitch notification previews"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:enabled="false"
             android:exported="true">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>

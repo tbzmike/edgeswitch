@@ -44,6 +44,9 @@ public final class FeatureHelpActivity extends Activity {
         {"Notifications","archive live capture history notification access",
             "Open Settings → Live notification capture and turn it on, then grant Notification Access if you want new notifications captured.\n\n"
             +"Message previews can be included. Live capture does not bring back notifications already dismissed. You can turn it off and remove Android access any time."},
+        {"Panel notification previews","badge alerts current unread notification access",
+            "In Settings, search for Panel notification previews, turn it on, and allow EdgeSwitch notification previews in Android’s Notification Access settings.\n\n"
+            +"Tap a badge beside an app in Compact or Full mode, or hold the app and choose View notifications. This does not save notifications or turn on the archive. Dismissed notifications disappear."},
         {"Appearance and panel layout","theme light dark colors compact text handle",
             "Open Settings → Appearance for light and dark modes, colors, and panel styles.\n\n"
             +"Use Compact panel for a simpler view. Use Panel arrangement to change list direction and where the search bar or action buttons appear."},

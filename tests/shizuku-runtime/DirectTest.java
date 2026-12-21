@@ -26,12 +26,14 @@ public final class DirectTest extends Instrumentation {
     private UiAutomation ui;
     private SharedPreferences prefs;
     private String shortcutPhase;
+    private boolean argsNotificationPreviews;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         pinnedFoldersTest=args!=null&&"true".equals(args.getString("pinnedFoldersTest"));
         handleSwipeTest=args!=null&&"true".equals(args.getString("handleSwipeTest"));
         barcodeScannerTest=args!=null&&"true".equals(args.getString("barcodeScannerTest"));
@@ -62,6 +64,13 @@ public final class DirectTest extends Instrumentation {
             if(searchPriorityTest){
                 verifySearchPriority();
                 out.putString("stream","\nPASS: first-letter history and normal fuzzy search in the panel.\n");
+                finish(Activity.RESULT_OK,out);
+                return;
+            }
+            if(argsNotificationPreviews){
+                prefs=getTargetContext().getSharedPreferences("sidebar",0);
+                verifyPanelNotificationPreviews();
+                out.putString("stream","\nPASS: notification preview access, badges, app isolation, and Compact and Full modes.\n");
                 finish(Activity.RESULT_OK,out);
                 return;
             }
@@ -1633,6 +1642,69 @@ public final class DirectTest extends Instrumentation {
             }
         });
         return clicked.get();
+    }
+
+    private void openNotificationPreviewSettings() throws Exception {
+        shell("input keyevent KEYCODE_HOME");
+        Activity page=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".MainActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        runOnMainSync(()->{
+            View item=findText(page.getWindow().getDecorView(),"Panel notification previews");
+            require(item!=null&&item.performClick(),"Notification previews settings entry missing");
+        });
+    }
+
+    private void verifyPanelNotificationPreviews() throws Exception {
+        String component=EDGE+"/.PanelNotifications";
+        String fixture=FIXTURE+"/.NotificationFixture";
+        String badge="Edge Test App: 1 active notification. View notifications.";
+        boolean originalMode=prefs.getBoolean("compact_panel",false);
+        android.content.Context context=getTargetContext();
+        SharedPreferences consent=context.getSharedPreferences("notification_preview_consent",0);
+        require(!consent.getBoolean("panel_notification_previews",false),"Previews must default off");
+        shell("pm enable --user 0 "+FIXTURE);
+        shell("pm grant "+FIXTURE+" android.permission.POST_NOTIFICATIONS");
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        try{
+            shell("am broadcast -a post -n "+fixture);
+            openNotificationPreviewSettings();
+            require(tapDialogButton(android.R.id.button3,"Turn on"),"Opt-in setting missing");
+            require(consent.getBoolean("panel_notification_previews",false),"Opt-in did not save");
+            // Emulator-only substitute for granting access on Android's settings page.
+            shell("cmd notification allow_listener "+component+" 0");
+            awaitRadio("Android notification listener access",()->context.getSystemService(android.app.NotificationManager.class)
+                    .isNotificationListenerAccessGranted(new ComponentName(EDGE,EDGE+".PanelNotifications")),6000);
+            for(boolean compact:new boolean[]{false,true}){
+                leaveSmartPanel();
+                prefs.edit().putBoolean("compact_panel",compact).commit();
+                openSmartPanel();
+                setSearch("Edge Test App");
+                require(tapText(badge),"Notification badge was missing in mode "+compact);
+                awaitRadio("preview body",()->containsHandoffText(ui.getRootInActiveWindow(),"Preview sample body",0),8000);
+                require(!containsHandoffText(ui.getRootInActiveWindow(),"Secret test title",0),"Exposed a secret notification");
+                require(!containsHandoffText(ui.getRootInActiveWindow(),"Group summary test title",0),"Listed a duplicate summary");
+                require(tapText("Back to app actions"),"Existing app actions did not open");
+                require(containsHandoffText(ui.getRootInActiveWindow(),"Rename app",0),"Lost existing app menu");
+                require(tapText("View notifications"),"App menu entry could not open preview");
+                shell("am broadcast -a cancel -n "+fixture);
+                awaitRadio("preview clears when dismissed",()->containsHandoffText(ui.getRootInActiveWindow(),"No active notifications.",0),8000);
+                require(!containsHandoffText(ui.getRootInActiveWindow(),"Preview sample body",0),"Held dismissed text in the UI");
+                require(tapText("Done"),"Preview could not be dismissed");
+                awaitRadio("badge cleared",()->description(ui.getRootInActiveWindow(),badge)==null,8000);
+                shell("am broadcast -a post -n "+fixture);
+            }
+            awaitRadio("badge updates when a notification is posted",()->description(ui.getRootInActiveWindow(),badge)!=null,8000);
+            shell("cmd notification disallow_listener "+component+" 0");
+            awaitRadio("revocation clears badge",()->description(ui.getRootInActiveWindow(),badge)==null,8000);
+            leaveSmartPanel();
+            openNotificationPreviewSettings();
+            require(tapDialogButton(android.R.id.button3,"Turn off"),"Could not disable previews");
+            require(!consent.getBoolean("panel_notification_previews",true),"Opt-out did not save");
+        }finally{
+            shell("cmd notification disallow_listener "+component+" 0");
+            shell("am broadcast -a cancel -n "+fixture);
+            prefs.edit().putBoolean("compact_panel",originalMode).commit();
+        }
     }
 
     private void verifyPinnedFolders() throws Exception {

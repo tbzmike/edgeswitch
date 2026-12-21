@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.49
+- Optional notification badges and current notification previews in Compact and Full modes. In Settings, search for **Panel notification previews**. Requires separate Android Notification Access; nothing is saved or sent, and existing app actions stay available.
+
 ## New in 1.0.43
 - Hold the EdgeSwitch handle still, then release to open the QR and barcode scanner directly. Hold and drag still moves the handle. Scans stay on the phone unless you choose to open or search a result. Optional **Scan history** is off by default and keeps up to 50 scans locally; it does not save Wi-Fi or authenticator setup codes.
 - Long-press an app in the floating panel to pause scheduled Auto Freeze for 15 minutes, one hour, or until you resume it. Resuming removes only that app's pause.

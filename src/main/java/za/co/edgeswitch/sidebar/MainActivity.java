@@ -379,6 +379,9 @@ public final class MainActivity extends Activity {
         TextView liveNotifications=Ui.action(this,"Live notification capture",false,colors);
         liveNotifications.setOnClickListener(v->startActivity(new Intent(this,LiveArchiveSettingsActivity.class)));
         Ui.place(this,staging,liveNotifications,8);
+        TextView previews=Ui.action(this,"Panel notification previews",false,colors);
+        previews.setOnClickListener(v->showPanelNotificationSettings());
+        Ui.place(this,staging,previews,8);
         TextView usage=Ui.action(this,getString(R.string.sidebar_usage),false,colors);
         usage.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_USAGE));
         Ui.pressMotion(usage);
@@ -503,6 +506,8 @@ public final class MainActivity extends Activity {
         sectionByView.put(liveNotifications,4); finder.add(liveNotifications,4,"Live notification capture",
                 "notification history without root fallback streaming new archive permission",
                 target->liveNotifications.performClick());
+        sectionByView.put(previews,4); finder.add(previews,4,"Panel notification previews",
+                "notification badges alerts active notification access compact full",target->previews.performClick());
         sectionByView.put(usage,4); finder.add(usage,4,"App usage","screen time foreground duration Android usage access permission rootless",target->usage.performClick());
         sectionByView.put(backups,5); finder.add(backups,5,"Backup and restore","export import migrate archive data",target->backups.performClick());
         sectionByView.put(rollback,5); finder.add(rollback,5,"Undo last settings change",
@@ -863,6 +868,30 @@ public final class MainActivity extends Activity {
                     SettingsRollback.set(this,RecentLimit.PREF,picker.getValue());
                     refreshPanelSettings();
                 }).show();
+    }
+
+    private void showPanelNotificationSettings(){
+        boolean enabled=PanelNotifications.enabled(this);
+        String state=!enabled?"Off":PanelNotifications.granted(this)?"On":"Waiting for Android Notification Access";
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Panel notification previews")
+                .setMessage(state+"\n\nSee a badge beside apps with active notifications in the floating panel. Tap the badge, or hold an app and choose View notifications. Previews are not saved and do not turn on notification history.")
+                .setNegativeButton("Close",null)
+                .setNeutralButton(enabled?"Turn off":"Turn on",(dialog,which)->{
+                    if(!PanelNotifications.set(this,!enabled)){
+                        android.widget.Toast.makeText(this,"Could not change notification previews.",android.widget.Toast.LENGTH_LONG).show();
+                    }else if(!enabled&&!PanelNotifications.granted(this))openPanelNotificationAccess();
+                    else showPanelNotificationSettings();
+                })
+                .setPositiveButton(enabled?"Notification access":null,(dialog,which)->openPanelNotificationAccess())
+                .show();
+    }
+
+    private void openPanelNotificationAccess(){
+        try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
+        catch(RuntimeException unavailable){
+            android.widget.Toast.makeText(this,"Open Android Settings and search for Notification access.",android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     private void showPanelArrangement(){

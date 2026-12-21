@@ -2418,7 +2418,79 @@ public final class SidebarService extends Service {
         return panel!=null&&panel.bottomUp&&!searchKey.isEmpty();
     }
 
+    private Entry notificationPreviewEntry;
+    private LinearLayout notificationPreviewBody;
+    private final Runnable refreshNotificationBadges=this::updateNotificationBadges;
+    private final Runnable onPanelNotificationsChanged=()->{
+        main.removeCallbacks(refreshNotificationBadges);
+        if(panel!=null)main.postDelayed(refreshNotificationBadges,220);
+    };
+
+    private void updateNotificationBadges(){
+        if(panel==null||list==null||!(list.getAdapter() instanceof Rows))return;
+        Rows rows=(Rows)list.getAdapter();
+        rows.readNotificationBadges();
+        // Update just the visible badges: do not resort the list, lose focus, or reset the scroll.
+        int first=list.getFirstVisiblePosition();
+        for(int i=0;i<list.getChildCount()&&first+i<rows.getCount();i++){
+            View v=list.getChildAt(i);
+            if(v instanceof Row)rows.bindNotificationBadge((Row)v,rows.getItem(first+i));
+        }
+        if(notificationPreviewEntry!=null)renderNotificationPreview();
+    }
+
+    private int notificationCount(Entry entry){
+        return list!=null&&list.getAdapter() instanceof Rows
+                ?((Rows)list.getAdapter()).notificationCount(entry):0;
+    }
+
+    private void showNotificationPreview(Entry app){
+        if(app.name==null||!PanelNotifications.readable(this)||!startItemMenu(app))return;
+        explanationHeading("Active notifications");
+        notificationPreviewEntry=app;
+        notificationPreviewBody=new LinearLayout(windowContext);
+        notificationPreviewBody.setOrientation(LinearLayout.VERTICAL);
+        itemMenu.addView(notificationPreviewBody);
+        renderNotificationPreview();
+        menuButton("Back to app actions",()->showItemMenu(app),true);
+        menuButton("Done",this::dismissItemMenu,true);
+    }
+
+    private void renderNotificationPreview(){
+        if(notificationPreviewBody==null||notificationPreviewEntry==null)return;
+        notificationPreviewBody.removeAllViews();
+        if(!PanelNotifications.readable(this)){
+            dismissItemMenu();
+            return;
+        }
+        List<PanelNotifications.Preview> previews=PanelNotifications.previews(this,
+                notificationPreviewEntry.name.getPackageName());
+        if(previews.isEmpty()){
+            Ui.place(windowContext,notificationPreviewBody,Ui.label(windowContext,
+                    "No active notifications.",14,colors.sub),4);
+            return;
+        }
+        for(PanelNotifications.Preview preview:previews){
+            String when=android.text.format.DateUtils.getRelativeTimeSpanString(
+                    preview.at,System.currentTimeMillis(),android.text.format.DateUtils.MINUTE_IN_MILLIS).toString();
+            TextView time=Ui.label(windowContext,when,12,colors.sub);
+            Ui.place(windowContext,notificationPreviewBody,time,8);
+            if(!preview.title.isEmpty()){
+                TextView title=Ui.label(windowContext,preview.title,15,colors.text);
+                Ui.emphasize(title);
+                Ui.place(windowContext,notificationPreviewBody,title,2);
+            }
+            if(!preview.body.isEmpty()||preview.title.isEmpty())
+                Ui.place(windowContext,notificationPreviewBody,Ui.label(windowContext,
+                        preview.body.isEmpty()?"Preview text unavailable":preview.body,14,colors.sub),2);
+        }
+    }
+
     private void setPanelRows(Rows rows){
+        if(PanelNotifications.enabled(this)){
+            PanelNotifications.observe(onPanelNotificationsChanged);
+            rows.readNotificationBadges();
+        }
         list.setStackFromBottom(rows.reversed);
         list.setAdapter(rows);
         if(rows.reversed&&rows.getCount()>0)list.setSelection(rows.getCount()-1);
@@ -2631,6 +2703,8 @@ public final class SidebarService extends Service {
     }
 
     private void dismissItemMenu(){
+        notificationPreviewEntry=null;
+        notificationPreviewBody=null;
         if(splitEnableRun!=null&&!inSplitPicker()) cancelSplitEnable();
         if(tagEditor!=null) hideKeyboard();
         tagEditor=null;
@@ -2676,6 +2750,8 @@ public final class SidebarService extends Service {
 
     private void showItemMenu(Entry app){
         if(!startItemMenu(app))return;
+        if(notificationCount(app)>0&&PanelNotifications.readable(this))
+            menuButton("View notifications",()->showNotificationPreview(app),true);
         if(app.name!=null&&!getPackageName().equals(app.name.getPackageName())){
             String pkg=app.name.getPackageName();
             menuButton(FreezePause.active(this,pkg)?"Resume Auto Freeze":"Pause Auto Freeze",
@@ -4124,6 +4200,8 @@ public final class SidebarService extends Service {
     }
 
     private void closePanelWithoutStopping() {
+        PanelNotifications.forget(onPanelNotificationsChanged);
+        main.removeCallbacks(refreshNotificationBadges);
         closeRunningIcons();
         dismissGeneration++;
         closingBackgroundRecent=false;
@@ -5050,6 +5128,22 @@ public final class SidebarService extends Service {
             return !pickingSplit && getItem(index).name!=null
                     &&(windowFloatingReady||windowSplitReady)?1:0;
         }
+        private Map<String,Integer> notificationBadges=java.util.Collections.emptyMap();
+        void readNotificationBadges(){
+            notificationBadges=pickingSplit?java.util.Collections.emptyMap()
+                    :PanelNotifications.counts(SidebarService.this);
+        }
+        int notificationCount(Entry entry){
+            return entry.name==null?0:notificationBadges.getOrDefault(entry.name.getPackageName(),0);
+        }
+        void bindNotificationBadge(Row row,Entry entry){
+            int count=notificationCount(entry);
+            row.notificationBadge.setVisibility(count>0?View.VISIBLE:View.GONE);
+            row.notificationBadge.setOnClickListener(count>0?v->showNotificationPreview(entry):null);
+            row.notificationBadge.setContentDescription(count>0?displayName(entry)+": "+count
+                    +(count==1?" active notification":" active notifications")+". View notifications.":null);
+            row.notificationBadge.setText(count>99?"99+":String.valueOf(count));
+        }
         private final java.util.Map<String,Boolean> shownPackages=new HashMap<>();
         private boolean currentlyDisabled(Entry item){return SidebarService.this.currentlyDisabled(item,shownPackages);}
         @Override public View getView(int index,View recycled,ViewGroup parent) {
@@ -5062,6 +5156,7 @@ public final class SidebarService extends Service {
             Entry e = getItem(index);
             String label=displayName(e);
             row.label.setText(label);
+            bindNotificationBadge(row,e);
             boolean savedSearch=e.archived||e.web!=null||e.phoneHistory;
             row.label.setTextColor(savedSearch?colors.savedSearch:colors.text);
             row.detail.setTextColor(savedSearch?colors.savedSearch:colors.sub);
@@ -5222,6 +5317,7 @@ public final class SidebarService extends Service {
     }
 
     private final class Row extends LinearLayout {
+        final TextView notificationBadge;
         final TextView label,detail,tags,tagButton,running,launchTime,launchDuration,more;
         final LinearLayout launchTimes,commands;
         final ImageView icon;
@@ -5325,6 +5421,14 @@ public final class SidebarService extends Service {
             icon=new ImageView(windowContext);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             addView(icon,new LayoutParams(iconSize,iconSize));
+
+            notificationBadge=Ui.label(windowContext,"",12,colors.onAccent);
+            notificationBadge.setGravity(Gravity.CENTER);
+            notificationBadge.setBackground(new android.graphics.drawable.InsetDrawable(
+                    Ui.shape(windowContext,colors.accent,12),dp(9),dp(10),dp(9),dp(10)));
+            notificationBadge.setFocusable(false);
+            notificationBadge.setVisibility(View.GONE);
+            addView(notificationBadge,new LayoutParams(dp(48),dp(44)));
         }
 
         private TextView labelledWindowAction(int drawable,String caption) {
