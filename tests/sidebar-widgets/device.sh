@@ -29,7 +29,7 @@ findxy(){ local xy_out; for _ in {1..5}; do if xy_out=$(xy "$1"); then echo "$xy
 tap(){ local p; p=$(findxy "$1"); a shell input tap $p; }
 expect(){ findxy "$1" >/dev/null; }
 start_widgets(){
- a shell am start -W -n "$pkg/.MainActivity" >/dev/null
+ # The previous handle test leaves MainActivity\u2019s settings search open.\n a shell am force-stop "$pkg"\n a shell input keyevent KEYCODE_HOME\n a shell am start -W -n "$pkg/.MainActivity" >/dev/null
  tap "Search EdgeSwitch settings"
  a shell input text widgets
  tap "${WIDGET_SETTINGS_LABEL:-Sidebar widgets}"
