@@ -1735,7 +1735,12 @@ public final class DirectTest extends Instrumentation {
                 root.findViewsWithText(views,label,View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
                 for(View v:views)
                     if(label.contentEquals(String.valueOf(v.getContentDescription()))&&v.isShown()
-                            &&v.getGlobalVisibleRect(bounds))return;
+                            &&v.getGlobalVisibleRect(bounds)){
+                        int[] location=new int[2];
+                        v.getLocationOnScreen(location);
+                        bounds.set(location[0],location[1],location[0]+v.getWidth(),location[1]+v.getHeight());
+                        return;
+                    }
             }
         });
         return bounds;
@@ -1749,6 +1754,8 @@ public final class DirectTest extends Instrumentation {
         android.content.Context context=getTargetContext();
         SharedPreferences consent=context.getSharedPreferences("notification_preview_consent",0);
         require(!consent.getBoolean("panel_notification_previews",false),"Previews must default off");
+        context.getSharedPreferences("edge_first_setup",0).edit().putBoolean("seen",true).commit();
+        status("Notification check: configure emulator fixture.");
         shell("pm enable --user 0 "+FIXTURE);
         shell("pm grant "+FIXTURE+" android.permission.POST_NOTIFICATIONS");
         shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
@@ -1757,9 +1764,10 @@ public final class DirectTest extends Instrumentation {
             awaitHandoffText("Edge Test App opened");
             shell("am broadcast --include-stopped-packages -a post -n "+fixture);
             awaitRadio("synthetic notifications present before granting the listener",()->{
-                try{return shell("dumpsys notification --noredact").contains("Preview sample title");}
+                try{return shell("timeout 6 dumpsys notification --noredact").contains("Preview sample title");}
                 catch(Exception rejected){return false;}
             },6500);
+            status("Notification check: fixture delivered the synthetic notification; open settings.");
             openNotificationPreviewSettings();
             require(tapDialogButton(android.R.id.button3,"Turn on"),"Opt-in setting missing");
             awaitRadio("opt-in saved",()->consent.getBoolean("panel_notification_previews",false),5000);
@@ -1767,6 +1775,7 @@ public final class DirectTest extends Instrumentation {
             shell("cmd notification allow_listener "+component+" 0");
             awaitRadio("Android notification listener access",()->context.getSystemService(android.app.NotificationManager.class)
                     .isNotificationListenerAccessGranted(new ComponentName(EDGE,EDGE+".PanelNotifications")),6000);
+            status("Notification check: listener granted; open panel.");
             for(boolean compact:new boolean[]{false,true}){
                 leaveSmartPanel();
                 prefs.edit().putBoolean("compact_panel",compact).commit();
@@ -1775,12 +1784,15 @@ public final class DirectTest extends Instrumentation {
                 SystemClock.sleep(700);
                 if(containsHandoffText(ui.getRootInActiveWindow(),"Hide keyboard",0))
                     tapText("Hide keyboard");
+                status("Notification check: checking live model for compact="+compact);
                 Object liveCount=countPreviewFixture(context);
+                status("Notification check: live count="+liveCount);
                 require(Integer.valueOf(1).equals(liveCount),"Expected one eligible live fixture notification; count="+liveCount
-                        +"; listener bound listing="+shell("dumpsys notification")
+                        +"; listener bound listing="+shell("timeout 6 dumpsys notification")
                         .lines().filter(line->line.contains("PanelNotifications")).limit(8).collect(java.util.stream.Collectors.joining(" | ")));
                 awaitRadio("visible app badge in mode "+compact,()->!notificationBadgeBounds(badge).isEmpty(),10000);
                 android.graphics.Rect badgeArea=notificationBadgeBounds(badge);
+                status("Notification check: badge visible; tap it.");
                 shell("input tap "+badgeArea.centerX()+" "+badgeArea.centerY());
                 awaitRadio("preview body",()->containsHandoffText(ui.getRootInActiveWindow(),"Preview sample body",0),8000);
                 require(!containsHandoffText(ui.getRootInActiveWindow(),"Secret test title",0),"Exposed a secret notification");
