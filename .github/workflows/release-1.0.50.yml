@@ -76,10 +76,8 @@ jobs:
           for entry in "${dex[@]}" AndroidManifest.xml resources.arsc; do
             cmp <(unzip -p dist/EdgeSwitch-1.0.50.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
           done
-          while IFS= read -r path; do
-            git show "$GITHUB_SHA:$path"
-          done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets/1.0.49 | grep '/apk-') | gzip -d > build/previous.apk
-          echo 'b327e3aa4cc964bfe134aeaf358acc34e66089954344bcdee4bef1a3ed88b441  build/previous.apk' | sha256sum -c
+          curl -fsSL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.48/EdgeSwitch-1.0.48.apk -o build/previous.apk
+          echo '56eae2fc2936cbfa96510b4788637d855184416230572b2a1c5ab8b38e34a85b  build/previous.apk' | sha256sum -c
           curl -fsSL --retry 3 https://github.com/rushiranpise/Shizuku-Next/releases/download/v14.0.43-next/shizuku-next.apk -o build/shizuku-next.apk
           echo '9b4745bfebc16714c14a30b2aac6639a87948a9eb8c6ac03d3afa777b512520b  build/shizuku-next.apk' | sha256sum -c
       - name: Test swipe up and calculator, notification previews, and existing gestures
@@ -123,12 +121,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.49 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.48 ]]
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/publish-1.0.50" --jq .object.sha)" == "$GITHUB_SHA" ]]
           (cd dist; sha256sum EdgeSwitch-1.0.50.apk EdgeSwitch-1.0.50-source.zip) >sha256.txt
           gh release create v1.0.50 dist/EdgeSwitch-1.0.50.apk dist/EdgeSwitch-1.0.50-source.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.50' \
-            --notes 'Adds a configurable swipe up gesture, an offline calculator, and quick access to selected EdgeSwitch or Android features. Existing down and inward swipes and long presses are unchanged.'
+            --notes 'Adds a configurable swipe up gesture, an offline calculator, and quick access to selected EdgeSwitch or Android features, plus opt-in notification badges and previews in Compact and Full. Existing down and inward swipes and long presses are unchanged.'
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.50 ]]
           gh release download v1.0.50 --repo "$GITHUB_REPOSITORY" --dir downloaded
           (cd downloaded; sha256sum -c ../sha256.txt)
