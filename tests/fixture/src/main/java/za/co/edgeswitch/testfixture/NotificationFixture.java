@@ -23,7 +23,8 @@ public final class NotificationFixture extends BroadcastReceiver {
                 .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title)
                 .setContentText(id==1?"Preview sample body":"Hidden sample body")
                 .setVisibility(visibility);
-        if(flags!=0)b.setGroup("test_summary").setGroupSummary(true);
+        if(id==1||flags!=0)b.setGroup("test_summary");
+        if(flags!=0)b.setGroupSummary(true);
         manager.notify(id,b.build());
     }
 }
