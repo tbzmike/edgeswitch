@@ -1253,7 +1253,7 @@ public final class DirectTest extends Instrumentation {
         Object qr=format.getField("QR_CODE").get(null);
         Class<?> writer=code.loadClass("com.google.zxing.MultiFormatWriter");
         Object matrix=writer.getMethod("encode",String.class,format,int.class,int.class)
-                .invoke(writer.getConstructor().newInstance(),payload,256,256);
+                .invoke(writer.getConstructor().newInstance(),payload,qr,256,256);
         java.lang.reflect.Method get=matrix.getClass().getMethod("get",int.class,int.class);
         int[] pixels=new int[256*256];
         for(int y=0;y<256;y++)for(int x=0;x<256;x++)
@@ -1460,14 +1460,18 @@ public final class DirectTest extends Instrumentation {
         token.setAccessible(true);
         running.setAccessible(true);
         boolean before=running.getBoolean(null);
+        java.util.concurrent.atomic.AtomicLong armed=(java.util.concurrent.atomic.AtomicLong)token.get(null);
         try{
             freeze.edit().remove(report).commit();
+            armed.set(-1);
             shell("input keyevent KEYCODE_SLEEP");
             awaitRadio("test screen is off",()->!power.isInteractive(),5000);
+            // The persistent sidebar arms its production schedule from SCREEN_OFF.
+            // Wait for that asynchronous broadcast before making its token due.
+            if(before)awaitRadio("sidebar armed Auto Freeze on screen off",()->armed.get()>=0,8000);
             long now=SystemClock.elapsedRealtime();
             require(now>61_000,"Emulator uptime too short for backdating a one-minute Auto Freeze token");
             running.setBoolean(null,true);
-            java.util.concurrent.atomic.AtomicLong armed=(java.util.concurrent.atomic.AtomicLong)token.get(null);
             armed.set(now-61_000);
             c.sendBroadcast(new Intent(EDGE+".AUTO_FREEZE").setComponent(new ComponentName(c,auto)));
             awaitRadio("Auto Freeze receiver completed with a report",
