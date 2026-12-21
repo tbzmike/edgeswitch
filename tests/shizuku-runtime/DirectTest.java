@@ -124,20 +124,16 @@ public final class DirectTest extends Instrumentation {
             }
             if(handoffRulesTest){verifyHandoffRules();verifyMailHandoff();}
             if(defaultBrowserHandoff)verifyDefaultBrowserHandoff();
+            java.util.List<String> failures=new java.util.ArrayList<>();
             if(smartFeaturesTest){
-                java.util.List<String> failures=new java.util.ArrayList<>();
                 if(batteryOptimizationTest)featureCheck("Battery optimization",this::verifyBatteryOptimization,failures);
                 featureCheck("Scoped search",this::verifySmartSearch,failures);
                 featureCheck("Helper suggestions",this::verifyHelperSuggestions,failures);
-                require(failures.isEmpty(),String.join("\n",failures));
             }else if(batteryOptimizationTest)verifyBatteryOptimization();
-            if(ruleConflictsTest||freezePauseTest||barcodeScannerTest){
-                java.util.List<String> failures=new java.util.ArrayList<>();
-                if(ruleConflictsTest)featureCheck("Rule conflicts",this::verifyRuleConflicts,failures);
-                if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
-                if(barcodeScannerTest)featureCheck("Handle scanner",this::verifyBarcodeScanner,failures);
-                require(failures.isEmpty(),String.join("\n",failures));
-            }
+            if(ruleConflictsTest)featureCheck("Rule conflicts",this::verifyRuleConflicts,failures);
+            if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
+            if(barcodeScannerTest)featureCheck("Handle scanner",this::verifyBarcodeScanner,failures);
+            require(failures.isEmpty(),String.join("\n",failures));
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
             if(bluetoothTest)verifyBluetoothRules();
@@ -161,8 +157,11 @@ public final class DirectTest extends Instrumentation {
             status(summary+"\n"+android.util.Log.getStackTraceString(e)+"\n"+summarize(ui.getRootInActiveWindow(),0));
             failures.add(summary);
         }finally{
-            try{shell("input keyevent KEYCODE_HOME");}
-            catch(Exception e){failures.add("Could not return Home: "+e);}
+            try{
+                shell("input keyevent KEYCODE_HOME");
+                awaitRadio("panel dismissed before next regression",()->!smartPanelVisible(),8000);
+                SystemClock.sleep(850);
+            }catch(Exception|AssertionError e){failures.add("Could not return Home: "+e);}
         }
     }
 
@@ -1496,6 +1495,21 @@ public final class DirectTest extends Instrumentation {
         },15000);
     }
 
+    private void useSuggestionSwitch(Activity activity,boolean enabled) throws Exception {
+        awaitRadio("helper suggestions switch set to "+enabled,()->{
+            AtomicBoolean state=new AtomicBoolean(false);
+            runOnMainSync(()->{
+                TextView view=ruleView(activity.getWindow().getDecorView(),"Suggest helper rules",false);
+                if(view instanceof android.widget.CompoundButton&&view.isShown()&&view.isEnabled()){
+                    android.widget.CompoundButton toggle=(android.widget.CompoundButton)view;
+                    if(toggle.isChecked()!=enabled)toggle.performClick();
+                    state.set(toggle.isChecked()==enabled);
+                }
+            });
+            return state.get();
+        },12000);
+    }
+
     private void verifyHelperSuggestions() throws Exception{
         android.content.Context c=getTargetContext();
         SharedPreferences learned=c.getSharedPreferences("local_helper_suggestions",0);
@@ -1503,7 +1517,8 @@ public final class DirectTest extends Instrumentation {
         learned.edit().clear().commit();rules.edit().remove(FIXTURE).remove(BROWSER).commit();
         shell("pm enable --user 0 "+FIXTURE);shell("pm enable --user 0 "+BROWSER);
         Activity first=rulesPage();
-        require(tapText("Suggest helper rules"),"Helper suggestions opt-in missing");
+        useSuggestionSwitch(first,true);
+        awaitRadio("helper suggestions opt-in applied",()->learned.getBoolean("opt_in",false),6000);
         runOnMainSync(first::finish);
         shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
         shell("am start -W -n "+BROWSER+"/.Launcher");
@@ -1525,7 +1540,7 @@ public final class DirectTest extends Instrumentation {
         // Android's AlertDialog dispatches its listener through a Handler after performClick.
         awaitRadio("saved rule has the exact package pair",()->BROWSER.equals(rules.getString(FIXTURE,"")),9000);
         require(shell("pm list packages -d").contains("package:"+BROWSER),"Saving the suggestion enabled the helper unexpectedly");
-        require(tapText("Suggest helper rules"),"Cannot opt out after saving");
+        useSuggestionSwitch(review,false);
         awaitRadio("opt-out cleared learned pairs",()->!learned.getBoolean("opt_in",true)&&!learned.contains("pairs"),9000);
         require(BROWSER.equals(rules.getString(FIXTURE,"")),"Opt-out incorrectly deleted an approved rule");
         runOnMainSync(review::finish);
