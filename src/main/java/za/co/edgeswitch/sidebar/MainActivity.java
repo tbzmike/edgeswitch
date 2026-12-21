@@ -168,6 +168,9 @@ public final class MainActivity extends Activity {
         TextView featureHelp=Ui.action(this,"Help & tutorials",false,colors);
         featureHelp.setOnClickListener(v->startActivity(new Intent(this,FeatureHelpActivity.class)));
         Ui.place(this,staging,featureHelp,8);
+        TextView widgets=Ui.action(this,"Sidebar widgets",false,colors);
+        widgets.setOnClickListener(v->startActivity(new Intent(this,SidebarWidgetsActivity.class)));
+        Ui.place(this,staging,widgets,8);
         TextView deviceSetup=Ui.action(this,"Device setup",false,colors);
         deviceSetup.setOnClickListener(v->startActivity(new Intent(this,DeviceSetupActivity.class)));
         Ui.place(this,staging,deviceSetup,8);
@@ -437,6 +440,8 @@ public final class MainActivity extends Activity {
         Ui.place(this,staging,Ui.label(this,
                 "EdgeSwitch contacts GitHub only when you check for updates. App Usage is optional and requires Android Usage Access. Some secure screens hide overlays.",13,colors.sub),18);
         sectionByView.put(appearance,1); finder.add(appearance,1,"Appearance","theme colors palette styles dark light",target->appearance.performClick());
+        sectionByView.put(widgets,0);
+        finder.add(widgets,0,"Sidebar widgets","android widget calendar calculator floating add",target->widgets.performClick());
         sectionByView.put(edge,0); finder.add(edge,0,"Sidebar handle","handle position look size color style",target->edge.performClick());
         sectionByView.put(panelDock,0); finder.add(panelDock,0,"Panel position","left right centre center dock");
         sectionByView.put(panelOpening,0); finder.add(panelOpening,0,"Panel entrance","animation slide from bottom top left right fade no animation");
@@ -517,6 +522,7 @@ public final class MainActivity extends Activity {
                 "Style|pill grip dots bar","Handle height / length|handle size height","Thickness|handle width","Handle opacity|transparency visibility fade alpha",
                 "Colour|color hex","Open with|tap swipe behavior","Snap to left or right edge|dock",
                 HandleSettings.RUNNING_LABEL+"|downward gesture green dots background app icons live recents",
+                HandleHiddenApps.LABEL+"|app blocklist blacklist hide overlay foreground",
                 "Lock handle position|drag lock","Vibrate when ready to drag|haptic vibration");
         sub(webSearch,2,this::showWebSearch,"Offer web search when there are no local matches|fallback",
                 "Search engine|google bing duckduckgo","Choose default search browser|default browser open web",

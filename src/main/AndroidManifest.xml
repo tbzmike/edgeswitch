@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="161" android:versionName="1.0.47">
+    package="za.co.edgeswitch.sidebar" android:versionCode="162" android:versionName="1.0.48">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
@@ -139,6 +139,9 @@
         <activity android:name=".BarcodeScannerActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity="" />
         <activity android:name=".FeatureHelpActivity" android:exported="false" />
+        <activity android:name=".SidebarWidgetsActivity" android:exported="false"
+            android:launchMode="singleTask" android:taskAffinity="za.co.edgeswitch.sidebar.widgets"
+            android:excludeFromRecents="true" android:theme="@style/FilePickerTheme" />
         <activity android:name=".GettingStartedActivity" android:exported="false" android:enableOnBackInvokedCallback="false" />
         <activity android:name=".DeviceSetupActivity" android:exported="false" />
         <activity android:name=".PopupLaunchActivity" android:exported="false" />

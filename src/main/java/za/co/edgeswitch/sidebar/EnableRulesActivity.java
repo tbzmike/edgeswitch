@@ -215,7 +215,7 @@ public final class EnableRulesActivity extends Activity {
             try{startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}
             catch(RuntimeException unavailable){Toast.makeText(this,"Open Accessibility in Android Settings.",Toast.LENGTH_LONG).show();}
         });
-        Ui.place(this,content,Ui.label(this,"Enable EdgeSwitch app-launch rules in Accessibility. Only window events from apps you selected are used; no screen content is read.",13,colors.sub),4);
+        Ui.place(this,content,Ui.label(this,"Enable EdgeSwitch app-launch rules in Accessibility. Only apps you selected trigger rules. If you also hide the handle in certain apps, EdgeSwitch uses app window events to recognize when you switch away. It never reads screen content.",13,colors.sub),4);
         action(ready?"Add enable rule":"Finding installed apps…",ready?()->pick(null):null);
         if(!ready){SettingsFinder.reveal(this,content);return;}
         showHelperSuggestions();

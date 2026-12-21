@@ -26,12 +26,13 @@ public final class DirectTest extends Instrumentation {
     private UiAutomation ui;
     private SharedPreferences prefs;
     private String shortcutPhase;
-    private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest;
+    private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        pinnedFoldersTest=args!=null&&"true".equals(args.getString("pinnedFoldersTest"));
         handleSwipeTest=args!=null&&"true".equals(args.getString("handleSwipeTest"));
         barcodeScannerTest=args!=null&&"true".equals(args.getString("barcodeScannerTest"));
         ruleConflictsTest=args!=null&&"true".equals(args.getString("ruleConflictsTest"));
@@ -135,6 +136,7 @@ public final class DirectTest extends Instrumentation {
             if(barcodeScannerTest)featureCheck("Handle scanner",this::verifyBarcodeScanner,failures);
             if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
             if(handleSwipeTest)featureCheck("Handle swipe",this::verifyHandleSwipe,failures);
+            if(pinnedFoldersTest)featureCheck("Pinned folders",this::verifyPinnedFolders,failures);
             require(failures.isEmpty(),String.join("\n",failures));
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
@@ -1618,6 +1620,47 @@ public final class DirectTest extends Instrumentation {
             });
             return handled.get();
         },16000);
+    }
+
+    private boolean clickEdgeText(String title){
+        AtomicBoolean clicked=new AtomicBoolean();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                View button=findText(root,title);
+                if(button!=null&&button.isShown()&&button.isEnabled()&&button.performClick()){
+                    clicked.set(true);break;
+                }
+            }
+        });
+        return clicked.get();
+    }
+
+    private void verifyPinnedFolders() throws Exception {
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("pm disable-user --user 0 "+FIXTURE);
+        String originalPins=prefs.getString("pins","");
+        prefs.edit().remove("pinned_folders_v1").commit();
+        try{
+            leaveSmartPanel();
+            openFixturePauseMenu();
+            require(clickEdgeText("Add to pinned folder"),"Folder command missing from the app menu");
+            require(tapText("New folder"),"New folder command missing");
+            awaitRadio("folder name input",()->description(ui.getRootInActiveWindow(),"Folder name")!=null,5000);
+            shell("input text Road%sTrip");
+            awaitRadio("folder name entered",()->lookup(ui.getRootInActiveWindow(),EDGE,"Road Trip",false)!=null,5000);
+            require(clickEdgeText("Save folder"),"Save folder action failed");
+            awaitRadio("folder saved",()->!prefs.getString("pinned_folders_v1","").isEmpty(),6000);
+            require(prefs.getString("pins","").equals(originalPins),"Adding to a folder changed ordinary pins");
+            require(tapText("Pinned"),"Pinned tab unavailable");
+            require(tapText("Pinned folders"),"Folders entry unavailable");
+            require(tapText("Road Trip"),"Named folder unavailable");
+            checkDisabled();
+            require(tapText("Edge Test App"),"Frozen app was missing from its folder");
+            assertOpened("Pinned folder");
+            status("PASS: pinned folder saved without changing ordinary pins and thawed the exact app.");
+        }finally{
+            prefs.edit().remove("pinned_folders_v1").commit();
+        }
     }
 
     private void verifyFreezePause() throws Exception {

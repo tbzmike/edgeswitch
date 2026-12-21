@@ -141,6 +141,9 @@ final class HandleSettings {
         Spinner behavior=choice(activity,column,colors,"Open with",current.swipe,"Tap","Tap or swipe","Swipe only");
         Switch running=check(activity,column,RUNNING_LABEL,current.runningOnSwipeDown);
         Ui.place(activity,column,Ui.label(activity,"Shows app icons beside the handle. Requires Live Recents.",13,colors.sub),0);
+        TextView hiddenApps=Ui.action(activity,HandleHiddenApps.LABEL,false,colors);
+        hiddenApps.setOnClickListener(v->HandleHiddenApps.show(activity));
+        Ui.place(activity,column,hiddenApps,4);
         Ui.place(activity,column,snap,4);
         // Sliders override the preset after the user has fine-tuned it; an explicit snap can still be selected.
         position.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){

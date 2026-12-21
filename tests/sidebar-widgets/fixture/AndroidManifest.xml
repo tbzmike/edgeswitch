@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.widgetfixture"
+    android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+    <application android:label="EdgeSwitch widget fixture">
+        <receiver android:name=".ProofWidget" android:label="EdgeSwitch configurable proof widget" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/proof_widget"/>
+        </receiver>
+        <activity android:name=".Configure" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/></intent-filter>
+        </activity>
+    </application>
+</manifest>

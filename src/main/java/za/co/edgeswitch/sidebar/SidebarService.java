@@ -89,6 +89,7 @@ public final class SidebarService extends Service {
     private Ui.Palette colors;
     private ListView list;
     private FilePanel filesPanel;
+    private String pinnedFolderId;
     private AppUsageView usageViewer;
     private NotificationArchiveView archiveViewer;
     private int viewerHiddenMiniatures=View.GONE;
@@ -546,6 +547,7 @@ public final class SidebarService extends Service {
             if(running&&bluetoothRules==null)bluetoothRules=new BluetoothRuleReceiver(this,this::reevaluateIdle,this::onBluetoothPanelProfileChanged);
             if(!running&&bluetoothRules!=null){bluetoothRules.close();bluetoothRules=null;}
             if(running){
+                ForegroundEnableService.observeHandle(this::updateHandleVisibility);
                 SleepRadios.get(this).recoverOnScreen();
                 idleScreenOffAt=ManualData.interactive(this)?0:System.currentTimeMillis();
                 noteSidebarUse();
@@ -701,6 +703,7 @@ public final class SidebarService extends Service {
     private boolean addHandle() {
         if(handle!=null)return true;
         if(!Settings.canDrawOverlays(this))return false;
+        if(ForegroundEnableService.hideHandle())return true;
         HandleSettings options=new HandleSettings(prefs);
         android.widget.FrameLayout tap=new android.widget.FrameLayout(windowContext);
         HandleSettings.Mark mark=new HandleSettings.Mark(windowContext,options);
@@ -1041,6 +1044,17 @@ public final class SidebarService extends Service {
         }
     }
 
+    private void updateHandleVisibility() {
+        if(!running||destroyed||!ManualData.interactive(this))return;
+        if(ForegroundEnableService.hideHandle()){
+            if(handle!=null){
+                closeRunningIcons();
+                detach(handle);
+                handle=null;handleDrag=null;
+            }
+        }else if(!addHandle())stopSelf();
+    }
+
     private void replaceHandle() {
         if(!running||destroyed)return;
         closeRunningIcons();
@@ -1338,6 +1352,21 @@ public final class SidebarService extends Service {
         pairsTab = tab(tabs,"Pairs",6);
         frame.tabs=tabs;
         Ui.place(windowContext,frame,tabs,7);
+        frame.pinnedFolders=PanelButtonSize.action(windowContext,"Pinned folders",false,colors);
+        frame.pinnedFolders.setOnClickListener(v->showPinnedFolders());
+        frame.pinnedTools=new LinearLayout(windowContext);
+        frame.pinnedTools.setVisibility(View.GONE);
+        frame.pinnedFolders.setSingleLine(true);
+        frame.pinnedFolders.setEllipsize(TextUtils.TruncateAt.END);
+        frame.pinnedTools.addView(frame.pinnedFolders,new LinearLayout.LayoutParams(0,-2,1));
+        TextView widgets=PanelButtonSize.action(windowContext,"Widgets",false,colors);
+        widgets.setSingleLine(true);
+        widgets.setOnClickListener(v->launchFileWindow(new Intent(this,SidebarWidgetsActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+        LinearLayout.LayoutParams widgetSize=new LinearLayout.LayoutParams(-2,-2);
+        widgetSize.setMarginStart(dp(4));
+        frame.pinnedTools.addView(widgets,widgetSize);
+        Ui.place(windowContext,frame,frame.pinnedTools,3);
         frame.compactTitle=Ui.label(windowContext,"Recents",17,colors.text);
         Ui.emphasize(frame.compactTitle);
         frame.compactTitle.setAccessibilityHeading(true);
@@ -1627,6 +1656,7 @@ public final class SidebarService extends Service {
         button.setEllipsize(null);
         button.setOnClickListener(v -> {
             tabs.showTab(v);
+            if(pinnedFolderId!=null){pinnedFolderId=null; if(id==selected&&searchKey.isEmpty())renderList();}
             restoreRunning=false;
             if(id==5) {
                 prefs.edit().putInt(PANEL_SUBTAB,5).apply();
@@ -2406,6 +2436,13 @@ public final class SidebarService extends Service {
     private void renderList() {
         if (panel == null) return;
         panel.panelProfile.setVisibility(View.GONE);
+        boolean folderScope=!panel.compact&&selected==0&&searchKey.isEmpty()&&!inSplitPicker()
+                &&filesPanel==null&&!hasViewer();
+        if(!folderScope)pinnedFolderId=null;
+        PinnedFolders.Folder folder=pinnedFolderId==null?null:readPinnedFolders().folders.get(pinnedFolderId);
+        if(folder==null)pinnedFolderId=null;
+        panel.pinnedTools.setVisibility(folderScope?View.VISIBLE:View.GONE);
+        if(folderScope) panel.pinnedFolders.setText(folder==null?"Pinned folders":folder.title+" · Manage folder");
         updatePanelBackButton();
         syncArchiveLookup();
         panel.updateCompactVisibility();
@@ -2516,7 +2553,8 @@ public final class SidebarService extends Service {
             } else if (selected == 4) {
                 for (Entry app : catalog) if (app.page != null) visible.add(app);
             } else {
-                List<String> order = selected == 0 ? pins : AppOrder.decode(prefs.getString("recent",""));
+                java.util.Collection<String> order = selected == 0
+                        ? folder==null?pins:folder.keys : AppOrder.decode(prefs.getString("recent",""));
                 Map<String,Entry> byKey = new HashMap<>();
                 for (Entry a : catalog) byKey.put(a.key,a);
                 if(selected==1&&ContactSearch.allowed(this)) for (ContactSearch.Result result:contactMatches)
@@ -2543,7 +2581,7 @@ public final class SidebarService extends Service {
             if(visible.size()>limit)visible.subList(limit,visible.size()).clear();
         }
         int profilePrefix=0;
-        if(profileAffectsSelection()&&catalog!=null&&bluetoothRules!=null){
+        if(folder==null&&profileAffectsSelection()&&catalog!=null&&bluetoothRules!=null){
             BluetoothPanelProfiles.Profile profile=bluetoothRules.panelProfile();
             if(profile!=null){
                 PanelProfileOrder.Layout<Entry> layout=PanelProfileOrder.apply(visible,catalog,profile.packages,
@@ -2565,6 +2603,10 @@ public final class SidebarService extends Service {
         empty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
         empty.setText(checkingFirstLetter?"Checking recent searches…":catalog==null ? (query!=null?"Loading apps…":panel.compact?"No app data yet. Try opening search.":"Tap Refresh to load data.") : !searchKey.isEmpty() ? (panel.compact?"No matches.":"No matches. Tap Refresh if data has changed.") : selected == 0 ? "Open All apps and hold an app to pin it."
                 : selected == 1 ? "Apps, settings, shortcuts and contacts you open here appear in Recent." : selected == 3 ? "No disabled apps with a launcher screen." : selected == 4 ? "No supported Android Settings shortcuts found." : "No launchable apps found.");
+        if(folder!=null&&visible.isEmpty()&&catalog!=null)
+            empty.setText(folder.keys.isEmpty()
+                    ?"Hold an app or shortcut and choose Add to pinned folder."
+                    :"No saved items are currently available. Refresh to check again.");
         if(smartSearch.running()&&visible.isEmpty()&&catalog!=null){
             if(!RecentTaskSnapshot.enabled(this)||!RecentTaskSnapshot.allowed(this))
                 empty.setText("Running search needs Live Recents access.");
@@ -2655,6 +2697,12 @@ public final class SidebarService extends Service {
         else {
             boolean pinned=AppOrder.decode(prefs.getString("pins","")).contains(app.key);
             menuButton(pinned?"Unpin":"Pin",()->togglePin(app),true);
+            if(!panel.compact&&canFolderPin(app)){
+                if(pinnedFolderId!=null){
+                    menuButton("Remove from this folder",()->removeFromPinnedFolder(app),true);
+                }
+                menuButton("Add to pinned folder",()->choosePinnedFolder(app),true);
+            }
         }
         menuButton("Cancel",this::dismissItemMenu,true);
     }
@@ -3088,6 +3136,159 @@ public final class SidebarService extends Service {
         Ui.place(windowContext,itemMenu,button,3);
     }
 
+    private boolean canFolderPin(Entry app){
+        return PinnedFolders.validKey(app.key)&&(app.name!=null||app.page!=null
+                ||app.action!=null&&!app.action.contact&&app.action.bulkAction()==null);
+    }
+
+    private PinnedFolders readPinnedFolders(){
+        PinnedFolders folders=PinnedFolders.decode(prefs.getString(PinnedFolders.PREF,""));
+        return folders==null?new PinnedFolders():folders;
+    }
+
+    private boolean savePinnedFolders(PinnedFolders folders){
+        String encoded=folders.encode();
+        if(encoded.length()>PinnedFolders.MAX_BYTES){
+            Toast.makeText(this,"Pinned folder storage is full.",Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        prefs.edit().putString(PinnedFolders.PREF,encoded).apply();
+        return true;
+    }
+
+    private void showPinnedFolders(){
+        if(!openSessionSheet(panel))return;
+        PinnedFolders folders=readPinnedFolders();
+        PinnedFolders.Folder active=folders.folders.get(pinnedFolderId);
+        if(active!=null){
+            explanationHeading(active.title);
+            menuButton("All pinned items and folders",()->{
+                pinnedFolderId=null;dismissItemMenu();renderList();showPinnedFolders();
+            },true);
+            menuButton("Rename folder",()->editPinnedFolder(active.id,null),true);
+            menuButton("Delete folder",()->confirmDeletePinnedFolder(active.id),true);
+        }else{
+            explanationHeading("Pinned folders");
+            Ui.place(windowContext,itemMenu,Ui.label(windowContext,
+                    "Group apps and shortcuts without changing your regular pins.",14,colors.sub),4);
+            for(PinnedFolders.Folder entry:folders.folders.values())menuButton(entry.title,()->{
+                pinnedFolderId=entry.id;dismissItemMenu();renderList();
+            },true);
+            menuButton("New folder",()->editPinnedFolder(null,null),folders.folders.size()<PinnedFolders.FOLDER_LIMIT);
+        }
+        menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private void choosePinnedFolder(Entry app){
+        if(!canFolderPin(app)||!openSessionSheet(panel))return;
+        explanationHeading("Add to pinned folder");
+        PinnedFolders folders=readPinnedFolders();
+        for(PinnedFolders.Folder folder:folders.folders.values()){
+            boolean has=folder.keys.contains(app.key);
+            menuButton(folder.title+(has?" · Added":""),()->addToPinnedFolder(folder.id,app),
+                    !has&&folder.keys.size()<PinnedFolders.ITEM_LIMIT);
+        }
+        menuButton("New folder",()->editPinnedFolder(null,app),folders.folders.size()<PinnedFolders.FOLDER_LIMIT);
+        menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private void editPinnedFolder(String id,Entry app){
+        if(!openSessionSheet(panel))return;
+        PinnedFolders.Folder active=readPinnedFolders().folders.get(id);
+        if(id!=null&&active==null){dismissItemMenu();return;}
+        explanationHeading(id==null?"New pinned folder":"Rename pinned folder");
+        EditText editor=new EditText(windowContext);
+        tagEditor=editor;
+        editor.setSingleLine(true);
+        editor.setTextColor(colors.text);
+        editor.setHint("Folder name");
+        editor.setHintTextColor(colors.sub);
+        editor.setContentDescription("Folder name");
+        editor.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        editor.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                |EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        editor.setFilters(new InputFilter[]{new InputFilter.LengthFilter(PinnedFolders.NAME_LIMIT)});
+        if(active!=null){editor.setText(active.title);editor.selectAll();}
+        Ui.place(windowContext,itemMenu,editor,3);
+        Runnable save=()->{
+            if(tagEditor!=editor)return;
+            String name=editor.getText().toString().trim();
+            PinnedFolders folders=readPinnedFolders();
+            if(!folders.availableName(name,id)){
+                editor.setError("Enter a unique folder name");return;
+            }
+            PinnedFolders.Folder target=id==null?folders.add(name):folders.folders.get(id);
+            if(target==null){editor.setError("No folder can be saved");return;}
+            target.title=name;
+            if(app!=null) target.keys.add(app.key);
+            if(!savePinnedFolders(folders))return;
+            rememberFolderShortcut(app);
+            if(app!=null)Toast.makeText(this,"Added to "+target.title,Toast.LENGTH_SHORT).show();
+            if(selected==0&&searchKey.isEmpty())pinnedFolderId=target.id;
+            dismissItemMenu();renderList();
+        };
+        editor.setOnEditorActionListener((v,action,event)->{
+            if(action!=EditorInfo.IME_ACTION_DONE)return false;
+            save.run();return true;
+        });
+        menuButton("Save folder",save,true);
+        menuButton("Cancel",this::dismissItemMenu,true);
+        panel.openKeyboardOnce(editor);
+    }
+
+    private void rememberFolderShortcut(Entry app){
+        if(app!=null&&app.action!=null&&!app.action.contact)
+            SavedShortcuts.remember(this,java.util.Collections.singletonMap(app.key,app.action));
+    }
+
+    private void addToPinnedFolder(String id,Entry app){
+        PinnedFolders folders=readPinnedFolders();
+        PinnedFolders.Folder folder=folders.folders.get(id);
+        if(folder==null||!canFolderPin(app)||folder.keys.size()>=PinnedFolders.ITEM_LIMIT
+                ||!folder.keys.add(app.key)||!savePinnedFolders(folders))return;
+        rememberFolderShortcut(app);
+        dismissItemMenu();renderList();
+        Toast.makeText(this,"Added to "+folder.title,Toast.LENGTH_SHORT).show();
+    }
+
+    private void removeFromPinnedFolder(Entry app){
+        PinnedFolders folders=readPinnedFolders();
+        final String id=pinnedFolderId;
+        PinnedFolders.Folder folder=folders.folders.get(id);
+        if(folder==null)return;
+        List<String> keys=new ArrayList<>(folder.keys);
+        RemovalUndo<String> removed=RemovalUndo.remove(keys,app.key,String::equals);
+        if(removed==null)return;
+        folder.keys.clear();folder.keys.addAll(keys);
+        if(!savePinnedFolders(folders))return;
+        dismissItemMenu();renderList();
+        if(panel!=null)panel.pinUndo.offer("Removed from "+folder.title,()->{
+            PinnedFolders current=readPinnedFolders();
+            PinnedFolders.Folder restored=current.folders.get(id);
+            if(restored==null)return;
+            List<String> restoreKeys=new ArrayList<>(restored.keys);
+            if(removed.restore(restoreKeys,PinnedFolders.ITEM_LIMIT,String::equals)){
+                restored.keys.clear();restored.keys.addAll(restoreKeys);
+                if(savePinnedFolders(current))renderList();
+            }
+        });
+    }
+
+    private void confirmDeletePinnedFolder(String id){
+        PinnedFolders.Folder folder=readPinnedFolders().folders.get(id);
+        if(folder==null||!openSessionSheet(panel))return;
+        explanationHeading("Delete "+folder.title+"?");
+        Ui.place(windowContext,itemMenu,Ui.label(windowContext,
+                "This removes the folder only. Apps and regular pins are unchanged.",14,colors.sub),4);
+        menuButton("Delete folder",()->{
+            PinnedFolders folders=readPinnedFolders();
+            if(folders.folders.remove(id)==null||!savePinnedFolders(folders))return;
+            if(id.equals(pinnedFolderId))pinnedFolderId=null;
+            dismissItemMenu();renderList();
+        },true);
+        menuButton("Cancel",this::showPinnedFolders,true);
+    }
+
     private void togglePin(Entry app){
         List<String> pins=AppOrder.decode(prefs.getString("pins",""));
         RemovalUndo<String> removed=RemovalUndo.remove(pins,app.key,String::equals);
@@ -3148,6 +3349,7 @@ public final class SidebarService extends Service {
         splitSaving=saveOnly;
         splitApps=null;
         panel.tabs.setVisibility(View.GONE);
+        panel.pinnedTools.setVisibility(View.GONE);
         if(panel.hiddenPanel!=null) panel.hiddenPanel.setVisibility(View.GONE);
         refreshButton.setVisibility(View.GONE);
         panel.titleBar.setVisibility(View.GONE);
@@ -3692,6 +3894,7 @@ public final class SidebarService extends Service {
         panel.requestFocus();
         dismissItemMenu();
         panel.searchBar.setVisibility(View.GONE);
+        panel.pinnedTools.setVisibility(View.GONE);
         panel.footer.setVisibility(View.VISIBLE);
         if(panel.hiddenPanel!=null) {
             previousHiddenVisibility=panel.hiddenPanel.getVisibility();
@@ -3766,6 +3969,7 @@ public final class SidebarService extends Service {
         panel.endSession.setVisibility(View.GONE);
         panel.pinUndo.setAvailable(false);
         panel.tabs.setVisibility(View.GONE);
+        panel.pinnedTools.setVisibility(View.GONE);
         panel.archiveTimestamp.setVisibility(View.GONE);
         panel.footer.setVisibility(View.GONE);
         if(panel.hiddenPanel!=null) {
@@ -3855,7 +4059,7 @@ public final class SidebarService extends Service {
     }
 
     private boolean hasPanelSubpage() {
-        return panel!=null&&(filesPanel!=null||inSplitPicker()||hasViewer()
+        return panel!=null&&(filesPanel!=null||inSplitPicker()||hasViewer()||pinnedFolderId!=null
                 ||panel.actions!=null&&panel.actions.getVisibility()==View.VISIBLE);
     }
 
@@ -3892,6 +4096,8 @@ public final class SidebarService extends Service {
             hideKeyboard();
             panel.requestFocus();
             search.setText("");
+        } else if(pinnedFolderId!=null){
+            pinnedFolderId=null;renderList();
         } else closePanel();
     }
 
@@ -3950,6 +4156,7 @@ public final class SidebarService extends Service {
         Panel old = panel;
         if(old!=null)old.useOnceActive.set(false);
         panel = null;
+        pinnedFolderId=null;
         detach(old);
         if (list != null) list.setAdapter(null);
         list = null;
@@ -4077,6 +4284,7 @@ public final class SidebarService extends Service {
     }
     @Override public void onDestroy() {
         destroyed = true;
+        if(running)ForegroundEnableService.observeHandle(null);
         SleepRadios.get(this).screenOrSleepChanged(false);
         if(bluetoothRules!=null){bluetoothRules.close();bluetoothRules=null;}
         main.removeCallbacks(applyPanelAppearance);
@@ -4169,6 +4377,8 @@ public final class SidebarService extends Service {
         private final boolean buttonsAtTop=prefs.getBoolean(PanelPreferences.BUTTONS_TOP,false);
         private LinearLayout header,titleBar,searchBar,footer,lowerControls;
         private SidebarTabStrip tabs;
+        private TextView pinnedFolders;
+        private LinearLayout pinnedTools;
         private View brandBadge,brandTitle,results,compactGrip;
         private final int buttonSize=PanelButtonSize.selected(windowContext);
         private ActionsScroll actions;

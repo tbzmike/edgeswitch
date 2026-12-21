@@ -47,6 +47,9 @@ public final class FeatureHelpActivity extends Activity {
         {"Appearance and panel layout","theme light dark colors compact text handle",
             "Open Settings → Appearance for light and dark modes, colors, and panel styles.\n\n"
             +"Use Compact panel for a simpler view. Use Panel arrangement to change list direction and where the search bar or action buttons appear."},
+        {"Pinned folders and widgets","groups favorites pins calendar widget",
+            "In the full floating panel, tap Pinned → Pinned folders to create a group. Hold an app or shortcut and choose Add to pinned folder.\n\n"
+            +"Tap Widgets on the same tab, or use Settings → Sidebar widgets. Android may ask you to approve the widget. Android widgets normally require their provider app to stay enabled."},
         {"Bluetooth rules","car connect disconnect device automation",
             "Open Settings → Enable rules and select the Bluetooth rule option. Pick a paired device, then choose what happens when it connects and disconnects.\n\n"
             +"Choose only apps you want the rule to change. EdgeSwitch needs Bluetooth permission and an enable method for frozen apps."}

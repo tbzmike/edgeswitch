@@ -14,6 +14,7 @@ a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
 a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/shizuku-start.txt
 a shell pm disable-user --user 0 za.co.edgeswitch.testfixture
 instrument_args=()
+if [[ ${TEST_PINNED_FOLDERS:-0} == 1 ]]; then instrument_args+=(-e pinnedFoldersTest true); fi
 if [[ ${TEST_HANDLE_SWIPE:-0} == 1 ]]; then instrument_args+=(-e handleSwipeTest true); fi
 if [[ ${TEST_BARCODE_SCANNER:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
@@ -74,6 +75,9 @@ if [[ ${TEST_DEFAULT_BROWSER_HANDOFF:-0} == 1 ]]; then
 fi
 timeout 450 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
 grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
+if [[ ${TEST_PINNED_FOLDERS:-0} == 1 ]]; then
+    grep -F 'PASS: pinned folder saved without changing ordinary pins and thawed the exact app.' diagnostics/saved-enable.txt
+fi
 if [[ ${TEST_BARCODE_SCANNER:-0} == 1 ]]; then
     grep -F 'PASS: stationary handle hold opened the live scanner' diagnostics/saved-enable.txt
     grep -F 'PASS: scanner hold opened with small downward finger movement and swipe-down enabled.' diagnostics/saved-enable.txt

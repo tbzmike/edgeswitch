@@ -70,7 +70,7 @@ final class BackupData {
                     case "panel_landscape_width": case "panel_landscape_height": case "panel_landscape_dock":
                     case "panel_landscape_x": case "panel_landscape_y":
                         return Kind.INTEGER;
-                    case "pins": case "recent": case SavedShortcuts.PREF: case "icon_pack": case AppearanceSpec.KEY:
+                    case PinnedFolders.PREF: case "pins": case "recent": case SavedShortcuts.PREF: case "icon_pack": case AppearanceSpec.KEY:
                         return Kind.STRING;
                     default: return PanelPreferences.isAppName(key)||RecentLaunchTime.isKey(key)?Kind.STRING:null;
                 }
@@ -163,6 +163,7 @@ final class BackupData {
                 if (group.equals(SIDEBAR) && RecentLaunchTime.isKey(key)) return RecentLaunchTime.parse(s)>0;
                 if (group.equals(TAGS)) return s.length()<=16*49 && validOrder(s,48,16);
                 if (key.equals(SavedShortcuts.PREF)) return validShortcuts(s);
+                if (key.equals(PinnedFolders.PREF)) return PinnedFolders.decode(s)!=null;
                 if (key.equals("pins")||key.equals("recent")) return validOrder(s,MAX_KEY_LENGTH,MAX_TOTAL_KEYS);
                 if (group.equals(WINDOWS)) return s.length()<=64 &&
                         s.matches("-?[0-9]{1,5}(?: -?[0-9]{1,5}){3}");

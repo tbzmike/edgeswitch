@@ -208,3 +208,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 1.0.47
 - First-time Getting started guide with a skippable sidebar permission, optional permissions and a Shizuku setup link. Quiet inline tips can be skipped altogether, and existing installs aren’t interrupted.
 - Help & tutorials offers searchable, offline guides even if automatic tips are disabled.
+
+## 1.0.48
+- In the full floating panel, use Pinned → Pinned folders to group apps, shortcuts and settings without changing ordinary pins. Folder items use the same launch and frozen-app rules.
+- Open Widgets from Pinned or Sidebar widgets from Settings. Choose Android widgets, use floating or full-screen view, and remove widgets individually. The widget host listens only while its screen is visible; it doesn’t wake frozen widget providers.
+- Settings → Sidebar handle → Hide handle in selected apps uses the existing optional Accessibility service. It is inactive with an empty list, does not poll, and never reads screen contents.

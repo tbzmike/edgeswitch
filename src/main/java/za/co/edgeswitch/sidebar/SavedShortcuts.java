@@ -124,8 +124,15 @@ final class SavedShortcuts {
         return rows.toString();
     }
 
-    static Set<String> protectedKeys(Context c) {
+    private static Set<String> userPinnedKeys(Context c){
         Set<String> keys=new HashSet<>(AppOrder.decode(Ui.prefs(c).getString("pins","")));
+        PinnedFolders groups=PinnedFolders.decode(Ui.prefs(c).getString(PinnedFolders.PREF,""));
+        if(groups!=null)for(PinnedFolders.Folder group:groups.folders.values())keys.addAll(group.keys);
+        return keys;
+    }
+
+    static Set<String> protectedKeys(Context c) {
+        Set<String> keys=userPinnedKeys(c);
         keys.addAll(new Tags(c).snapshot().keySet());
         keys.addAll(FreezerShortcutActivity.protectedKeys(c));
         return keys;
@@ -255,8 +262,7 @@ final class SavedShortcuts {
 
     /** Called only for user-selected pins while EdgeSwitch holds Android's Home role. */
     static int bindPinned(Context c) {
-        Set<String> keys=new HashSet<>(AppOrder.decode(Ui.prefs(c).getString("pins","")));
-        return bind(c,keys);
+        return bind(c,userPinnedKeys(c));
     }
 
     static boolean bindOne(Context c,String key) {
