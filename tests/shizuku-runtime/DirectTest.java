@@ -1707,12 +1707,20 @@ public final class DirectTest extends Instrumentation {
 
     private void openNotificationPreviewSettings() throws Exception {
         shell("input keyevent KEYCODE_HOME");
-        Activity page=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".MainActivity"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
-        runOnMainSync(()->{
-            View item=findText(page.getWindow().getDecorView(),"Panel notification previews");
-            require(item!=null&&item.performClick(),"Notification previews settings entry missing");
-        });
+        require(shell("timeout 10 am start -W -f 0x10008000 -n "+EDGE+"/.MainActivity").contains("Status: ok"),
+                "Could not open EdgeSwitch settings");
+        awaitRadio("settings entry for notification previews",()->{
+            AtomicBoolean clicked=new AtomicBoolean(false);
+            runOnMainSync(()->{
+                for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                    View entry=findText(root,"Panel notification previews");
+                    if(entry!=null&&entry.isAttachedToWindow()&&entry.performClick()){
+                        clicked.set(true);return;
+                    }
+                }
+            });
+            return clicked.get();
+        },8000);
     }
 
     private Object countPreviewFixture(android.content.Context context) throws Exception {
@@ -1802,7 +1810,8 @@ public final class DirectTest extends Instrumentation {
             require(tapDialogButton(android.R.id.button3,"Turn on"),"Opt-in setting missing");
             awaitRadio("opt-in saved",()->consent.getBoolean("panel_notification_previews",false),5000);
             // Emulator-only substitute for granting access on Android's settings page.
-            shell("cmd notification allow_listener "+component+" 0");
+            status("Notification check: opted in; granting Android permission.");
+            shell("timeout 10 cmd notification allow_listener "+component+" 0");
             awaitRadio("Android notification listener access",()->context.getSystemService(android.app.NotificationManager.class)
                     .isNotificationListenerAccessGranted(new ComponentName(EDGE,EDGE+".PanelNotifications")),6000);
             status("Notification check: listener granted; open panel.");
