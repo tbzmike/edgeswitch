@@ -14,6 +14,7 @@ a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
 a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/shizuku-start.txt
 a shell pm disable-user --user 0 za.co.edgeswitch.testfixture
 instrument_args=()
+if [[ ${TEST_SMART_FEATURES:-0} == 1 ]]; then instrument_args+=(-e smartFeaturesTest true); fi
 if [[ ${TEST_BATTERY_OPTIMIZATION:-0} == 1 ]]; then instrument_args+=(-e batteryOptimizationTest true); fi
 if [[ ${TEST_SLEEP_RADIOS:-0} == 1 ]]; then
     a shell pm grant za.co.edgeswitch.sidebar android.permission.BLUETOOTH_CONNECT
@@ -120,5 +121,11 @@ fi
 
 if [[ ${TEST_BATTERY_OPTIMIZATION:-0} == 1 ]]; then
     grep -F 'PASS: stock Android permission denial without authorized Shizuku caused no unapproved writes.' diagnostics/saved-enable.txt
+    grep -F 'PASS: Battery Undo restored a mixed state' diagnostics/saved-enable.txt
     grep -F 'PASS: both one-tap battery actions reached verified states through non-root Shizuku' diagnostics/saved-enable.txt
+fi
+
+if [[ ${TEST_SMART_FEATURES:-0} == 1 ]]; then
+    grep -F 'PASS: frozen fuzzy search, Settings scope, real running scope' diagnostics/saved-enable.txt
+    grep -F 'PASS: opted-in EdgeSwitch launches suggested an exact helper rule' diagnostics/saved-enable.txt
 fi

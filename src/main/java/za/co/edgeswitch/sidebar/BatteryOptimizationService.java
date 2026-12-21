@@ -7,6 +7,9 @@ import android.os.Parcel;
 import android.os.RemoteException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.Collections;
 
 /** This private Shizuku bridge only accepts finite battery optimization batches from EdgeSwitch. */
 public final class BatteryOptimizationService extends Binder {
@@ -41,14 +44,16 @@ public final class BatteryOptimizationService extends Binder {
         }
         if(in.dataAvail()!=0)throw new IllegalArgumentException("Unexpected request data");
         long identity=Binder.clearCallingIdentity();
+        Set<String> receipts=Collections.emptySet();
         try{
             validate.removeIf(pkg->!BatteryOptimization.onlyUserApk(context,pkg,caller));
-            if(!validate.isEmpty())BatteryOptimization.execute(validate,exempt,false);
+            if(!validate.isEmpty())receipts=BatteryOptimization.execute(validate,exempt,false);
         }finally{Binder.restoreCallingIdentity(identity);}
         out.writeNoException();
+        out.writeStringList(new ArrayList<>(receipts));
         return true;
     }
-    static void update(IBinder service,List<String> names,boolean exempt)throws RemoteException{
+    static Set<String> update(IBinder service,List<String> names,boolean exempt)throws RemoteException{
         Parcel in=Parcel.obtain(),out=Parcel.obtain();
         try{
             in.writeInterfaceToken(DESCRIPTOR);
@@ -57,6 +62,8 @@ public final class BatteryOptimizationService extends Binder {
             for(String name:names)in.writeString(name);
             if(!service.transact(SET,in,out,0))throw new RemoteException("Optimization operation unavailable");
             out.readException();
+            ArrayList<String> accepted=out.createStringArrayList();
+            return accepted==null?Collections.emptySet():new HashSet<>(accepted);
         }finally{in.recycle();out.recycle();}
     }
 }

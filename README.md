@@ -1,5 +1,10 @@
 # EdgeSwitch
 
+## New in 1.0.42
+- **Settings → Battery optimization → Undo last battery change** restores only verified changes recorded in the most recent bulk action. It cannot undo an action done before this version.
+- Search phone with prefixes such as `frozen camera`, `running music`, and `settings hotspot`. Running uses the existing Live Recents permission.
+- **Settings → Enable rules → Suggest helper rules** optionally learns from repeated launches made through EdgeSwitch. Suggestions stay local and require approval before becoming rules.
+
 ## New in 1.0.41
 - Use **Settings → Battery optimization** to optimize all installed user apps or exempt them in one tap, including frozen apps.
 - Uses Android access first, then authorized Shizuku, then optional enabled root. The result reports the apps whose state Android confirmed; system apps and app freezing are unchanged.

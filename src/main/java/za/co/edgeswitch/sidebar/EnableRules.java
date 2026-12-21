@@ -63,7 +63,12 @@ final class EnableRules {
         Collections.sort(out);
         return out;
     }
-    static boolean save(Context c,String owner,List<String> selected,boolean includeGames){
+    static synchronized boolean saveSuggested(Context c,String owner,String helper){
+        if(!valid(c,owner)||!valid(c,helper)||owner.equals(helper)||prefs(c).contains(owner)
+                ||!installed(c,owner)||!installed(c,helper))return false;
+        return save(c,owner,Collections.singletonList(helper),false);
+    }
+    static synchronized boolean save(Context c,String owner,List<String> selected,boolean includeGames){
         if(!valid(c,owner))return false;
         LinkedHashSet<String> packages=new LinkedHashSet<>();
         for(String p:selected)if(valid(c,p)&&!owner.equals(p))packages.add(p);

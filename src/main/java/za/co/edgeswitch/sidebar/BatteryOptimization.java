@@ -3,22 +3,31 @@ package za.co.edgeswitch.sidebar;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.ServiceConnection;
+import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.PackageInfo;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.Process;
-import java.io.File;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.TimeUnit;
 import rikka.shizuku.Shizuku;
 
-/** Foreground user-requested work. No receiver, scheduler, package state changes or saved app list. */
+/** Foreground-only. Stores one local journal of verified optimization changes, not an app inventory. */
 final class BatteryOptimization {
     static final String DEVICE_POWER="android.permission.DEVICE_POWER";
     private BatteryOptimization(){}
@@ -60,47 +69,129 @@ final class BatteryOptimization {
         final int total,verified,changed;
         Result(int total,int verified,int changed){this.total=total;this.verified=verified;this.changed=changed;}
     }
+    static BatteryUndoJournal.Install identity(Context app,String name){
+        if(!onlyUserApk(app,name,Process.myUid()))return null;
+        try{
+            PackageInfo info=app.getPackageManager().getPackageInfo(name,AppLaunch.MATCH_INACTIVE);
+            return info.applicationInfo==null?null:new BatteryUndoJournal.Install(info.applicationInfo.uid,
+                    info.firstInstallTime,info.lastUpdateTime,info.getLongVersionCode());
+        }catch(PackageManager.NameNotFoundException|RuntimeException absent){return null;}
+    }
+
+    private static SharedPreferences undoPrefs(Context app){
+        return app.getSharedPreferences("battery_optimization_undo",Context.MODE_PRIVATE);
+    }
+    private static BatteryUndoJournal lastChange(Context app){
+        return BatteryUndoJournal.decode(undoPrefs(app).getString("last",null));
+    }
+    static boolean canUndo(Context app){return owner()&&lastChange(app)!=null;}
+    private static boolean save(Context app,boolean applied,Map<String,BatteryUndoJournal.Install> packages){
+        SharedPreferences.Editor edit=undoPrefs(app).edit();
+        return (packages.isEmpty()?edit.remove("last"):edit.putString("last",
+                new BatteryUndoJournal(applied,packages).encode())).commit();
+    }
+
+    private interface Action {
+        Set<String> write(List<String> packages);
+    }
+    private interface Change {
+        void apply(List<String> batch,Action write);
+    }
+
     static Result run(Context app,boolean exempt){
         if(!owner())throw new IllegalStateException("Requires primary Android user");
         PowerManager power=app.getSystemService(PowerManager.class);
         List<String> all=inventory(app);
-        HashSet<String> permitted=new HashSet<>();
-        for(String pkg:all)if(onlyUserApk(app,pkg,Process.myUid()))permitted.add(pkg);
-        List<String> before=BatteryOptimizationPolicy.pending(all,exempt,p->read(power,p));
-        BatteryOptimizationPolicy.applyInOrder(all,exempt,p->read(power,p),(access,pending)->{
-            pending.removeIf(pkg->!permitted.contains(pkg)||!onlyUserApk(app,pkg,Process.myUid()));
-            if(pending.isEmpty())return;
+        Map<String,BatteryUndoJournal.Install> initial=new LinkedHashMap<>();
+        for(String pkg:all){
+            BatteryUndoJournal.Install install=identity(app,pkg);
+            if(install!=null&&Boolean.valueOf(!exempt).equals(read(power,pkg)))initial.put(pkg,install);
+        }
+        Map<String,BatteryUndoJournal.Install> recorded=new LinkedHashMap<>();
+        boolean[] started={false};
+        apply(app,power,new ArrayList<>(initial.keySet()),exempt,(batch,write)->{
+            // Compare the current setting and the same install at the write boundary.
+            batch.removeIf(pkg->!initial.get(pkg).equals(identity(app,pkg))
+                    ||!Boolean.valueOf(!exempt).equals(read(power,pkg)));
+            if(batch.isEmpty()||Thread.currentThread().isInterrupted())return;
+            if(!started[0]){
+                // A process death during a new operation must not expose the old journal as its undo.
+                if(!save(app,exempt,Collections.emptyMap()))throw new IllegalStateException("Battery journal unavailable");
+                started[0]=true;
+            }
+            Set<String> changed=write.write(batch);
+            for(String pkg:batch)
+                if(changed.contains(pkg)&&initial.get(pkg).equals(identity(app,pkg))
+                        &&Boolean.valueOf(exempt).equals(read(power,pkg)))recorded.put(pkg,initial.get(pkg));
+            // An interrupted command produces no receipts. Keep only earlier acknowledged changes.
+            if(!save(app,exempt,recorded))throw new IllegalStateException("Battery journal unavailable");
+        });
+        int verified=0;
+        for(String pkg:all)if(onlyUserApk(app,pkg,Process.myUid())&&Boolean.valueOf(exempt).equals(read(power,pkg)))verified++;
+        return new Result(all.size(),verified,recorded.size());
+    }
+
+    static final class UndoResult {
+        final int total,restored,skipped;
+        UndoResult(int total,int restored,int skipped){this.total=total;this.restored=restored;this.skipped=skipped;}
+    }
+    static UndoResult undo(Context app){
+        if(!owner())throw new IllegalStateException("Requires primary Android user");
+        BatteryUndoJournal journal=lastChange(app);
+        if(journal==null)return new UndoResult(0,0,0);
+        PowerManager power=app.getSystemService(PowerManager.class);
+        List<String> all=new ArrayList<>(journal.packages.keySet());
+        Set<String> restored=new HashSet<>(),skipped=new HashSet<>();
+        apply(app,power,all,!journal.applied,(batch,write)->{
+            batch.removeIf(pkg->{
+                BatteryUndoJournal.Install installed=identity(app,pkg);
+                Boolean current=read(power,pkg);
+                if(!journal.packages.get(pkg).equals(installed)
+                        ||Boolean.valueOf(!journal.applied).equals(current))skipped.add(pkg);
+                return skipped.contains(pkg)||!journal.restore(pkg,installed,current);
+            });
+            if(batch.isEmpty()||Thread.currentThread().isInterrupted())return;
+            Set<String> acknowledged=write.write(batch);
+            for(String pkg:batch)
+                if(acknowledged.contains(pkg)&&journal.packages.get(pkg).equals(identity(app,pkg))
+                        &&Boolean.valueOf(!journal.applied).equals(read(power,pkg)))restored.add(pkg);
+        });
+        Map<String,BatteryUndoJournal.Install> remaining=new LinkedHashMap<>();
+        for(String pkg:all){
+            if(restored.contains(pkg))continue;
+            BatteryUndoJournal.Install current=identity(app,pkg);
+            Boolean state=read(power,pkg);
+            if(skipped.contains(pkg)||!journal.packages.get(pkg).equals(current)
+                    ||Boolean.valueOf(!journal.applied).equals(state))skipped.add(pkg);
+            else remaining.put(pkg,journal.packages.get(pkg));
+        }
+        if(!save(app,journal.applied,remaining))throw new IllegalStateException("Battery journal unavailable");
+        return new UndoResult(all.size(),restored.size(),skipped.size());
+    }
+
+    private static void apply(Context app,PowerManager power,List<String> packages,boolean exempt,Change change){
+        BatteryOptimizationPolicy.applyInOrder(packages,exempt,p->read(power,p),(access,pending)->{
             switch(access){
                 case ANDROID:
                     if(app.checkSelfPermission(DEVICE_POWER)==PackageManager.PERMISSION_GRANTED)
-                        applyAndroid(app,pending,exempt);
+                        applyAndroid(app,pending,exempt,change);
                     break;
                 case SHIZUKU:
-                    if(ShizukuEnable.allowed())applyShizuku(app,pending,exempt);
+                    if(ShizukuEnable.allowed())applyShizuku(app,pending,exempt,change);
                     break;
                 case ROOT:
-                    if(AutoFreeze.rootFallback(app)||Ui.prefs(app).getBoolean(AppLaunch.ROOT_OPT_IN,false))
-                        forBatches(pending,batch->{
-                            if(AutoFreeze.rootFallback(app)||Ui.prefs(app).getBoolean(AppLaunch.ROOT_OPT_IN,false)){
-                                batch.removeIf(pkg->!onlyUserApk(app,pkg,Process.myUid()));
-                                if(!batch.isEmpty())execute(batch,exempt,true);
-                            }
-                        });
+                    if(rootAllowed(app))forBatches(pending,batch->{
+                        if(rootAllowed(app))change.apply(batch,names->execute(names,exempt,true));
+                    });
                     break;
             }
         });
-        int verified=0,changed=0;
-        HashSet<String> needed=new HashSet<>(before);
-        for(String pkg:all){
-            if(onlyUserApk(app,pkg,Process.myUid())&&Boolean.valueOf(exempt).equals(read(power,pkg))){
-                verified++;
-                if(needed.contains(pkg))changed++;
-            }
-        }
-        return new Result(all.size(),verified,changed);
+    }
+    private static boolean rootAllowed(Context app){
+        return AutoFreeze.rootFallback(app)||Ui.prefs(app).getBoolean(AppLaunch.ROOT_OPT_IN,false);
     }
 
-    private static void applyAndroid(Context app,List<String> pending,boolean exempt){
+    private static void applyAndroid(Context app,List<String> pending,boolean exempt,Change change){
         // The framework's bulk mutator is a SystemApi, not an ordinary runtime permission.
         // Do not bypass hidden API enforcement; if unavailable use the authorized next provider.
         if(android.os.Build.VERSION.SDK_INT<31)return;
@@ -110,21 +201,21 @@ final class BatteryOptimization {
             if(manager==null)return;
             java.lang.reflect.Method method=exempt?type.getMethod("addToPermanentAllowList",List.class)
                     :type.getMethod("removeFromPermanentAllowList",String.class);
-            forBatches(pending,batch->{
-                batch.removeIf(pkg->!onlyUserApk(app,pkg,Process.myUid()));
-                if(batch.isEmpty())return;
+            forBatches(pending,batch->change.apply(batch,names->{
+                Set<String> result=new HashSet<>();
                 try{
-                    if(exempt)method.invoke(manager,batch);
-                    else for(String pkg:batch)try{method.invoke(manager,pkg);}
+                    if(exempt){method.invoke(manager,names);result.addAll(names);}
+                    else for(String pkg:names)try{method.invoke(manager,pkg);result.add(pkg);}
                          catch(java.lang.reflect.InvocationTargetException denied){/* Recheck below. */}
                 }catch(ReflectiveOperationException|RuntimeException unavailable){/* Recheck below. */}
-            });
+                return result;
+            }));
         }catch(ReflectiveOperationException|RuntimeException unavailable){/* No public write capability. */}
     }
 
-    private static void applyShizuku(Context app,List<String> packages,boolean exempt){
+    private static void applyShizuku(Context app,List<String> packages,boolean exempt,Change change){
         Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(new ComponentName(app,BatteryOptimizationService.class))
-                .processNameSuffix("battery_optimization").tag("battery-"+android.os.SystemClock.elapsedRealtimeNanos()).version(1).daemon(false);
+                .processNameSuffix("battery_optimization").tag("battery-"+android.os.SystemClock.elapsedRealtimeNanos()).version(2).daemon(false);
         CountDownLatch ready=new CountDownLatch(1);
         java.util.concurrent.atomic.AtomicReference<IBinder> service=new java.util.concurrent.atomic.AtomicReference<>();
         ServiceConnection connection=new ServiceConnection(){
@@ -139,8 +230,13 @@ final class BatteryOptimization {
             forBatches(packages,batch->{
                 IBinder binder=service.get();
                 if(binder==null||!ShizukuEnable.allowed())return;
-                try{BatteryOptimizationService.update(binder,batch,exempt);}
-                catch(android.os.RemoteException|RuntimeException failed){service.set(null);}
+                change.apply(batch,names->{
+                    try{return BatteryOptimizationService.update(binder,names,exempt);}
+                    catch(android.os.RemoteException|RuntimeException failed){
+                        service.set(null);
+                        return Collections.emptySet();
+                    }
+                });
             });
         }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
         catch(RuntimeException unavailable){/* Root fallback can still be authorized. */}
@@ -151,14 +247,49 @@ final class BatteryOptimization {
             action.accept(new ArrayList<>(apps.subList(i,Math.min(i+BatteryOptimizationPolicy.CHUNK,apps.size()))));
     }
 
-    static void execute(List<String> names,boolean exempt,boolean root){
+    private static byte[] drain(InputStream pipe) throws IOException {
+        // Always drain stdout so a noisy OEM command cannot deadlock in write().
+        // Keep only a bounded prefix, larger than the maximum normal receipt batch.
+        final int budget=16_384;
+        try(InputStream source=pipe; ByteArrayOutputStream capture=new ByteArrayOutputStream()){
+            byte[] buffer=new byte[2048];
+            int n;
+            while((n=source.read(buffer))!=-1){
+                int remaining=budget-capture.size();
+                if(remaining>0)capture.write(buffer,0,Math.min(remaining,n));
+            }
+            return capture.toByteArray();
+        }
+    }
+
+    static Set<String> execute(List<String> names,boolean exempt,boolean root){
         java.lang.Process shell=null;
+        FutureTask<byte[]> output=null;
+        Set<String> receipts=new HashSet<>();
         try{
             shell=new ProcessBuilder(BatteryOptimizationPolicy.command(names,exempt,root))
-                    .redirectErrorStream(true).redirectOutput(new File("/dev/null")).start();
-            shell.waitFor(root?25:8,TimeUnit.SECONDS);
-        }catch(IOException|RuntimeException unavailable){/* The platform readback is decisive. */}
+                    .redirectErrorStream(true).start();
+            InputStream pipe=shell.getInputStream();
+            output=new FutureTask<>(()->drain(pipe));
+            Thread reader=new Thread(output,"EdgeSwitch battery command output");
+            reader.setDaemon(true);
+            reader.start();
+            if(!shell.waitFor(root?25:8,TimeUnit.SECONDS)||shell.exitValue()!=0)return receipts;
+            String lines=new String(output.get(2,TimeUnit.SECONDS),java.nio.charset.StandardCharsets.UTF_8);
+            String prefix=exempt?"Added: ":"Removed: ";
+            int end=lines.lastIndexOf('\n');
+            if(end<0)return receipts;
+            for(String line:lines.substring(0,end).split("\n")){
+                if(!line.startsWith(prefix))continue;
+                String name=line.substring(prefix.length()).trim();
+                if(names.contains(name))receipts.add(name);
+            }
+        }catch(IOException|ExecutionException|TimeoutException|RuntimeException unavailable){/* No reliable receipt. */}
         catch(InterruptedException stopped){Thread.currentThread().interrupt();}
-        finally{if(shell!=null)shell.destroyForcibly();}
+        finally{
+            if(shell!=null)shell.destroyForcibly();
+            if(output!=null)output.cancel(true);
+        }
+        return receipts;
     }
 }

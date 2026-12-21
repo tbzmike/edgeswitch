@@ -31,6 +31,7 @@ public final class DirectTest extends Instrumentation {
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        smartFeaturesTest=args!=null&&"true".equals(args.getString("smartFeaturesTest"));
         batteryOptimizationTest=args!=null&&"true".equals(args.getString("batteryOptimizationTest"));
         defaultBrowserHandoff=args!=null&&"true".equals(args.getString("defaultBrowserHandoff"));
         handoffRulesTest=args!=null&&"true".equals(args.getString("handoffRulesTest"));
@@ -120,6 +121,7 @@ public final class DirectTest extends Instrumentation {
             if(handoffRulesTest){verifyHandoffRules();verifyMailHandoff();}
             if(defaultBrowserHandoff)verifyDefaultBrowserHandoff();
             if(batteryOptimizationTest)verifyBatteryOptimization();
+            if(smartFeaturesTest){verifySmartSearch();verifyHelperSuggestions();}
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
             if(bluetoothTest)verifyBluetoothRules();
@@ -981,7 +983,8 @@ public final class DirectTest extends Instrumentation {
         android.content.Context c=getTargetContext();
         android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
         String held="com.android.settings",normal="com.android.chrome";
-        shell("cmd deviceidle whitelist +"+held+" -"+normal+" -"+FIXTURE);
+        shell("cmd deviceidle whitelist +"+held+" -"+normal+" -"+FIXTURE+" +"+BROWSER);
+        require(power.isIgnoringBatteryOptimizations(BROWSER),"Mixed prior state witness unavailable");
         boolean normalWasExempt=power.isIgnoringBatteryOptimizations(normal);
         require(power.isIgnoringBatteryOptimizations(held),"System exemption witness unavailable");
         require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"User fixture not disabled");
@@ -993,6 +996,18 @@ public final class DirectTest extends Instrumentation {
         checkDisabled();
         require(power.isIgnoringBatteryOptimizations(normal)==normalWasExempt,"Exempt mutated the system-app negative witness");
         require(!containsHandoffText(ui.getRootInActiveWindow(),"couldn’t be confirmed",0),"Exempt reported a partial batch");
+        runOnMainSync(page::finish);
+        Activity reopened=batteryPage();
+        require(tapText("Undo last battery change"),"Battery Undo unavailable after reopening Settings");
+        awaitBatteryStatus("Restored: ");
+        require(!power.isIgnoringBatteryOptimizations(FIXTURE)&&power.isIgnoringBatteryOptimizations(BROWSER),
+                "Undo failed to restore the mixed prior state or modified an unchanged exemption");
+        require(power.isIgnoringBatteryOptimizations(held),"Undo removed a system-app exemption");
+        checkDisabled();
+        require(!containsHandoffText(ui.getRootInActiveWindow(),"Undo last battery change",0),"Completed battery Undo stayed actionable");
+        status("PASS: Battery Undo restored a mixed state after reopening Settings without touching a frozen app’s freeze state.");
+        require(tapText("Don’t optimize any user apps"),"Exempt button missing after Undo");
+        awaitBatteryStatus("Exempt: ");
         require(tapText("Optimize all user apps"),"Optimize button missing");
         awaitBatteryStatus("Optimized: ");
         require(!power.isIgnoringBatteryOptimizations(FIXTURE)&&!power.isIgnoringBatteryOptimizations(EDGE),
@@ -1000,7 +1015,7 @@ public final class DirectTest extends Instrumentation {
         require(power.isIgnoringBatteryOptimizations(held),"Optimize removed a system-app exemption");
         checkDisabled();
         require(!containsHandoffText(ui.getRootInActiveWindow(),"couldn’t be confirmed",0),"Optimize reported a partial batch");
-        runOnMainSync(page::finish);
+        runOnMainSync(reopened::finish);
         status("PASS: both one-tap battery actions reached verified states through non-root Shizuku, including a frozen app, without touching system apps.");
     }
 
@@ -1011,6 +1026,96 @@ public final class DirectTest extends Instrumentation {
             SystemClock.sleep(200);
         }
         throw new AssertionError("Missing battery result: "+summarize(ui.getRootInActiveWindow(),0));
+    }
+
+    private void openSmartPanel() throws Exception{
+        openUseOncePanel();
+        awaitRadio("search panel opened",()->{
+            AtomicBoolean shown=new AtomicBoolean(false);
+            runOnMainSync(()->shown.set(searchField()!=null));
+            return shown.get();
+        },16000);
+    }
+
+    private void verifySmartSearch() throws Exception{
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("pm disable-user --user 0 "+FIXTURE);
+        shell("pm enable --user 0 "+BROWSER);
+        prefs.edit().putBoolean("live_recents_enabled",true).putBoolean("live_recents_shizuku",true).commit();
+        openSmartPanel();
+        setSearch("frozen edge tset app");
+        awaitRadio("fuzzy result limited to frozen apps",()->resultNames().contains("Edge Test App"),16000);
+        setSearch("settings display");
+        awaitRadio("scoped Display setting",()->{
+            java.util.List<String> labels=resultNames();
+            return labels.stream().anyMatch(x->x.equals("Display")||x.equals("Display settings"))
+                    &&!labels.contains("Edge Test App");
+        },15000);
+        setSearch("edge tset app");
+        awaitRadio("unscoped fuzzy retained",()->resultNames().contains("Edge Test App"),15000);
+        shell("input keyevent KEYCODE_HOME");
+        shell("pm enable --user 0 "+FIXTURE);
+        shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
+        shell("input keyevent KEYCODE_HOME");
+        openSmartPanel();
+        setSearch("running edge test app");
+        awaitRadio("genuine live task in scoped search",()->resultNames().contains("Edge Test App"),42000);
+        prefs.edit().putBoolean("live_recents_enabled",false).commit();
+        setSearch("running edge tset app");
+        awaitRadio("Live Recents disabled gives no running results",()->!resultNames().contains("Edge Test App"),15000);
+        shell("input keyevent KEYCODE_HOME");
+        status("PASS: frozen fuzzy search, Settings scope, real running scope, and normal fuzzy search verified in the panel.");
+    }
+
+    private Activity rulesPage(){
+        return startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".EnableRulesActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    private void launchFromSmartPanel(String label,String pkg) throws Exception{
+        openSmartPanel();
+        setSearch(label);
+        awaitRadio("app in panel: "+label,()->resultNames().contains(label),15000);
+        runOnMainSync(()->searchField().onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH));
+        awaitRadio("foreground package: "+pkg,()->{
+            try{return shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'").contains(pkg);}
+            catch(Exception bad){throw new AssertionError(bad);}
+        },15000);
+    }
+
+    private void verifyHelperSuggestions() throws Exception{
+        android.content.Context c=getTargetContext();
+        SharedPreferences learned=c.getSharedPreferences("local_helper_suggestions",0);
+        SharedPreferences rules=c.getSharedPreferences("launch_enable_rules",0);
+        learned.edit().clear().commit();rules.edit().remove(FIXTURE).remove(BROWSER).commit();
+        shell("pm enable --user 0 "+FIXTURE);shell("pm enable --user 0 "+BROWSER);
+        Activity first=rulesPage();
+        require(tapText("Suggest helper rules"),"Helper suggestions opt-in missing");
+        runOnMainSync(first::finish);
+        shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
+        shell("am start -W -n "+BROWSER+"/.Launcher");
+        require(!learned.contains("pairs"),"App launches outside EdgeSwitch were learned");
+        for(int repeat=0;repeat<3;repeat++){
+            launchFromSmartPanel("Edge Test App",FIXTURE);
+            launchFromSmartPanel("Fixture Text Reader",BROWSER);
+        }
+        require(!rules.contains(FIXTURE)&&!rules.contains(BROWSER),"An unapproved suggestion became a rule");
+        shell("pm disable-user --user 0 "+BROWSER);
+        Activity review=rulesPage();
+        String suggestion="Review suggestion: Edge Test App → Fixture Text Reader";
+        awaitHandoffText(suggestion);
+        require(tapText(suggestion),"Cannot review suggested rule");
+        awaitHandoffText("Suggested helper rule");
+        require(tapText("Cancel"),"Cannot cancel suggested rule");
+        require(!rules.contains(FIXTURE),"Cancel did not prevent saving");
+        require(tapText(suggestion)&&tapText("Save rule"),"Cannot explicitly save suggested rule");
+        require(BROWSER.equals(rules.getString(FIXTURE,"")),"Saved rule did not retain the exact package pair");
+        require(shell("pm list packages -d").contains("package:"+BROWSER),"Saving the suggestion enabled the helper unexpectedly");
+        require(tapText("Suggest helper rules"),"Cannot opt out after saving");
+        require(!learned.contains("pairs"),"Opt-out did not clear learned pairs");
+        require(BROWSER.equals(rules.getString(FIXTURE,"")),"Opt-out incorrectly deleted an approved rule");
+        runOnMainSync(review::finish);
+        status("PASS: opted-in EdgeSwitch launches suggested an exact helper rule; outside launches, cancel, and opt-out had the required effects.");
     }
 
     private boolean useOnceTest;
@@ -1436,7 +1541,7 @@ public final class DirectTest extends Instrumentation {
         startActivitySync(request);
     }
 
-    private boolean ruleDiagnosticsTest, autoSiteTest, handoffRulesTest, defaultBrowserHandoff,batteryOptimizationTest;
+    private boolean ruleDiagnosticsTest, autoSiteTest, handoffRulesTest, defaultBrowserHandoff,batteryOptimizationTest,smartFeaturesTest;
 
     private boolean tapText(String label){
         long until=SystemClock.elapsedRealtime()+14000;

@@ -109,6 +109,8 @@ public final class SidebarService extends Service {
     private int webEpoch;
 
     private String searchKey = "";
+    private SmartSearchScope smartSearch=SmartSearchScope.parse("","");
+    private boolean runningSearchRequested;
     private LinearLayout itemMenu;
     private int menuGeneration;
     private Future<?> menuLoad;
@@ -1035,6 +1037,8 @@ public final class SidebarService extends Service {
         Ui.pressMotion(clear);
         if(keep!=null){
             search.setText(keep.query);
+            searchKey=SearchRank.key(keep.query);
+            smartSearch=SmartSearchScope.parse(keep.query,searchKey);
             search.setSelection(Math.min(keep.cursor,search.length()));
             frame.refreshedForKeyboard=keep.refreshed;
             frame.runningFirst=keep.runningFirst;
@@ -1049,10 +1053,14 @@ public final class SidebarService extends Service {
             @Override public void onTextChanged(CharSequence s,int start,int before,int count) {
                 if(panel==frame&&search!=null&&search.hasFocus())noteSidebarUse();
                 clear.setVisibility(s.length()==0 ? View.GONE : View.VISIBLE);
-                String normalized = SearchRank.key(s.toString());
-                if (!normalized.equals(searchKey)) {
+                String raw=s.toString();
+                String normalized=SearchRank.key(raw);
+                SmartSearchScope scope=SmartSearchScope.parse(raw,normalized);
+                if (!normalized.equals(searchKey)||!scope.equals(smartSearch)) {
                     dismissItemMenu();
-                    searchKey = normalized;
+                    if(scope.running()!=smartSearch.running())runningSearchRequested=false;
+                    searchKey=normalized;
+                    smartSearch=scope;
                     updateContactSearch();
                     renderList();
                 } else if(webPane!=null&&webPane.getVisibility()==View.VISIBLE) {
@@ -1389,7 +1397,7 @@ public final class SidebarService extends Service {
     /** Typing, switching tabs and updating Recents filter the manually loaded contacts in RAM. */
     private void updateContactSearch() {
         contactMatches=java.util.Collections.emptyList();
-        if(panel==null||inSplitPicker()||!ContactSearch.allowed(this)) return;
+        if(panel==null||inSplitPicker()||smartSearch.scoped()||!ContactSearch.allowed(this)) return;
         ContactSearch.Index contacts=ManualData.current.contacts;
         if(contacts==ContactSearch.Index.EMPTY) return;
         if(searchKey.isEmpty()&&selected==1)
@@ -1779,6 +1787,11 @@ public final class SidebarService extends Service {
         return liveTabsVisible()&&(selected==1||selected==RUNNING_TAB);
     }
 
+    private boolean runningSearchVisible(){
+        return smartSearch.running()&&RecentTaskSnapshot.enabled(this)&&panel!=null&&list!=null
+                &&catalog!=null&&!inSplitPicker()&&filesPanel==null&&!hasViewer()&&ManualData.interactive(this);
+    }
+
     private void syncRunningTab(){
         if(runningTab==null)return;
         List<Entry> found=java.util.Collections.emptyList();
@@ -1917,12 +1930,25 @@ public final class SidebarService extends Service {
         }
     }
     private void syncRecentTasks(){
-        if(!liveTabsVisible()||!RecentTaskSnapshot.allowed(this)){stopRecentTasks();updateRecentSummary();return;}
+        boolean scopedRun=runningSearchVisible();
+        if((!scopedRun&&!liveTabsVisible())||!RecentTaskSnapshot.allowed(this)){
+            stopRecentTasks();updateRecentSummary();return;
+        }
+        if(scopedRun){
+            // Replace periodic Live Recents refreshes with one foreground read on entering the scope.
+            main.removeCallbacks(recentTaskRefresh);
+            if(!runningSearchRequested){
+                runningSearchRequested=true;
+                if(recentTaskWork==null){watchingRecentTasks=true;main.post(recentTaskRefresh);}
+            }
+            updateRecentSummary();
+            return;
+        }
         if(!watchingRecentTasks){watchingRecentTasks=true;main.post(recentTaskRefresh);}
         updateRecentSummary();
     }
     private void refreshRecentTasks(){
-        if(!liveTabsVisible()||!RecentTaskSnapshot.allowed(this)){stopRecentTasks();return;}
+        if((!liveTabsVisible()&&!runningSearchVisible())||!RecentTaskSnapshot.allowed(this)){stopRecentTasks();return;}
         final int epoch=recentTaskEpoch;
         if(recentShizuku==null&&RecentTaskSnapshot.shizukuAllowed(this))
             recentShizuku=new ShizukuRecents(this,"panel");
@@ -1932,7 +1958,8 @@ public final class SidebarService extends Service {
             main.post(()->{
                 if(epoch!=recentTaskEpoch)return;
                 recentTaskWork=null;
-                if(!liveTabsVisible()){stopRecentTasks();return;}
+                boolean scopedRun=runningSearchVisible();
+                if((!liveTabsVisible()&&!scopedRun)||!RecentTaskSnapshot.allowed(this)){stopRecentTasks();return;}
                 boolean firstSnapshot=!recentSnapshotKnown;
                 recentSnapshotKnown=observed!=null;
                 java.util.Map<String,Integer> confirmed=observed==null?java.util.Collections.emptyMap():observed;
@@ -1941,6 +1968,11 @@ public final class SidebarService extends Service {
                     unchangedRecentReads=0;
                     recentTasks=confirmed;
                 } else unchangedRecentReads=Math.min(4,unchangedRecentReads+1);
+                if(scopedRun){
+                    watchingRecentTasks=false;
+                    renderList();
+                    return;
+                }
                 if(changed||firstSnapshot)applyRunningSnapshot();
                 // Slow down privileged snapshots when the visible Recents list stays unchanged.
                 if(observed!=null)main.postDelayed(recentTaskRefresh,PanelRefreshPolicy.recentDelay(unchangedRecentReads));
@@ -1953,6 +1985,7 @@ public final class SidebarService extends Service {
         if(recentShizuku!=null){recentShizuku.close();recentShizuku=null;}
     }
     private void stopRecentTasks(){
+        runningSearchRequested=false;
         unchangedRecentReads=0;
         closeRecentShizuku();
         if(recentSummary!=null)recentSummary.setVisibility(View.GONE);
@@ -2010,7 +2043,7 @@ public final class SidebarService extends Service {
     }
 
     private void rememberPhoneSearch(){
-        if(search!=null&&!searchKey.isEmpty()&&!inSplitPicker()&&filesPanel==null&&!hasViewer())
+        if(search!=null&&!searchKey.isEmpty()&&!smartSearch.scoped()&&!inSplitPicker()&&filesPanel==null&&!hasViewer())
             SearchArchive.save(this,null,search.getText(),System.currentTimeMillis());
     }
 
@@ -2021,7 +2054,7 @@ public final class SidebarService extends Service {
     }
 
     private void syncArchiveLookup(){
-        if(!SearchArchive.any(this)||searchKey.isEmpty()||searchKey.startsWith("tag ")
+        if(!SearchArchive.any(this)||searchKey.isEmpty()||smartSearch.scoped()||searchKey.startsWith("tag ")
                 ||inSplitPicker()||filesPanel!=null||hasViewer()){
             clearArchiveLookup();return;
         }
@@ -2046,7 +2079,7 @@ public final class SidebarService extends Service {
     private boolean webEligible(int localCount){
         return panel!=null&&search!=null&&catalog!=null&&query==null&&archiveQuery==null&&localCount==0
                 &&!inSplitPicker()&&filesPanel==null&&!hasViewer()&&(panel.actions==null||panel.actions.getVisibility()!=View.VISIBLE)
-                &&prefs.getBoolean(WebSearch.ENABLED,false)&&!searchKey.isEmpty()
+                &&prefs.getBoolean(WebSearch.ENABLED,false)&&!searchKey.isEmpty()&&!smartSearch.scoped()
                 &&!WebSearchPolicy.query(search.getText()).isEmpty();
     }
 
@@ -2188,63 +2221,80 @@ public final class SidebarService extends Service {
         if(filesPanel!=null||hasViewer()){clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();return;}
         List<String> pins = AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible = new ArrayList<>();
-        boolean firstLetter=SavedWebMatch.firstLetter(searchKey);
+        boolean firstLetter=!smartSearch.scoped()&&SavedWebMatch.firstLetter(searchKey);
         boolean checkingFirstLetter=firstLetter&&archiveQuery!=null;
         if (!checkingFirstLetter&&(catalog != null || !searchKey.isEmpty())) {
             if (!searchKey.isEmpty()) {
-                boolean descriptions=searchKey.length()>=3&&!searchKey.startsWith("tag ")
+                String needle=smartSearch.term;
+                boolean tagOnly=needle.startsWith("tag ");
+                boolean descriptions=needle.length()>=3&&!tagOnly&&!smartSearch.scoped()
                         &&prefs.getBoolean(AppDescriptions.MAIN_SEARCH,false);
                 if(descriptions)loadDescriptionIndex();
-                String[] terms=descriptions&&descriptionIndex!=null?PickerAppFilter.terms(searchKey):null;
+                String[] terms=descriptions&&descriptionIndex!=null?PickerAppFilter.terms(needle):null;
                 List<Entry> descriptionMatches=new ArrayList<>();
                 // Rank the app snapshot and the contacts returned for the current query.
                 List<List<Entry>> ranked = new ArrayList<>();
                 for (int i=0;i<SearchRank.RANK_COUNT;i++) ranked.add(new ArrayList<>());
                 java.util.EnumMap<SettingsSearch.AppPage,String> appQueries=new java.util.EnumMap<>(SettingsSearch.AppPage.class);
                 for(SettingsSearch.AppPage appPage:SettingsSearch.AppPage.values())
-                    appQueries.put(appPage,SettingsSearch.appTarget(searchKey,appPage));
+                    appQueries.put(appPage,SettingsSearch.appTarget(needle,appPage));
+                Map<String,Boolean> scopedDisabled=smartSearch.mode==SmartSearchScope.Mode.FROZEN||smartSearch.running()
+                        ?new HashMap<>():null;
+                boolean runningReady=runningSearchRequested&&!watchingRecentTasks&&recentSnapshotKnown&&runningSearchVisible();
                 boolean showUndo=FreezeControls.undoEnabled(this);
                 if(catalog!=null) for (Entry app : catalog) {
                     if(!showUndo&&app.action!=null&&app.action.bulkAction()==FreezerBulkAction.UNDO)continue;
-                    int ordinary = searchKey.startsWith("tag ") ? SearchRank.NO_MATCH
-                            : app.match(searchKey,app.appPage==null?"":appQueries.get(app.appPage));
-                    if(!searchKey.startsWith("tag ")) {
+                    boolean settings=app.page!=null||app.appPage!=null&&!needle.isEmpty();
+                    if(smartSearch.mode==SmartSearchScope.Mode.SETTINGS&&!settings)continue;
+                    if(scopedDisabled!=null&&app.name==null)continue;
+                    boolean running=runningReady&&app.name!=null&&recentTasks.getOrDefault(app.name.getPackageName(),
+                            RecentTaskState.NOT_RUNNING)!=RecentTaskState.NOT_RUNNING;
+                    if(smartSearch.running()&&!running)continue;
+                    int ordinary=needle.isEmpty()?0:tagOnly?SearchRank.NO_MATCH
+                            :app.match(needle,app.appPage==null?"":appQueries.get(app.appPage));
+                    if(!tagOnly&&!needle.isEmpty()){
                         String custom=customName(app);
-                        if(custom!=null) ordinary=Math.min(ordinary,SearchRank.score(searchKey,SearchRank.key(custom),""));
+                        if(custom!=null)ordinary=Math.min(ordinary,SearchRank.score(needle,SearchRank.key(custom),""));
                     }
-                    int rank = Math.min(ordinary,TagRules.rank(searchKey,
+                    int rank = Math.min(ordinary,TagRules.rank(needle,
                             tagSnapshot.getOrDefault(app.key,java.util.Collections.emptyList())));
-                    if (rank != SearchRank.NO_MATCH) ranked.get(rank).add(app);
+                    if (rank != SearchRank.NO_MATCH){
+                        // Revalidate only actual matching candidates, not all packages on each key.
+                        if(scopedDisabled==null||smartSearch.accepts(true,currentlyDisabled(app,scopedDisabled),running,false))
+                            ranked.get(rank).add(app);
+                    }
                     else if(terms!=null&&app.name!=null){
                         String description=descriptionIndex.get(app.name.getPackageName());
                         if(description!=null&&PickerAppFilter.matches(description,terms))descriptionMatches.add(app);
                     }
                 }
-                if(ContactSearch.allowed(this)) for(ContactSearch.Result match:contactMatches)
-                    ranked.get(match.rank).add(new Entry(match.action));
-                java.util.Set<String> matchingHistory=new java.util.HashSet<>();
-                List<java.util.Map.Entry<Long,Entry>> recentSearches=firstLetter?new ArrayList<>():null;
-                for(WebRecents.Item saved:WebRecents.read(this)) {
-                    int rank=SavedWebMatch.rank(searchKey,saved.query);
-                    if(rank!=SearchRank.NO_MATCH){
-                        matchingHistory.add(saved.engine.id+":"+saved.query.toLowerCase(java.util.Locale.ROOT));
-                        if(firstLetter)recentSearches.add(new java.util.AbstractMap.SimpleImmutableEntry<>(saved.stamp,new Entry(saved)));
-                        else ranked.get(rank).add(new Entry(saved));
+                if(!smartSearch.scoped()){
+                    if(ContactSearch.allowed(this)) for(ContactSearch.Result match:contactMatches)
+                        ranked.get(match.rank).add(new Entry(match.action));
+                    java.util.Set<String> matchingHistory=new java.util.HashSet<>();
+                    List<java.util.Map.Entry<Long,Entry>> recentSearches=firstLetter?new ArrayList<>():null;
+                    for(WebRecents.Item saved:WebRecents.read(this)) {
+                        int rank=SavedWebMatch.rank(searchKey,saved.query);
+                        if(rank!=SearchRank.NO_MATCH){
+                            matchingHistory.add(saved.engine.id+":"+saved.query.toLowerCase(java.util.Locale.ROOT));
+                            if(firstLetter)recentSearches.add(new java.util.AbstractMap.SimpleImmutableEntry<>(saved.stamp,new Entry(saved)));
+                            else ranked.get(rank).add(new Entry(saved));
+                        }
                     }
-                }
-                for(SearchArchive.Item saved:archiveMatches) {
-                    if(!SearchArchive.enabled(this,saved.engine!=null))continue;
-                    int rank=SavedWebMatch.rank(searchKey,saved.query);
-                    if(rank==SearchRank.NO_MATCH)continue;
-                    String key=(saved.engine==null?"phone":saved.engine.id)+":"+saved.query.toLowerCase(java.util.Locale.ROOT);
-                    if(matchingHistory.add(key)){
-                        if(firstLetter)recentSearches.add(new java.util.AbstractMap.SimpleImmutableEntry<>(saved.stamp,new Entry(saved)));
-                        else ranked.get(rank).add(new Entry(saved));
+                    for(SearchArchive.Item saved:archiveMatches) {
+                        if(!SearchArchive.enabled(this,saved.engine!=null))continue;
+                        int rank=SavedWebMatch.rank(searchKey,saved.query);
+                        if(rank==SearchRank.NO_MATCH)continue;
+                        String key=(saved.engine==null?"phone":saved.engine.id)+":"+saved.query.toLowerCase(java.util.Locale.ROOT);
+                        if(matchingHistory.add(key)){
+                            if(firstLetter)recentSearches.add(new java.util.AbstractMap.SimpleImmutableEntry<>(saved.stamp,new Entry(saved)));
+                            else ranked.get(rank).add(new Entry(saved));
+                        }
                     }
-                }
-                if(firstLetter){
-                    recentSearches.sort((a,b)->Long.compare(b.getKey(),a.getKey()));
-                    for(java.util.Map.Entry<Long,Entry> saved:recentSearches)visible.add(saved.getValue());
+                    if(firstLetter){
+                        recentSearches.sort((a,b)->Long.compare(b.getKey(),a.getKey()));
+                        for(java.util.Map.Entry<Long,Entry> saved:recentSearches)visible.add(saved.getValue());
+                    }
                 }
                 for (List<Entry> matches : ranked) visible.addAll(matches);
                 visible.addAll(descriptionMatches);
@@ -2306,6 +2356,15 @@ public final class SidebarService extends Service {
         empty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
         empty.setText(checkingFirstLetter?"Checking recent searches…":catalog==null ? (query!=null?"Loading apps…":panel.compact?"No app data yet. Try opening search.":"Tap Refresh to load data.") : !searchKey.isEmpty() ? (panel.compact?"No matches.":"No matches. Tap Refresh if data has changed.") : selected == 0 ? "Open All apps and hold an app to pin it."
                 : selected == 1 ? "Apps, settings, shortcuts and contacts you open here appear in Recent." : selected == 3 ? "No disabled apps with a launcher screen." : selected == 4 ? "No supported Android Settings shortcuts found." : "No launchable apps found.");
+        if(smartSearch.running()&&visible.isEmpty()&&catalog!=null){
+            if(!RecentTaskSnapshot.enabled(this)||!RecentTaskSnapshot.allowed(this))
+                empty.setText("Running search needs Live Recents access.");
+            else if(!runningSearchRequested||watchingRecentTasks)empty.setText("Checking running apps…");
+            else if(!recentSnapshotKnown)empty.setText("Running apps unavailable. Clear the filter to try again.");
+            else empty.setText("No matching running apps.");
+        }else if(smartSearch.scoped()&&visible.isEmpty()&&catalog!=null){
+            empty.setText(smartSearch.mode==SmartSearchScope.Mode.FROZEN?"No matching frozen apps.":"No matching settings.");
+        }
         if(profilePrefix==0 && searchKey.isEmpty() && (selected==2||selected==3) && !appNames.isEmpty()) {
             Collator names=Collator.getInstance();
             visible.sort((a,b)->names.compare(displayName(a),displayName(b)));
@@ -3649,6 +3708,8 @@ public final class SidebarService extends Service {
         recentUsageAccess=null;
         search = null;
         searchKey = "";
+        smartSearch=SmartSearchScope.parse("","");
+        runningSearchRequested=false;
         itemMenu = null;
         empty = null;
         pinnedTab = recentTab = allTab = disabledTab = settingsTab = filesTab = pairsTab = runningTab = null;
@@ -4470,6 +4531,16 @@ public final class SidebarService extends Service {
             return SearchRank.score(query,searchLabel,searchPackage);
         }
     }
+    private boolean currentlyDisabled(Entry item,Map<String,Boolean> cache){
+        String pkg=item.name!=null?item.name.getPackageName():item.action!=null?item.action.packageName:null;
+        if(pkg==null||pkg.isEmpty())return item.disabled;
+        return cache.computeIfAbsent(pkg,p->{
+            if(DhizukuFreezer.owns(this,p))return true;
+            PackageManager pm=getPackageManager();
+            try{return AppLaunch.isDisabled(pm,pm.getApplicationInfo(p,AppLaunch.MATCH_INACTIVE));}
+            catch(PackageManager.NameNotFoundException|RuntimeException absent){return item.disabled;}
+        });
+    }
     private final class Rows extends BaseAdapter {
         private final List<Entry> timeline;
         private List<Entry> entries;
@@ -4492,13 +4563,14 @@ public final class SidebarService extends Service {
         private void rebuildRecentOrder(){
             entries=timeline;
             runningRows.clear();
-            if(pickingSplit||!recentTaskListVisible()||recentTasks.isEmpty())return;
+            if(pickingSplit||(!recentTaskListVisible()&&!runningSearchVisible())||recentTasks.isEmpty())return;
             java.util.Set<String> marked=new java.util.HashSet<>();
-            List<Entry> first=selected==1&&panel.runningFirst
+            List<Entry> first=!smartSearch.scoped()&&selected==1&&panel.runningFirst
                     ?new ArrayList<>(timeline.subList(0,profilePrefix)):null;
             for(int index=0;index<timeline.size();index++){
                 Entry entry=timeline.get(index);
-                String target=AppLaunch.recentTarget(prefs,entry.key);
+                String target=smartSearch.running()&&entry.name!=null?entry.name.getPackageName()
+                        :AppLaunch.recentTarget(prefs,entry.key);
                 Integer live=target==null?null:recentTasks.get(target);
                 if(live==null||live==RecentTaskState.NOT_RUNNING||currentlyDisabled(entry)||!marked.add(target))continue;
                 runningRows.put(entry,live);
@@ -4519,16 +4591,7 @@ public final class SidebarService extends Service {
                     &&(windowFloatingReady||windowSplitReady)?1:0;
         }
         private final java.util.Map<String,Boolean> shownPackages=new HashMap<>();
-        private boolean currentlyDisabled(Entry item){
-            String pkg=item.name!=null?item.name.getPackageName():item.action!=null?item.action.packageName:null;
-            if(pkg==null||pkg.isEmpty())return item.disabled;
-            return shownPackages.computeIfAbsent(pkg,p->{
-                if(DhizukuFreezer.owns(SidebarService.this,p))return true;
-                PackageManager pm=getPackageManager();
-                try{return AppLaunch.isDisabled(pm,pm.getApplicationInfo(p,AppLaunch.MATCH_INACTIVE));}
-                catch(PackageManager.NameNotFoundException|RuntimeException absent){return item.disabled;}
-            });
-        }
+        private boolean currentlyDisabled(Entry item){return SidebarService.this.currentlyDisabled(item,shownPackages);}
         @Override public View getView(int index,View recycled,ViewGroup parent) {
             boolean quick=getItemViewType(index)==1;
             int iconStep=AppIconSize.step(windowContext);

@@ -52,6 +52,8 @@ final class AppLaunch {
 
     static void remember(Context context,ComponentName component) {
         remember(context,component.flattenToString());
+        // Only confirmed launcher dispatches use this overload; action rows and external observers do not.
+        HelperSuggestions.launched(context,component.getPackageName());
     }
 
     static void remember(Context context,String key) { remember(context,key,null); }

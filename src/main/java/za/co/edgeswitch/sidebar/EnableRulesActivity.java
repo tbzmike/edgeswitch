@@ -217,6 +217,7 @@ public final class EnableRulesActivity extends Activity {
         Ui.place(this,content,Ui.label(this,"Enable EdgeSwitch app-launch rules in Accessibility. Only window events from apps you selected are used; no screen content is read.",13,colors.sub),4);
         action(ready?"Add enable rule":"Finding installed apps…",ready?()->pick(null):null);
         if(!ready){SettingsFinder.reveal(this,content);return;}
+        showHelperSuggestions();
         for(String owner:EnableRules.targets(this)){
             List<String> helpers=EnableRules.helpers(this,owner);
             boolean includeGames=EnableRules.allGames(this,owner);
@@ -247,6 +248,45 @@ public final class EnableRulesActivity extends Activity {
         showBluetoothPanelProfiles();
         showBluetoothRules();
         SettingsFinder.reveal(this,content);
+    }
+
+    private void showHelperSuggestions(){
+        android.widget.Switch learn=new android.widget.Switch(this);
+        learn.setText("Suggest helper rules");
+        learn.setTextColor(colors.text);
+        learn.setMinHeight(Ui.dp(this,48));
+        learn.setChecked(HelperSuggestions.enabled(this));
+        learn.setOnCheckedChangeListener((v,on)->{HelperSuggestions.setEnabled(this,on);render();});
+        Ui.place(this,content,learn,10);
+        Ui.place(this,content,Ui.label(this,"Learns only from apps you open through EdgeSwitch. Data stays on this phone and is cleared when you turn this off. No rule is saved without your approval.",13,colors.sub),4);
+        if(!learn.isChecked())return;
+        List<HelperSuggestionPolicy.Pair> proposed=HelperSuggestions.current(this);
+        if(proposed.isEmpty())Ui.place(this,content,Ui.label(this,"No suggestions yet. Open the same pair of apps close together at least three times through EdgeSwitch.",13,colors.sub),6);
+        for(HelperSuggestionPolicy.Pair pair:proposed){
+            App trigger=app(pair.owner), helper=app(pair.helper);
+            action("Review suggestion: "+trigger.label+" → "+helper.label,()->reviewSuggestion(pair,trigger,helper));
+        }
+    }
+
+    private void reviewSuggestion(HelperSuggestionPolicy.Pair pair,App trigger,App helper){
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        int pad=Ui.dp(this,18);
+        body.setPadding(pad,0,pad,pad);
+        Ui.place(this,body,Ui.label(this,"When you open",13,colors.sub),6);
+        Ui.place(this,body,appRow(trigger,false,false),3);
+        Ui.place(this,body,Ui.label(this,"Enable first",13,colors.sub),6);
+        Ui.place(this,body,appRow(helper,false,false),3);
+        Ui.place(this,body,Ui.label(this,"You opened these apps in this order "+pair.count+" times through EdgeSwitch. Saving this rule does not open or enable any app now.",13,colors.sub),8);
+        dialog=new AlertDialog.Builder(this).setTitle("Suggested helper rule")
+                .setView(body)
+                .setNeutralButton("Dismiss suggestion",(d,w)->{HelperSuggestions.dismiss(this,pair);render();})
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Save rule",(d,w)->{
+                    if(!HelperSuggestions.approve(this,pair))
+                        Toast.makeText(this,"Suggestion no longer available, or the rule limit was reached.",Toast.LENGTH_LONG).show();
+                    render();
+                }).show();
     }
 
     private void confirmTest(App trigger){

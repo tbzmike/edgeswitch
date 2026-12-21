@@ -181,3 +181,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Settings → Battery optimization offers two bulk actions for installed user apps, including frozen apps.
 - Uses Android access where available, then authorized Shizuku and optional approved root; verifies Android's actual optimization state after each fallback.
 - System apps are not targeted, and the action does not freeze apps or change manufacturer-specific power settings.
+
+## 1.0.42
+- Undo the last recorded battery optimization batch without replacing the prior mix of exemptions.
+- Search from the floating panel using frozen, running, and settings prefixes without altering ordinary search.
+- Opt into local helper-rule suggestions based on repeated launches made through EdgeSwitch. Turning suggestions off clears learned data, not approved rules.

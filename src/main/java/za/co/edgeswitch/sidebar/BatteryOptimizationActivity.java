@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Two immediate, reversible bulk choices, invoked only by the user's tap. */
 public final class BatteryOptimizationActivity extends Activity {
     private static final AtomicBoolean busy=new AtomicBoolean();
-    private TextView optimize,exempt,status;
+    private TextView optimize,exempt,status,undo;
     private Thread worker;
 
     @Override protected void onCreate(Bundle state){
@@ -43,25 +43,49 @@ public final class BatteryOptimizationActivity extends Activity {
         status=Ui.label(this,state==null?"":state.getString("result",""),14,palette.text);
         status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         Ui.place(this,page,status,10);
+        undo=Ui.action(this,"Undo last battery change",false,palette);
+        undo.setOnClickListener(v->apply(null));
+        Ui.place(this,page,undo,8);
+        updateUndo();
         if(!BatteryOptimization.owner()){
             controls(false);
             status.setText("Open this from the device’s primary Android user to manage battery optimization.");
         }
     }
 
-    private void apply(boolean ignore){
+    @Override protected void onResume(){
+        super.onResume();
+        if(undo!=null)updateUndo();
+    }
+
+    private void updateUndo(){
+        undo.setVisibility(BatteryOptimization.canUndo(this)?android.view.View.VISIBLE:android.view.View.GONE);
+    }
+
+    private void apply(Boolean ignore){
         if(!BatteryOptimization.owner())return;
         if(!busy.compareAndSet(false,true)){status.setText("Another battery optimization change is still finishing. Try again shortly.");return;}
         controls(false);
-        status.setText("Checking installed user apps…");
+        status.setText(ignore==null?"Checking the saved battery changes…":"Checking installed user apps…");
         worker=new Thread(()->{
             String text;
             try{
-                BatteryOptimization.Result r=BatteryOptimization.run(getApplicationContext(),ignore);
-                if(r.total==0)text="No installed user apps found.";
-                else{
-                    text=(ignore?"Exempt: ":"Optimized: ")+r.verified+" of "+r.total+" user apps. Changed: "+r.changed+".";
-                    if(r.total!=r.verified)text+="\n"+(r.total-r.verified)+" couldn’t be confirmed. Check Shizuku or root access. Android may protect some apps.";
+                if(ignore==null){
+                    BatteryOptimization.UndoResult r=BatteryOptimization.undo(getApplicationContext());
+                    if(r.total==0)text="No battery change to undo.";
+                    else{
+                        text="Restored: "+r.restored+" of "+r.total+" apps.";
+                        if(r.skipped>0)text+=" "+r.skipped+" skipped because the app or setting changed.";
+                        int unconfirmed=r.total-r.restored-r.skipped;
+                        if(unconfirmed>0)text+=" "+unconfirmed+" couldn’t be confirmed. Check Shizuku or root access and try Undo again.";
+                    }
+                }else{
+                    BatteryOptimization.Result r=BatteryOptimization.run(getApplicationContext(),ignore);
+                    if(r.total==0)text="No installed user apps found.";
+                    else{
+                        text=(ignore?"Exempt: ":"Optimized: ")+r.verified+" of "+r.total+" user apps. Changed: "+r.changed+".";
+                        if(r.total!=r.verified)text+="\n"+(r.total-r.verified)+" couldn’t be confirmed. Check Shizuku or root access. Android may protect some apps.";
+                    }
                 }
             }catch(RuntimeException failed){text="Couldn’t read or verify Android’s battery optimization settings.";}
             finally{busy.set(false);}
@@ -70,12 +94,13 @@ public final class BatteryOptimizationActivity extends Activity {
                 if(isFinishing()||isDestroyed())return;
                 worker=null;
                 status.setText(result);
-                controls(true);
+                controls(BatteryOptimization.owner());
+                updateUndo();
             });
         },"EdgeSwitch battery optimization");
         worker.start();
     }
-    private void controls(boolean available){optimize.setEnabled(available);exempt.setEnabled(available);}
+    private void controls(boolean available){optimize.setEnabled(available);exempt.setEnabled(available);undo.setEnabled(available);}
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
         if(worker==null)state.putString("result",status.getText().toString());
