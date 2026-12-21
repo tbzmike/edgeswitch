@@ -63,7 +63,7 @@ expect "No widgets yet*"
 a shell cmd appwidget revokebind --package "$pkg" --user 0
 pick
 p=
-for id in android:id/button2 Cancel Don't\ allow; do if p=$(xy "$id"); then break; fi; done
+for id in android:id/button2 Cancel "Don't allow"; do if p=$(xy "$id"); then break; fi; done
 [[ -n "$p" ]]
 a shell input tap $p
 expect "Widget not added."

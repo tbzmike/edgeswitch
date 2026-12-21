@@ -39,6 +39,7 @@ jobs:
           bash tests/rule-conflicts-host.sh
           bash tests/barcode-scanner-host.sh
           bash tests/handle-swipe-host.sh
+          bash -n tests/sidebar-widgets/device.sh
           bash tests/pinned-folders-host.sh
           bash tests/host-checks.sh
           bash tests/backup/host-check.sh
