@@ -70,6 +70,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 
 public final class SidebarService extends Service {
     static final String STATE = "za.co.edgeswitch.sidebar.STATE";
@@ -143,6 +144,12 @@ public final class SidebarService extends Service {
     private String previousSearch;
     private boolean savingHandlePosition;
     private HandleDrag handleDrag;
+    private android.widget.ScrollView runningIconList;
+    private FutureTask<Void> runningIconRead;
+    private EnableRuleRun runningIconRule;
+    private int runningIconEpoch;
+    private boolean runningIconOwnsHome;
+    private android.window.OnBackInvokedCallback runningIconBack;
     private long lastSidebarUse=-1;
     private boolean sidebarSleeping, idleCheckQueued, watchingPackages;
     private Thread idleProbe;
@@ -279,6 +286,7 @@ public final class SidebarService extends Service {
             clearDescriptionIndex();
             if(panel!=null)renderList();
         } else if(RecentTaskSnapshot.ENABLED.equals(key)||RecentTaskSnapshot.ROOT_ALLOWED.equals(key)||RecentTaskSnapshot.SHIZUKU_ALLOWED.equals(key)){
+            closeRunningIcons();
             reevaluateIdle();
             if(panel!=null)renderList();
         } else if (panel!=null&&("pins".equals(key)||(("recent".equals(key)||RecentLaunchTime.isKey(key))&&selected==1&&searchKey.isEmpty()))) {
@@ -294,8 +302,10 @@ public final class SidebarService extends Service {
     private final BroadcastReceiver homeReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             // Android sends this when the user presses Home. Never send it ourselves.
-            if (!destroyed && panel != null && launcherSearchId == 0 && i != null
-                    && HomeDismiss.shouldClose(i.getAction(), i.getStringExtra("reason"))) closePanel();
+            if(!destroyed&&i!=null&&HomeDismiss.shouldClose(i.getAction(),i.getStringExtra("reason"))){
+                if(panel!=null&&launcherSearchId==0)closePanel();
+                else closeRunningIcons();
+            }
         }
     };
     private final BroadcastReceiver iconPackageChange=new BroadcastReceiver(){
@@ -452,7 +462,7 @@ public final class SidebarService extends Service {
         }
         rememberIdleBlock(null);
         sidebarSleeping=true;
-        if(panel!=null)closePanel();
+        if(panel!=null)closePanel();else closeRunningIcons();
         main.removeCallbacks(applyPanelAppearance);
         main.removeCallbacks(resizeOverlays);
         watchPackages(false);
@@ -695,9 +705,10 @@ public final class SidebarService extends Service {
         android.widget.FrameLayout tap=new android.widget.FrameLayout(windowContext);
         HandleSettings.Mark mark=new HandleSettings.Mark(windowContext,options);
         tap.addView(mark,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        tap.setContentDescription(options.swipe==HandleSettings.SWIPE_ONLY
+        tap.setContentDescription((options.swipe==HandleSettings.SWIPE_ONLY
                 ?"Swipe to open EdgeSwitch sidebar. Hold and release to scan."
-                :"Open EdgeSwitch sidebar. Hold and release to scan.");
+                :"Open EdgeSwitch sidebar. Hold and release to scan.")
+                +(options.runningOnSwipeDown?" Swipe down for running apps.":""));
         tap.setFocusable(true);
         tap.setOnClickListener(v->{
             KeyguardManager locks=getSystemService(KeyguardManager.class);
@@ -725,6 +736,7 @@ public final class SidebarService extends Service {
     }
 
     private void openBarcodeScanner() {
+        closeRunningIcons();
         KeyguardManager locks=getSystemService(KeyguardManager.class);
         if(locks!=null&&locks.isKeyguardLocked())return;
         try{
@@ -734,6 +746,161 @@ public final class SidebarService extends Service {
         }catch(RuntimeException unavailable){
             Toast.makeText(this,"Could not open the scanner.",Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private boolean runningIconsAvailable(){
+        KeyguardManager locks=getSystemService(KeyguardManager.class);
+        return !destroyed&&running&&handle!=null&&handle.isAttachedToWindow()
+                &&prefs.getBoolean(HandleSettings.RUNNING,false)&&ManualData.interactive(this)
+                &&(locks==null||!locks.isKeyguardLocked())
+                &&RecentTaskSnapshot.enabled(this)&&RecentTaskSnapshot.allowed(this);
+    }
+
+    private void openRunningIcons(){
+        if(runningIconList!=null||runningIconRead!=null)return;
+        if(!runningIconsAvailable())return;
+        if(panel!=null)closePanel();
+        noteSidebarUse();
+        final int request=++runningIconEpoch;
+        final String packKey=IconPacks.selected(this);
+        registerHomeReceiver();
+        runningIconOwnsHome=true;
+        runningIconRead=new FutureTask<>(()->{
+            List<Entry> entries=new ArrayList<>();
+            IconPacks.Pack pack=null;
+            try {
+                Map<String,Integer> snapshot=RecentTaskSnapshot.readRunningIcons(this);
+                if(snapshot!=null&&!Thread.currentThread().isInterrupted()){
+                    Set<String> added=new HashSet<>();
+                    for(Entry entry:installedLauncherEntries(this,null,null)){
+                        String pkg=entry.name.getPackageName();
+                        if(!entry.disabled&&HandleSwipe.listBackground(
+                                snapshot.getOrDefault(pkg,RecentTaskState.NOT_RUNNING))
+                                &&added.add(pkg))entries.add(entry);
+                    }
+                    if(!entries.isEmpty()&&!Thread.currentThread().isInterrupted()
+                            &&!packKey.isEmpty())pack=IconPacks.load(this,packKey);
+                }
+            }catch(RuntimeException unavailable){
+                entries.clear();
+                Log.w("EdgeSwitch","Running app icons unavailable",unavailable);
+            }
+            final IconPacks.Pack result=pack;
+            if(!Thread.currentThread().isInterrupted())main.post(()->{
+                if(request!=runningIconEpoch)return;
+                runningIconRead=null;
+                if(!runningIconsAvailable()||panel!=null||entries.isEmpty()){
+                    closeRunningIcons();return;
+                }
+                showRunningIcons(entries,result);
+            });
+            return null;
+        });
+        new Thread(runningIconRead,"EdgeSwitch running icons snapshot").start();
+    }
+
+    private void showRunningIcons(List<Entry> entries,IconPacks.Pack pack){
+        Rect safe=handleSafeFrame(true);
+        int[] location=new int[2];
+        handle.getLocationOnScreen(location);
+        int w=Math.min(dp(62),safe.width());
+        int h=Math.min(safe.height(),dp(8)+entries.size()*dp(50));
+        if(w<dp(48)||h<dp(48)){closeRunningIcons();return;}
+        android.widget.ScrollView tray=new android.widget.ScrollView(windowContext){
+            @Override public boolean dispatchTouchEvent(MotionEvent event){
+                if(event.getActionMasked()==MotionEvent.ACTION_OUTSIDE){closeRunningIcons();return false;}
+                return super.dispatchTouchEvent(event);
+            }
+            @Override public boolean dispatchKeyEvent(KeyEvent event){
+                if(event.getKeyCode()==KeyEvent.KEYCODE_BACK){
+                    if(event.getAction()==KeyEvent.ACTION_UP)closeRunningIcons();
+                    return true;
+                }
+                return super.dispatchKeyEvent(event);
+            }
+        };
+        tray.setAccessibilityPaneTitle("Running app icons");
+        tray.setVerticalScrollBarEnabled(false);
+        Ui.Palette palette=new Ui.Palette(windowContext,true,Ui.appearance(windowContext));
+        tray.setBackground(Ui.styled(windowContext,palette.bg,16,palette.outline,0));
+        LinearLayout icons=new LinearLayout(windowContext);
+        icons.setOrientation(LinearLayout.VERTICAL);
+        icons.setPadding(0,dp(4),0,dp(4));
+        tray.addView(icons);
+        Map<String,String> names=PanelPreferences.names(prefs);
+        for(Entry entry:entries){
+            android.widget.ImageButton icon=new android.widget.ImageButton(windowContext);
+            Drawable image=pack==null?null:pack.resolve(entry.name.getPackageName(),entry.name.getClassName());
+            icon.setImageDrawable(image==null?nativeIcon(entry):image);
+            icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            icon.setPadding(dp(14),dp(8),dp(14),dp(8));
+            icon.setBackground(Ui.styled(windowContext,palette.bg,12,0,0));
+            icon.setContentDescription("Open "+names.getOrDefault(entry.name.getPackageName(),entry.label));
+            icon.setOnClickListener(v->launchRunningIcon(tray,entry));
+            icons.addView(icon,new LinearLayout.LayoutParams(-1,dp(50)));
+        }
+        WindowManager.LayoutParams lp=params(w,h,false);
+        lp.flags=WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                |WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+        lp.x=HandleSwipe.beside(location[0]-safe.left,handle.getWidth(),safe.width(),w,dp(4));
+        lp.y=HandlePosition.fit(location[1]-safe.top,safe.height(),h);
+        lp.setTitle("EdgeSwitch running app icons");
+        runningIconList=tray;
+        try{
+            wm.addView(tray,lp);
+            if(Build.VERSION.SDK_INT>=33&&tray.findOnBackInvokedDispatcher()!=null){
+                runningIconBack=this::closeRunningIcons;
+                tray.findOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,runningIconBack);
+            }
+        }catch(RuntimeException rejected){closeRunningIcons();}
+    }
+
+    private void launchRunningIcon(View owner,Entry entry){
+        if(owner!=runningIconList||runningIconRule!=null)return;
+        Runnable launch=()->{
+            if(runningIconList!=owner||!runningIconsAvailable()){closeRunningIcons();return;}
+            closeRunningIcons();
+            try {
+                PackageManager pm=getPackageManager();
+                String pkg=entry.name.getPackageName();
+                if(DhizukuFreezer.owns(this,pkg)
+                        ||AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE)))
+                    throw new IllegalStateException("App is no longer enabled");
+                Intent intent=AppLaunch.enabledIntent(pm,entry.name);
+                if(intent==null)throw new android.content.ActivityNotFoundException();
+                dispatchEnabledApp(intent,FloatActivity.NORMAL);
+            }catch(RuntimeException|PackageManager.NameNotFoundException unavailable){
+                Toast.makeText(this,"Could not open "+entry.label,Toast.LENGTH_SHORT).show();
+            }
+        };
+        if(!runningIconsAvailable()){closeRunningIcons();return;}
+        runningIconRule=EnableRuleRun.forLaunch(this,entry.name.getPackageName(),failures->{
+            runningIconRule=null;
+            if(runningIconList!=owner)return;
+            if(failures>0){EnableRuleRun.showBlocked(this);return;}
+            launch.run();
+        });
+        if(runningIconRule==null)launch.run();
+        else runningIconRule.start();
+    }
+
+    private void closeRunningIcons(){
+        if(runningIconList==null&&runningIconRead==null&&runningIconRule==null
+                &&!runningIconOwnsHome)return;
+        ++runningIconEpoch;
+        if(runningIconRead!=null){runningIconRead.cancel(true);runningIconRead=null;}
+        if(runningIconRule!=null){runningIconRule.close();runningIconRule=null;}
+        android.widget.ScrollView old=runningIconList;
+        runningIconList=null;
+        if(old!=null&&Build.VERSION.SDK_INT>=33&&runningIconBack!=null&&old.findOnBackInvokedDispatcher()!=null){
+            try{old.findOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(runningIconBack);}
+            catch(RuntimeException detached){/* Window was already closed. */}
+        }
+        runningIconBack=null;
+        detach(old);
+        runningIconOwnsHome=false;
+        if(panel==null&&homeRegistered){unregisterReceiver(homeReceiver);homeRegistered=false;}
     }
 
     private final Runnable fitHandle=this::fitCurrentHandle;
@@ -836,8 +1003,11 @@ public final class SidebarService extends Service {
                         boolean click=active&&!armed&&(!swiped?options.swipe!=HandleSettings.SWIPE_ONLY
                                 :options.swipe!=HandleSettings.TAP_ONLY
                                 &&Math.max(Math.abs(e.getRawX()-downX),Math.abs(e.getRawY()-downY))>=dp(24));
+                        boolean downForRunning=active&&!armed&&HandleSwipe.running(options.runningOnSwipeDown,
+                                swiped,e.getRawX()-downX,e.getRawY()-downY,dp(24));
                         active=armed=false;
                         if(scan)openBarcodeScanner();
+                        else if(downForRunning)openRunningIcons();
                         else if(click)view.performClick();else fitCurrentHandle();
                     }
                     return true;
@@ -862,6 +1032,7 @@ public final class SidebarService extends Service {
 
     private void replaceHandle() {
         if(!running||destroyed)return;
+        closeRunningIcons();
         detach(handle);
         handle=null;handleDrag=null;
         if(ManualData.interactive(this)&&!addHandle())stopSelf();
@@ -923,6 +1094,7 @@ public final class SidebarService extends Service {
     }
 
     private void showPanel(boolean forceKeyboard, boolean fromHandle,PanelCopy keep) {
+        closeRunningIcons();
         if (!ManualData.interactive(this) || !Settings.canDrawOverlays(this)) {
             if (launcherSearchId != 0 || searchOnly) closePanel();
             return;
@@ -1820,7 +1992,7 @@ public final class SidebarService extends Service {
             for(Entry entry:catalog){
                 if(entry.name==null)continue;
                 String pkg=entry.name.getPackageName();
-                if(recentTasks.getOrDefault(pkg,RecentTaskState.NOT_RUNNING)!=RecentTaskState.IN_MEMORY
+                if(!HandleSwipe.listBackground(recentTasks.getOrDefault(pkg,RecentTaskState.NOT_RUNNING))
                         ||!added.add(pkg)||DhizukuFreezer.owns(this,pkg))continue;
                 try{
                     if(!AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE)))found.add(entry);
@@ -3449,12 +3621,7 @@ public final class SidebarService extends Service {
             } else {
                 Intent intent = AppLaunch.enabledIntent(pm,app.name);
                 if (intent == null) throw new android.content.ActivityNotFoundException("No launcher activity");
-                if(mode!=FloatActivity.NORMAL || FloatActivity.manages(intent.getComponent()))
-                    startActivity(FloatActivity.intent(this,intent.getComponent(),mode));
-                else {
-                    startActivity(intent);
-                    AppLaunch.remember(this,intent.getComponent());
-                }
+                dispatchEnabledApp(intent,mode);
             }
             closePanel();
         } catch (RuntimeException | PackageManager.NameNotFoundException ex) {
@@ -3468,6 +3635,15 @@ public final class SidebarService extends Service {
             Log.w("EdgeSwitch","Could not open a chosen launcher activity",ex);
             Toast.makeText(this,"Could not open " + app.label,Toast.LENGTH_SHORT).show();
             renderList();
+        }
+    }
+
+    private void dispatchEnabledApp(Intent intent,int mode){
+        if(mode!=FloatActivity.NORMAL||FloatActivity.manages(intent.getComponent()))
+            startActivity(FloatActivity.intent(this,intent.getComponent(),mode));
+        else {
+            startActivity(intent);
+            AppLaunch.remember(this,intent.getComponent());
         }
     }
 
@@ -3722,6 +3898,7 @@ public final class SidebarService extends Service {
     }
 
     private void closePanelWithoutStopping() {
+        closeRunningIcons();
         dismissGeneration++;
         closingBackgroundRecent=false;
         filesBeforeViewer=null;
@@ -3854,6 +4031,7 @@ public final class SidebarService extends Service {
     private final Runnable resizeOverlays=()->{
         if((!running&&!searchOnly)||destroyed||!ManualData.interactive(this)) return;
         fitCurrentHandle();
+        if(runningIconList!=null||runningIconRead!=null)closeRunningIcons();
         if(panel!=null&&panel.isAttachedToWindow()) {
             try {
                 panel.cancelResize(false);

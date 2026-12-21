@@ -30,12 +30,18 @@ final class RecentTaskSnapshot {
         return Ui.prefs(c).getBoolean(ROOT_ALLOWED,false);
     }
     static Map<String,Integer> read(Context c, ShizukuRecents session) {
+        return read(c,session,"freeze",3000);
+    }
+    static Map<String,Integer> readRunningIcons(Context c){
+        return read(c,null,"handle",7000);
+    }
+    private static Map<String,Integer> read(Context c,ShizukuRecents session,String scope,long bindMs){
         try{
             if(shizukuAllowed(c)){
                 Map<String,Integer> snapshot;
                 if(session!=null) snapshot=session.read(35000);
-                else try(ShizukuRecents oneShot=new ShizukuRecents(c,"freeze")){
-                    snapshot=oneShot.read(3000);
+                else try(ShizukuRecents oneShot=new ShizukuRecents(c,scope)){
+                    snapshot=oneShot.read(bindMs);
                 }
                 if(snapshot!=null)return snapshot;
             }

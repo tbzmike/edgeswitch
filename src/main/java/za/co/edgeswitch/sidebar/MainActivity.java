@@ -499,6 +499,7 @@ public final class MainActivity extends Activity {
                 "Left/right position|distance from edge inset flush","Up/down position|raise lower vertical placement",
                 "Style|pill grip dots bar","Handle height / length|handle size height","Thickness|handle width","Handle opacity|transparency visibility fade alpha",
                 "Colour|color hex","Open with|tap swipe behavior","Snap to left or right edge|dock",
+                HandleSettings.RUNNING_LABEL+"|downward gesture green dots background app icons live recents",
                 "Lock handle position|drag lock","Vibrate when ready to drag|haptic vibration");
         sub(webSearch,2,this::showWebSearch,"Offer web search when there are no local matches|fallback",
                 "Search engine|google bing duckduckgo","Choose default search browser|default browser open web",

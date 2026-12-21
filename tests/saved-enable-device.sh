@@ -14,6 +14,7 @@ a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
 a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/shizuku-start.txt
 a shell pm disable-user --user 0 za.co.edgeswitch.testfixture
 instrument_args=()
+if [[ ${TEST_HANDLE_SWIPE:-0} == 1 ]]; then instrument_args+=(-e handleSwipeTest true); fi
 if [[ ${TEST_BARCODE_SCANNER:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
     instrument_args+=(-e barcodeScannerTest true)
@@ -152,4 +153,8 @@ fi
 if [[ ${TEST_SMART_FEATURES:-0} == 1 ]]; then
     grep -F 'PASS: frozen fuzzy search, Settings scope, real running scope' diagnostics/saved-enable.txt
     grep -F 'PASS: opted-in EdgeSwitch launches suggested an exact helper rule' diagnostics/saved-enable.txt
+fi
+
+if [[ ${TEST_HANDLE_SWIPE:-0} == 1 ]]; then
+    grep -F 'PASS: opted-in down swipe opened only vertical background app icons' diagnostics/saved-enable.txt
 fi

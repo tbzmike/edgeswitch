@@ -26,12 +26,13 @@ public final class DirectTest extends Instrumentation {
     private UiAutomation ui;
     private SharedPreferences prefs;
     private String shortcutPhase;
-    private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest;
+    private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        handleSwipeTest=args!=null&&"true".equals(args.getString("handleSwipeTest"));
         barcodeScannerTest=args!=null&&"true".equals(args.getString("barcodeScannerTest"));
         ruleConflictsTest=args!=null&&"true".equals(args.getString("ruleConflictsTest"));
         freezePauseTest=args!=null&&"true".equals(args.getString("freezePauseTest"));
@@ -133,6 +134,7 @@ public final class DirectTest extends Instrumentation {
             if(ruleConflictsTest)featureCheck("Rule conflicts",this::verifyRuleConflicts,failures);
             if(barcodeScannerTest)featureCheck("Handle scanner",this::verifyBarcodeScanner,failures);
             if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
+            if(handleSwipeTest)featureCheck("Handle swipe",this::verifyHandleSwipe,failures);
             require(failures.isEmpty(),String.join("\n",failures));
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
@@ -1100,6 +1102,114 @@ public final class DirectTest extends Instrumentation {
             if(!clicked.get())SystemClock.sleep(150);
         }
         return clicked.get();
+    }
+
+    private View runningIconStrip(){
+        for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+            View strip=runningIconStrip(root);
+            if(strip!=null)return strip;
+        }
+        return null;
+    }
+
+    private View runningIconStrip(View view){
+        if("Running app icons".contentEquals(view.getAccessibilityPaneTitle()==null?"":view.getAccessibilityPaneTitle()))
+            return view;
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++){
+                View found=runningIconStrip(group.getChildAt(i));
+                if(found!=null)return found;
+            }
+        }
+        return null;
+    }
+
+    private boolean runningStripVisible(){
+        AtomicBoolean visible=new AtomicBoolean();
+        runOnMainSync(()->visible.set(runningIconStrip()!=null));
+        return visible.get();
+    }
+
+    private void swipeHandle(int dx,int dy) throws Exception{
+        android.graphics.Rect handle=scannerHandle();
+        require(!handle.isEmpty(),"No handle to swipe");
+        int x=handle.centerX(),y=handle.centerY();
+        shell("input swipe "+x+" "+y+" "+(x+dx)+" "+(y+dy)+" 160");
+    }
+
+    private void verifyHandleSwipe() throws Exception{
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("pm enable --user 0 "+FIXTURE);
+        prefs.edit().putBoolean("live_recents_enabled",true).putBoolean("live_recents_shizuku",true)
+                .putBoolean("sidebar_handle_running_on_swipe_down",false).putBoolean("sidebar_handle_lock",false)
+                .putInt("sidebar_handle_open",2).putInt("sidebar_handle_x",950)
+                .putInt("sidebar_handle_y",500).commit();
+        startPersistentScannerHandle();
+        SystemClock.sleep(400);
+        swipeHandle(0,100);
+        awaitRadio("the previous swipe still opens the normal panel when the feature is off",this::smartPanelVisible,10000);
+        leaveSmartPanel();
+        prefs.edit().putBoolean("sidebar_handle_running_on_swipe_down",true).commit();
+        shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
+        awaitHandoffText("Edge Test App opened");
+        shell("input keyevent KEYCODE_HOME");
+        SystemClock.sleep(600);
+        android.graphics.Rect handle=scannerHandle();
+        swipeHandle(0,100);
+        awaitRadio("a down-swipe opens the running icon strip",this::runningStripVisible,16000);
+        require(!smartPanelVisible(),"The down-swipe also opened the full panel");
+        final int[] fixtureTap={-1,-1};
+        runOnMainSync(()->{
+            View strip=runningIconStrip();
+            require(strip instanceof android.widget.ScrollView,"Expected a single scrollable strip");
+            int[] position=new int[2];strip.getLocationOnScreen(position);
+            require(position[0]+strip.getWidth()<=handle.left,"Right handle should have icons on its left side");
+            ViewGroup icons=(ViewGroup)((ViewGroup)strip).getChildAt(0);
+            require(((android.widget.LinearLayout)icons).getOrientation()==1,"Icons were not vertical");
+            int last=-1,fixture=-1;
+            for(int i=0;i<icons.getChildCount();i++){
+                View item=icons.getChildAt(i);
+                require(item instanceof android.widget.ImageButton,"A non-icon control appeared");
+                require(((android.widget.ImageButton)item).getDrawable()!=null,"An icon was missing");
+                require(item.getTop()>last,"Icons overlap or aren't stacked");
+                last=item.getTop();
+                if("Open Edge Test App".contentEquals(String.valueOf(item.getContentDescription())))fixture=i;
+            }
+            require(fixture>=0,"Actually running background fixture wasn't listed");
+            View icon=icons.getChildAt(fixture);
+            strip.scrollTo(0,icon.getTop());
+            icon.getLocationOnScreen(position);
+            fixtureTap[0]=position[0]+icon.getWidth()/2;
+            fixtureTap[1]=position[1]+icon.getHeight()/2;
+        });
+        shell("input tap "+fixtureTap[0]+" "+fixtureTap[1]);
+        awaitHandoffText("Edge Test App opened");
+        awaitRadio("selecting an icon dismisses the strip",()->!runningStripVisible(),5000);
+        // The same fixture is now foreground, not a green-dot background app.
+        swipeHandle(0,100);
+        SystemClock.sleep(1900);
+        runOnMainSync(()->{
+            View strip=runningIconStrip();
+            if(strip==null)return;
+            ViewGroup icons=(ViewGroup)((ViewGroup)strip).getChildAt(0);
+            for(int i=0;i<icons.getChildCount();i++)
+                require(!"Open Edge Test App".contentEquals(String.valueOf(icons.getChildAt(i).getContentDescription())),
+                        "Foreground fixture was listed as background");
+        });
+        shell("input keyevent KEYCODE_BACK");
+        awaitRadio("Back closes the icon strip without opening the main panel",()->!runningStripVisible(),6000);
+        shell("input keyevent KEYCODE_HOME");
+        swipeHandle(-105,5);
+        awaitRadio("inward swipe still opens the normal panel with the option on",this::smartPanelVisible,10000);
+        require(!runningStripVisible(),"An inward swipe also opened the icon strip");
+        leaveSmartPanel();
+        prefs.edit().putBoolean("live_recents_enabled",false).commit();
+        SystemClock.sleep(350);
+        swipeHandle(0,100);
+        SystemClock.sleep(600);
+        require(!runningStripVisible()&&!smartPanelVisible(),"Disabled Live Recents opened a surface");
+        status("PASS: opted-in down swipe opened only vertical background app icons, an icon launched its app, and the inward swipe still opened the panel.");
     }
 
     private android.graphics.Rect scannerHandle() {

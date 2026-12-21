@@ -1,0 +1,1 @@
+Optional downward swipe on the handle shows running apps as a vertical strip of icons. Keeps normal sidebar gestures, scanner and handle drag.

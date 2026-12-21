@@ -1,0 +1,19 @@
+package za.co.edgeswitch.sidebar;
+
+/** A downward swipe has its own narrow direction and is decided only on release. */
+final class HandleSwipe {
+    private HandleSwipe() {}
+    static boolean running(boolean enabled,boolean moved,float dx,float dy,int minimum) {
+        return enabled&&moved&&dy>=minimum&&Math.abs(dx)<=dy*.55f;
+    }
+    static boolean listBackground(int state) {
+        return state==RecentTaskState.IN_MEMORY;
+    }
+    static int beside(int handleLeft,int handleWidth,int available,int listWidth,int gap) {
+        int before=handleLeft-gap-listWidth,after=handleLeft+handleWidth+gap;
+        boolean toRight=HandlePosition.docksLeft(handleLeft,available,handleWidth);
+        if(toRight&&after+listWidth<=available)return after;
+        if(before>=0)return before;
+        return HandlePosition.fit(after,available,listWidth);
+    }
+}

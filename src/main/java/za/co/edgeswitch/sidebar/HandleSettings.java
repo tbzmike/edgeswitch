@@ -24,8 +24,10 @@ final class HandleSettings {
     private static final String X=PREFIX+"x", Y=PREFIX+"y", LENGTH=PREFIX+"length", THICKNESS=PREFIX+"thickness",
             STYLE=PREFIX+"style", ORIENTATION=PREFIX+"horizontal", OPEN=PREFIX+"open", LOCK=PREFIX+"lock",
             SNAP=PREFIX+"snap", HAPTIC=PREFIX+"haptic", COLOR=PREFIX+"color", OPACITY=PREFIX+"opacity";
+    static final String RUNNING=PREFIX+"running_on_swipe_down";
+    static final String RUNNING_LABEL="Swipe down for running apps";
     static final int TAP_ONLY=0, TAP_OR_SWIPE=1, SWIPE_ONLY=2;
-    final boolean placed,horizontal,locked,snap,haptic,legacyLeft;
+    final boolean placed,horizontal,locked,snap,haptic,legacyLeft,runningOnSwipeDown;
     final int x,y,length,thickness,style,swipe,color,opacity;
 
     HandleSettings(SharedPreferences p) {
@@ -43,6 +45,7 @@ final class HandleSettings {
         snap=p.getBoolean(SNAP,false);
         locked=p.getBoolean(LOCK,false);
         haptic=p.getBoolean(HAPTIC,true);
+        runningOnSwipeDown=p.getBoolean(RUNNING,false);
     }
     static boolean isHandleKey(String key) {
         return key!=null&&(key.startsWith(PREFIX)||key.equals("left")||key.equals("handle_y"));
@@ -136,6 +139,8 @@ final class HandleSettings {
         if(current.color!=0)color.setText(String.format(java.util.Locale.ROOT,"#%06X",current.color&0xffffff));
         Ui.place(activity,column,color,0);
         Spinner behavior=choice(activity,column,colors,"Open with",current.swipe,"Tap","Tap or swipe","Swipe only");
+        Switch running=check(activity,column,RUNNING_LABEL,current.runningOnSwipeDown);
+        Ui.place(activity,column,Ui.label(activity,"Shows app icons beside the handle. Requires Live Recents.",13,colors.sub),0);
         Ui.place(activity,column,snap,4);
         // Sliders override the preset after the user has fine-tuned it; an explicit snap can still be selected.
         position.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
@@ -153,7 +158,7 @@ final class HandleSettings {
                 .setNegativeButton("Cancel",null).setNeutralButton("Reset",(d,w)->{
                     SharedPreferences.Editor editor=prefs.edit();
                     for(String key:new String[]{X,Y,LENGTH,THICKNESS,STYLE,ORIENTATION,OPEN,LOCK,SNAP,HAPTIC,COLOR,OPACITY,
-                            "left","handle_y"})editor.remove(key);
+                            RUNNING,"left","handle_y"})editor.remove(key);
                     editor.apply();
                 }).setPositiveButton("Save",null).create();
         dialog.show();
@@ -173,7 +178,7 @@ final class HandleSettings {
             SharedPreferences.Editor editor=prefs.edit().putBoolean(ORIENTATION,orientation.getSelectedItemPosition()==1)
                     .putInt(STYLE,shape.getSelectedItemPosition()).putInt(LENGTH,20+length.getProgress())
                     .putInt(THICKNESS,3+thickness.getProgress()).putInt(COLOR,picked).putInt(OPACITY,opacity.getProgress())
-                    .putInt(OPEN,behavior.getSelectedItemPosition())
+                    .putInt(OPEN,behavior.getSelectedItemPosition()).putBoolean(RUNNING,running.isChecked())
                     .putBoolean(SNAP,snap.isChecked())
                     .putBoolean(LOCK,locked.isChecked()).putBoolean(HAPTIC,haptic.isChecked());
             // A height-only or vertical-only change must not shift the previous horizontal position.

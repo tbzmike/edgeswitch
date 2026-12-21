@@ -192,3 +192,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Adds per-app scheduled Auto Freeze pauses and pre-save rule conflict checks. Neither feature adds a background monitor.
 - Opens the offline QR and barcode scanner directly from a stationary handle hold and release. Hold and drag retains handle positioning. Compatible links use the existing frozen-app handoff.
 - Optional local scan history stores up to 50 recent results, can be cleared, and excludes Wi-Fi and authenticator setup codes.
+
+## 1.0.44
+
+- In Settings → Sidebar handle, enable **Swipe down for running apps**. A deliberate downward swipe opens a vertical strip of app icons beside the handle for background apps found by Live Recents.
+- Icons open apps normally, including any configured enable rules. The strip does not open with no eligible apps, and does not poll in the background. The usual sidebar swipe, scanner hold-and-release and handle hold-and-drag are unchanged.
