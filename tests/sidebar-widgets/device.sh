@@ -10,6 +10,7 @@ dump(){ a shell uiautomator dump /sdcard/edgeswitch-widgets.xml >/dev/null && a 
 diag(){
  mkdir -p diagnostics
  dump >diagnostics/sidebar-widgets.xml || true
+ python3 -c 'import xml.etree.ElementTree as E; print([(n.get("text"),n.get("content-desc"),n.get("hint")) for n in E.parse("diagnostics/sidebar-widgets.xml").iter("node") if n.get("text") or n.get("content-desc") or n.get("hint")])' || true
  a shell dumpsys appwidget > diagnostics/sidebar-widgets-dump.txt || true
  a shell logcat -d >diagnostics/sidebar-widgets-log.txt || true
 }
@@ -18,7 +19,7 @@ xy(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 want=sys.argv[1].casefold()
 for n in E.parse(sys.stdin).iter("node"):
-    labels=(n.get("text",""),n.get("content-desc",""),n.get("resource-id",""))
+    labels=(n.get("text",""),n.get("content-desc",""),n.get("resource-id",""),n.get("hint",""))
     if any(t.casefold()==want or (want.endswith("*") and t.casefold().startswith(want[:-1])) for t in labels):
         l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
         if l<r and t<b:
@@ -29,7 +30,9 @@ findxy(){ local xy_out; for _ in {1..5}; do if xy_out=$(xy "$1"); then echo "$xy
 tap(){ local p; p=$(findxy "$1"); a shell input tap $p; }
 expect(){ findxy "$1" >/dev/null; }
 start_widgets(){
- # The previous handle test leaves MainActivity\u2019s settings search open.\n a shell am force-stop "$pkg"\n a shell input keyevent KEYCODE_HOME\n a shell am start -W -n "$pkg/.MainActivity" >/dev/null
+ # Use a clean Settings screen after earlier test activities.
+ a shell am force-stop "$pkg"
+ a shell am start -W -n "$pkg/.MainActivity"
  tap "Search EdgeSwitch settings"
  a shell input text widgets
  tap "${WIDGET_SETTINGS_LABEL:-Sidebar widgets}"
