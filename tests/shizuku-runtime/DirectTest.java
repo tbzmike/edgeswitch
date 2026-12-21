@@ -1227,6 +1227,19 @@ public final class DirectTest extends Instrumentation {
         return result;
     }
 
+    private View attachedScannerHandle(){
+        java.util.concurrent.atomic.AtomicReference<View> result=new java.util.concurrent.atomic.AtomicReference<>();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                View candidate=scannerHandleView(root);
+                if(candidate!=null&&candidate.isAttachedToWindow()&&candidate.isShown()){
+                    result.set(candidate);return;
+                }
+            }
+        });
+        return result.get();
+    }
+
     private View scannerHandleView(View view){
         CharSequence name=view.getContentDescription();
         if(name!=null&&name.toString().contains("Hold and release to scan."))return view;
@@ -1273,6 +1286,10 @@ public final class DirectTest extends Instrumentation {
                 .putInt("sidebar_handle_open",0).putInt("sidebar_handle_x",950)
                 .putInt("sidebar_handle_y",500).commit();
         startPersistentScannerHandle();
+        // Start from the launcher, not the rules dialog left by the preceding scenario.
+        leaveSmartPanel();
+        View beforeDrag=attachedScannerHandle();
+        require(beforeDrag!=null,"No attached handle for the scanner scenario");
         android.graphics.Rect handle=scannerHandle();
         int x=handle.centerX(),y=handle.centerY();
         long down=SystemClock.uptimeMillis();
@@ -1283,7 +1300,13 @@ public final class DirectTest extends Instrumentation {
         scannerTouch(down,android.view.MotionEvent.ACTION_MOVE,x-80,y-100);
         scannerTouch(down,android.view.MotionEvent.ACTION_UP,x-80,y-100);
         awaitRadio("hold and drag still repositions the handle",
-                ()->!scannerHandle().isEmpty()&&Math.abs(scannerHandle().centerY()-y)>25,6000);
+                ()->{
+                    View replacement=attachedScannerHandle();
+                    android.graphics.Rect bounds=scannerHandle();
+                    return replacement!=null&&replacement!=beforeDrag&&!bounds.isEmpty()&&Math.abs(bounds.centerY()-y)>25;
+                },6000);
+        // WindowInspector can see the replacement before InputDispatcher has its surface.
+        SystemClock.sleep(500);
         require(!containsHandoffText(ui.getRootInActiveWindow(),"QR and barcode scanner",0),
                 "Moving the handle opened the scanner");
         handle=scannerHandle();
