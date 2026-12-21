@@ -1165,10 +1165,11 @@ public final class DirectTest extends Instrumentation {
         require(tapDialogButton(android.R.id.button2,"Cancel"),"Cannot cancel suggested rule");
         require(!rules.contains(FIXTURE),"Cancel did not prevent saving");
         require(tapText(suggestion)&&tapDialogButton(android.R.id.button1,"Save rule"),"Cannot explicitly save suggested rule");
-        require(BROWSER.equals(rules.getString(FIXTURE,"")),"Saved rule did not retain the exact package pair");
+        // Android's AlertDialog dispatches its listener through a Handler after performClick.
+        awaitRadio("saved rule has the exact package pair",()->BROWSER.equals(rules.getString(FIXTURE,"")),9000);
         require(shell("pm list packages -d").contains("package:"+BROWSER),"Saving the suggestion enabled the helper unexpectedly");
         require(tapText("Suggest helper rules"),"Cannot opt out after saving");
-        require(!learned.contains("pairs"),"Opt-out did not clear learned pairs");
+        awaitRadio("opt-out cleared learned pairs",()->!learned.getBoolean("opt_in",true)&&!learned.contains("pairs"),9000);
         require(BROWSER.equals(rules.getString(FIXTURE,"")),"Opt-out incorrectly deleted an approved rule");
         runOnMainSync(review::finish);
         status("PASS: opted-in EdgeSwitch launches suggested an exact helper rule; outside launches, cancel, and opt-out had the required effects.");
