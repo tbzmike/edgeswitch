@@ -93,9 +93,9 @@ jobs:
           script: |
             mkdir -p diagnostics
             bash tests/getting-started-device.sh build/previous.apk dist/EdgeSwitch-1.0.50.apk build/emulator-app.apk
-            bash tests/panel-notifications-device.sh
             bash tests/sidebar-widgets/device.sh
             TEST_SWIPE_UP=1 TEST_PINNED_FOLDERS=1 TEST_HANDLE_SWIPE=1 TEST_BARCODE_SCANNER=1 TEST_RULE_CONFLICTS=1 TEST_FREEZE_PAUSE=1 TEST_SMART_FEATURES=1 TEST_BATTERY_OPTIMIZATION=1 TEST_AUTO_SITE=1 TEST_HANDOFF_RULES=1 TEST_DEFAULT_BROWSER_HANDOFF=1 bash tests/saved-enable-device.sh
+            bash tests/panel-notifications-device.sh
             bash tests/handle-hidden-apps-device.sh build/emulator-app.apk build/emulator-fixture.apk
       - uses: actions/upload-artifact@v4
         with:

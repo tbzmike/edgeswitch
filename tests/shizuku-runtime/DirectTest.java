@@ -1713,6 +1713,32 @@ public final class DirectTest extends Instrumentation {
         });
     }
 
+    private Object countPreviewFixture(android.content.Context context) throws Exception {
+        Class<?> listener=context.getClassLoader().loadClass(EDGE+".PanelNotifications");
+        java.lang.reflect.Method method=listener.getDeclaredMethod("counts",android.content.Context.class);
+        method.setAccessible(true);
+        java.util.concurrent.atomic.AtomicReference<Object> result=new java.util.concurrent.atomic.AtomicReference<>();
+        runOnMainSync(()->{
+            try{result.set(((java.util.Map<?,?>)method.invoke(null,context)).get(FIXTURE));}
+            catch(ReflectiveOperationException failed){throw new AssertionError(failed);}
+        });
+        return result.get();
+    }
+
+    private android.graphics.Rect notificationBadgeBounds(String label) {
+        android.graphics.Rect bounds=new android.graphics.Rect();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                java.util.ArrayList<View> views=new java.util.ArrayList<>();
+                root.findViewsWithText(views,label,View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                for(View v:views)
+                    if(label.contentEquals(String.valueOf(v.getContentDescription()))&&v.isShown()
+                            &&v.getGlobalVisibleRect(bounds))return;
+            }
+        });
+        return bounds;
+    }
+
     private void verifyPanelNotificationPreviews() throws Exception {
         String component=EDGE+"/.PanelNotifications";
         String fixture=FIXTURE+"/.NotificationFixture";
@@ -1744,7 +1770,16 @@ public final class DirectTest extends Instrumentation {
                 prefs.edit().putBoolean("compact_panel",compact).commit();
                 openSmartPanel();
                 setSearch("Edge Test App");
-                require(tapText(badge),"Notification badge was missing in mode "+compact+": "+summarize(ui.getRootInActiveWindow(),0)+"; fixture active="+shell("dumpsys notification --noredact").contains("Preview sample title"));
+                SystemClock.sleep(700);
+                if(containsHandoffText(ui.getRootInActiveWindow(),"Hide keyboard",0))
+                    tapText("Hide keyboard");
+                Object liveCount=countPreviewFixture(context);
+                require(Integer.valueOf(1).equals(liveCount),"Expected one eligible live fixture notification; count="+liveCount
+                        +"; listener bound listing="+shell("dumpsys notification")
+                        .lines().filter(line->line.contains("PanelNotifications")).limit(8).collect(java.util.stream.Collectors.joining(" | ")));
+                awaitRadio("visible app badge in mode "+compact,()->!notificationBadgeBounds(badge).isEmpty(),10000);
+                android.graphics.Rect badgeArea=notificationBadgeBounds(badge);
+                shell("input tap "+badgeArea.centerX()+" "+badgeArea.centerY());
                 awaitRadio("preview body",()->containsHandoffText(ui.getRootInActiveWindow(),"Preview sample body",0),8000);
                 require(!containsHandoffText(ui.getRootInActiveWindow(),"Secret test title",0),"Exposed a secret notification");
                 require(!containsHandoffText(ui.getRootInActiveWindow(),"Group summary test title",0),"Listed a duplicate summary");
