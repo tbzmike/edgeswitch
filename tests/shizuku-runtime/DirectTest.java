@@ -26,11 +26,14 @@ public final class DirectTest extends Instrumentation {
     private UiAutomation ui;
     private SharedPreferences prefs;
     private String shortcutPhase;
+    private boolean freezePauseTest,ruleConflictsTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        ruleConflictsTest=args!=null&&"true".equals(args.getString("ruleConflictsTest"));
+        freezePauseTest=args!=null&&"true".equals(args.getString("freezePauseTest"));
         smartFeaturesTest=args!=null&&"true".equals(args.getString("smartFeaturesTest"));
         batteryOptimizationTest=args!=null&&"true".equals(args.getString("batteryOptimizationTest"));
         defaultBrowserHandoff=args!=null&&"true".equals(args.getString("defaultBrowserHandoff"));
@@ -127,6 +130,12 @@ public final class DirectTest extends Instrumentation {
                 featureCheck("Helper suggestions",this::verifyHelperSuggestions,failures);
                 require(failures.isEmpty(),String.join("\n",failures));
             }else if(batteryOptimizationTest)verifyBatteryOptimization();
+            if(ruleConflictsTest||freezePauseTest){
+                java.util.List<String> failures=new java.util.ArrayList<>();
+                if(ruleConflictsTest)featureCheck("Rule conflicts",this::verifyRuleConflicts,failures);
+                if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
+                require(failures.isEmpty(),String.join("\n",failures));
+            }
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
             if(bluetoothTest)verifyBluetoothRules();
@@ -1090,6 +1099,194 @@ public final class DirectTest extends Instrumentation {
             if(!clicked.get())SystemClock.sleep(150);
         }
         return clicked.get();
+    }
+
+    private void verifyRuleConflicts() throws Exception{
+        if(smartFeaturesTest)SystemClock.sleep(900);
+        android.content.Context c=getTargetContext();
+        SharedPreferences auto=c.getSharedPreferences("auto_freeze",0);
+        SharedPreferences helpers=c.getSharedPreferences("launch_enable_rules",0);
+        SharedPreferences bt=c.getSharedPreferences("bluetooth_enable_rules",0);
+        String address="device:02:11:22:33:44:55", before="2|"+BROWSER+"|"+FIXTURE;
+        shell("pm disable-user --user 0 "+BROWSER);
+        auto.edit().putInt("delay",5).putStringSet("apps",java.util.Set.of(FIXTURE,BROWSER)).commit();
+        helpers.edit().putString(FIXTURE,BROWSER).commit();
+        bt.edit().putString(address,before).commit();
+        Activity screen=rulesPage();
+        try{
+            String editApp="Edit rule: Edge Test App · "+FIXTURE;
+            require(checkRuleView(screen,editApp,true),"Could not edit an existing helper rule");
+            require(tapText("Every detected game"),"Could not change the drafted rule");
+            require(tapDialogButton(android.R.id.button1,"Save rule"),"Could not request helper rule save");
+            awaitHandoffText("Possible rule conflict");
+            awaitHandoffText("Enable before opening the app");
+            awaitHandoffText("Fixture Text Reader ("+BROWSER+")");
+            require(BROWSER.equals(helpers.getString(FIXTURE,"")),"Warning wrote the changed helper rule");
+            require(tapDialogButton(android.R.id.button2,"Back to edit"),"Cannot return to draft");
+            require(tapDialogButton(android.R.id.button1,"Save rule"),"Cannot save preserved draft");
+            require(tapDialogButton(android.R.id.button1,"Save anyway"),"Cannot confirm helper overlap");
+            awaitRadio("helper rule saved only after override",()->("@games\n"+BROWSER).equals(helpers.getString(FIXTURE,"")),9000);
+            require(shell("pm list packages -d").contains("package:"+BROWSER),"Helper check or save thawed a package");
+
+            // The seeded paired-device slot models an already saved Bluetooth rule.
+            // Click the actual editor button even if it's below the viewport.
+            AtomicBoolean editClicked=new AtomicBoolean();
+            runOnMainSync(()->{
+                TextView action=ruleView(screen.getWindow().getDecorView(),"Edit Bluetooth rule: Saved Bluetooth device",false);
+                if(action!=null&&action.isShown()&&action.isEnabled())editClicked.set(action.performClick());
+            });
+            require(editClicked.get(),"Existing Bluetooth rule editor missing");
+            require(tapDialogButton(android.R.id.button1,"Save rule"),"Could not request Bluetooth rule save");
+            awaitHandoffText("Enable on Bluetooth connection");
+            awaitHandoffText("Enable on Bluetooth disconnection");
+            require(before.equals(bt.getString(address,"")),"Bluetooth overlap check wrote rule settings");
+            require(tapDialogButton(android.R.id.button2,"Back to edit"),"Could not return to Bluetooth editor");
+            AtomicBoolean changedMode=new AtomicBoolean();
+            runOnMainSync(()->{
+                for(View window:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                    View mode=window.findViewById(5000);
+                    if(mode!=null&&mode.isShown()&&mode.isEnabled()&&mode.performClick()){
+                        changedMode.set(true);break;
+                    }
+                }
+            });
+            require(changedMode.get(),"Could not change Bluetooth disconnect mode");
+            require(tapDialogButton(android.R.id.button1,"Save rule"),"Could not request edited Bluetooth save");
+            awaitHandoffText("An active Bluetooth rule keeps the EdgeSwitch panel awake");
+            require(!containsHandoffText(ui.getRootInActiveWindow(),"Enable on Bluetooth disconnection",0),
+                    "Warning included a disabled disconnect action");
+            require(before.equals(bt.getString(address,"")),"Warning saved edited Bluetooth rule before override");
+            require(tapDialogButton(android.R.id.button1,"Save anyway"),"Cannot confirm Bluetooth overlap");
+            awaitRadio("Bluetooth rule override",()->("0|"+BROWSER+"|").equals(bt.getString(address,"")),9000);
+            require(shell("pm list packages -d").contains("package:"+BROWSER),"Bluetooth review executed an action");
+            status("PASS: helper and Bluetooth conflict warnings were read-only, kept the draft on Back to edit, and Save anyway changed only the rule.");
+        }finally{
+            runOnMainSync(screen::finish);
+            auto.edit().remove("delay").remove("apps").commit();
+            helpers.edit().remove(FIXTURE).commit();
+            bt.edit().remove(address).commit();
+        }
+    }
+
+    private void openFixturePauseMenu() throws Exception {
+        openSmartPanel();
+        setSearch("Edge Test App");
+        for(long end=SystemClock.elapsedRealtime()+16000;SystemClock.elapsedRealtime()<end;){
+            AccessibilityNodeInfo node=lookup(ui.getRootInActiveWindow(),EDGE,"Edge Test App",false);
+            if(node!=null&&node.isVisibleToUser()){
+                android.graphics.Rect b=new android.graphics.Rect();
+                node.getBoundsInScreen(b);
+                if(!b.isEmpty()){
+                    shell("input swipe "+b.centerX()+" "+b.centerY()+" "+b.centerX()+" "+b.centerY()+" 725");
+                    return;
+                }
+            }
+            SystemClock.sleep(180);
+        }
+        throw new AssertionError("Fixture app not visible: "+summarize(ui.getRootInActiveWindow(),0));
+    }
+
+    private void verifyFreezePause() throws Exception {
+        android.content.Context c=getTargetContext();
+        SharedPreferences pauses=c.getSharedPreferences("auto_freeze_pauses",0);
+        SharedPreferences freeze=c.getSharedPreferences("auto_freeze",0);
+        final String report="last_freeze_decisions";
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("pm enable --user 0 "+FIXTURE);
+        shell("pm enable --user 0 "+BROWSER);
+        prefs.edit().putBoolean("freeze_controls_reasons",true).commit();
+        pauses.edit().clear().commit();
+        freeze.edit().putStringSet("apps",new java.util.HashSet<>(java.util.Arrays.asList(FIXTURE,BROWSER)))
+                .putBoolean("skip_charging",false).putBoolean("skip_foreground_apps",false)
+                .putBoolean("skip_active_notifications",false).putString("freeze_provider","SHIZUKU")
+                .putBoolean("freezer_root_fallback",false).putInt("delay",1).commit();
+        try{
+            leaveSmartPanel();
+            openFixturePauseMenu();
+            require(tapText("Pause Auto Freeze"),"Missing Pause Auto Freeze");
+            long before=System.currentTimeMillis();
+            require(tapText("15 minutes"),"Missing 15-minute pause");
+            awaitRadio("15-minute pause saved",()->pauses.getLong(FIXTURE,0)>0,4000);
+            long until=pauses.getLong(FIXTURE,0);
+            require(until>=before+900_000&&until<=System.currentTimeMillis()+900_000,
+                    "15-minute timer was wrong: "+until);
+            require(!pauses.contains(BROWSER),"Pause leaked into the second app");
+            require(c.getPackageManager().getApplicationInfo(FIXTURE,0).enabled,"Pause changed enabled state");
+            require(tapText("Resume Auto Freeze")&&tapText("Resume now"),"Resume action missing");
+            awaitRadio("pause removed",()->!pauses.contains(FIXTURE),4000);
+            require(tapText("Pause Auto Freeze"),"Pause missing after resume");
+            before=System.currentTimeMillis();
+            require(tapText("1 hour"),"Missing one-hour pause");
+            awaitRadio("one-hour pause saved",()->pauses.getLong(FIXTURE,0)>0,4000);
+            until=pauses.getLong(FIXTURE,0);
+            require(until>=before+3_600_000&&until<=System.currentTimeMillis()+3_600_000,
+                    "One-hour timer was wrong: "+until);
+            require(tapText("Resume Auto Freeze")&&tapText("Resume now"),"Resume action missing for hourly pause");
+            require(tapText("Pause Auto Freeze")&&tapText("Until I resume it"),"Missing indefinite pause");
+            awaitRadio("indefinite pause saved",()->pauses.getLong(FIXTURE,0)==Long.MAX_VALUE,4000);
+            leaveSmartPanel();
+
+            // Run the production receiver under a real screen-off condition;
+            // backdate its already-due token instead of waiting for an inexact emulator alarm.
+            runDueFreeze(c,freeze,report);
+            org.json.JSONObject result=new org.json.JSONObject(freeze.getString(report,"{}")).getJSONObject("apps");
+            require("PAUSED".equals(result.optString(FIXTURE))&&"FROZEN".equals(result.optString(BROWSER)),
+                    "Expected the scheduled run to skip only the paused package: "+result);
+            String disabled=shell("pm list packages -d");
+            require(!disabled.contains("package:"+FIXTURE)&&disabled.contains("package:"+BROWSER),
+                    "Paused and unpaused package states did not match the report");
+
+            // A second due run with an expired timestamp confirms Auto Freeze resumes naturally.
+            shell("pm enable --user 0 "+BROWSER);
+            pauses.edit().putLong(FIXTURE,System.currentTimeMillis()-1).commit();
+            runDueFreeze(c,freeze,report);
+            result=new org.json.JSONObject(freeze.getString(report,"{}")).getJSONObject("apps");
+            require("FROZEN".equals(result.optString(FIXTURE))&&"FROZEN".equals(result.optString(BROWSER)),
+                    "Expired pause still blocked Auto Freeze: "+result);
+            checkDisabled();
+
+            openFixturePauseMenu();
+            require(tapText("Pause Auto Freeze")&&tapText("15 minutes"),"Paused a previously frozen app");
+            awaitRadio("previously frozen app pause saved",()->pauses.getLong(FIXTURE,0)>System.currentTimeMillis(),4000);
+            checkDisabled();
+            status("PASS: app long-press sets each Auto Freeze pause, Resume clears it, and the scheduled run skips only active pauses.");
+        }finally{
+            freeze.edit().putInt("delay",0).remove("apps").commit();
+            pauses.edit().clear().commit();
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("pm enable --user 0 "+FIXTURE);
+            shell("pm enable --user 0 "+BROWSER);
+        }
+    }
+
+    private void runDueFreeze(android.content.Context c,SharedPreferences freeze,String report) throws Exception {
+        android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
+        ClassLoader loader=c.getClassLoader();
+        Class<?> auto=loader.loadClass(EDGE+".AutoFreeze");
+        java.lang.reflect.Field token=auto.getDeclaredField("ARMED");
+        java.lang.reflect.Field running=loader.loadClass(EDGE+".SidebarService").getDeclaredField("running");
+        token.setAccessible(true);
+        running.setAccessible(true);
+        boolean before=running.getBoolean(null);
+        try{
+            freeze.edit().remove(report).commit();
+            shell("input keyevent KEYCODE_SLEEP");
+            awaitRadio("test screen is off",()->!power.isInteractive(),5000);
+            long now=SystemClock.elapsedRealtime();
+            require(now>61_000,"Emulator uptime too short for backdating a one-minute Auto Freeze token");
+            running.setBoolean(null,true);
+            java.util.concurrent.atomic.AtomicLong armed=(java.util.concurrent.atomic.AtomicLong)token.get(null);
+            armed.set(now-61_000);
+            c.sendBroadcast(new Intent(EDGE+".AUTO_FREEZE").setComponent(new ComponentName(c,auto)));
+            awaitRadio("Auto Freeze receiver completed with a report",
+                    ()->armed.get()<0&&freeze.contains(report),16000);
+        }finally{
+            ((java.util.concurrent.atomic.AtomicLong)token.get(null)).set(-1);
+            running.setBoolean(null,before);
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("wm dismiss-keyguard");
+            awaitRadio("test screen awake",power::isInteractive,5000);
+        }
     }
 
     private void verifySmartSearch() throws Exception{

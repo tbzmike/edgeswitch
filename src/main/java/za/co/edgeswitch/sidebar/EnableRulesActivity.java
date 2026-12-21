@@ -43,6 +43,7 @@ public final class EnableRulesActivity extends Activity {
     private boolean ready;
     private Thread loader;
     private AlertDialog dialog;
+    private AlertDialog conflictDialog;
     private EnableRuleRun testRun;
     private String testingOwner;
 
@@ -282,11 +283,15 @@ public final class EnableRulesActivity extends Activity {
                 .setView(body)
                 .setNeutralButton("Dismiss suggestion",(d,w)->{HelperSuggestions.dismiss(this,pair);render();})
                 .setNegativeButton("Cancel",null)
-                .setPositiveButton("Save rule",(d,w)->{
+                .setPositiveButton("Save rule",null).show();
+        AlertDialog editor=dialog;
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->reviewConflicts(
+                RuleConflicts.helpers(this,pair.owner,java.util.Collections.singletonList(pair.helper),false,
+                        pkg->app(pkg).label),()->{
                     if(!HelperSuggestions.approve(this,pair))
                         Toast.makeText(this,"Suggestion no longer available, or the rule limit was reached.",Toast.LENGTH_LONG).show();
-                    render();
-                }).show();
+                    editor.dismiss();render();
+                }));
     }
 
     private void confirmTest(App trigger){
@@ -534,18 +539,25 @@ public final class EnableRulesActivity extends Activity {
         AlertDialog editor=dialog;
         editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             int mode=modes.getCheckedRadioButtonId()-5000;
-            if(!BluetoothRules.save(this,id,mode,new ArrayList<>(connect),new ArrayList<>(other))){
-                String message=mode==BluetoothRulePolicy.ENABLE_OTHER&&other.isEmpty()
-                        ?"Choose apps to enable on disconnect."
-                        :connect.isEmpty()&&mode!=BluetoothRulePolicy.ENABLE_OTHER
-                            ?"Choose apps to enable on connection, or set an action for disconnect."
-                            :"Remove an existing rule before adding another device (12 devices maximum).";
-                validation.setText(message);
-                validation.setVisibility(View.VISIBLE);
-                panel.post(()->panel.fullScroll(View.FOCUS_DOWN));
-                return;
-            }
-            editor.dismiss();render();
+            List<String> connecting=new ArrayList<>(connect), disconnecting=new ArrayList<>(other);
+            Runnable save=()->{
+                if(!BluetoothRules.save(this,id,mode,connecting,disconnecting)){
+                    String message=mode==BluetoothRulePolicy.ENABLE_OTHER&&disconnecting.isEmpty()
+                            ?"Choose apps to enable on disconnect."
+                            :connecting.isEmpty()&&mode!=BluetoothRulePolicy.ENABLE_OTHER
+                                ?"Choose apps to enable on connection, or set an action for disconnect."
+                                :"Remove an existing rule before adding another device (12 devices maximum).";
+                    validation.setText(message);
+                    validation.setVisibility(View.VISIBLE);
+                    panel.post(()->panel.fullScroll(View.FOCUS_DOWN));
+                    return;
+                }
+                editor.dismiss();render();
+            };
+            if(BluetoothRulePolicy.hasAction(mode,!connecting.isEmpty(),!disconnecting.isEmpty())
+                    &&(prior!=null||BluetoothRules.addresses(this).size()<BluetoothRules.MAX_DEVICES)){
+                reviewConflicts(RuleConflicts.bluetooth(this,mode,connecting,disconnecting,pkg->app(pkg).label),save);
+            }else save.run();
         });
     }
 
@@ -676,11 +688,7 @@ public final class EnableRulesActivity extends Activity {
         AlertDialog.Builder build=new AlertDialog.Builder(this)
                 .setTitle(editing?"Helpers for "+app(owner).label:"Choose the app you open")
                 .setView(box).setNegativeButton("Cancel",null);
-        if(editing)build.setPositiveButton("Save rule",(d,w)->{
-            if(!EnableRules.save(this,owner,new ArrayList<>(selected),games.isChecked()))
-                Toast.makeText(this,"You can save up to 64 enable rules.",Toast.LENGTH_LONG).show();
-            render();
-        }).setNeutralButton("Remove rule",(d,w)->{EnableRules.save(this,owner,java.util.Collections.emptyList(),false);render();});
+        if(editing)build.setPositiveButton("Save rule",null).setNeutralButton("Remove rule",(d,w)->{EnableRules.save(this,owner,java.util.Collections.emptyList(),false);render();});
         dialog=build.create();
         if(dialog.getWindow()!=null)
             dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -697,9 +705,29 @@ public final class EnableRulesActivity extends Activity {
         });
         filter.run();
         dialog.show();
+        AlertDialog editor=dialog;
+        if(editing)editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            List<String> chosen=new ArrayList<>(selected);
+            boolean allGames=games.isChecked();
+            reviewConflicts(RuleConflicts.helpers(this,owner,chosen,allGames,pkg->app(pkg).label),()->{
+                if(!EnableRules.save(this,owner,chosen,allGames))
+                    Toast.makeText(this,"You can save up to 64 enable rules.",Toast.LENGTH_LONG).show();
+                else {editor.dismiss();render();}
+            });
+        });
     }
+
+    private void reviewConflicts(String warning,Runnable save){
+        if(warning==null){save.run();return;}
+        conflictDialog=new AlertDialog.Builder(this).setTitle("Possible rule conflict")
+                .setMessage(warning)
+                .setNegativeButton("Back to edit",null)
+                .setPositiveButton("Save anyway",(d,w)->save.run()).show();
+    }
+
     @Override protected void onDestroy(){
         if(testRun!=null)testRun.close();
+        if(conflictDialog!=null)conflictDialog.dismiss();
         if(dialog!=null)dialog.dismiss();
         if(loader!=null)loader.interrupt();
         super.onDestroy();

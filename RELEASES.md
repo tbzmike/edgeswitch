@@ -186,3 +186,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Undo the last recorded battery optimization batch without replacing the prior mix of exemptions.
 - Search from the floating panel using frozen, running, and settings prefixes without altering ordinary search.
 - Opt into local helper-rule suggestions based on repeated launches made through EdgeSwitch. Turning suggestions off clears learned data, not approved rules.
+
+## 1.0.43
+
+- Adds per-app scheduled Auto Freeze pauses and pre-save rule conflict checks. Neither feature adds a background monitor.

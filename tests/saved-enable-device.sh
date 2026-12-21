@@ -14,6 +14,15 @@ a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
 a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/shizuku-start.txt
 a shell pm disable-user --user 0 za.co.edgeswitch.testfixture
 instrument_args=()
+if [[ ${TEST_RULE_CONFLICTS:-0} == 1 ]]; then
+    a install --no-incremental -r build/emulator-file-handler.apk
+    instrument_args+=(-e ruleConflictsTest true)
+fi
+if [[ ${TEST_FREEZE_PAUSE:-0} == 1 ]]; then
+    a install --no-incremental -r build/emulator-file-handler.apk
+    instrument_args+=(-e freezePauseTest true)
+fi
+
 if [[ ${TEST_SMART_FEATURES:-0} == 1 ]]; then instrument_args+=(-e smartFeaturesTest true); fi
 if [[ ${TEST_BATTERY_OPTIMIZATION:-0} == 1 ]]; then instrument_args+=(-e batteryOptimizationTest true); fi
 if [[ ${TEST_SLEEP_RADIOS:-0} == 1 ]]; then
@@ -60,6 +69,14 @@ if [[ ${TEST_DEFAULT_BROWSER_HANDOFF:-0} == 1 ]]; then
 fi
 timeout 450 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
 grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
+if [[ ${TEST_RULE_CONFLICTS:-0} == 1 ]]; then
+    grep -F 'PASS: helper and Bluetooth conflict warnings were read-only' diagnostics/saved-enable.txt
+fi
+
+if [[ ${TEST_FREEZE_PAUSE:-0} == 1 ]]; then
+    grep -F 'PASS: app long-press sets each Auto Freeze pause' diagnostics/saved-enable.txt
+fi
+
 if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
     grep -F 'PASS: frozen browser picked, thawed, opened the exact query, remembered, thawed again, and cleared.' diagnostics/saved-enable.txt
 fi

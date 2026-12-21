@@ -1,5 +1,9 @@
 # EdgeSwitch
 
+## New in 1.0.43
+- Long-press an app in the floating panel to pause scheduled Auto Freeze for 15 minutes, one hour, or until you resume it. Resuming removes only that app's pause.
+- Review potential rule conflicts before saving. The review explains when Auto Freeze could freeze an app enabled by a rule without changing the rule or any app state.
+
 ## New in 1.0.42
 - **Settings → Battery optimization → Undo last battery change** restores only verified changes recorded in the most recent bulk action. It cannot undo an action done before this version.
 - Search phone with prefixes such as `frozen camera`, `running music`, and `settings hotspot`. Running uses the existing Live Recents permission.

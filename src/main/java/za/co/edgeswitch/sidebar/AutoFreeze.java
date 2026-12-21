@@ -388,6 +388,15 @@ public final class AutoFreeze extends BroadcastReceiver {
             try (ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"auto"):null) {
                 final Set<String> candidates=scheduled(app);
                 report=new FreezeRunReport.Run(app,candidates);
+                int keptPaused=0;
+                for(Iterator<String> it=candidates.iterator();it.hasNext();) {
+                    String pkg=it.next();
+                    if(FreezePause.active(app,pkg)){
+                        keptPaused++;
+                        report.record(pkg,Decision.PAUSED);
+                        it.remove();
+                    }
+                }
                 ExceptionSnapshot protections=exceptions(app,candidates,offTime,access,deadline,
                         ()->stillDue(app,token,delay));
                 if(protections.error!=null){
@@ -416,6 +425,9 @@ public final class AutoFreeze extends BroadcastReceiver {
                         if(!manageable(app,info)||!stillSelected(app,info)){
                             report.record(pkg,Decision.NOT_ELIGIBLE);continue;
                         }
+                        if(FreezePause.active(app,pkg)){
+                            keptPaused++;report.record(pkg,Decision.PAUSED);continue;
+                        }
                         AutoFreezePolicy.ExceptionRule exception=AutoFreezePolicy.exceptionFor(pkg,foreground,notifications);
                         if(exception==AutoFreezePolicy.ExceptionRule.FOREGROUND){
                             keptForeground++;report.record(pkg,Decision.FOREGROUND);continue;
@@ -429,13 +441,16 @@ public final class AutoFreeze extends BroadcastReceiver {
                         boolean useDhizuku=provider(app)==Provider.DHIZUKU;
                         boolean changed=change(app,access,pkg,true,()->SystemClock.elapsedRealtime()<deadline
                                 && stillDue(app,token,delay)&&safeState(app)&&stillSelected(app,info)
-                                && !UseOnceSession.owns(app,pkg)
+                                && !UseOnceSession.owns(app,pkg)&&!FreezePause.active(app,pkg)
                                 && (!system(info)||FreezerSystemTargets.canAutoFreeze(app,pkg)));
                         if(!changed){
                             if(!stillDue(app,token,delay))break;
                             Decision nowUnsafe=safetyBlock(app);
                             if(nowUnsafe!=null){report.blockRemaining(nowUnsafe);break;}
                             if(UseOnceSession.owns(app,pkg)){report.record(pkg,Decision.SESSION);continue;}
+                            if(FreezePause.active(app,pkg)){
+                                keptPaused++;report.record(pkg,Decision.PAUSED);continue;
+                            }
                         }
                         if(useDhizuku?changed:SearchAction.frozen(app,pkg)){
                             count++;
@@ -449,6 +464,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                     }
                 }
                 if(stillDue(app,token,delay))status(app,"Last run: "+count+" frozen."+ (failed>0?" "+failed+" could not be frozen. Check Freezer access.":"")
+                        +(keptPaused>0?" Paused: "+keptPaused+".":"")
                         +(keptForeground>0?" Foreground kept: "+keptForeground+".":"")
                         +(keptNotifications>0?" With notifications kept: "+keptNotifications+".":"")
                         +(expired?" Stopped at the time limit.":""));

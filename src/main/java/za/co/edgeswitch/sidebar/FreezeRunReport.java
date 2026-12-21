@@ -27,6 +27,7 @@ final class FreezeRunReport {
         NOTIFICATION_UNKNOWN("Could not check active notifications. Check Freezer access."),
         STATE_UNKNOWN("Could not verify the phone’s current state."),
         PROTECTED_SYSTEM("Protected system app or unsupported freezer method."),
+        PAUSED("Auto Freeze was paused for this app."),
         SESSION("Protected by an active Use once session."),
         ALREADY_FROZEN("The app was already frozen."),
         NOT_ELIGIBLE("It was no longer selected or available for Auto Freeze."),
@@ -80,6 +81,8 @@ final class FreezeRunReport {
         SharedPreferences settings=AutoFreeze.prefs(c);
         String live=settings.getInt(AutoFreeze.DELAY,0)==0?"Auto Freeze is off now."
                 :!AutoFreeze.scheduled(c).contains(pkg)?"This app is not selected for Auto Freeze now.":"";
+        if(FreezePause.active(c,pkg))
+            live=live.isEmpty()?Decision.PAUSED.text:live+"\n"+Decision.PAUSED.text;
         try{
             JSONObject stored=new JSONObject(settings.getString(KEY,"{}"));
             JSONObject apps=stored.optJSONObject("apps");

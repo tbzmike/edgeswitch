@@ -2426,6 +2426,9 @@ public final class SidebarService extends Service {
     private void showItemMenu(Entry app){
         if(!startItemMenu(app))return;
         if(app.name!=null&&!getPackageName().equals(app.name.getPackageName())){
+            String pkg=app.name.getPackageName();
+            menuButton(FreezePause.active(this,pkg)?"Resume Auto Freeze":"Pause Auto Freeze",
+                    ()->showFreezePause(app),true);
             if(FreezeControls.useOnceEnabled(this))menuButton("Use once",()->beginUseOnce(app),true);
             if(FreezeControls.reasonsEnabled(this))menuButton("Why is this app still awake?",()->showFreezeReason(app),true);
         }
@@ -2445,6 +2448,38 @@ public final class SidebarService extends Service {
             menuButton(pinned?"Unpin":"Pin",()->togglePin(app),true);
         }
         menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private void showFreezePause(Entry app){
+        if(app.name==null||!startItemMenu(app))return;
+        String pkg=app.name.getPackageName();
+        long until=FreezePause.activeUntil(this,pkg);
+        explanationHeading("Pause Auto Freeze");
+        if(until!=0){
+            String status=until==FreezePause.UNTIL_RESUME?"Paused until you resume it."
+                    :"Paused until "+android.text.format.DateFormat.getMediumDateFormat(this)
+                    .format(new java.util.Date(until))+" "
+                    +android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(until))+".";
+            Ui.place(windowContext,itemMenu,Ui.label(windowContext,status,14,colors.text),4);
+            menuButton("Resume now",()->{
+                FreezePause.resume(this,pkg);
+                showItemMenu(app);
+            },true);
+        }else{
+            Ui.place(windowContext,itemMenu,Ui.label(windowContext,
+                    "Only scheduled Auto Freeze is paused. This won’t thaw an already frozen app.",14,colors.sub),4);
+            menuButton("15 minutes",()->setFreezePause(app,FreezePause.FIFTEEN_MINUTES),true);
+            menuButton("1 hour",()->setFreezePause(app,FreezePause.ONE_HOUR),true);
+            menuButton("Until I resume it",()->setFreezePause(app,0),true);
+        }
+        menuButton("Back",()->showItemMenu(app),true);
+    }
+
+    private void setFreezePause(Entry app,int minutes){
+        String pkg=app.name.getPackageName();
+        if(minutes==0)FreezePause.pauseUntilResume(this,pkg);
+        else FreezePause.pause(this,pkg,minutes);
+        showItemMenu(app);
     }
 
     private void showFreezeReason(Entry app){
