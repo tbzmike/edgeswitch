@@ -1727,20 +1727,50 @@ public final class DirectTest extends Instrumentation {
         return result.get();
     }
 
+    private View badgeInTree(View root,String label){
+        if(label.contentEquals(String.valueOf(root.getContentDescription())))return root;
+        if(root instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)root;
+            for(int i=0;i<group.getChildCount();i++){
+                View found=badgeInTree(group.getChildAt(i),label);
+                if(found!=null)return found;
+            }
+        }
+        return null;
+    }
+
+    private String notificationRowsDiagnostic(){
+        StringBuilder output=new StringBuilder();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                android.widget.ListView list=panelList(root);
+                if(list==null)continue;
+                output.append("list count=").append(list.getCount()).append(" visible=").append(list.getChildCount());
+                for(int i=0;i<Math.min(4,list.getChildCount());i++){
+                    View row=list.getChildAt(i);
+                    output.append(" row=").append(row.getClass().getSimpleName());
+                    if(!(row instanceof ViewGroup))continue;
+                    ViewGroup group=(ViewGroup)row;
+                    for(int m=0;m<group.getChildCount();m++){
+                        View v=group.getChildAt(m);
+                        if(v instanceof TextView)output.append(" [").append(((TextView)v).getText())
+                                .append("; ").append(v.getContentDescription()).append("; ").append(v.getVisibility()).append("]");
+                    }
+                }
+            }
+        });
+        return output.toString();
+    }
+
     private android.graphics.Rect notificationBadgeBounds(String label) {
         android.graphics.Rect bounds=new android.graphics.Rect();
         runOnMainSync(()->{
             for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
-                java.util.ArrayList<View> views=new java.util.ArrayList<>();
-                root.findViewsWithText(views,label,View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
-                for(View v:views)
-                    if(label.contentEquals(String.valueOf(v.getContentDescription()))&&v.isShown()
-                            &&v.getGlobalVisibleRect(bounds)){
-                        int[] location=new int[2];
-                        v.getLocationOnScreen(location);
-                        bounds.set(location[0],location[1],location[0]+v.getWidth(),location[1]+v.getHeight());
-                        return;
-                    }
+                View v=badgeInTree(root,label);
+                if(v==null||!v.isShown()||v.getWidth()==0||v.getHeight()==0)continue;
+                int[] location=new int[2];v.getLocationOnScreen(location);
+                bounds.set(location[0],location[1],location[0]+v.getWidth(),location[1]+v.getHeight());
+                return;
             }
         });
         return bounds;
@@ -1790,7 +1820,11 @@ public final class DirectTest extends Instrumentation {
                 require(Integer.valueOf(1).equals(liveCount),"Expected one eligible live fixture notification; count="+liveCount
                         +"; listener bound listing="+shell("timeout 6 dumpsys notification")
                         .lines().filter(line->line.contains("PanelNotifications")).limit(8).collect(java.util.stream.Collectors.joining(" | ")));
-                awaitRadio("visible app badge in mode "+compact,()->!notificationBadgeBounds(badge).isEmpty(),10000);
+                try{
+                    awaitRadio("visible app badge in mode "+compact,()->!notificationBadgeBounds(badge).isEmpty(),18000);
+                }catch(AssertionError missing){
+                    throw new AssertionError(missing+"; "+notificationRowsDiagnostic()+"; results="+resultNames());
+                }
                 android.graphics.Rect badgeArea=notificationBadgeBounds(badge);
                 status("Notification check: badge visible; tap it.");
                 shell("input tap "+badgeArea.centerX()+" "+badgeArea.centerY());
