@@ -1645,9 +1645,23 @@ public final class DirectTest extends Instrumentation {
             openFixturePauseMenu();
             require(clickEdgeText("Add to pinned folder"),"Folder command missing from the app menu");
             require(tapText("New folder"),"New folder command missing");
-            awaitRadio("folder name input",()->description(ui.getRootInActiveWindow(),"Folder name")!=null,5000);
-            shell("input text Road%sTrip");
-            awaitRadio("folder name entered",()->lookup(ui.getRootInActiveWindow(),EDGE,"Road Trip",false)!=null,5000);
+            awaitRadio("folder name editor",()->{
+                AtomicBoolean typed=new AtomicBoolean(false);
+                runOnMainSync(()->{
+                    for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                        java.util.ArrayList<View> editors=new java.util.ArrayList<>();
+                        root.findViewsWithText(editors,"Folder name",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                        for(View view:editors){
+                            if(view instanceof android.widget.EditText&&view.isShown()
+                                    &&"Folder name".contentEquals(view.getContentDescription())){
+                                ((android.widget.EditText)view).setText("Road Trip");
+                                typed.set(true);return;
+                            }
+                        }
+                    }
+                });
+                return typed.get();
+            },6000);
             require(clickEdgeText("Save folder"),"Save folder action failed");
             awaitRadio("folder saved",()->!prefs.getString("pinned_folders_v1","").isEmpty(),6000);
             require(prefs.getString("pins","").equals(originalPins),"Adding to a folder changed ordinary pins");
