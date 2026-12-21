@@ -1,0 +1,1 @@
+Makes the handle’s hold-and-release scanner shortcut more reliable when your finger shifts slightly. Handle drag and swipe down for running apps remain separate.

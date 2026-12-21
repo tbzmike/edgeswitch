@@ -1283,7 +1283,8 @@ public final class DirectTest extends Instrumentation {
         shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
         shell("pm grant "+EDGE+" android.permission.CAMERA");
         prefs.edit().putBoolean("sidebar_handle_lock",false)
-                .putInt("sidebar_handle_open",0).putInt("sidebar_handle_x",950)
+                .putBoolean("sidebar_handle_running_on_swipe_down",true)
+                .putInt("sidebar_handle_open",1).putInt("sidebar_handle_x",950)
                 .putInt("sidebar_handle_y",500).commit();
         startPersistentScannerHandle();
         // Start from the launcher, not the rules dialog left by the preceding scenario.
@@ -1315,9 +1316,22 @@ public final class DirectTest extends Instrumentation {
         leaveSmartPanel();
         handle=scannerHandle();
         require(!handle.isEmpty(),"Handle disappeared after normal panel dismissal");
-        shell("input swipe "+handle.centerX()+" "+handle.centerY()+" "+handle.centerX()+" "+handle.centerY()+" 850");
+        int touchSlop=android.view.ViewConfiguration.get(c).getScaledTouchSlop();
+        int holdSlop=Math.round(16*c.getResources().getDisplayMetrics().density);
+        require(touchSlop<holdSlop,"Device can't exercise the widened hold threshold");
+        int jitter=(touchSlop+holdSlop+1)/2;
+        down=SystemClock.uptimeMillis();
+        scannerTouch(down,android.view.MotionEvent.ACTION_DOWN,handle.centerX(),handle.centerY());
+        scannerTouch(down,android.view.MotionEvent.ACTION_MOVE,handle.centerX(),handle.centerY()+jitter);
+        SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout()+220);
+        require(!containsHandoffText(ui.getRootInActiveWindow(),"QR and barcode scanner",0),
+                "Scanner opened before release");
+        scannerTouch(down,android.view.MotionEvent.ACTION_MOVE,handle.centerX(),handle.centerY()+jitter);
+        scannerTouch(down,android.view.MotionEvent.ACTION_UP,handle.centerX(),handle.centerY()+jitter);
         awaitHandoffText("QR and barcode scanner");
         awaitHandoffText("Point the camera at a code.");
+        require(!runningStripVisible(),"Long press was mistaken for the downward running-app gesture");
+        status("PASS: scanner hold opened with small downward finger movement and swipe-down enabled.");
 
         String exact="https://"+HOST+"/product/scan?q=exact&from=qr#details";
         android.net.Uri image=scannerFixtureImage(c,exact);

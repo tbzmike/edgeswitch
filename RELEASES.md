@@ -197,3 +197,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 - In Settings → Sidebar handle, enable **Swipe down for running apps**. A deliberate downward swipe opens a vertical strip of app icons beside the handle for background apps found by Live Recents.
 - Icons open apps normally, including any configured enable rules. The strip does not open with no eligible apps, and does not poll in the background. The usual sidebar swipe, scanner hold-and-release and handle hold-and-drag are unchanged.
+
+## 1.0.45
+
+- The handle’s scanner shortcut tolerates small finger movements after a long press. A deliberate hold-and-drag still moves the handle, and a quick downward swipe still shows running app icons when enabled.

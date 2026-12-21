@@ -736,14 +736,14 @@ public final class SidebarService extends Service {
     }
 
     private void openBarcodeScanner() {
-        closeRunningIcons();
         KeyguardManager locks=getSystemService(KeyguardManager.class);
         if(locks!=null&&locks.isKeyguardLocked())return;
         try{
             startActivity(new Intent(this,BarcodeScannerActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));
-            if(panel!=null)closePanel();
+            if(panel!=null)closePanel();else closeRunningIcons();
         }catch(RuntimeException unavailable){
+            Log.w("EdgeSwitch","Could not launch the handle scanner",unavailable);
             Toast.makeText(this,"Could not open the scanner.",Toast.LENGTH_SHORT).show();
         }
     }
@@ -932,19 +932,21 @@ public final class SidebarService extends Service {
         private final WindowManager.LayoutParams layout;
         private final HandleSettings options;
         private final HandleSettings.Mark mark;
-        private final int slop;
+        private final int slop,holdSlop;
         private float downX,downY;
         private int originalX,originalY,startX,startY,currentX,currentY,width,height,visibleHeight;
-        private boolean active,armed,moved,swiped;
+        private boolean active,armed,moved,swiped,movedWhileLocked,tapExceededSlop;
         private final Runnable hold=this::beginDrag;
 
         HandleDrag(View view,WindowManager.LayoutParams layout,HandleSettings options,HandleSettings.Mark mark) {
             this.view=view;this.layout=layout;this.options=options;this.mark=mark;
             slop=ViewConfiguration.get(windowContext).getScaledTouchSlop();
+            // Small movement during a long hold, including lifting off the glass, isn't a drag.
+            holdSlop=dp(16);
             view.addOnAttachStateChangeListener(this);
         }
         private void beginDrag() {
-            if(!active||swiped||!view.isAttachedToWindow())return;
+            if(!active||armed||swiped||!view.isAttachedToWindow())return;
             KeyguardManager locks=getSystemService(KeyguardManager.class);
             if(locks!=null&&locks.isKeyguardLocked()){active=false;return;}
             armed=true;
@@ -967,15 +969,20 @@ public final class SidebarService extends Service {
                     view.getLocationOnScreen(location);
                     startX=HandlePosition.fit(location[0]-safe.left,width,layout.width);
                     startY=HandlePosition.fit(location[1]-safe.top,visibleHeight,layout.height);
-                    active=true;armed=moved=swiped=false;
+                    active=true;armed=moved=swiped=movedWhileLocked=tapExceededSlop=false;
                     view.postDelayed(hold,ViewConfiguration.getLongPressTimeout());
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if(!active)return true;
                     int dx=Math.round(e.getRawX()-downX),dy=Math.round(e.getRawY()-downY);
-                    boolean beyond=Math.abs(dx)>slop||Math.abs(dy)>slop;
-                    if(!armed||options.locked) {
-                        if(beyond) {armed=false;swiped=true;view.removeCallbacks(hold);}
+                    tapExceededSlop|=Math.abs(dx)>slop||Math.abs(dy)>slop;
+                    boolean beyond=HandleSwipe.beyondHold(dx,dy,slop,holdSlop);
+                    if(!armed&&!swiped&&!beyond
+                            &&e.getEventTime()-e.getDownTime()>=ViewConfiguration.getLongPressTimeout())beginDrag();
+                    if(!armed) {
+                        if(beyond){swiped=true;view.removeCallbacks(hold);}
+                    } else if(options.locked) {
+                        movedWhileLocked|=beyond;
                     } else if(moved||beyond) {
                         moved=true;
                         currentX=HandlePosition.fit(startX+dx,width,layout.width);
@@ -998,13 +1005,17 @@ public final class SidebarService extends Service {
                         // Keep an already-delivered gesture synchronous but rebuild only once.
                         main.removeCallbacks(refreshHandle);main.post(refreshHandle);
                     } else {
-                        boolean scan=active&&armed&&!moved&&!swiped
-                                &&Math.abs(e.getRawX()-downX)<=slop&&Math.abs(e.getRawY()-downY)<=slop;
-                        boolean click=active&&!armed&&(!swiped?options.swipe!=HandleSettings.SWIPE_ONLY
+                        long elapsed=e.getEventTime()-e.getDownTime();
+                        int timeout=ViewConfiguration.getLongPressTimeout();
+                        float releasedX=e.getRawX()-downX,releasedY=e.getRawY()-downY;
+                        boolean scan=active&&HandleSwipe.acceptHeldRelease(armed,swiped,moved,movedWhileLocked,
+                                elapsed,timeout,HandleSwipe.beyondHold(releasedX,releasedY,slop,holdSlop));
+                        boolean held=armed||!swiped&&elapsed>=timeout;
+                        boolean click=active&&!held&&(!swiped?!tapExceededSlop&&options.swipe!=HandleSettings.SWIPE_ONLY
                                 :options.swipe!=HandleSettings.TAP_ONLY
-                                &&Math.max(Math.abs(e.getRawX()-downX),Math.abs(e.getRawY()-downY))>=dp(24));
-                        boolean downForRunning=active&&!armed&&HandleSwipe.running(options.runningOnSwipeDown,
-                                swiped,e.getRawX()-downX,e.getRawY()-downY,dp(24));
+                                &&Math.max(Math.abs(releasedX),Math.abs(releasedY))>=dp(24));
+                        boolean downForRunning=active&&!held&&HandleSwipe.running(options.runningOnSwipeDown,
+                                swiped,releasedX,releasedY,dp(24));
                         active=armed=false;
                         if(scan)openBarcodeScanner();
                         else if(downForRunning)openRunningIcons();

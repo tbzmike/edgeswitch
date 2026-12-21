@@ -6,6 +6,13 @@ final class HandleSwipe {
     static boolean running(boolean enabled,boolean moved,float dx,float dy,int minimum) {
         return enabled&&moved&&dy>=minimum&&Math.abs(dx)<=dy*.55f;
     }
+    static boolean beyondHold(float dx,float dy,int touchSlop,int minimum){
+        return Math.max(Math.abs(dx),Math.abs(dy))>Math.max(touchSlop,minimum);
+    }
+    static boolean acceptHeldRelease(boolean armed,boolean swiped,boolean dragged,
+            boolean movedWhileLocked,long elapsed,int holdTimeout,boolean beyondHold){
+        return !swiped&&!dragged&&!movedWhileLocked&&!beyondHold&&(armed||elapsed>=holdTimeout);
+    }
     static boolean listBackground(int state) {
         return state==RecentTaskState.IN_MEMORY;
     }

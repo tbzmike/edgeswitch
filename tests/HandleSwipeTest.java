@@ -17,6 +17,15 @@ public final class HandleSwipeTest {
         check(HandleSwipe.listBackground(RecentTaskState.IN_MEMORY),"green dot for background");
         check(!HandleSwipe.listBackground(RecentTaskState.FOREGROUND),"no foreground app");
         check(!HandleSwipe.listBackground(RecentTaskState.NOT_RUNNING),"no inactive app");
+        check(!HandleSwipe.beyondHold(12,-9,8,16),"small release movement isn't a drag");
+        check(HandleSwipe.beyondHold(-17,0,8,16),"intentional drag");
+        check(HandleSwipe.acceptHeldRelease(true,false,false,false,600,500,false),"vibrated hold launches scanner");
+        check(HandleSwipe.acceptHeldRelease(false,false,false,false,600,500,false),"delayed timer still recognizes long hold");
+        check(!HandleSwipe.acceptHeldRelease(false,false,false,false,490,500,false),"short tap stays a tap");
+        check(!HandleSwipe.acceptHeldRelease(false,true,false,false,900,500,false),"slow swipe stays a swipe");
+        check(!HandleSwipe.acceptHeldRelease(true,false,true,false,900,500,false),"drag must not open scanner");
+        check(!HandleSwipe.acceptHeldRelease(true,false,false,true,900,500,false),"intentional motion with locked handle is consumed");
+        check(!HandleSwipe.acceptHeldRelease(true,false,false,false,900,500,true),"large release movement cannot open scanner");
         System.out.println("PASS: handle swipe direction, opt-in, icon strip placement and task states");
     }
     private static void check(boolean pass,String label){if(!pass)throw new AssertionError(label);}
