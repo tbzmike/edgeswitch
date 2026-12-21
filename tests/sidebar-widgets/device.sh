@@ -47,7 +47,7 @@ pick(){
  local p center x y
  for _ in {1..7}; do
    if p=$(xy 'EdgeSwitch configurable proof widget*'); then a shell input tap $p; return; fi
-   center=$(xy 'Drive quick actions*' || xy 'Chrome search*' || printf '540 1300\\n')
+   center=$(xy 'Drive quick actions*' || xy 'Chrome search*' || echo '540 1300')
    read -r x y <<< "$center"
    a shell input swipe "$x" "$y" "$x" "$((y-290))" 330
    sleep .35
