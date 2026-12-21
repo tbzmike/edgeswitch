@@ -14,6 +14,7 @@ a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
 a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/shizuku-start.txt
 a shell pm disable-user --user 0 za.co.edgeswitch.testfixture
 instrument_args=()
+if [[ ${TEST_BATTERY_OPTIMIZATION:-0} == 1 ]]; then instrument_args+=(-e batteryOptimizationTest true); fi
 if [[ ${TEST_SLEEP_RADIOS:-0} == 1 ]]; then
     a shell pm grant za.co.edgeswitch.sidebar android.permission.BLUETOOTH_CONNECT
     instrument_args+=(-e sleepRadiosTest true)
@@ -56,7 +57,7 @@ if [[ ${TEST_DEFAULT_BROWSER_HANDOFF:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
     instrument_args+=(-e defaultBrowserHandoff true)
 fi
-a shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
+timeout 450 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
 grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
 if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
     grep -F 'PASS: frozen browser picked, thawed, opened the exact query, remembered, thawed again, and cleared.' diagnostics/saved-enable.txt
@@ -115,4 +116,9 @@ fi
 
 if [[ ${TEST_HANDOFF_RULES:-0} == 1 ]]; then
     grep -F 'PASS: mailto woke the frozen mail app and its helper, preserved the draft, and stripped unrelated data.' diagnostics/saved-enable.txt
+fi
+
+if [[ ${TEST_BATTERY_OPTIMIZATION:-0} == 1 ]]; then
+    grep -F 'PASS: stock Android permission denial without authorized Shizuku caused no unapproved writes.' diagnostics/saved-enable.txt
+    grep -F 'PASS: both one-tap battery actions reached verified states through non-root Shizuku' diagnostics/saved-enable.txt
 fi

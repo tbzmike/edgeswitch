@@ -31,6 +31,7 @@ public final class DirectTest extends Instrumentation {
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        batteryOptimizationTest=args!=null&&"true".equals(args.getString("batteryOptimizationTest"));
         defaultBrowserHandoff=args!=null&&"true".equals(args.getString("defaultBrowserHandoff"));
         handoffRulesTest=args!=null&&"true".equals(args.getString("handoffRulesTest"));
         autoSiteTest=args!=null&&"true".equals(args.getString("autoSiteTest"));
@@ -86,6 +87,7 @@ public final class DirectTest extends Instrumentation {
                 finish(Activity.RESULT_OK,out);
                 return;
             }
+            if(batteryOptimizationTest)verifyBatteryWithoutAccess(bridge);
             checkDisabled();
             Activity first=openEnable();
             AtomicBoolean clicked=new AtomicBoolean(false);
@@ -117,6 +119,7 @@ public final class DirectTest extends Instrumentation {
             }
             if(handoffRulesTest){verifyHandoffRules();verifyMailHandoff();}
             if(defaultBrowserHandoff)verifyDefaultBrowserHandoff();
+            if(batteryOptimizationTest)verifyBatteryOptimization();
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
             if(bluetoothTest)verifyBluetoothRules();
@@ -952,6 +955,64 @@ public final class DirectTest extends Instrumentation {
         status("PASS: frozen browser picked, thawed, opened the exact query, remembered, thawed again, and cleared.");
     }
 
+    private Activity batteryPage(){
+        return startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".BatteryOptimizationActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    private void verifyBatteryWithoutAccess(Class<?> shizuku) throws Exception{
+        android.content.Context c=getTargetContext();
+        require(c.checkSelfPermission("android.permission.DEVICE_POWER")!=PackageManager.PERMISSION_GRANTED,
+                "Fixture unexpectedly had the system-only Android permission");
+        if((Integer)shizuku.getMethod("checkSelfPermission").invoke(null)==PackageManager.PERMISSION_GRANTED)
+            throw new AssertionError("Shizuku permission must start ungranted for the first battery test");
+        shell("cmd deviceidle whitelist -"+FIXTURE);
+        android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
+        require(!power.isIgnoringBatteryOptimizations(FIXTURE),"Fixture accidentally exempt before test");
+        Activity page=batteryPage();
+        require(tapText("Don’t optimize any user apps"),"Exempt button missing");
+        awaitHandoffText("couldn’t be confirmed");
+        require(!power.isIgnoringBatteryOptimizations(FIXTURE),"Battery action wrote without authorization");
+        runOnMainSync(page::finish);
+        status("PASS: stock Android permission denial without authorized Shizuku caused no unapproved writes.");
+    }
+
+    private void verifyBatteryOptimization() throws Exception{
+        android.content.Context c=getTargetContext();
+        android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
+        String held="com.android.settings",normal="com.android.chrome";
+        shell("cmd deviceidle whitelist +"+held+" -"+normal+" -"+FIXTURE);
+        boolean normalWasExempt=power.isIgnoringBatteryOptimizations(normal);
+        require(power.isIgnoringBatteryOptimizations(held),"System exemption witness unavailable");
+        require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"User fixture not disabled");
+        Activity page=batteryPage();
+        require(tapText("Don’t optimize any user apps"),"Exempt button missing");
+        awaitBatteryStatus("Exempt: ");
+        require(power.isIgnoringBatteryOptimizations(FIXTURE),"Frozen user fixture was not exempted through Shizuku");
+        require(power.isIgnoringBatteryOptimizations(EDGE),"EdgeSwitch was omitted from installed user apps");
+        checkDisabled();
+        require(power.isIgnoringBatteryOptimizations(normal)==normalWasExempt,"Exempt mutated the system-app negative witness");
+        require(!containsHandoffText(ui.getRootInActiveWindow(),"couldn’t be confirmed",0),"Exempt reported a partial batch");
+        require(tapText("Optimize all user apps"),"Optimize button missing");
+        awaitBatteryStatus("Optimized: ");
+        require(!power.isIgnoringBatteryOptimizations(FIXTURE)&&!power.isIgnoringBatteryOptimizations(EDGE),
+                "Optimize did not restore the frozen fixture and EdgeSwitch to Android battery management");
+        require(power.isIgnoringBatteryOptimizations(held),"Optimize removed a system-app exemption");
+        checkDisabled();
+        require(!containsHandoffText(ui.getRootInActiveWindow(),"couldn’t be confirmed",0),"Optimize reported a partial batch");
+        runOnMainSync(page::finish);
+        status("PASS: both one-tap battery actions reached verified states through non-root Shizuku, including a frozen app, without touching system apps.");
+    }
+
+    private void awaitBatteryStatus(String marker){
+        long until=SystemClock.elapsedRealtime()+55_000;
+        while(SystemClock.elapsedRealtime()<until){
+            if(containsHandoffText(ui.getRootInActiveWindow(),marker,0))return;
+            SystemClock.sleep(200);
+        }
+        throw new AssertionError("Missing battery result: "+summarize(ui.getRootInActiveWindow(),0));
+    }
+
     private boolean useOnceTest;
 
     private void verifyUseOnce() throws Exception {
@@ -1375,7 +1436,7 @@ public final class DirectTest extends Instrumentation {
         startActivitySync(request);
     }
 
-    private boolean ruleDiagnosticsTest, autoSiteTest, handoffRulesTest, defaultBrowserHandoff;
+    private boolean ruleDiagnosticsTest, autoSiteTest, handoffRulesTest, defaultBrowserHandoff,batteryOptimizationTest;
 
     private boolean tapText(String label){
         long until=SystemClock.elapsedRealtime()+14000;

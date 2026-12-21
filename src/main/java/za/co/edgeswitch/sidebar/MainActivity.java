@@ -209,6 +209,9 @@ public final class MainActivity extends Activity {
         TextView autoFreeze=Ui.action(this,"Auto Freeze",false,colors);
         autoFreeze.setOnClickListener(v->startActivity(new Intent(this,AutoFreezeActivity.class)));
         Ui.place(this,staging,autoFreeze,8);
+        TextView batteryOptimization=Ui.action(this,"Battery optimization",false,colors);
+        batteryOptimization.setOnClickListener(v->startActivity(new Intent(this,BatteryOptimizationActivity.class)));
+        Ui.place(this,staging,batteryOptimization,8);
         TextView dhizuku=Ui.action(this,"Dhizuku freezer",false,colors);
         dhizuku.setOnClickListener(v->startActivity(new Intent(this,DhizukuFreezerActivity.class)));
         Ui.place(this,staging,dhizuku,8);
@@ -453,6 +456,8 @@ public final class MainActivity extends Activity {
         sectionByView.put(descriptions,2); finder.add(descriptions,2,"App descriptions","app stores metadata keywords summaries",target->descriptions.performClick());
         sectionByView.put(enableRules,3); finder.add(enableRules,3,"Enable rules","helper apps games automatically enable",target->enableRules.performClick());
         sectionByView.put(autoFreeze,3); finder.add(autoFreeze,3,"Auto Freeze","defrost freezer frozen exclude screen off",target->autoFreeze.performClick());
+        sectionByView.put(batteryOptimization,3); finder.add(batteryOptimization,3,"Battery optimization",
+                "optimize all user apps exempt unrestricted doze battery optimisation",target->batteryOptimization.performClick());
         sectionByView.put(dhizuku,3); finder.add(dhizuku,3,"Dhizuku freezer",
                 "dzizuku device owner non root freeze defrost hide apps alternative",target->dhizuku.performClick());
         sectionByView.put(liveRecents,4); finder.add(liveRecents,4,"Live Recents","green dots live apps memory running");

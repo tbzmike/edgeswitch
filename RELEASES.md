@@ -176,3 +176,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 - Settings → Web and email link routing → Last handoff shows one local result for link, email, Android Share, or Open with. It stores no URL, message or file content.
 - Return to the original picker after an interrupted enable; retry the same validated request or choose another app without resending it.
 - Auto links exceptions allow Always ask and Open in browser per exact site origin. Rules are dormant while Auto links is off and do not replace remembered app defaults.
+
+## 1.0.41
+- Settings → Battery optimization offers two bulk actions for installed user apps, including frozen apps.
+- Uses Android access where available, then authorized Shizuku and optional approved root; verifies Android's actual optimization state after each fallback.
+- System apps are not targeted, and the action does not freeze apps or change manufacturer-specific power settings.

@@ -1,5 +1,9 @@
 # EdgeSwitch
 
+## New in 1.0.41
+- Use **Settings → Battery optimization** to optimize all installed user apps or exempt them in one tap, including frozen apps.
+- Uses Android access first, then authorized Shizuku, then optional enabled root. The result reports the apps whose state Android confirmed; system apps and app freezing are unchanged.
+
 ## New in 1.0.40
 - See **Last handoff** and manage **Auto links exceptions** under **Web and email link routing**.
 - Retry the same link, email, share, or file after an interrupted enable, or choose another app. The local result does not save the URL, draft, share or file.
