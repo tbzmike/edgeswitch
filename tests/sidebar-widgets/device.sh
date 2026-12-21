@@ -35,6 +35,10 @@ start_widgets(){
  a shell am start -W -n "$pkg/.MainActivity"
  tap "Search EdgeSwitch settings"
  a shell input text widgets
+ # Dismiss the IME before tapping the Settings result. Gboard can overlap it
+ # during layout and apply an autocorrect suggestion instead of opening it.
+ a shell input keyevent KEYCODE_BACK
+ sleep .5
  tap "${WIDGET_SETTINGS_LABEL:-Sidebar widgets}"
  expect "Add widget"
 }
