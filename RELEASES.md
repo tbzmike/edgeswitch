@@ -204,3 +204,6 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 ## 1.0.46
 - Opt-in QR web-link opening and product barcode searches from new scanner results. Use current frozen defaults or the last available remembered browser; saved scans never auto-open.
+
+## 1.0.47
+- First-time Getting started guide with a skippable sidebar permission, optional permissions and a Shizuku setup link. Quiet inline tips can be skipped altogether, and existing installs aren’t interrupted.

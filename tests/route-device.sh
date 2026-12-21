@@ -27,7 +27,12 @@ web(){ a shell "am start -W -a android.intent.action.VIEW -c android.intent.cate
 show_routes(){
     a shell am force-stop "$pkg"
     a shell am start -W -n "$pkg/.MainActivity" >/dev/null
-    if [[ ${1:-} == first ]];then tap "Continue to EdgeSwitch";fi
+    if [[ ${1:-} == first ]];then
+        if xy "Welcome to EdgeSwitch" >/dev/null;then
+            tap "Skip setup for now"
+            if xy "Continue without sidebar" >/dev/null;then tap "Continue without sidebar";fi
+        elif xy "Set up EdgeSwitch" >/dev/null;then tap "Continue to EdgeSwitch";fi
+    fi
     tap "Search EdgeSwitch settings"
     a shell input text web%sand%semail%slink%srouting
     tap "Web and email link routing"

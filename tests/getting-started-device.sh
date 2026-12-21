@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+a(){ timeout 25 adb -s "${EV:-emulator-5554}" "$@"; }
+[[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
+pkg=za.co.edgeswitch.sidebar
+mkdir -p diagnostics
+dump(){ a shell uiautomator dump /sdcard/edgeswitch-onboarding.xml >/dev/null &&
+    a exec-out cat /sdcard/edgeswitch-onboarding.xml; }
+trap 'dump >diagnostics/getting-started.xml || true; a shell dumpsys activity activities >diagnostics/getting-started-activities.txt || true; a shell logcat -d >diagnostics/getting-started.log || true' ERR
+xy(){ dump | python3 -c '
+import re,sys,xml.etree.ElementTree as E
+needle=sys.argv[1]
+for n in E.parse(sys.stdin).iter("node"):
+ values=(n.get("text",""),n.get("content-desc",""))
+ if any(v==needle or needle.endswith("*") and v.startswith(needle[:-1]) for v in values):
+  l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+  if l<r and t<b:
+   print((l+r)//2,(t+b)//2);break
+else:sys.exit(1)
+' "$1" 2>/dev/null; }
+findxy(){ for _ in {1..5}; do xy "$1" && return; sleep .35; done; echo "Could not find $1" >&2; return 1; }
+tap(){ local p; p=$(findxy "$1"); a shell input tap $p; }
+absent(){ if xy "$1" >/dev/null; then echo "Unexpected UI: $1" >&2; return 1; fi; }
+start(){ a shell am start -W -n "$pkg/.MainActivity" >/dev/null; }
+reset(){ a shell am force-stop "$pkg"; start; }
+open_settings_help(){
+ tap "Search EdgeSwitch settings"
+ a shell input text "getting%sstarted"
+ tap "Getting started*"
+ findxy "Skip all tutorials" >/dev/null
+}
+open_panel(){
+ a shell input keyevent KEYCODE_HOME
+ local p; p=$(findxy 'Open EdgeSwitch sidebar.*')
+ a shell input tap $p
+ findxy 'Search phone' >/dev/null
+}
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+a shell wm size 1080x2400
+
+# Existing installations aren't interrupted after a signed app update.
+a install --no-incremental "$1"
+a install --no-incremental -r "$2"
+start
+findxy 'Sidebar is off' >/dev/null
+absent 'Welcome to EdgeSwitch'
+echo 'PASS: signed upgrade opened existing Settings without showing onboarding.'
+a uninstall "$pkg"
+a install --no-incremental "$2"
+
+# Fresh install: initial screen doesn't grant access. Skip warns and remembers.
+start
+findxy 'Welcome to EdgeSwitch' >/dev/null
+findxy 'Allow display over other apps' >/dev/null
+tap 'Skip all tutorials'
+tap 'Skip setup for now'
+findxy 'Continue without the sidebar?' >/dev/null
+tap 'Continue without sidebar'
+findxy 'Sidebar is off' >/dev/null
+reset
+findxy 'Sidebar is off' >/dev/null
+absent 'Welcome to EdgeSwitch'
+open_settings_help
+dump | python3 -c '
+import sys,xml.etree.ElementTree as E
+assert any(n.get("text")=="Skip all tutorials" and n.get("checked")=="true" for n in E.parse(sys.stdin).iter("node"))
+'
+a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+a shell input keyevent KEYCODE_HOME
+reset
+open_settings_help
+findxy 'Display over apps: allowed' >/dev/null
+tap 'Start sidebar'
+open_panel
+absent 'Tip: search your phone*'
+echo 'PASS: fresh setup warned before skipping, stayed skipped, and persisted the all-tutorials opt-out.'
+a uninstall "$pkg"
+a install --no-incremental "$2"
+
+# Fresh install: wait until the person chooses Start, then show a non-modal tip once.
+start
+findxy 'Welcome to EdgeSwitch' >/dev/null
+a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+a shell input keyevent KEYCODE_HOME
+reset
+findxy 'Welcome to EdgeSwitch' >/dev/null
+findxy 'Display over apps: allowed' >/dev/null
+tap 'Start sidebar'
+open_panel
+findxy 'Tip: search your phone*' >/dev/null
+tap 'Tip: search your phone*'
+absent 'Tip: search your phone*'
+a shell input keyevent KEYCODE_BACK
+open_panel
+absent 'Tip: search your phone*'
+echo 'PASS: fresh setup started the real sidebar and showed the dismissible inline panel tip only once.'
+a uninstall "$pkg"
+a shell wm size reset
+# The broader suite installs this same test-signed APK again. Seed only the
+# onboarding choice through the UI, keeping its other permissions and settings untouched.
+if [[ $# -ge 3 ]]; then
+ a install --no-incremental "$3"
+ start
+ tap 'Skip all tutorials'
+ tap 'Skip setup for now'
+ tap 'Continue without sidebar'
+ findxy 'Sidebar is off' >/dev/null
+ a shell am force-stop "$pkg"
+fi

@@ -44,6 +44,7 @@ public final class MainActivity extends Activity {
     };
 
     private String renderedAppearance;
+    private TextView handleGuide;
     private SettingsFinder finder;
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(Ui.themedContext(base));
@@ -105,6 +106,10 @@ public final class MainActivity extends Activity {
         enable = Ui.action(this,"",true,colors);
         enable.setOnClickListener(this::toggle);
         Ui.place(this,controls,enable,8);
+        handleGuide=GettingStarted.tip(this,colors,"Tip: open the sidebar",
+                "Tap or swipe inward on the handle. Hold and release to scan a QR code.");
+        handleGuide.setVisibility(View.GONE);
+        Ui.place(this,controls,handleGuide,4);
         finder=new SettingsFinder(this,controls,colors,b);
         LinearLayout staging=new LinearLayout(this);
         java.util.IdentityHashMap<View,Integer> sectionByView=new java.util.IdentityHashMap<>();
@@ -157,6 +162,9 @@ public final class MainActivity extends Activity {
         TextView windowSupport=Ui.action(this,"Window support",false,colors);
         windowSupport.setOnClickListener(v->showWindowSupport());
         Ui.place(this,staging,windowSupport,8);
+        TextView gettingStarted=Ui.action(this,"Getting started · permissions & tutorials",false,colors);
+        gettingStarted.setOnClickListener(v->startActivity(new Intent(this,GettingStartedActivity.class)));
+        Ui.place(this,staging,gettingStarted,8);
         TextView deviceSetup=Ui.action(this,"Device setup",false,colors);
         deviceSetup.setOnClickListener(v->startActivity(new Intent(this,DeviceSetupActivity.class)));
         Ui.place(this,staging,deviceSetup,8);
@@ -440,6 +448,9 @@ public final class MainActivity extends Activity {
         sectionByView.put(windowSupport,0); finder.add(windowSupport,0,"Window support",
                 "floating windows miniature split screen controls Shizuku permission compatibility",
                 target->windowSupport.performClick());
+        sectionByView.put(gettingStarted,0);
+        finder.add(gettingStarted,0,"Getting started","first install permissions tutorials skip quick tips onboarding",
+                target->gettingStarted.performClick());
         sectionByView.put(deviceSetup,0); finder.add(deviceSetup,0,"Device setup",
                 "first installation scan hardware feature support shizuku next download and setup",
                 target->deviceSetup.performClick());
@@ -546,7 +557,7 @@ public final class MainActivity extends Activity {
         }
         finder.finish();
         setContentView(page);
-        if(b==null)DeviceSetupActivity.offerOnFirstOpen(this);
+        if(b==null)GettingStarted.maybeOpen(this);
     }
 
     private void showWindowSupport(){
@@ -936,6 +947,12 @@ public final class MainActivity extends Activity {
         updatingContactSwitch=false;
         windows.setVisibility(FloatActivity.hasWindows(this) ? View.VISIBLE : View.GONE);
         summary.setText(SidebarService.running ? "Sidebar is on" : "Sidebar is off");
+        if(!SidebarService.running||!GettingStarted.store(this).getBoolean(GettingStarted.TIPS,false))
+            handleGuide.setVisibility(View.GONE);
+        else if(GettingStarted.showTip(this,GettingStarted.HANDLE)){
+            handleGuide.setVisibility(View.VISIBLE);
+            GettingStarted.tipShown(this,GettingStarted.HANDLE);
+        }
         enable.setText(SidebarService.running ? "Stop sidebar" : allowed ? "Start sidebar" : "Allow display over other apps");
         edge.setText("Sidebar handle");
         enableMethod.setText("Frozen app launch method: "+EnableActivity.METHODS[EnableActivity.method(this)]);

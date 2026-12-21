@@ -21,13 +21,12 @@ import java.security.MessageDigest;
 import java.util.List;
 import rikka.shizuku.Shizuku;
 
-/** Runs on first open and on demand. Only probes capabilities; it never changes privileges. */
+/** On-demand device capability checks, with an explicit Shizuku setup action. */
 public final class DeviceSetupActivity extends Activity {
     static final String NEXT_RELEASE="https://github.com/rushiranpise/Shizuku-Next/releases/latest";
     private static final String MANAGER="moe.shizuku.privileged.api";
     private static final String NEXT_SIGNER="06360bb800d1a117c3a22c91a58e638bcd37281cb4d644fcfac5d7238c654293";
     private static final int GRANT=841;
-    private static boolean firstShown;
     private TextView manager, capabilities, grant, rescan, completed, online, testSplit, confirmSplit;
     private android.widget.ProgressBar progress;
     private int scanCount;
@@ -39,15 +38,6 @@ public final class DeviceSetupActivity extends Activity {
     private final Shizuku.OnRequestPermissionResultListener permission=(request,outcome)->{
         if(request==GRANT&&!isDestroyed()&&!isFinishing())runOnUiThread(()->scan(true));
     };
-    static void offerOnFirstOpen(Activity a){
-        if(firstShown||a.getSharedPreferences("edge_first_setup",MODE_PRIVATE).getBoolean("seen",false))return;
-        try{
-            PackageInfo self=a.getPackageManager().getPackageInfo(a.getPackageName(),0);
-            if(self.firstInstallTime<=0||self.firstInstallTime!=self.lastUpdateTime)return;
-            firstShown=true;
-            a.startActivity(new Intent(a,DeviceSetupActivity.class));
-        }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){}
-    }
     @Override protected void attachBaseContext(Context base){super.attachBaseContext(Ui.themedContext(base));}
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);

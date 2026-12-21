@@ -1,0 +1,1 @@
+Skippable first-install permission guide, clear warnings before skipping the sidebar, and optional one-time inline tips.

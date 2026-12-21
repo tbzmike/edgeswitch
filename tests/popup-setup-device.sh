@@ -89,8 +89,12 @@ a install -r --no-incremental build/web-recents-fixture.apk
 a shell cmd role add-role-holder --user 0 android.app.role.BROWSER za.co.edgeswitch.webrecentsfixture 0 || true
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 settings
+if xy 'Welcome to EdgeSwitch' >/dev/null; then
+ scrolltap 'Shizuku and device features'
+ from_guide=true
+else from_guide=false; fi
 waitxy 'Set up EdgeSwitch' >/dev/null
-waitxy 'Shizuku first' >/dev/null
+waitxy 'Shizuku first'  >/dev/null
 dump | grep -F 'Scan 1 complete' >/dev/null
 tap 'Rescan device features'
 dump | grep -F 'Scan 2 complete' >/dev/null
@@ -121,6 +125,10 @@ for _ in {1..22};do
 done
 [[ "$allowed" == true ]]
 scrolltap 'Continue to EdgeSwitch'
+if [[ $from_guide == true ]]; then
+ a shell input swipe 500 760 500 1860 380
+ scrolltap 'Skip setup for now'
+fi
 waitxy 'Collapse all tabs' >/dev/null
 tap 'Collapse all tabs'
 waitxy 'Sidebar, collapsed' >/dev/null

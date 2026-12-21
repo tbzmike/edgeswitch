@@ -1399,6 +1399,10 @@ public final class SidebarService extends Service {
         recentUsageAccess.setOnClickListener(v->launchFileWindow(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
         Ui.place(windowContext,frame,recentUsageAccess,0);
+        TextView quickTip=GettingStarted.tip(windowContext,colors,"Tip: search your phone",
+                "Find apps, shortcuts and settings here. Hold an app for more actions.");
+        quickTip.setVisibility(View.GONE);
+        Ui.place(windowContext,frame,quickTip,0);
         empty = Ui.label(windowContext,"Loading apps…",14,colors.sub);
         empty.setPadding(dp(8),dp(14),dp(8),dp(8));
         Ui.place(windowContext,frame,empty,0);
@@ -1486,6 +1490,11 @@ public final class SidebarService extends Service {
         boolean restoreSubtab=subtab==5||subtab==6;
         boolean showKeyboard=keep!=null?keep.keyboard:
                 forceKeyboard || (!restoreSubtab&&hidden.isEmpty()&&prefs.getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
+        if(keep==null&&!showKeyboard&&!restoreSubtab&&!frame.compact&&!inSplitPicker()&&hidden.isEmpty()
+                &&GettingStarted.showTip(this,GettingStarted.PANEL)){
+            quickTip.setVisibility(View.VISIBLE);
+            GettingStarted.tipShown(this,GettingStarted.PANEL);
+        }
         frame.requestFocus();
         frame.reveal(() -> {
             if(showKeyboard && panel==frame && search!=null) frame.openKeyboardOnce(search);
