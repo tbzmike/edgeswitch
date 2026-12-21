@@ -1049,13 +1049,47 @@ public final class DirectTest extends Instrumentation {
         throw new AssertionError("Missing battery result: "+summarize(ui.getRootInActiveWindow(),0));
     }
 
+    private boolean smartPanelVisible(){
+        AtomicBoolean shown=new AtomicBoolean(false);
+        runOnMainSync(()->shown.set(searchField()!=null));
+        return shown.get();
+    }
+
     private void openSmartPanel() throws Exception{
+        if(smartPanelVisible())return;
         openUseOncePanel();
-        awaitRadio("search panel opened",()->{
-            AtomicBoolean shown=new AtomicBoolean(false);
-            runOnMainSync(()->shown.set(searchField()!=null));
-            return shown.get();
-        },16000);
+        try{awaitRadio("search panel opened",this::smartPanelVisible,6000);}
+        catch(AssertionError initial){
+            // Android can finish the previous transparent launch session just
+            // after accepting the next shell request. Wait for Home to settle.
+            if(!smartPanelVisible())openUseOncePanel();
+            awaitRadio("search panel opened on fresh request",this::smartPanelVisible,12000);
+        }
+    }
+
+    private void leaveSmartPanel() throws Exception{
+        shell("input keyevent KEYCODE_HOME");
+        awaitRadio("search panel dismissed",()->!smartPanelVisible(),12000);
+        SystemClock.sleep(500);
+    }
+
+    private boolean tapDialogButton(int id,String label){
+        AtomicBoolean clicked=new AtomicBoolean(false);
+        long until=SystemClock.elapsedRealtime()+14000;
+        while(!clicked.get()&&SystemClock.elapsedRealtime()<until){
+            runOnMainSync(()->{
+                for(View window:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                    View button=window.findViewById(id);
+                    if(button instanceof TextView&&button.isShown()&&button.isEnabled()
+                            &&label.equalsIgnoreCase(((TextView)button).getText().toString())){
+                        clicked.set(button.performClick());
+                        if(clicked.get())break;
+                    }
+                }
+            });
+            if(!clicked.get())SystemClock.sleep(150);
+        }
+        return clicked.get();
     }
 
     private void verifySmartSearch() throws Exception{
@@ -1074,10 +1108,11 @@ public final class DirectTest extends Instrumentation {
         },15000);
         setSearch("edge tset app");
         awaitRadio("unscoped fuzzy retained",()->resultNames().contains("Edge Test App"),15000);
-        shell("input keyevent KEYCODE_HOME");
+        leaveSmartPanel();
         shell("pm enable --user 0 "+FIXTURE);
         shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
-        shell("input keyevent KEYCODE_HOME");
+        awaitRadio("fixture visibly launched",()->containsHandoffText(ui.getRootInActiveWindow(),"Edge Test App opened",0),9000);
+        leaveSmartPanel();
         openSmartPanel();
         setSearch("running edge test app");
         awaitRadio("genuine live task in scoped search",()->resultNames().contains("Edge Test App"),42000);
@@ -1127,9 +1162,9 @@ public final class DirectTest extends Instrumentation {
         awaitHandoffText(suggestion);
         require(tapText(suggestion),"Cannot review suggested rule");
         awaitHandoffText("Suggested helper rule");
-        require(tapText("Cancel"),"Cannot cancel suggested rule");
+        require(tapDialogButton(android.R.id.button2,"Cancel"),"Cannot cancel suggested rule");
         require(!rules.contains(FIXTURE),"Cancel did not prevent saving");
-        require(tapText(suggestion)&&tapText("Save rule"),"Cannot explicitly save suggested rule");
+        require(tapText(suggestion)&&tapDialogButton(android.R.id.button1,"Save rule"),"Cannot explicitly save suggested rule");
         require(BROWSER.equals(rules.getString(FIXTURE,"")),"Saved rule did not retain the exact package pair");
         require(shell("pm list packages -d").contains("package:"+BROWSER),"Saving the suggestion enabled the helper unexpectedly");
         require(tapText("Suggest helper rules"),"Cannot opt out after saving");
