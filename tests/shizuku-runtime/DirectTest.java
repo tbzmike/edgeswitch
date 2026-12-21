@@ -131,8 +131,8 @@ public final class DirectTest extends Instrumentation {
                 featureCheck("Helper suggestions",this::verifyHelperSuggestions,failures);
             }else if(batteryOptimizationTest)verifyBatteryOptimization();
             if(ruleConflictsTest)featureCheck("Rule conflicts",this::verifyRuleConflicts,failures);
-            if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
             if(barcodeScannerTest)featureCheck("Handle scanner",this::verifyBarcodeScanner,failures);
+            if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
             require(failures.isEmpty(),String.join("\n",failures));
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
@@ -1137,6 +1137,24 @@ public final class DirectTest extends Instrumentation {
         finally{event.recycle();}
     }
 
+    private void startPersistentScannerHandle() throws Exception {
+        if(!scannerHandle().isEmpty())return;
+        android.content.Context c=getTargetContext();
+        c.getSharedPreferences("edge_first_setup",0).edit().putBoolean("seen",true).commit();
+        shell("am start -W -n "+EDGE+"/.MainActivity");
+        SystemClock.sleep(650);
+        if(containsHandoffText(ui.getRootInActiveWindow(),"Continue to EdgeSwitch",0)){
+            require(tapText("Continue to EdgeSwitch"),"Could not dismiss device setup in the test");
+            shell("am start -W -n "+EDGE+"/.MainActivity");
+        }
+        if(!containsHandoffText(ui.getRootInActiveWindow(),"Stop sidebar",0))
+            require(tapText("Start sidebar"),"Could not start the persistent sidebar");
+        awaitHandoffText("Stop sidebar");
+        shell("input keyevent KEYCODE_HOME");
+        SystemClock.sleep(650);
+        awaitRadio("persistent handle present on launcher",()->!scannerHandle().isEmpty(),15000);
+    }
+
     private void verifyBarcodeScanner() throws Exception{
         android.content.Context c=getTargetContext();
         shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
@@ -1144,9 +1162,7 @@ public final class DirectTest extends Instrumentation {
         prefs.edit().putBoolean("sidebar_handle_lock",false)
                 .putInt("sidebar_handle_open",0).putInt("sidebar_handle_x",950)
                 .putInt("sidebar_handle_y",500).commit();
-        openSmartPanel();
-        leaveSmartPanel();
-        awaitRadio("handle present on launcher",()->!scannerHandle().isEmpty(),12000);
+        startPersistentScannerHandle();
         android.graphics.Rect handle=scannerHandle();
         int x=handle.centerX(),y=handle.centerY();
         long down=SystemClock.uptimeMillis();
@@ -1327,22 +1343,39 @@ public final class DirectTest extends Instrumentation {
         }
     }
 
+    private boolean openPauseFromList(View root){
+        if(root instanceof android.widget.ListView){
+            android.widget.ListView list=(android.widget.ListView)root;
+            for(int i=0;i<list.getChildCount();i++){
+                View row=list.getChildAt(i);
+                TextView label=ruleView(row,"Edge Test App",false);
+                if(label!=null&&"Edge Test App".contentEquals(label.getText())&&label.isShown()
+                        &&list.getOnItemLongClickListener()!=null){
+                    int position=list.getFirstVisiblePosition()+i;
+                    return list.getOnItemLongClickListener().onItemLongClick(
+                            list,row,position,list.getItemIdAtPosition(position));
+                }
+            }
+        }
+        if(root instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)root;
+            for(int i=0;i<group.getChildCount();i++)if(openPauseFromList(group.getChildAt(i)))return true;
+        }
+        return false;
+    }
+
     private void openFixturePauseMenu() throws Exception {
         openSmartPanel();
         setSearch("Edge Test App");
-        for(long end=SystemClock.elapsedRealtime()+16000;SystemClock.elapsedRealtime()<end;){
-            AccessibilityNodeInfo node=lookup(ui.getRootInActiveWindow(),EDGE,"Edge Test App",false);
-            if(node!=null&&node.isVisibleToUser()){
-                android.graphics.Rect b=new android.graphics.Rect();
-                node.getBoundsInScreen(b);
-                if(!b.isEmpty()){
-                    shell("input swipe "+b.centerX()+" "+b.centerY()+" "+b.centerX()+" "+b.centerY()+" 725");
-                    return;
+        awaitRadio("long-press callback for the Edge Test App row",()->{
+            AtomicBoolean handled=new AtomicBoolean(false);
+            runOnMainSync(()->{
+                for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                    if(openPauseFromList(root)){handled.set(true);break;}
                 }
-            }
-            SystemClock.sleep(180);
-        }
-        throw new AssertionError("Fixture app not visible: "+summarize(ui.getRootInActiveWindow(),0));
+            });
+            return handled.get();
+        },16000);
     }
 
     private void verifyFreezePause() throws Exception {
