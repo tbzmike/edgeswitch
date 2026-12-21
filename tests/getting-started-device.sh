@@ -6,11 +6,20 @@ pkg=za.co.edgeswitch.sidebar
 mkdir -p diagnostics
 dump(){ a shell uiautomator dump /sdcard/edgeswitch-onboarding.xml >/dev/null &&
     a exec-out cat /sdcard/edgeswitch-onboarding.xml; }
-trap 'dump >diagnostics/getting-started.xml || true; a shell dumpsys activity activities >diagnostics/getting-started-activities.txt || true; a shell logcat -d >diagnostics/getting-started.log || true' ERR
+diagnose(){
+ echo "Getting started test failed at line $1" >&2
+ dump >diagnostics/getting-started.xml || true
+ python3 -c 'import xml.etree.ElementTree as E; print([n.get("text") for n in E.parse("diagnostics/getting-started.xml").iter("node") if n.get("text")])' || true
+ a shell dumpsys activity activities >diagnostics/getting-started-activities.txt || true
+ a shell logcat -d >diagnostics/getting-started.log || true
+}
+trap 'diagnose "$LINENO"' ERR
 xy(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 needle=sys.argv[1].casefold()
 for n in E.parse(sys.stdin).iter("node"):
+ if n.get("class")=="android.widget.EditText" and needle not in ("search edgeswitch settings","find a tutorial"):
+  continue
  values=(n.get("text","").casefold(),n.get("content-desc","").casefold())
  if any(v==needle or needle.endswith("*") and v.startswith(needle[:-1]) for v in values):
   l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
