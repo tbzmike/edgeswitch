@@ -4,8 +4,9 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" \
-  src/main/java/za/co/edgeswitch/sidebar/{SharedWebLinks,RouteInput}.java tests/RouteInputTest.java
+  src/main/java/za/co/edgeswitch/sidebar/{SharedWebLinks,RouteInput,SiteRoutePolicy}.java tests/RouteInputTest.java tests/SiteRoutePolicyTest.java
 java -cp "$tmp" za.co.edgeswitch.sidebar.RouteInputTest
+java -cp "$tmp" za.co.edgeswitch.sidebar.SiteRoutePolicyTest
 python3 - <<'PY'
 import xml.etree.ElementTree as E
 from pathlib import Path

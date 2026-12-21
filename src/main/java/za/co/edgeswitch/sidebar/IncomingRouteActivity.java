@@ -16,6 +16,15 @@ import java.util.List;
 public final class IncomingRouteActivity extends Activity {
     private int sequence=313, awaiting;
     private URI uri;
+    private String attemptedPackage;
+    private boolean attemptedFrozen,retryApproval;
+    private String retryComponent,retryKey;
+    private HandoffReport.Outcome problem;
+
+    private HandoffReport.Kind kind(){return mail?HandoffReport.Kind.EMAIL:HandoffReport.Kind.WEB;}
+    private void report(HandoffReport.Outcome outcome){
+        HandoffReport.record(this,kind(),outcome,attemptedPackage,attemptedFrozen);
+    }
     private boolean mail,waiting,auto,quiet;
     private volatile boolean stopped;
     private Thread lookup;
@@ -40,6 +49,12 @@ public final class IncomingRouteActivity extends Activity {
     private void present(Intent source,Bundle saved){
         if(lookup!=null){lookup.interrupt();lookup=null;}
         remember=null;
+        attemptedPackage=saved==null?null:saved.getString("attemptedPackage");
+        attemptedFrozen=saved!=null&&saved.getBoolean("attemptedFrozen");
+        retryComponent=saved==null?null:saved.getString("retryComponent");
+        retryKey=saved==null?null:saved.getString("retryKey");
+        retryApproval=saved!=null&&saved.getBoolean("retryApproval");
+        problem=HandoffReport.savedOutcome(saved);
         awaiting=0;
         waiting=false;
         String action=source.getAction(),raw=source.getDataString();
@@ -94,6 +109,12 @@ public final class IncomingRouteActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
         out.putBoolean("waiting",waiting);
+        out.putString("attemptedPackage",attemptedPackage);
+        out.putBoolean("attemptedFrozen",attemptedFrozen);
+        out.putString("retryComponent",retryComponent);
+        out.putString("retryKey",retryKey);
+        out.putBoolean("retryApproval",retryApproval);
+        HandoffReport.saveOutcome(out,problem);
         if(waiting){
             out.putInt("awaiting",awaiting);
         }
@@ -119,6 +140,7 @@ public final class IncomingRouteActivity extends Activity {
 
     private void show(List<WebLinkRouting.Choice> items){
         IncomingRoutePlan plan=IncomingRoutePlan.read(this,uri,items,mail,auto);
+        if(attemptedPackage==null)report(plan.reason==IncomingRoutePlan.Reason.NO_HANDLER?HandoffReport.Outcome.NO_MATCH:HandoffReport.Outcome.CHOOSER);
         auto=false;
         String siteKey=mail?RoutePrefs.COMPOSE:RouteInput.webKey(uri);
         if(plan.autoSite&&plan.automatic!=null&&open(plan.automatic,null,plan.requireApproval))return;
@@ -134,6 +156,9 @@ public final class IncomingRouteActivity extends Activity {
         Ui.place(this,rows,remember,6);
         if(mail){
             status.setText(plan.apps.isEmpty()?"No compatible email app found.":"Opens a draft. EdgeSwitch doesn’t send email.");
+        }else if(plan.siteMode==SiteRoutePolicy.Mode.BROWSER){
+            status.setText(plan.browsers.isEmpty()?"This site is set to open in a browser, but no compatible browser was found."
+                    :"This site is set to open in a browser.");
         }else{
             status.setText(plan.apps.isEmpty()?(plan.browsers.isEmpty()?"No compatible browser or app found.":"No site app found. Choose a browser.")
                 :"Choose an app that supports this exact link.");
@@ -148,6 +173,17 @@ public final class IncomingRouteActivity extends Activity {
         TextView cancel=Ui.action(this,"Cancel",false,colors);
         cancel.setOnClickListener(v->finish());Ui.place(this,rows,cancel,8);
         if(!plan.autoSite&&plan.automatic!=null)open(plan.automatic,null,false);
+        if(problem!=null&&!waiting)showRecovery();
+    }
+
+    private void showRecovery(){
+        ComponentName target=retryComponent==null?null:ComponentName.unflattenFromString(retryComponent);
+        Runnable retry=target==null?null:()->{
+            WebLinkRouting.Choice live=mail?MailLinkRouting.find(this,uri,target):WebLinkRouting.find(this,uri,target);
+            if(live==null){status.setText("That app no longer handles this action.");return;}
+            open(live,retryKey,retryApproval);
+        };
+        HandoffReport.recovery(this,rows,colors,problem,retry,true);
     }
 
     private void clearChoice(String label,String key,boolean hasDefault,List<WebLinkRouting.Choice> items){
@@ -171,10 +207,20 @@ public final class IncomingRouteActivity extends Activity {
 
     private boolean open(WebLinkRouting.Choice item,String key,boolean requireApproval){
         if(waiting||stopped||isFinishing()||!available())return false;
+        HandoffReport.removeRecovery(rows);
+        problem=null;
+        retryComponent=item.component.flattenToString();
+        retryKey=key;
+        retryApproval=requireApproval;
+        attemptedPackage=item.component.getPackageName();
+        attemptedFrozen=item.frozen;
         WebLinkRouting.Choice live=mail?MailLinkRouting.find(this,uri,item.component):
                 WebLinkRouting.revalidated(this,uri,item,requireApproval);
         if(live==null||live.website!=item.website){
-            status.setText("That app no longer handles this action.");return false;
+            report(HandoffReport.Outcome.UNAVAILABLE);
+            status.setText("That app no longer handles this action.");problem=HandoffReport.Outcome.UNAVAILABLE;
+            if(remember!=null)showRecovery();
+            return false;
         }
         // Remember the compatible selection before asking Android to thaw it.
         // A declined or failed enable is separate from the user's explicit default choice.
@@ -190,17 +236,22 @@ public final class IncomingRouteActivity extends Activity {
                 if(sequence==65535)sequence=313;
                 awaiting=++sequence;
                 waiting=true;
+                report(HandoffReport.Outcome.WAITING);
                 startActivityForResult(enable,awaiting);
                 return true;
             }
             boolean ok=mail?MailLinkRouting.open(this,uri,getIntent(),live.component):
                     WebLinkRouting.open(this,uri,live.component);
-            if(ok){finish();return true;}
+            if(ok){report(HandoffReport.Outcome.OPENED);finish();return true;}
+            report(HandoffReport.Outcome.UNAVAILABLE);
             status.setText("Couldn’t open in "+live.label+". Choose another app.");
         }catch(RuntimeException unavailable){
             waiting=false;awaiting=0;
+            report(HandoffReport.Outcome.UNAVAILABLE);
             status.setText("Couldn’t open in "+live.label+". Choose another app.");
         }
+        problem=HandoffReport.Outcome.UNAVAILABLE;
+        if(remember!=null)showRecovery();
         return false;
     }
 
@@ -208,6 +259,8 @@ public final class IncomingRouteActivity extends Activity {
         super.onActivityResult(code,result,data);
         if(!waiting||code!=awaiting)return;
         waiting=false;awaiting=0;
+        problem=result==RESULT_OK?null:HandoffReport.result(result,data);
+        report(HandoffReport.result(result,data));
         if(result==RESULT_OK)finish();
         else{
                 if(rows.getChildCount()>2)rows.removeViews(2,rows.getChildCount()-2);

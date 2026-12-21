@@ -25,11 +25,14 @@ final class RouteSettings {
         scroll.addView(page);
         TextView feedback=Ui.label(activity,"",13,colors.sub);
         Ui.place(activity,page,Ui.label(activity,
-            "Route links that Android sends to EdgeSwitch. Links kept inside Chrome are not intercepted. No link history is saved here.",
+            "Route links that Android sends to EdgeSwitch. Links kept inside Chrome are not intercepted. The last handoff result contains no link or message contents.",
             15,colors.text),8);
         TextView tester=Ui.action(activity,"Test a web link",false,colors);
         tester.setOnClickListener(v->WebLinkTester.show(activity));
         Ui.place(activity,page,tester,8);
+        TextView last=Ui.action(activity,"Last handoff",false,colors);
+        last.setOnClickListener(v->HandoffReport.show(activity));
+        Ui.place(activity,page,last,8);
         Switch web=new Switch(activity);
         web.setText("Offer EdgeSwitch for web links");
         web.setTextColor(colors.text);
@@ -94,6 +97,10 @@ final class RouteSettings {
         Ui.place(activity,page,Ui.label(activity,
             "Skips the chooser for remembered apps and apps Android has verified or you’ve approved for the site. Unverified matches still ask first.",
             14,colors.sub),6);
+
+        TextView exceptions=Ui.action(activity,"Auto links exceptions",false,colors);
+        exceptions.setOnClickListener(v->SiteRouteSettings.show(activity));
+        Ui.place(activity,page,exceptions,8);
 
         Switch mail=new Switch(activity);
         mail.setText("Offer EdgeSwitch for email links");

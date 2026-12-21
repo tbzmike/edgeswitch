@@ -112,18 +112,23 @@ final class WebLinkTester {
         String prefix=RoutePrefs.enabled(c,RoutePrefs.WEB)?""
                 :"EdgeSwitch web link handling is off. If it were on:\n\n";
         if(plan.reason==IncomingRoutePlan.Reason.NO_HANDLER)
-            return prefix+"No compatible app or browser was found for this exact link.";
+            return prefix+(plan.siteMode==SiteRoutePolicy.Mode.BROWSER?
+                    "This site is set to open in a browser, but no compatible browser was found.":
+                    "No compatible app or browser was found for this exact link.");
         if(plan.automatic!=null){
             WebLinkRouting.Choice choice=WebLinkRouting.revalidated(c,url,plan.automatic,plan.requireApproval);
             if(choice==null)return prefix+"The preferred handler changed during the check. Try again.";
             String why=plan.reason==IncomingRoutePlan.Reason.REMEMBERED_SITE?"You remembered it for this site."
+                    :plan.reason==IncomingRoutePlan.Reason.SITE_BROWSER?"This site is set to use your remembered browser."
                     :plan.reason==IncomingRoutePlan.Reason.REMEMBERED_BROWSER?
                     "No site app matched this exact link, so EdgeSwitch would use your remembered browser."
                     :"Auto links is on and Android approves this app for the site.";
             return prefix+"Would open in "+appLabel(choice)+"\n"+why;
         }
         StringBuilder message=new StringBuilder(prefix);
-        if(plan.apps.isEmpty())message.append("Would ask you to choose a browser. No site app matched this exact link.");
+        if(plan.siteMode==SiteRoutePolicy.Mode.BROWSER)message.append("Would ask you to choose a browser. This site is set to open in a browser.");
+        else if(plan.siteMode==SiteRoutePolicy.Mode.ASK)message.append("Would ask which app to open. This site is set to Always ask.");
+        else if(plan.apps.isEmpty())message.append("Would ask you to choose a browser. No site app matched this exact link.");
         else{
             message.append("Would ask which app to open.");
             if(plan.autoSite)message.append(" No exact match was remembered or approved by Android for this site.");

@@ -1141,6 +1141,22 @@ public final class DirectTest extends Instrumentation {
         shell("am start -W -n "+FIXTURE+"/.FixtureFileSender --es mode external-web");
         assertWebOpened(exact);
         status("PASS: Android default browser received a normal external link and thawed the remembered site app with the full URL.");
+        SharedPreferences exceptions=c.getSharedPreferences("incoming_site_exceptions",0);
+        String origin="website:https://"+HOST;
+        exceptions.edit().putString(origin,"ASK").commit();
+        requestSite(exact);
+        awaitHandoffText("Choose an app that supports this exact link.");
+        require(tapText("Cancel"),"Always ask ignored the saved app or picker did not appear");
+        exceptions.edit().putString(origin,"BROWSER").commit();
+        requestSite(exact);
+        awaitHandoffText("This site is set to open in a browser.");
+        require(!containsHandoffText(ui.getRootInActiveWindow(),"Fixture Store",0),"Browser-only offered a site app");
+        require(tapText("Fixture Browser"),"Browser-only picker did not offer the fixture browser");
+        assertWebOpened(exact);
+        exceptions.edit().clear().commit();
+        requestSite(exact);
+        assertWebOpened(exact);
+        status("PASS: Always ask and browser-only rules override a remembered site; removing the rule restores it.");
     }
 
     private void verifyHandoffRules() throws Exception {
@@ -1188,8 +1204,18 @@ public final class DirectTest extends Instrumentation {
         require(reports.getString(BROWSER,"").contains("wasn’t found"),"Uninstalled helper failure was not reported");
         awaitHandoffText("Choose an app that supports this exact link.");
         require(!containsHandoffText(ui.getRootInActiveWindow(),"WEB_OPEN_OK",0),"Opened despite incomplete enable rule");
+        SharedPreferences last=c.getSharedPreferences("last_handoff_result",0);
+        require("HELPER_BLOCKED".equals(last.getString("outcome",""))&&BROWSER.equals(last.getString("package","")),
+                "Last handoff missed the blocked helper");
+        require(last.getAll().keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList("kind","outcome","package","frozen","time"))),
+                "Last handoff stored data beyond the approved fields");
+        awaitHandoffText("Choose another app");
         rules.edit().remove(BROWSER).commit();
+        require(tapText("Retry"),"Retry missing from original link chooser");
+        assertWebOpened(exact);
+        require("OPENED".equals(last.getString("outcome","")),"Successful retry did not replace the last failure");
         status("PASS: an unavailable helper blocked the link before delivery.");
+        status("PASS: last handoff stores only result metadata; Retry kept the exact URL without the source resending it.");
     }
 
     private void freezeHandoff(String helper,boolean freezeDestination) throws Exception {
@@ -1230,7 +1256,7 @@ public final class DirectTest extends Instrumentation {
         SharedPreferences rules=c.getSharedPreferences("launch_enable_rules",0);
         SharedPreferences reports=c.getSharedPreferences("enable_rule_last_run",0);
         String helper="za.co.edgeswitch.handoffhelper";
-        rules.edit().putString(BROWSER,helper).commit();
+        rules.edit().putString(BROWSER,"za.co.edgeswitch.missinghelper").commit();
         freezeHandoff(helper,true);
         runOnMainSync(()->c.getPackageManager().setComponentEnabledSetting(
                 new ComponentName(EDGE,EDGE+".MailLinkReceiver"),
@@ -1241,6 +1267,10 @@ public final class DirectTest extends Instrumentation {
                 .putExtra(Intent.EXTRA_SUBJECT,"Draft test").putExtra("untrusted","discard this")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         require(tapText("Fixture Email · Frozen"),"Frozen mail client wasn't offered");
+        awaitHandoffText("A configured helper app could not be enabled.");
+        require("EMAIL".equals(c.getSharedPreferences("last_handoff_result",0).getString("kind","")),"Last report did not record mail");
+        rules.edit().putString(BROWSER,helper).commit();
+        require(tapText("Retry"),"Retry missing from original email chooser");
         awaitHandoffText("COMPOSE_OK "+draft+" | Draft test");
         assertHandoffHelper(reports,helper);
         rules.edit().remove(BROWSER).commit();

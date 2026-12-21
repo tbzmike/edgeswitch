@@ -1,5 +1,9 @@
 # EdgeSwitch
 
+## New in 1.0.40
+- See **Last handoff** and manage **Auto links exceptions** under **Web and email link routing**.
+- Retry the same link, email, share, or file after an interrupted enable, or choose another app. The local result does not save the URL, draft, share or file.
+
 ## New in 1.0.39
 
 - Android-delivered web links, email drafts, shares and Open with use the selected app’s Enable rule before delivering the original request. Configured helpers and the selected app can be thawed using existing authorization; an incomplete rule leaves the chooser available. No private app-to-app requests are intercepted and no background watcher is added.

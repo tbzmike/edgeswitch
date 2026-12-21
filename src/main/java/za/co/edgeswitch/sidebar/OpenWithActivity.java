@@ -23,18 +23,26 @@ public final class OpenWithActivity extends Activity {
     private boolean routing,rememberSelection,skipAutomaticDefault;
     private String appQuery="";
     private String pendingComponent,pendingMime;
-    private boolean pendingRemember,thawDelivered;
+    private boolean pendingRemember,thawDelivered,pendingFrozen;
+
+    private void report(HandoffReport.Outcome outcome){
+        HandoffReport.record(this,HandoffReport.Kind.FILE,outcome,
+                HandoffReport.packageFor(pendingComponent),pendingFrozen);
+    }
     private PickerWindow picker;
+    private HandoffReport.Outcome problem;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         palette=new Ui.Palette(this);
         if(state!=null){
+            problem=HandoffReport.savedOutcome(state);
             appQuery=state.getString("appQuery","");
             pendingComponent=state.getString("pendingComponent");
             pendingMime=state.getString("pendingMime");
             pendingRemember=state.getBoolean("pendingRemember");
+            pendingFrozen=state.getBoolean("pendingFrozen");
             thawDelivered=state.getBoolean("thawDelivered");
             rememberSelection=state.getBoolean("rememberSelection");
             skipAutomaticDefault=state.getBoolean("skipAutomaticDefault");
@@ -57,11 +65,13 @@ public final class OpenWithActivity extends Activity {
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||signal.isCanceled())return;
                 if(file==null) {
+                    report(HandoffReport.Outcome.UNAVAILABLE);
                     message("EdgeSwitch couldn’t read this file. Open a single file from an app that grants read access.");
                     return;
                 }
                 FilesOpener.Choice remembered=FilesOpener.remembered(this,file,choices);
                 if(!skipAutomaticDefault&&remembered!=null && route(file,remembered,true))return;
+                if(pendingComponent==null)report(choices.isEmpty()?HandoffReport.Outcome.NO_MATCH:HandoffReport.Outcome.CHOOSER);
                 showChoices(file,choices,others);
             });
         },"EdgeSwitch file routing");
@@ -144,14 +154,28 @@ public final class OpenWithActivity extends Activity {
             appSearch.add(row,app.label,identity,support,other);
         }
         appSearch.finish();
+        if(problem!=null){
+            Runnable retry=null;
+            for(FilesOpener.Choice candidate:choices)
+                if(candidate.component.flattenToString().equals(pendingComponent)&&candidate.mime.equals(pendingMime)){
+                    retry=()->{if(!route(file,candidate,pendingRemember))error.setText("This viewer or file is no longer available.");};
+                    break;
+                }
+            HandoffReport.recovery(this,rows,palette,problem,retry,!choices.isEmpty());
+        }
         action("Cancel",this::finish);
     }
 
     private boolean route(FilesOpener.File file,FilesOpener.Choice choice,boolean remember) {
         if(routing||isFinishing()||isDestroyed())return false;
+        pendingComponent=choice.component.flattenToString();
+        pendingFrozen=choice.disabled;
+        pendingMime=choice.mime;
+        pendingRemember=remember;
+        problem=null;
         try {
             if(choice.disabled||EnableRules.configured(this,choice.component.getPackageName())) {
-                if(!FilesOpener.canEnableReceived(this,file,choice))return false;
+                if(!FilesOpener.canEnableReceived(this,file,choice)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
                 Intent enable=EnableActivity.forFile(this,file,choice,remember);
                 // Keep the original inbound grant owner alive while the private activity
                 // handles Android Settings or waits for root/Shizuku authorization.
@@ -159,16 +183,18 @@ public final class OpenWithActivity extends Activity {
                 pendingComponent=choice.component.flattenToString();
                 pendingMime=choice.mime;
                 pendingRemember=remember;
+                report(HandoffReport.Outcome.WAITING);
                 startActivityForResult(enable,ENABLE_FILE);
                 routing=true;
                 return true;
             }
             return openViewer(file,choice,remember);
-        } catch(RuntimeException unavailable){return false;}
+        } catch(RuntimeException unavailable){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
     }
 
     private boolean openViewer(FilesOpener.File file,FilesOpener.Choice choice,boolean remember){
-        if(!FilesOpener.launchExternal(this,file,choice,VIEW_FILE))return false;
+        if(!FilesOpener.launchExternal(this,file,choice,VIEW_FILE)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
+        report(HandoffReport.Outcome.OPENED);
         thawDelivered=false;
         routing=true;
         if(remember)FilesOpener.remember(this,file,choice);
@@ -190,6 +216,8 @@ public final class OpenWithActivity extends Activity {
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||signal.isCanceled())return;
                 if(ready!=null&&openViewer(file,ready,remember))return;
+                problem=HandoffReport.Outcome.UNAVAILABLE;
+                report(problem);
                 routing=false;
                 thawDelivered=false;
                 skipAutomaticDefault=true;
@@ -233,17 +261,19 @@ public final class OpenWithActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request==ENABLE_FILE){
             if(result==RESULT_OK)deliverAfterThaw();
-            else {routing=false;skipAutomaticDefault=true;recreate();}
+            else {problem=HandoffReport.result(result,data);report(problem);routing=false;skipAutomaticDefault=true;recreate();}
         }else if(request==VIEW_FILE){
             finish();
         }
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        HandoffReport.saveOutcome(state,problem);
         state.putBoolean("enabling",routing);
         state.putString("pendingComponent",pendingComponent);
         state.putString("pendingMime",pendingMime);
         state.putBoolean("pendingRemember",pendingRemember);
+        state.putBoolean("pendingFrozen",pendingFrozen);
         state.putBoolean("thawDelivered",thawDelivered);
         state.putString("appQuery",appQuery);
         state.putBoolean("rememberSelection",rememberSelection);

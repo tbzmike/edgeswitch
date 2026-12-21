@@ -122,6 +122,7 @@ public final class EnableActivity extends Activity {
             if(isFinishing()||isDestroyed())return;
             if(failures>0){
                 EnableRuleRun.showBlocked(this);
+                setResult(RESULT_CANCELED,HandoffReport.resultData(HandoffReport.Outcome.HELPER_BLOCKED));
                 finish();
                 return;
             }
@@ -181,7 +182,10 @@ public final class EnableActivity extends Activity {
         pendingLaunch=()->{
             setWorking(false);
             if(enabled&&!SearchAction.frozen(this,targetPackage()))AutoFreeze.rememberChanged(this,targetPackage());
-            if(!openIfReady())failure(message);
+            if(!openIfReady()){
+                if(externalHandoff())setResult(RESULT_CANCELED,HandoffReport.resultData(HandoffReport.Outcome.ENABLE_FAILED));
+                failure(message);
+            }
         };
         // Android may still be killing the old process after the enable command exits.
         if(enabled&&!packageChanged)main.postDelayed(deliverLaunch,2500);
@@ -274,7 +278,10 @@ public final class EnableActivity extends Activity {
                 if(ShizukuEnable.allowed()){runShizuku();return;}
                 if(android.os.SystemClock.uptimeMillis()<until){main.postDelayed(this,175);return;}
                 showChooser();
-                status("Shizuku is not ready. Start or authorize it, then retry. The selected shortcut will be kept.");
+                if(externalHandoff()){
+                    setResult(RESULT_CANCELED,HandoffReport.resultData(HandoffReport.Outcome.SHIZUKU_UNAVAILABLE));
+                    status("Shizuku is not ready. Start or authorize it, then retry. The original request will be kept.");
+                }else status("Shizuku is not ready. Start or authorize it, then retry. The selected shortcut will be kept.");
             }
         });
     }

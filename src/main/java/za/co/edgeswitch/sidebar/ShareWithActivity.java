@@ -20,7 +20,14 @@ public final class ShareWithActivity extends Activity {
     private LinearLayout screen,rows;
     private PickerWindow picker;
     private boolean enabling, showBroad,shareText,rememberSelection;
-    private String appQuery="";
+    private String appQuery="",attemptedPackage;
+    private boolean attemptedFrozen,retryRemember;
+    private String retryComponent;
+    private HandoffReport.Outcome problem;
+
+    private void report(HandoffReport.Outcome outcome){
+        HandoffReport.record(this,HandoffReport.Kind.SHARE,outcome,attemptedPackage,attemptedFrozen);
+    }
     private int linkIndex;
     private List<WebLinkRouting.Choice> linkOptions=java.util.Collections.emptyList();
     private ScrollView body;
@@ -48,6 +55,11 @@ public final class ShareWithActivity extends Activity {
         linkIndex=state==null?0:Math.max(0,state.getInt("linkIndex"));
         if(state!=null){
             appQuery=state.getString("appQuery","");
+            attemptedPackage=state.getString("attemptedPackage");
+            attemptedFrozen=state.getBoolean("attemptedFrozen");
+            retryComponent=state.getString("retryComponent");
+            retryRemember=state.getBoolean("retryRemember");
+            problem=HandoffReport.savedOutcome(state);
             showBroad=state.getBoolean("showBroad");
             rememberSelection=state.getBoolean("rememberSelection");
         }
@@ -70,6 +82,9 @@ public final class ShareWithActivity extends Activity {
                 options=matches;
                 linkIndex=index;
                 linkOptions=web;
+                if(attemptedPackage==null)report(p==null?HandoffReport.Outcome.UNAVAILABLE:
+                        (p.isLink()&&!shareText?web.isEmpty():matches==null||matches.isEmpty())?
+                        HandoffReport.Outcome.NO_MATCH:HandoffReport.Outcome.CHOOSER);
                 render();
             });
         },"EdgeSwitch share picker");
@@ -98,7 +113,7 @@ public final class ShareWithActivity extends Activity {
         label(payload.description()+" · "+payload.type,14,palette.sub,screen);
         if(payload.isLink()){
             if(!shareText){renderLinks();return;}
-            button("Open a website instead",()->{shareText=false;body.scrollTo(0,0);render();},screen);
+            button("Open a website instead",()->{problem=null;shareText=false;body.scrollTo(0,0);render();},screen);
         }
         ComponentName remembered=ShareRouting.remembered(this,payload);
         ShareRouting.Choice preferred=null;
@@ -142,6 +157,15 @@ public final class ShareWithActivity extends Activity {
             appSearch.add(row,choice.label,choice.component,support,null);
         }
         appSearch.finish();
+        if(problem!=null){
+            Runnable retry=null;
+            for(ShareRouting.Choice item:options)
+                if(item.component.flattenToString().equals(retryComponent)&&(item.match>=2||showBroad)){
+                    retry=()->{if(!route(item,retryRemember))status.setText("That app or share is no longer available.");};
+                    break;
+                }
+            HandoffReport.recovery(this,screen,palette,problem,retry,!options.isEmpty());
+        }
         button("Cancel",this::finish,screen);
     }
 
@@ -160,13 +184,13 @@ public final class ShareWithActivity extends Activity {
                         .setSingleChoiceItems(display,linkIndex,(dialog,which)->{
                             dialog.dismiss();
                             if(which==linkIndex)return;
-                            linkIndex=which;linkOptions=java.util.Collections.emptyList();
+                            problem=null;linkIndex=which;linkOptions=java.util.Collections.emptyList();
                             header();label("Finding apps for this link…",14,palette.sub,screen);
                             load();
                         }).setNegativeButton("Cancel",null).show();
             },screen);
         }
-        button("Share original text",()->{shareText=true;body.scrollTo(0,0);render();},screen);
+        button("Share original text",()->{problem=null;shareText=true;body.scrollTo(0,0);render();},screen);
         TextView status=Ui.label(this,"",14,palette.sub);
         Ui.place(this,screen,status,1);
         PickerAppSearch appSearch=new PickerAppSearch(screen,palette,appQuery,q->appQuery=q,
@@ -182,6 +206,15 @@ public final class ShareWithActivity extends Activity {
             appSearch.add(row,choice.label,choice.component,support,choice.website?site:browser);
         }
         appSearch.finish();
+        if(problem!=null){
+            Runnable retry=null;
+            for(WebLinkRouting.Choice item:linkOptions)
+                if(item.component.flattenToString().equals(retryComponent)){
+                    retry=()->{if(!openLink(active,item))status.setText("That app no longer handles this link.");};
+                    break;
+                }
+            HandoffReport.recovery(this,screen,palette,problem,retry,!linkOptions.isEmpty());
+        }
         button("Cancel",this::finish,screen);
     }
 
@@ -194,26 +227,32 @@ public final class ShareWithActivity extends Activity {
 
     private boolean openLink(java.net.URI url,WebLinkRouting.Choice choice) {
         if(enabling||isFinishing()||isDestroyed())return false;
+        problem=null;retryComponent=choice.component.flattenToString();
+        attemptedPackage=choice.component.getPackageName();attemptedFrozen=choice.frozen;
         WebLinkRouting.Choice live=WebLinkRouting.find(this,url,choice.component);
-        if(live==null)return false;
+        if(live==null){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
         try{
             if(live.frozen||EnableRules.configured(this,live.component.getPackageName())){
                 Intent request=WebLinkRouting.view(url).setClass(this,EnableActivity.class)
                         .putExtra(WebLinkRouting.PRIVATE_REQUEST,true)
                         .putExtra(EnableActivity.TARGET,live.component.flattenToString());
+                report(HandoffReport.Outcome.WAITING);
                 startActivityForResult(request,ENABLE);
                 enabling=true;
                 return true;
             }
-            if(!WebLinkRouting.open(this,url,live.component))return false;
+            if(!WebLinkRouting.open(this,url,live.component)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
+            report(HandoffReport.Outcome.OPENED);
             finish();return true;
-        }catch(RuntimeException unavailable){return false;}
+        }catch(RuntimeException unavailable){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
     }
 
     private boolean route(ShareRouting.Choice choice,boolean remember){
         if(enabling||isFinishing())return false;
+        problem=null;retryComponent=choice.component.flattenToString();retryRemember=remember;
+        attemptedPackage=choice.component.getPackageName();attemptedFrozen=choice.disabled;
         ShareRouting.Choice live=ShareRouting.find(this,payload,choice.component);
-        if(live==null||live.match<2&&!showBroad)return false;
+        if(live==null||live.match<2&&!showBroad){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
         boolean save=remember&&live.match>=2;
         try{
             if(live.disabled||EnableRules.configured(this,live.component.getPackageName())){
@@ -221,15 +260,17 @@ public final class ShareWithActivity extends Activity {
                         .putExtra(ShareRouting.PRIVATE_REQUEST,true)
                         .putExtra(EnableActivity.TARGET,live.component.flattenToString())
                         .putExtra("keep_share_app",save);
+                report(HandoffReport.Outcome.WAITING);
                 startActivityForResult(keep,ENABLE);
                 enabling=true;
                 return true;
             }
-            if(!ShareRouting.launch(this,payload,live.component))return false;
+            if(!ShareRouting.launch(this,payload,live.component)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
+            report(HandoffReport.Outcome.OPENED);
             if(save)ShareRouting.remember(this,payload,live.component);
             finish();
             return true;
-        }catch(RuntimeException unavailable){return false;}
+        }catch(RuntimeException unavailable){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
     }
 
     private void button(String title,Runnable action,LinearLayout parent){
@@ -245,6 +286,8 @@ public final class ShareWithActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request!=ENABLE)return;
         enabling=false;
+        problem=result==RESULT_OK?null:HandoffReport.result(result,data);
+        report(HandoffReport.result(result,data));
         if(result==RESULT_OK){finish();return;}
         if(payload!=null)render();else load();
     }
@@ -253,6 +296,11 @@ public final class ShareWithActivity extends Activity {
         state.putBoolean("enabling",enabling);
         state.putBoolean("shareText",shareText);
         state.putString("appQuery",appQuery);
+        state.putString("attemptedPackage",attemptedPackage);
+        state.putBoolean("attemptedFrozen",attemptedFrozen);
+        state.putString("retryComponent",retryComponent);
+        state.putBoolean("retryRemember",retryRemember);
+        HandoffReport.saveOutcome(state,problem);
         state.putBoolean("showBroad",showBroad);
         state.putBoolean("rememberSelection",rememberSelection);
         state.putInt("linkIndex",linkIndex);

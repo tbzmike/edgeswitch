@@ -171,3 +171,8 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 ## 1.0.27
 - Add a separate Wi-Fi screen-on switch. It can turn Wi-Fi on when the screen wakes even without the Wi-Fi sleep control, and skips airplane mode. With it off, Wi-Fi switched off during sleep stays off on wake.
+
+## 1.0.40
+- Settings → Web and email link routing → Last handoff shows one local result for link, email, Android Share, or Open with. It stores no URL, message or file content.
+- Return to the original picker after an interrupted enable; retry the same validated request or choose another app without resending it.
+- Auto links exceptions allow Always ask and Open in browser per exact site origin. Rules are dormant while Auto links is off and do not replace remembered app defaults.
