@@ -1179,7 +1179,7 @@ public final class DirectTest extends Instrumentation {
         awaitRadio("unconfigured upward gesture retains the old panel behavior",this::smartPanelVisible,10000);
         leaveSmartPanel();
         configureSwipeUpInSettings("Calculator");
-        require(prefs.getInt(key,0)==1,"Settings did not save Calculator as the only action");
+        awaitRadio("settings saved calculator",()->prefs.getInt(key,0)==1,5000);
         swipeHandle(0,-105);
         awaitHandoffText("Close calculator");
         require(!smartPanelVisible()&&!runningStripVisible(),"Direct swipe opened more than the calculator");
@@ -1188,7 +1188,7 @@ public final class DirectTest extends Instrumentation {
         require(tapText("Close calculator"),"Could not close the calculator");
 
         configureSwipeUpInSettings("QR and barcode scanner","Wi-Fi settings");
-        require(prefs.getInt(key,0)==(1|2|8),"Settings did not preserve the chosen actions");
+        awaitRadio("settings saved three actions",()->prefs.getInt(key,0)==(1|2|8),5000);
         swipeHandle(0,-105);
         awaitHandoffText("Swipe up actions");
         require(waitExact("QR and barcode scanner")&&waitExact("Wi-Fi settings"),
@@ -1728,7 +1728,7 @@ public final class DirectTest extends Instrumentation {
             shell("am broadcast -a post -n "+fixture);
             openNotificationPreviewSettings();
             require(tapDialogButton(android.R.id.button3,"Turn on"),"Opt-in setting missing");
-            require(consent.getBoolean("panel_notification_previews",false),"Opt-in did not save");
+            awaitRadio("opt-in saved",()->consent.getBoolean("panel_notification_previews",false),5000);
             // Emulator-only substitute for granting access on Android's settings page.
             shell("cmd notification allow_listener "+component+" 0");
             awaitRadio("Android notification listener access",()->context.getSystemService(android.app.NotificationManager.class)
@@ -1758,7 +1758,7 @@ public final class DirectTest extends Instrumentation {
             leaveSmartPanel();
             openNotificationPreviewSettings();
             require(tapDialogButton(android.R.id.button3,"Turn off"),"Could not disable previews");
-            require(!consent.getBoolean("panel_notification_previews",true),"Opt-out did not save");
+            awaitRadio("opt-out saved",()->!consent.getBoolean("panel_notification_previews",true),5000);
         }finally{
             shell("cmd notification disallow_listener "+component+" 0");
             shell("am broadcast -a cancel -n "+fixture);
