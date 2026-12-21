@@ -1669,7 +1669,7 @@ public final class DirectTest extends Instrumentation {
             shell("am broadcast -a post -n "+fixture);
             openNotificationPreviewSettings();
             require(tapDialogButton(android.R.id.button3,"Turn on"),"Opt-in setting missing");
-            require(consent.getBoolean("panel_notification_previews",false),"Opt-in did not save");
+            awaitRadio("opt-in saved",()->consent.getBoolean("panel_notification_previews",false),5000);
             // Emulator-only substitute for granting access on Android's settings page.
             shell("cmd notification allow_listener "+component+" 0");
             awaitRadio("Android notification listener access",()->context.getSystemService(android.app.NotificationManager.class)
@@ -1699,7 +1699,7 @@ public final class DirectTest extends Instrumentation {
             leaveSmartPanel();
             openNotificationPreviewSettings();
             require(tapDialogButton(android.R.id.button3,"Turn off"),"Could not disable previews");
-            require(!consent.getBoolean("panel_notification_previews",true),"Opt-out did not save");
+            awaitRadio("opt-out saved",()->!consent.getBoolean("panel_notification_previews",true),5000);
         }finally{
             shell("cmd notification disallow_listener "+component+" 0");
             shell("am broadcast -a cancel -n "+fixture);
