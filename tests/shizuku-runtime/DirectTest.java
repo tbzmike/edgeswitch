@@ -143,9 +143,9 @@ public final class DirectTest extends Instrumentation {
                 featureCheck("Helper suggestions",this::verifyHelperSuggestions,failures);
             }else if(batteryOptimizationTest)verifyBatteryOptimization();
             if(ruleConflictsTest)featureCheck("Rule conflicts",this::verifyRuleConflicts,failures);
+            if(swipeUpTest)featureCheck("Swipe up actions",this::verifySwipeUpActions,failures);
             if(barcodeScannerTest)featureCheck("Handle scanner",this::verifyBarcodeScanner,failures);
             if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
-            if(swipeUpTest)featureCheck("Swipe up actions",this::verifySwipeUpActions,failures);
             if(handleSwipeTest)featureCheck("Handle swipe",this::verifyHandleSwipe,failures);
             if(pinnedFoldersTest)featureCheck("Pinned folders",this::verifyPinnedFolders,failures);
             require(failures.isEmpty(),String.join("\n",failures));
@@ -1384,6 +1384,8 @@ public final class DirectTest extends Instrumentation {
         shell("input tap "+handle.centerX()+" "+handle.centerY());
         awaitRadio("normal handle tap still opens panel",this::smartPanelVisible,10000);
         leaveSmartPanel();
+        // Wait for the Home transition and overlay input region to settle after closing.
+        SystemClock.sleep(800);
         handle=scannerHandle();
         require(!handle.isEmpty(),"Handle disappeared after normal panel dismissal");
         int touchSlop=android.view.ViewConfiguration.get(c).getScaledTouchSlop();
