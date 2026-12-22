@@ -21,6 +21,7 @@ import java.util.Map;
 /** Resolve exact URLs without fetching them. Unremembered automatic routes require Android approval. */
 final class WebLinkRouting {
     static final String PRIVATE_REQUEST="edgeswitch_link_request";
+    static final String BROWSABLE_REQUEST="edgeswitch_link_browsable";
     static final String REQUIRE_SITE_APPROVAL="edgeswitch_require_site_approval",
             REQUIRE_SITE_MATCH="edgeswitch_require_site_match";
     private static final int INACTIVE=PackageManager.MATCH_DISABLED_COMPONENTS|PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
@@ -179,35 +180,74 @@ final class WebLinkRouting {
         }catch(RuntimeException unavailable){return null;}
     }
 
-    // Re-run Android's exact package-scoped query when the app is enabled.
-    // The platform can resolve an exported DEFAULT ACTION_VIEW without a
-    // BROWSABLE category. Retry in that form only within the verified package.
-    // Never open a package's launcher, generic unrelated browser, or guessed UI.
-    private static Choice resolveAssociatedEnabled(Context c,URI link,String pkg){
+    private static final class SiteDelivery {
+        final Choice choice;
+        final Intent intent;
+        SiteDelivery(Choice choice,Intent intent){this.choice=choice;this.intent=intent;}
+    }
+
+    // Query the same category combination that will actually be delivered.
+    // Android's native resolver can rank multiple activities for one URL; do not
+    // blindly pick the first manifest match or strip BROWSABLE after resolving it.
+    private static SiteDelivery resolveSite(Context c,URI link,String pkg,
+                                            ComponentName selected,boolean preferBrowsable){
         PackageManager pm=c.getPackageManager();
         try{
             ApplicationInfo app=pm.getApplicationInfo(pkg,INACTIVE);
             if(AppLaunch.isDisabled(pm,app)||DhizukuFreezer.owns(c,pkg))return null;
-            if(approval(c,link,pkg)==0&&!SignedSiteAssociations.matches(pm,link,pkg))return null;
-            for(boolean browsable:new boolean[]{true,false}){
-                Intent request=new Intent(Intent.ACTION_VIEW,Uri.parse(link.toASCIIString())).setPackage(pkg);
+            for(boolean browsable:new boolean[]{preferBrowsable,!preferBrowsable}){
+                Intent request=new Intent(Intent.ACTION_VIEW,Uri.parse(link.toASCIIString()));
                 if(browsable)request.addCategory(Intent.CATEGORY_BROWSABLE);
-                for(ResolveInfo result:pm.queryIntentActivities(request,PackageManager.MATCH_DEFAULT_ONLY
-                        |PackageManager.GET_RESOLVED_FILTER)){
+                Intent scoped=new Intent(request).setPackage(pkg);
+                int flags=PackageManager.MATCH_DEFAULT_ONLY|PackageManager.GET_RESOLVED_FILTER;
+                Map<ComponentName,Choice> matches=new LinkedHashMap<>();
+                for(ResolveInfo result:pm.queryIntentActivities(scoped,flags)){
                     ActivityInfo a=result.activityInfo;
                     if(a==null||a.applicationInfo==null||a.name==null||!pkg.equals(a.packageName)||!a.exported
                             ||(a.permission!=null&&c.checkSelfPermission(a.permission)!=PackageManager.PERMISSION_GRANTED))continue;
                     ComponentName component=new ComponentName(pkg,a.name);
                     if(!FileOpenPolicy.enabled(a.enabled,pm.getComponentEnabledSetting(component)))continue;
-                    // A returned exact filter with an unrelated or generic
-                    // authority is not an app-specific match for this host.
-                    if(result.filter!=null&&!specificAuthority(result.filter,link))continue;
+                    if(result.filter==null){
+                        // Some OEM resolvers omit GET_RESOLVED_FILTER while
+                        // returning an exact match. Retain the previously
+                        // validated component, or a signed/approved package
+                        // only when the resolver itself selected this target.
+                        if(!component.equals(selected)
+                                &&!(approval(c,link,pkg)>0||SignedSiteAssociations.matches(pm,link,pkg)))continue;
+                    }else if(!specificAuthority(result.filter,link))continue;
                     CharSequence label=a.loadLabel(pm);
-                    return new Choice(component,label==null?pkg:label.toString(),true,false);
+                    matches.put(component,new Choice(component,label==null?pkg:label.toString(),true,false));
                 }
+                if(matches.isEmpty())continue;
+                // Prefer the exact component Android itself would select once
+                // the app is enabled. Keep delivery restricted to the app that
+                // the user selected, so a race cannot reopen EdgeSwitch.
+                ComponentName nativeTarget=resolvedComponent(pm.resolveActivity(request,flags));
+                ComponentName scopedTarget=resolvedComponent(pm.resolveActivity(scoped,flags));
+                Choice nativeChoice=matches.get(nativeTarget);
+                Choice scopedChoice=matches.get(scopedTarget);
+                if(nativeChoice!=null){
+                    return new SiteDelivery(nativeChoice,nativeTarget.equals(scopedTarget)
+                            ?scoped:scoped.setComponent(nativeTarget));
+                }
+                if(scopedChoice!=null)return new SiteDelivery(scopedChoice,scoped);
+                Choice exact=matches.get(selected);
+                if(exact==null)exact=matches.values().iterator().next();
+                return new SiteDelivery(exact,scoped.setComponent(exact.component));
             }
         }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){}
         return null;
+    }
+
+    private static ComponentName resolvedComponent(ResolveInfo resolved){
+        ActivityInfo info=resolved==null?null:resolved.activityInfo;
+        return info==null||info.packageName==null||info.name==null?null:new ComponentName(info.packageName,info.name);
+    }
+
+    private static Choice resolveAssociatedEnabled(Context c,URI link,String pkg){
+        if(approval(c,link,pkg)==0&&!SignedSiteAssociations.matches(c.getPackageManager(),link,pkg))return null;
+        SiteDelivery delivery=resolveSite(c,link,pkg,null,true);
+        return delivery==null?null:delivery.choice;
     }
 
     static boolean specificAuthority(IntentFilter filter,URI link){
@@ -296,11 +336,23 @@ final class WebLinkRouting {
         return open(c,link,selected,false);
     }
     static boolean open(Context c,URI link,ComponentName selected,boolean requireSite) {
+        return open(c,link,selected,requireSite,true);
+    }
+    static boolean open(Context c,URI link,ComponentName selected,boolean requireSite,boolean preferBrowsable) {
         Choice live=find(c,link,selected);
         if(live==null||live.frozen||requireSite&&!live.website)return false;
         try{
-            Intent launch=deferred(selected)?new Intent(Intent.ACTION_VIEW,Uri.parse(link.toASCIIString())):view(link);
-            c.startActivity(launch.setComponent(live.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            if(live.website){
+                SiteDelivery delivery=resolveSite(c,link,selected.getPackageName(),live.component,preferBrowsable);
+                if(delivery==null)return false;
+                // Do not force a new task for an Activity-to-Activity deep
+                // link: restoring an old launcher task can lose a cold-start
+                // destination. No URL rewriting, launcher or other-app fallback.
+                if(!(c instanceof android.app.Activity))delivery.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(delivery.intent);
+            }else{
+                c.startActivity(view(link).setComponent(live.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
             return true;
         }catch(RuntimeException unavailable){return false;}
     }

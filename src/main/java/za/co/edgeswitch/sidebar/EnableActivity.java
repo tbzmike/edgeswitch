@@ -365,7 +365,8 @@ public final class EnableActivity extends Activity {
                 finished=true;setResult(RESULT_OK);finish();return true;
             }
             if(chosenLink!=null){
-                if(!approvedAutomaticLink()||!WebLinkRouting.open(this,chosenLink,target,getIntent().getBooleanExtra(WebLinkRouting.REQUIRE_SITE_MATCH,false))){
+                if(!approvedAutomaticLink()||!WebLinkRouting.open(this,chosenLink,target,getIntent().getBooleanExtra(WebLinkRouting.REQUIRE_SITE_MATCH,false),
+                        getIntent().getBooleanExtra(WebLinkRouting.BROWSABLE_REQUEST,true))){
                     failure("Enabled, but this app can no longer open the selected link.");
                     return true;
                 }

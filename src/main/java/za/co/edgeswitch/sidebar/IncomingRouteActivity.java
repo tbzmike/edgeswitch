@@ -267,7 +267,8 @@ public class IncomingRouteActivity extends Activity {
             if(live.frozen||EnableRules.configured(this,live.component.getPackageName())){
                 Intent enable=mail?MailLinkRouting.request(uri,getIntent())
                         .putExtra(MailLinkRouting.PRIVATE_REQUEST,true):
-                        WebLinkRouting.view(uri).putExtra(WebLinkRouting.PRIVATE_REQUEST,true);
+                        WebLinkRouting.view(uri).putExtra(WebLinkRouting.PRIVATE_REQUEST,true)
+                                .putExtra(WebLinkRouting.BROWSABLE_REQUEST,getIntent().hasCategory(Intent.CATEGORY_BROWSABLE));
                 enable.setClass(this,EnableActivity.class).putExtra(EnableActivity.TARGET,(WebLinkRouting.deferred(item.component)?item.component:live.component).flattenToString())
                         .putExtra(WebLinkRouting.REQUIRE_SITE_APPROVAL,requireApproval)
                         .putExtra(WebLinkRouting.REQUIRE_SITE_MATCH,!mail&&live.website);
@@ -280,7 +281,7 @@ public class IncomingRouteActivity extends Activity {
                 return true;
             }
             boolean ok=mail?MailLinkRouting.open(this,uri,getIntent(),live.component):
-                    WebLinkRouting.open(this,uri,item.component,live.website);
+                    WebLinkRouting.open(this,uri,item.component,live.website,getIntent().hasCategory(Intent.CATEGORY_BROWSABLE));
             if(ok){report(HandoffReport.Outcome.OPENED);finish();return true;}
             report(HandoffReport.Outcome.UNAVAILABLE);
             status.setText("Couldn’t open in "+live.label+". Choose another app.");

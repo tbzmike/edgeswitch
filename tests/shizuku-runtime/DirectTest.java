@@ -2378,8 +2378,24 @@ public final class DirectTest extends Instrumentation {
         require(tapText("Cancel"),"Missing browser chooser Cancel");
         requestSite(associated);
         assertWebOpened(associated);
+        require(summarize(ui.getRootInActiveWindow(),0).contains("BROWSABLE=false"),
+                "DEFAULT-only association was launched with a mismatched category");
         requestSite(associated);
         assertWebOpened(associated);
+        // An ordinary ACTION_VIEW without BROWSABLE must stay that way if
+        // Android can resolve the destination; a browser-originating link
+        // must preserve BROWSABLE. Exercise both on a real frozen handler.
+        require(shell("pm disable-user --user 0 "+BROWSER).contains("disabled-user"),"Fixture did not freeze");
+        requestSite(frozen,false);
+        assertWebOpened(frozen);
+        require(summarize(ui.getRootInActiveWindow(),0).contains("BROWSABLE=false"),
+                "Original plain VIEW category was changed");
+        require(shell("pm disable-user --user 0 "+BROWSER).contains("disabled-user"),"Fixture did not refreeze");
+        requestSite(frozen,true);
+        assertWebOpened(frozen);
+        require(summarize(ui.getRootInActiveWindow(),0).contains("BROWSABLE=true"),
+                "Original BROWSABLE category was dropped");
+        status("PASS: native site handoff preserved both original VIEW category forms, exact query and fragment after thaw.");
         require(c.getSharedPreferences("incoming_route_choices",0).getAll().isEmpty(),
                 "Association auto-routing must not save defaults");
         status("PASS: frozen verified-domain package recovered from an absent BROWSABLE filter and delivered the full inbox URL.");
@@ -2664,11 +2680,14 @@ public final class DirectTest extends Instrumentation {
         return false;
     }
 
-    private void requestSite(String url) throws Exception{
+    private void requestSite(String url) throws Exception{requestSite(url,true);}
+    private void requestSite(String url,boolean browsable) throws Exception{
         shell("am force-stop "+BROWSER);
-        startActivitySync(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url))
+        Intent request=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url))
                 .setComponent(new ComponentName(EDGE,EDGE+".WebLinkReceiver"))
-                .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if(browsable)request.addCategory(Intent.CATEGORY_BROWSABLE);
+        startActivitySync(request);
     }
 
     private void startPicker(String query){

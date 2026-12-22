@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.54
+- Resolve the exact original link through Android's native activity preference after enabling the selected website app. Preserve the original VIEW category when supported, fall back only to a verified exact activity, and avoid forcing a separate launcher task.
+
 ## New in 1.0.53
 - Recover a frozen website app using Android’s verified domain association even when both exact activity discovery sources miss it. After waking it, resolve the original URL using Android itself; never substitute the app’s home page. Includes an offline, Google-signed Gmail association for mail.google.com/mail/ when the platform omits association metadata. Auto links still requires Android approval; an explicitly remembered compatible app can also open automatically.
 - Search the incoming web and email app chooser by name, package or installed description, including frozen candidates. Remember and Clear default remain available.

@@ -223,3 +223,6 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 1.0.53
 - Recover associated frozen site packages independently of the ordinary resolver and APK filters. Revalidate the complete URI after thaw with the chosen package, including DEFAULT-only VIEW filters. The verified Gmail seed is restricted to the official signing fingerprints and exact mail host/path; other apps use their Android domain association.
 - Search compatible enabled and frozen apps in the incoming web and email chooser. Remember and Clear default remain accessible.
+
+## 1.0.54
+- Resolve the exact original link through Android's native activity preference after enabling the selected website app. Preserve the original VIEW category when supported, fall back only to a verified exact activity, and avoid forcing a separate launcher task.
