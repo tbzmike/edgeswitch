@@ -1198,7 +1198,8 @@ public final class DirectTest extends Instrumentation {
         require(waitExact("12"),"Calculator did not show 12");
         require(tapText("Calculation history"),"History button missing");
         awaitHandoffText("7+5 = 12");
-        require(tapText("Done"),"Could not return from history");
+        require(tapDialogButton(android.R.id.button1,"Done"),"Could not return from history");
+        awaitRadio("history dialog dismissed",()->containsHandoffText(ui.getRootInActiveWindow(),"Close calculator",0),8000);
         require(tapText("Minimize calculator"),"Could not minimize calculator");
         awaitRadio("calculator minimized",()->!containsHandoffText(ui.getRootInActiveWindow(),"Close calculator",0),8000);
         SystemClock.sleep(550);
@@ -1442,7 +1443,7 @@ public final class DirectTest extends Instrumentation {
         awaitRadio("normal handle tap still opens panel",this::smartPanelVisible,10000);
         leaveSmartPanel();
         // Wait for the Home transition and overlay input region to settle after closing.
-        SystemClock.sleep(800);
+        SystemClock.sleep(1600);
         handle=scannerHandle();
         require(!handle.isEmpty(),"Handle disappeared after normal panel dismissal");
         int touchSlop=android.view.ViewConfiguration.get(c).getScaledTouchSlop();
@@ -1451,6 +1452,7 @@ public final class DirectTest extends Instrumentation {
         int jitter=(touchSlop+holdSlop+1)/2;
         down=SystemClock.uptimeMillis();
         scannerTouch(down,android.view.MotionEvent.ACTION_DOWN,handle.centerX(),handle.centerY());
+        SystemClock.sleep(60); // Allow the injected DOWN to be delivered before jitter.
         scannerTouch(down,android.view.MotionEvent.ACTION_MOVE,handle.centerX(),handle.centerY()+jitter);
         SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout()+220);
         require(!containsHandoffText(ui.getRootInActiveWindow(),"QR and barcode scanner",0),
