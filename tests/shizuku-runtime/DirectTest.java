@@ -1893,10 +1893,18 @@ public final class DirectTest extends Instrumentation {
                 }catch(AssertionError missing){
                     throw new AssertionError(missing+"; "+notificationRowsDiagnostic()+"; results="+resultNames());
                 }
+                // The Compact relayout and IME animation can still be in flight when the new badge first appears.
+                SystemClock.sleep(900);
                 android.graphics.Rect badgeArea=notificationBadgeBounds(badge);
-                status("Notification check: badge visible; tap it.");
+                require(!badgeArea.isEmpty(),"Badge disappeared after the panel settled");
+                status("Notification check: settled badge bounds "+badgeArea+"; tap it.");
                 shell("input tap "+badgeArea.centerX()+" "+badgeArea.centerY());
-                awaitRadio("preview body",()->containsHandoffText(ui.getRootInActiveWindow(),"Preview sample body",0),8000);
+                try{
+                    awaitRadio("preview body",()->containsHandoffText(ui.getRootInActiveWindow(),"Preview sample body",0),10000);
+                }catch(AssertionError missing){
+                    throw new AssertionError(missing+"; tap="+badgeArea+"; current="+notificationBadgeBounds(badge)
+                            +"; "+notificationRowsDiagnostic()+"; ui="+summarize(ui.getRootInActiveWindow(),0));
+                }
                 require(!containsHandoffText(ui.getRootInActiveWindow(),"Secret test title",0),"Exposed a secret notification");
                 require(!containsHandoffText(ui.getRootInActiveWindow(),"Group summary test title",0),"Listed a duplicate summary");
                 require(tapText("Back to app actions"),"Existing app actions did not open");
