@@ -2292,6 +2292,41 @@ public final class DirectTest extends Instrumentation {
     private static final String AUTO_SITE="incoming_route_open_supported_sites";
     private static final String HOST="store.edgeswitch.example";
 
+    // Exercise the actual manifest fallback with an empty PM result map, as
+    // on a ROM that suppresses frozen activity filters. Then check normal
+    // external routing with the same installed fixture and exact link.
+    private java.util.Map<?,?> frozenDeclarations(String url) throws Exception {
+        android.content.Context c=getTargetContext();
+        PackageManager pm=c.getPackageManager();
+        android.content.pm.PackageInfo app=pm.getPackageInfo(BROWSER,
+                PackageManager.MATCH_DISABLED_COMPONENTS|PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS);
+        Class<?> resolver=c.getClassLoader().loadClass(EDGE+".WebLinkRouting");
+        java.lang.reflect.Method method=resolver.getDeclaredMethod("collectFrozenDeclarations",
+                android.content.Context.class,PackageManager.class,java.net.URI.class,
+                android.content.pm.PackageInfo.class,java.util.Map.class);
+        method.setAccessible(true);
+        java.util.Map<ComponentName,Object> found=new java.util.LinkedHashMap<>();
+        method.invoke(null,c,pm,java.net.URI.create(url),app,found);
+        return found;
+    }
+
+    private void verifyFrozenDeclarationRecovery(String exact)throws Exception {
+        require(frozenDeclarations(exact).isEmpty(),"Manifest fallback must not replace the enabled app resolver");
+        require(shell("pm disable-user --user 0 "+BROWSER).contains("disabled-user"),"Target not frozen");
+        try{
+            require(frozenDeclarations(exact).containsKey(new ComponentName(BROWSER,BROWSER+".AutoRouteTest")),
+                    "Frozen APK exact site was omitted when the PM result map was empty");
+            require(frozenDeclarations("https://www.jw.org/finder?docid=123#entry")
+                    .containsKey(new ComponentName(BROWSER,BROWSER+".JwLinks")),
+                    "Generic recovery failed for another site's frozen handler");
+            require(frozenDeclarations("https://"+HOST+"/no-matching-path").isEmpty(),"Wrong path matched");
+            require(frozenDeclarations("http://"+HOST+"/product/456").isEmpty(),"Wrong scheme matched");
+            require(frozenDeclarations("https://"+HOST+".attacker.example/product/456").isEmpty(),"Wrong host matched");
+            require(frozenDeclarations("https://www.example.org/").isEmpty(),"Generic browser was treated as site app");
+        }finally{shell("pm enable --user 0 "+BROWSER);}
+        status("PASS: missing frozen resolver results recovered exact declarations for two sites without accepting unrelated paths, schemes, or hosts.");
+    }
+
     private void verifyAutomaticSiteRoute() throws Exception {
         android.content.Context c=getTargetContext();
         c.getSharedPreferences("incoming_route_choices",0).edit().clear().commit();
@@ -2300,6 +2335,7 @@ public final class DirectTest extends Instrumentation {
                 new ComponentName(EDGE,EDGE+".WebLinkReceiver"),
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,PackageManager.DONT_KILL_APP));
         String exact="https://"+HOST+"/product/123?q=one%20two&x=3#details";
+        verifyFrozenDeclarationRecovery(exact);
         requestSite(exact);
         require(tapText("Fixture Store"),"Default-off should present a choice: "+summarize(ui.getRootInActiveWindow(),0));
         assertWebOpened(exact);

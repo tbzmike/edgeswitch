@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.52
+- Frozen website handlers omitted by Android’s resolver are recovered from their installed APK’s exact supported-link declarations, then rechecked after enabling. Auto links, remembered choices, explicit site exceptions, and browser fallback stay intact.
+
 ## New in 1.0.51
 - Wider floating scientific calculator with haptic key presses, exact fractions, degree/radian trig, powers, roots, logarithms and factorials. Minimize or dismiss to resume from swipe-up; Close ends the calculation without deleting the last 200 saved calculations. History stays on the device.
 

@@ -243,7 +243,8 @@ public class IncomingRouteActivity extends Activity {
                         .putExtra(MailLinkRouting.PRIVATE_REQUEST,true):
                         WebLinkRouting.view(uri).putExtra(WebLinkRouting.PRIVATE_REQUEST,true);
                 enable.setClass(this,EnableActivity.class).putExtra(EnableActivity.TARGET,live.component.flattenToString())
-                        .putExtra(WebLinkRouting.REQUIRE_SITE_APPROVAL,requireApproval);
+                        .putExtra(WebLinkRouting.REQUIRE_SITE_APPROVAL,requireApproval)
+                        .putExtra(WebLinkRouting.REQUIRE_SITE_MATCH,!mail&&live.website);
                 if(!fromScanner())enable.putExtra("incoming_route_entry",mail?RoutePrefs.MAIL:RoutePrefs.WEB);
                 if(sequence==65535)sequence=313;
                 awaiting=++sequence;
@@ -253,7 +254,7 @@ public class IncomingRouteActivity extends Activity {
                 return true;
             }
             boolean ok=mail?MailLinkRouting.open(this,uri,getIntent(),live.component):
-                    WebLinkRouting.open(this,uri,live.component);
+                    WebLinkRouting.open(this,uri,live.component,live.website);
             if(ok){report(HandoffReport.Outcome.OPENED);finish();return true;}
             report(HandoffReport.Outcome.UNAVAILABLE);
             status.setText("Couldn’t open in "+live.label+". Choose another app.");

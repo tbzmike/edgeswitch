@@ -7,6 +7,7 @@ import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.PackageInfo;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
 
@@ -20,7 +21,9 @@ import java.util.Map;
 /** Resolve exact URLs without fetching them. Unremembered automatic routes require Android approval. */
 final class WebLinkRouting {
     static final String PRIVATE_REQUEST="edgeswitch_link_request";
-    static final String REQUIRE_SITE_APPROVAL="edgeswitch_require_site_approval";
+    static final String REQUIRE_SITE_APPROVAL="edgeswitch_require_site_approval",
+            REQUIRE_SITE_MATCH="edgeswitch_require_site_match";
+    private static final int INACTIVE=PackageManager.MATCH_DISABLED_COMPONENTS|PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
     private static final int FLAGS=PackageManager.MATCH_DEFAULT_ONLY
             |PackageManager.GET_RESOLVED_FILTER|PackageManager.MATCH_ALL
             |PackageManager.MATCH_DISABLED_COMPONENTS|PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
@@ -49,12 +52,15 @@ final class WebLinkRouting {
             // or an approved app for this host. Query each visible installed
             // package for the exact URL, including frozen browser packages.
             // This runs only in the picker's cancellable foreground lookup.
-            for(ApplicationInfo app:pm.getInstalledApplications(PackageManager.MATCH_DISABLED_COMPONENTS
+            for(PackageInfo info:pm.getInstalledPackages(PackageManager.MATCH_DISABLED_COMPONENTS
                     |PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS)){
+                ApplicationInfo app=info.applicationInfo;
+                if(app==null)continue;
                 if(Thread.currentThread().isInterrupted())break;
                 if(app.packageName==null||c.getPackageName().equals(app.packageName)
                         ||(app.flags&ApplicationInfo.FLAG_INSTALLED)==0)continue;
                 collect(c,pm,link,app.packageName,found);
+                if(!hasSite(found,app.packageName))collectFrozenDeclarations(c,pm,link,info,found);
             }
         }catch(RuntimeException unavailable){/* Keep ordinary resolver results. */}
         List<Choice> items=new ArrayList<>(found.values());
@@ -95,7 +101,46 @@ final class WebLinkRouting {
         }catch(RuntimeException ignored){/* Candidate lookup unavailable. */}
     }
 
-    private static boolean specificAuthority(IntentFilter filter,URI link){
+    private static boolean hasSite(Map<ComponentName,Choice> choices,String pkg){
+        for(Choice choice:choices.values())if(choice.website&&pkg.equals(choice.component.getPackageName()))return true;
+        return false;
+    }
+
+    // PackageManager may report only default/browser filters, or omit a disabled
+    // package's filters on some builds. Read its installed APK declarations as a
+    // second source. Never use this fallback to launch an enabled app directly.
+    static void collectFrozenDeclarations(Context c,PackageManager pm,URI link,PackageInfo info,
+                                          Map<ComponentName,Choice> found){
+        ApplicationInfo app=info.applicationInfo;
+        if(app==null||app.packageName==null||c.getPackageName().equals(app.packageName)
+                ||(app.flags&ApplicationInfo.FLAG_INSTALLED)==0)return;
+        try{
+            if(!AppLaunch.isDisabled(pm,app)&&!DhizukuFreezer.owns(c,app.packageName))return;
+        }catch(RuntimeException unavailable){return;}
+        if(!LinkSupportIndex.mayDeclareSite(LinkSupportIndex.read(c),info,link.getScheme(),link.getHost()))return;
+        for(ApkLinkManifest.Declaration declaration:FrozenWebDeclarations.declarations(info)){
+            if(Thread.currentThread().isInterrupted())return;
+            ComponentName component=FrozenWebDeclarations.component(app.packageName,declaration.activity);
+            Choice old=found.get(component);
+            if(old!=null&&old.website)continue;
+            if(!FrozenWebDeclarations.matches(declaration,link))continue;
+            try{
+                ActivityInfo activity=pm.getActivityInfo(component,INACTIVE);
+                if(!activity.exported||activity.applicationInfo==null
+                        ||!app.packageName.equals(activity.packageName)
+                        ||(activity.permission!=null&&c.checkSelfPermission(activity.permission)!=PackageManager.PERMISSION_GRANTED)
+                        ||!FileOpenPolicy.enabled(declaration.enabled,pm.getComponentEnabledSetting(component)))continue;
+                CharSequence name=activity.loadLabel(pm);
+                String label=name==null?app.packageName:name.toString().replaceAll(
+                        "[\\p{Cntrl}\u202a-\u202e\u2066-\u2069]"," ").trim();
+                if(label.isEmpty())label=app.packageName;
+                if(label.length()>100)label=label.substring(0,100);
+                found.put(component,new Choice(component,label,true,true));
+            }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){/* Removed or no longer accessible. */}
+        }
+    }
+
+    static boolean specificAuthority(IntentFilter filter,URI link){
         int count=filter.countDataAuthorities();
         if(count==0)return false;
         String host=link.getHost().toLowerCase(java.util.Locale.ROOT);
@@ -150,7 +195,15 @@ final class WebLinkRouting {
     static Choice find(Context c,URI link,ComponentName selected){
         // Revalidate only the chosen package on tap, not the full app inventory.
         Map<ComponentName,Choice> found=new LinkedHashMap<>();
-        collect(c,c.getPackageManager(),link,selected.getPackageName(),found);
+        PackageManager pm=c.getPackageManager();
+        collect(c,pm,link,selected.getPackageName(),found);
+        try{
+            Choice current=found.get(selected);
+            if(current==null||!current.website){
+                PackageInfo info=pm.getPackageInfo(selected.getPackageName(),INACTIVE);
+                collectFrozenDeclarations(c,pm,link,info,found);
+            }
+        }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){}
         return found.get(selected);
     }
     static Choice revalidated(Context c,URI link,Choice selected,boolean requireApproval){
@@ -160,8 +213,11 @@ final class WebLinkRouting {
         return live;
     }
     static boolean open(Context c,URI link,ComponentName selected) {
+        return open(c,link,selected,false);
+    }
+    static boolean open(Context c,URI link,ComponentName selected,boolean requireSite) {
         Choice live=find(c,link,selected);
-        if(live==null||live.frozen)return false;
+        if(live==null||live.frozen||requireSite&&!live.website)return false;
         try{
             c.startActivity(view(link).setComponent(live.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             return true;

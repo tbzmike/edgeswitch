@@ -2,7 +2,7 @@ package za.co.edgeswitch.sidebar;
 final class ApkLinkManifestTest {
     private static void must(boolean v){if(!v)throw new AssertionError();}
     public static void main(String[] args)throws Exception{
-        ApkLinkManifest.Links links=new ApkLinkManifest.Links();
+        ApkLinkManifest.Links links=new ApkLinkManifest.Links(true);
         ApkLinkManifest.read(args[0],links);
         must(links.complete&&links.mail&&links.generic);
         must(links.supports("https","www.jw.org"));
@@ -13,6 +13,15 @@ final class ApkLinkManifestTest {
         must(!links.supports("https","private.example"));
         must(!links.supports("https","missing-category.example"));
         must(!links.supports("https","mime.example"));
+        must(links.declarations.size()==1);
+        ApkLinkManifest.Declaration exact=links.declarations.get(0);
+        must(exact.activity.equals(".Web")&&exact.enabled);
+        must(exact.data.stream().anyMatch(d->"https".equals(d.get("scheme"))));
+        must(exact.data.stream().anyMatch(d->"www.jw.org".equals(d.get("host"))&&"/finder".equals(d.get("pathPrefix"))));
+        must(exact.data.stream().anyMatch(d->"*.shop.example".equals(d.get("host"))));
+        ApkLinkManifest.Links indexOnly=new ApkLinkManifest.Links();
+        ApkLinkManifest.read(args[0],indexOnly);
+        must(indexOnly.declarations.isEmpty()&&indexOnly.domains.equals(links.domains));
         for(byte[] damaged:new byte[][]{new byte[0],new byte[8],new byte[24]}) {
             try{ApkLinkManifest.parse(damaged,new ApkLinkManifest.Links());throw new AssertionError();}
             catch(java.io.IOException expected){}

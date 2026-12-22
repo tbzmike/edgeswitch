@@ -235,13 +235,14 @@ public final class ShareWithActivity extends Activity {
             if(live.frozen||EnableRules.configured(this,live.component.getPackageName())){
                 Intent request=WebLinkRouting.view(url).setClass(this,EnableActivity.class)
                         .putExtra(WebLinkRouting.PRIVATE_REQUEST,true)
+                        .putExtra(WebLinkRouting.REQUIRE_SITE_MATCH,live.website)
                         .putExtra(EnableActivity.TARGET,live.component.flattenToString());
                 report(HandoffReport.Outcome.WAITING);
                 startActivityForResult(request,ENABLE);
                 enabling=true;
                 return true;
             }
-            if(!WebLinkRouting.open(this,url,live.component)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
+            if(!WebLinkRouting.open(this,url,live.component,live.website)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
             report(HandoffReport.Outcome.OPENED);
             finish();return true;
         }catch(RuntimeException unavailable){report(HandoffReport.Outcome.UNAVAILABLE);return false;}

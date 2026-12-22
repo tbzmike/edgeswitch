@@ -216,3 +216,6 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 ## 1.0.51
 - Wider floating scientific calculator with haptic keys, fraction/decimal toggle, degrees/radians, and local 200-calculation history. Minimize or dismiss to preserve the current session; Close clears the current session only.
+
+## 1.0.52
+- Recover frozen website handlers from their exact installed manifest filters when the ordinary resolver omits them. Verify Android approval for automatic routing and revalidate the original link after enabling. No background scans, guessed domain associations or URL logging.

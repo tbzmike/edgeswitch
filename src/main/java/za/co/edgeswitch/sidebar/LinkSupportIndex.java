@@ -149,6 +149,13 @@ final class LinkSupportIndex {
         }catch(Exception noWrite){if(out!=null)f.failWrite(out);return false;}
     }
 
+    static boolean mayDeclareSite(Snapshot index,PackageInfo info,String scheme,String host){
+        ApplicationInfo app=info.applicationInfo;
+        Row cached=index.rows.get(app.packageName);
+        return cached==null||!cached.links.complete||cached.update!=info.lastUpdateTime
+                ||!cached.path.equals(paths(app))||cached.links.supports(scheme,host);
+    }
+
     static boolean needsExactLookup(Snapshot index,ApplicationInfo app,String scheme,String host){
         Row cached=index.rows.get(app.packageName);
         // A new/changed/unreadable app is always checked live. Even positive cache

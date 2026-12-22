@@ -7,6 +7,10 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
 import java.util.zip.ZipEntry;
@@ -20,6 +24,10 @@ final class ApkLinkManifest {
     private ApkLinkManifest(){}
     static final class Links {
         final Set<String> domains=new LinkedHashSet<>();
+        final List<Declaration> declarations=new ArrayList<>();
+        final boolean collectExact;
+        Links(){this(false);}
+        Links(boolean collectExact){this.collectExact=collectExact;}
         boolean generic,mail,complete=true;
         boolean add(String host,int mask){
             if(domains.size()>=MAX_HOSTS){complete=false;return false;}
@@ -61,6 +69,8 @@ final class ApkLinkManifest {
         Pool pool=null;
         int depth=0,app=0,activity=0,filterDepth=0;
         boolean exported=false;
+        String activityName=null;
+        String activityEnabled=null;
         Filter filter=null;
         for(int pos=u16(b,2);pos<bytes.length;){
             if(pos<8||pos>bytes.length-8)throw new IOException("Invalid chunk");
@@ -77,6 +87,8 @@ final class ApkLinkManifest {
                     activity=depth;
                     String value=attribute(b,pool,pos,end,"exported");
                     exported=!"false".equals(value);
+                    activityName=attribute(b,pool,pos,end,"name");
+                    activityEnabled=attribute(b,pool,pos,end,"enabled");
                     if("?".equals(value))out.complete=false;
                 }
                 if(activity>0&&depth==activity+1&&"intent-filter".equals(tag)){
@@ -92,7 +104,22 @@ final class ApkLinkManifest {
                         filter.browsable|="android.intent.category.BROWSABLE".equals(name);
                         filter.standard|="android.intent.category.DEFAULT".equals(name);
                         filter.unknown|="?".equals(name);
+                    }else if("uri-relative-filter-group".equals(tag)){
+                        // New Android query/fragment/relative filters must be checked by PM
+                        // after thaw. Never guess their semantics from a host-only declaration.
+                        filter.exactUnknown=true;
                     }else if("data".equals(tag)){
+                        if(out.collectExact){
+                        Map<String,String> data=new LinkedHashMap<>();
+                        for(String attribute:new String[]{"scheme","host","port","mimeType","mimeGroup","path","pathPrefix","pathPattern",
+                                "pathAdvancedPattern","pathSuffix","ssp","sspPrefix","sspPattern","sspAdvancedPattern","sspSuffix",
+                                "query","queryPrefix","queryPattern","queryAdvancedPattern","querySuffix",
+                                "fragment","fragmentPrefix","fragmentPattern","fragmentAdvancedPattern","fragmentSuffix"}){
+                            String v=attribute(b,pool,pos,end,attribute);
+                            if(v!=null){data.put(attribute,v);if("?".equals(v))filter.exactUnknown=true;}
+                        }
+                        filter.data.add(data);
+                        }
                         String scheme=attribute(b,pool,pos,end,"scheme");
                         if("http".equals(scheme))filter.scheme|=HTTP;
                         if("https".equals(scheme))filter.scheme|=HTTPS;
@@ -116,6 +143,12 @@ final class ApkLinkManifest {
                         if(filter.standard&&filter.view&&filter.browsable&&filter.scheme!=0){
                             if(filter.hosts.isEmpty()&&!filter.unknown)out.generic=true;
                             for(String h:filter.hosts)if(!out.add(h,filter.scheme))break;
+                            // Keep the activity and all constraints for a conservative exact-match
+                            // fallback. Host-only entries are not launch authorization.
+                            if(out.collectExact&&!filter.unknown&&!filter.exactUnknown&&activityName!=null
+                                    &&!"?".equals(activityName)&&!"?".equals(activityEnabled)&&!filter.hosts.isEmpty()
+                                    &&out.declarations.size()<MAX_HOSTS)
+                                out.declarations.add(new Declaration(activityName,!"false".equals(activityEnabled),filter.data));
                         }
                     }
                     filter=null;filterDepth=0;
@@ -129,8 +162,18 @@ final class ApkLinkManifest {
         if(depth!=0||pool==null)throw new IOException("Incomplete manifest");
     }
 
+    static final class Declaration{
+        final String activity;
+        final boolean enabled;
+        final List<Map<String,String>> data;
+        Declaration(String activity,boolean enabled,List<Map<String,String>> data){
+            this.activity=activity;this.enabled=enabled;this.data=data;
+        }
+    }
+
     private static final class Filter{
-        boolean view,send,browsable,standard,mail,unknown;
+        boolean view,send,browsable,standard,mail,unknown,exactUnknown;
+        final List<Map<String,String>> data=new ArrayList<>();
         int scheme;
         final Set<String> hosts=new LinkedHashSet<>();
     }

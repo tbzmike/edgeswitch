@@ -130,6 +130,7 @@ if [[ ${TEST_SLEEP_RADIOS:-0} == 1 ]]; then
 fi
 
 if [[ ${TEST_AUTO_SITE:-0} == 1 ]]; then
+    grep -F 'PASS: missing frozen resolver results recovered exact declarations for two sites' diagnostics/saved-enable.txt
     grep -F 'PASS: automatic site routing is opt-in, exact, works frozen through Shizuku, and preserves the chooser and defaults.' diagnostics/saved-enable.txt
     if [[ ${TEST_HANDOFF_RULES:-0} != 1 ]]; then
       grep -F 'PASS: web link tester checks the same exact route, explains frozen state and chooser, and never opens, thaws or changes defaults.' diagnostics/saved-enable.txt
