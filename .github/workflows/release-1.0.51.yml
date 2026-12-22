@@ -88,7 +88,7 @@ jobs:
           set -euo pipefail
           # Previous job passed host, upgrade, widget and entire saved-enable suite.
           # Only the subsequent notification preview check failed.
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/157537638043/logs" > previous-verified.log
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/157537638043/logs" > previous-verified.log
           grep -Fx 'e3d29e95ace9588ee511740265fbda160dceb62bfe2311e2bea67a5ac5718a77  dist/EdgeSwitch-1.0.51.apk' <(sha256sum dist/EdgeSwitch-1.0.51.apk)
           for marker in \
             'dist/EdgeSwitch-1.0.51.apk: OK' \
@@ -99,10 +99,10 @@ jobs:
             'PASS: scanner hold opened with small downward finger movement and swipe-down enabled.' \
             'PASS: opted-in down swipe opened only vertical background app icons, an icon launched its app, and the inward swipe still opened the panel.' \
             'PASS: pinned folder saved without changing ordinary pins and thawed the exact app.';do
-            grep -F -- "$marker" previous-verified.log >/dev/null
+            grep -Fq -- "$marker" previous-verified.log || { printf "Missing verified marker: %s\n" "$marker"; exit 1; }
           done
           # The shell command marker proves saved-enable completed before the subsequent failure.
-          grep -F ' [command]/usr/bin/sh -c bash tests/panel-notifications-device.sh' previous-verified.log >/dev/null
+          grep -Fq '[command]/usr/bin/sh -c bash tests/panel-notifications-device.sh' previous-verified.log
       - name: Finish notification previews and hidden-handle device regressions
         uses: reactivecircus/android-emulator-runner@v2
         with:
