@@ -2337,14 +2337,14 @@ public final class DirectTest extends Instrumentation {
         String exact="https://"+HOST+"/product/123?q=one%20two&x=3#details";
         verifyFrozenDeclarationRecovery(exact);
         requestSite(exact);
-        typeRouteSearch("Fixture Store");
+        typeRouteSearch("Fixture Stor");
         awaitHandoffText("Fixture Store");
         require(!containsHandoffText(ui.getRootInActiveWindow(),"Fixture Browser",0)
                 &&containsHandoffText(ui.getRootInActiveWindow(),"Remember app for this site",0),
                 "Chooser search did not filter rows or hid the Remember action");
         require(tapText("Fixture Store"),"Default-off should present a choice: "+summarize(ui.getRootInActiveWindow(),0));
-        status("PASS: incoming link chooser search filters compatible apps and keeps Remember available.");
         assertWebOpened(exact);
+        status("PASS: incoming link chooser search filters compatible apps and keeps Remember available.");
 
         shell("pm set-app-links --package "+BROWSER+" 2 "+HOST);
         shell("pm set-app-links-allowed --user 0 --package "+BROWSER+" true");
@@ -2387,7 +2387,7 @@ public final class DirectTest extends Instrumentation {
         status(shell("pm get-app-links --user 0 "+BROWSER));
         requestSite(exact);
         require(tapText("Remember app for this site (or browser fallback)"),"Unverified app should require an explicit pick: "+summarize(ui.getRootInActiveWindow(),0));
-        typeRouteSearch("Fixture Store");
+        typeRouteSearch("Fixture Stor");
         require(tapText("Fixture Store"),"Unverified app should remain available in the chooser");
         assertWebOpened(exact);
         requestSite(frozen);
