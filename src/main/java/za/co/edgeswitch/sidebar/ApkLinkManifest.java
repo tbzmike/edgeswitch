@@ -28,7 +28,7 @@ final class ApkLinkManifest {
         final boolean collectExact;
         Links(){this(false);}
         Links(boolean collectExact){this.collectExact=collectExact;}
-        boolean generic,mail,complete=true;
+        boolean generic,mail,complete=true,exactComplete=true;
         boolean add(String host,int mask){
             if(domains.size()>=MAX_HOSTS){complete=false;return false;}
             if((mask&HTTP)!=0)domains.add("http://"+host);
@@ -143,12 +143,16 @@ final class ApkLinkManifest {
                         if(filter.standard&&filter.view&&filter.browsable&&filter.scheme!=0){
                             if(filter.hosts.isEmpty()&&!filter.unknown)out.generic=true;
                             for(String h:filter.hosts)if(!out.add(h,filter.scheme))break;
-                            // Keep the activity and all constraints for a conservative exact-match
-                            // fallback. Host-only entries are not launch authorization.
-                            if(out.collectExact&&!filter.unknown&&!filter.exactUnknown&&activityName!=null
-                                    &&!"?".equals(activityName)&&!"?".equals(activityEnabled)&&!filter.hosts.isEmpty()
-                                    &&out.declarations.size()<MAX_HOSTS)
-                                out.declarations.add(new Declaration(activityName,!"false".equals(activityEnabled),filter.data));
+                        }
+                        // DEFAULT-only filters are kept for the verified-package pre-check.
+                        // The ordinary APK resolver still requires BROWSABLE below.
+                        if(out.collectExact&&filter.standard&&filter.view&&(filter.scheme!=0||filter.unknown)){
+                            if(filter.unknown||filter.exactUnknown||activityName==null
+                                    ||"?".equals(activityName)||"?".equals(activityEnabled)
+                                    ||out.declarations.size()>=MAX_HOSTS)out.exactComplete=false;
+                            else if(!filter.hosts.isEmpty())
+                                out.declarations.add(new Declaration(activityName,!"false".equals(activityEnabled),
+                                        filter.browsable,filter.data));
                         }
                     }
                     filter=null;filterDepth=0;
@@ -164,10 +168,10 @@ final class ApkLinkManifest {
 
     static final class Declaration{
         final String activity;
-        final boolean enabled;
+        final boolean enabled,browsable;
         final List<Map<String,String>> data;
-        Declaration(String activity,boolean enabled,List<Map<String,String>> data){
-            this.activity=activity;this.enabled=enabled;this.data=data;
+        Declaration(String activity,boolean enabled,boolean browsable,List<Map<String,String>> data){
+            this.activity=activity;this.enabled=enabled;this.browsable=browsable;this.data=data;
         }
     }
 

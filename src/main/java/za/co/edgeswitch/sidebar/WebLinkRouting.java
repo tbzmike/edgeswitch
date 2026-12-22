@@ -27,7 +27,11 @@ final class WebLinkRouting {
     private static final int FLAGS=PackageManager.MATCH_DEFAULT_ONLY
             |PackageManager.GET_RESOLVED_FILTER|PackageManager.MATCH_ALL
             |PackageManager.MATCH_DISABLED_COMPONENTS|PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
+    private static final String PACKAGE_SITE="za.co.edgeswitch.sidebar.VerifiedPackageSite";
     private WebLinkRouting() {}
+
+    static ComponentName packageSite(String pkg){return new ComponentName(pkg,PACKAGE_SITE);}
+    static boolean deferred(ComponentName component){return PACKAGE_SITE.equals(component.getClassName());}
 
     static Intent view(URI url){
         return new Intent(Intent.ACTION_VIEW,Uri.parse(url.toASCIIString()))
@@ -61,6 +65,14 @@ final class WebLinkRouting {
                         ||(app.flags&ApplicationInfo.FLAG_INSTALLED)==0)continue;
                 collect(c,pm,link,app.packageName,found);
                 if(!hasSite(found,app.packageName))collectFrozenDeclarations(c,pm,link,info,found);
+                if(!hasSite(found,app.packageName)){
+                    Choice association=associatedChoice(c,link,app);
+                    if(association==null&&(approval(c,link,app.packageName)>0||SignedSiteAssociations.matches(pm,link,app.packageName))){
+                        Choice exact=resolveAssociatedEnabled(c,link,app.packageName);
+                        if(exact!=null)association=new Choice(packageSite(app.packageName),exact.label,true,false);
+                    }
+                    if(association!=null)found.put(association.component,association);
+                }
             }
         }catch(RuntimeException unavailable){/* Keep ordinary resolver results. */}
         List<Choice> items=new ArrayList<>(found.values());
@@ -123,7 +135,7 @@ final class WebLinkRouting {
             ComponentName component=FrozenWebDeclarations.component(app.packageName,declaration.activity);
             Choice old=found.get(component);
             if(old!=null&&old.website)continue;
-            if(!FrozenWebDeclarations.matches(declaration,link))continue;
+            if(!declaration.browsable||!FrozenWebDeclarations.matches(declaration,link))continue;
             try{
                 ActivityInfo activity=pm.getActivityInfo(component,INACTIVE);
                 if(!activity.exported||activity.applicationInfo==null
@@ -138,6 +150,64 @@ final class WebLinkRouting {
                 found.put(component,new Choice(component,label,true,true));
             }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){/* Removed or no longer accessible. */}
         }
+    }
+
+    // Verified/selected Android App Links are package-level associations, not
+    // evidence that an individual disabled Activity can be queried. Retain the
+    // associated frozen package as a candidate; resolve the actual original URI
+    // anew after thaw. This path is generic across installed packages.
+    static Choice associatedChoice(Context c,URI link,ApplicationInfo app){
+        if(app==null||app.packageName==null||c.getPackageName().equals(app.packageName)
+                ||(app.flags&ApplicationInfo.FLAG_INSTALLED)==0)return null;
+        PackageManager pm=c.getPackageManager();
+        try{
+            if(!AppLaunch.isDisabled(pm,app)&&!DhizukuFreezer.owns(c,app.packageName))return null;
+            boolean seed=SignedSiteAssociations.matches(pm,link,app.packageName);
+            if(!seed){
+                if(approval(c,link,app.packageName)==0)return null;
+                try{
+                    PackageInfo info=pm.getPackageInfo(app.packageName,INACTIVE);
+                    if(!FrozenWebDeclarations.mayResolveAssociated(info,link))return null;
+                }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){/* rely on verified domain */}
+            }
+            CharSequence name=app.loadLabel(pm);
+            String label=name==null?app.packageName:name.toString().replaceAll(
+                    "[\\p{Cntrl}\u202a-\u202e\u2066-\u2069]"," ").trim();
+            if(label.isEmpty())label=app.packageName;
+            if(label.length()>100)label=label.substring(0,100);
+            return new Choice(packageSite(app.packageName),label,true,true);
+        }catch(RuntimeException unavailable){return null;}
+    }
+
+    // Re-run Android's exact package-scoped query when the app is enabled.
+    // The platform can resolve an exported DEFAULT ACTION_VIEW without a
+    // BROWSABLE category. Retry in that form only within the verified package.
+    // Never open a package's launcher, generic unrelated browser, or guessed UI.
+    private static Choice resolveAssociatedEnabled(Context c,URI link,String pkg){
+        PackageManager pm=c.getPackageManager();
+        try{
+            ApplicationInfo app=pm.getApplicationInfo(pkg,INACTIVE);
+            if(AppLaunch.isDisabled(pm,app)||DhizukuFreezer.owns(c,pkg))return null;
+            if(approval(c,link,pkg)==0&&!SignedSiteAssociations.matches(pm,link,pkg))return null;
+            for(boolean browsable:new boolean[]{true,false}){
+                Intent request=new Intent(Intent.ACTION_VIEW,Uri.parse(link.toASCIIString())).setPackage(pkg);
+                if(browsable)request.addCategory(Intent.CATEGORY_BROWSABLE);
+                for(ResolveInfo result:pm.queryIntentActivities(request,PackageManager.MATCH_DEFAULT_ONLY
+                        |PackageManager.GET_RESOLVED_FILTER)){
+                    ActivityInfo a=result.activityInfo;
+                    if(a==null||a.applicationInfo==null||a.name==null||!pkg.equals(a.packageName)||!a.exported
+                            ||(a.permission!=null&&c.checkSelfPermission(a.permission)!=PackageManager.PERMISSION_GRANTED))continue;
+                    ComponentName component=new ComponentName(pkg,a.name);
+                    if(!FileOpenPolicy.enabled(a.enabled,pm.getComponentEnabledSetting(component)))continue;
+                    // A returned exact filter with an unrelated or generic
+                    // authority is not an app-specific match for this host.
+                    if(result.filter!=null&&!specificAuthority(result.filter,link))continue;
+                    CharSequence label=a.loadLabel(pm);
+                    return new Choice(component,label==null?pkg:label.toString(),true,false);
+                }
+            }
+        }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){}
+        return null;
     }
 
     static boolean specificAuthority(IntentFilter filter,URI link){
@@ -163,7 +233,9 @@ final class WebLinkRouting {
         for(Choice item:apps){
             if(!item.website)continue;
             int rank=ranks.computeIfAbsent(item.component.getPackageName(),pkg->approval(c,link,pkg));
-            if(rank>bestRank||(rank>0&&rank==bestRank&&best.frozen&&!item.frozen)){
+            if(rank>bestRank||(rank>0&&rank==bestRank&&
+                    (deferred(best.component)&&!deferred(item.component)
+                     ||deferred(best.component)==deferred(item.component)&&best.frozen&&!item.frozen))){
                 best=item;bestRank=rank;
             }
         }
@@ -196,6 +268,14 @@ final class WebLinkRouting {
         // Revalidate only the chosen package on tap, not the full app inventory.
         Map<ComponentName,Choice> found=new LinkedHashMap<>();
         PackageManager pm=c.getPackageManager();
+        if(deferred(selected)){
+            try{
+                ApplicationInfo app=pm.getApplicationInfo(selected.getPackageName(),INACTIVE);
+                Choice frozen=associatedChoice(c,link,app);
+                if(frozen!=null)return frozen;
+                return resolveAssociatedEnabled(c,link,selected.getPackageName());
+            }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return null;}
+        }
         collect(c,pm,link,selected.getPackageName(),found);
         try{
             Choice current=found.get(selected);
@@ -219,7 +299,8 @@ final class WebLinkRouting {
         Choice live=find(c,link,selected);
         if(live==null||live.frozen||requireSite&&!live.website)return false;
         try{
-            c.startActivity(view(link).setComponent(live.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            Intent launch=deferred(selected)?new Intent(Intent.ACTION_VIEW,Uri.parse(link.toASCIIString())):view(link);
+            c.startActivity(launch.setComponent(live.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             return true;
         }catch(RuntimeException unavailable){return false;}
     }

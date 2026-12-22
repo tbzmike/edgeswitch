@@ -25,29 +25,59 @@ final class FrozenWebDeclarations {
         final String paths;
         final long version;
         final List<ApkLinkManifest.Declaration> routes;
-        Entry(String paths,long version,List<ApkLinkManifest.Declaration> routes){
-            this.paths=paths;this.version=version;this.routes=routes;
+        final boolean complete;
+        Entry(String paths,long version,List<ApkLinkManifest.Declaration> routes,boolean complete){
+            this.paths=paths;this.version=version;this.routes=routes;this.complete=complete;
         }
     }
     static List<ApkLinkManifest.Declaration> declarations(PackageInfo info){
+        Entry value=entry(info);
+        return value==null?Collections.emptyList():value.routes;
+    }
+    static boolean mayResolveAssociated(PackageInfo info,URI link){
+        Entry value=entry(info);
+        if(value==null||!value.complete)return true; // Android's domain proof is still available.
+        boolean knownHost=false;
+        for(ApkLinkManifest.Declaration declaration:value.routes){
+            if(!hostMatches(declaration,link))continue;
+            knownHost=true;
+            if(matches(declaration,link))return true;
+        }
+        // No matching known path on a known host: do not wake it just to guess.
+        // If the APK scan cannot explain the Android association at all, let
+        // Android recheck the selected verified package after thaw.
+        return !knownHost;
+    }
+    private static boolean hostMatches(ApkLinkManifest.Declaration declaration,URI link){
+        try{
+            IntentFilter filter=new IntentFilter();
+            for(Map<String,String> data:declaration.data){
+                if(data.get("scheme")!=null)filter.addDataScheme(data.get("scheme"));
+                if(data.get("host")!=null)filter.addDataAuthority(data.get("host"),data.get("port"));
+            }
+            return filter.hasDataScheme(link.getScheme())&&WebLinkRouting.specificAuthority(filter,link);
+        }catch(RuntimeException malformed){return false;}
+    }
+    private static Entry entry(PackageInfo info){
         ApplicationInfo app=info.applicationInfo;
-        if(app==null||app.sourceDir==null)return Collections.emptyList();
+        if(app==null||app.sourceDir==null)return null;
         String paths=app.sourceDir+java.util.Arrays.toString(app.splitSourceDirs);
         synchronized(cache){
             Entry old=cache.get(app.packageName);
-            if(old!=null&&old.version==info.lastUpdateTime&&old.paths.equals(paths))return old.routes;
+            if(old!=null&&old.version==info.lastUpdateTime&&old.paths.equals(paths))return old;
         }
         ApkLinkManifest.Links links=new ApkLinkManifest.Links(true);
         try{
             ApkLinkManifest.read(app.sourceDir,links);
             if(app.splitSourceDirs!=null)for(String split:app.splitSourceDirs){
-                if(Thread.currentThread().isInterrupted())return Collections.emptyList();
+                if(Thread.currentThread().isInterrupted())return null;
                 ApkLinkManifest.read(split,links);
             }
-        }catch(Exception unavailable){return Collections.emptyList();}
+        }catch(Exception unavailable){return null;}
         List<ApkLinkManifest.Declaration> routes=Collections.unmodifiableList(links.declarations);
-        synchronized(cache){cache.put(app.packageName,new Entry(paths,info.lastUpdateTime,routes));}
-        return routes;
+        Entry result=new Entry(paths,info.lastUpdateTime,routes,links.complete&&links.exactComplete);
+        synchronized(cache){cache.put(app.packageName,result);}
+        return result;
     }
     static ComponentName component(String pkg,String name){
         if(name.startsWith("."))name=pkg+name;

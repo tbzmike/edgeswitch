@@ -2337,7 +2337,13 @@ public final class DirectTest extends Instrumentation {
         String exact="https://"+HOST+"/product/123?q=one%20two&x=3#details";
         verifyFrozenDeclarationRecovery(exact);
         requestSite(exact);
+        typeRouteSearch("Fixture Store");
+        awaitHandoffText("Fixture Store");
+        require(!containsHandoffText(ui.getRootInActiveWindow(),"Fixture Browser",0)
+                &&containsHandoffText(ui.getRootInActiveWindow(),"Remember app for this site",0),
+                "Chooser search did not filter rows or hid the Remember action");
         require(tapText("Fixture Store"),"Default-off should present a choice: "+summarize(ui.getRootInActiveWindow(),0));
+        status("PASS: incoming link chooser search filters compatible apps and keeps Remember available.");
         assertWebOpened(exact);
 
         shell("pm set-app-links --package "+BROWSER+" 2 "+HOST);
@@ -2361,10 +2367,27 @@ public final class DirectTest extends Instrumentation {
                 "Automatic site launches must not save default choices");
 
         status("PASS: Android-approved site opened directly after frozen app thaw, with its complete URL.");
+        // Exercise the real router with a domain-owned activity that disappears
+        // from the BROWSABLE resolver entirely, including the Gmail-style
+        // account query and fragment. The APK fallback cannot guess this filter.
+        String associated="https://"+HOST+"/mail/u/?authuser=test%40example.org#all/abcdef";
+        require(shell("pm disable-user --user 0 "+BROWSER).contains("disabled-user"),"Associated package not frozen");
+        requestSite("https://"+HOST+"/no-matching-path?must-stay-frozen");
+        awaitHandoffText("No site app found");
+        require(shell("pm list packages -d").contains("package:"+BROWSER),"Unrelated path woke an associated app");
+        require(tapText("Cancel"),"Missing browser chooser Cancel");
+        requestSite(associated);
+        assertWebOpened(associated);
+        requestSite(associated);
+        assertWebOpened(associated);
+        require(c.getSharedPreferences("incoming_route_choices",0).getAll().isEmpty(),
+                "Association auto-routing must not save defaults");
+        status("PASS: frozen verified-domain package recovered from an absent BROWSABLE filter and delivered the full inbox URL.");
         shell("pm set-app-links --package "+BROWSER+" 3 "+HOST);
         status(shell("pm get-app-links --user 0 "+BROWSER));
         requestSite(exact);
         require(tapText("Remember app for this site (or browser fallback)"),"Unverified app should require an explicit pick: "+summarize(ui.getRootInActiveWindow(),0));
+        typeRouteSearch("Fixture Store");
         require(tapText("Fixture Store"),"Unverified app should remain available in the chooser");
         assertWebOpened(exact);
         requestSite(frozen);
@@ -2591,6 +2614,22 @@ public final class DirectTest extends Instrumentation {
         }
     }
 
+    private void typeRouteSearch(String query){
+        long deadline=SystemClock.elapsedRealtime()+12000;
+        do{
+            AccessibilityNodeInfo field=description(ui.getRootInActiveWindow(),"Search apps or descriptions");
+            if(field!=null){
+                Bundle args=new Bundle();
+                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,query);
+                if(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args)){
+                    SystemClock.sleep(350);
+                    return;
+                }
+            }
+            SystemClock.sleep(100);
+        }while(SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError("Link chooser search input unavailable.");
+    }
     private void typeWebLink(String url){
         long deadline=SystemClock.elapsedRealtime()+8000;
         do{

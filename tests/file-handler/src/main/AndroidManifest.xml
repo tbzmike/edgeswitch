@@ -69,6 +69,16 @@
         <data android:scheme="https" android:host="store.edgeswitch.example" android:pathPrefix="/product/"/>
       </intent-filter>
     </activity-alias>
+    <!-- Same verified domain, but this inbox-style exact action is not visible
+         to a query that forcibly includes BROWSABLE. Mirrors a resolver gap. -->
+    <activity-alias android:name=".AssociatedInbox" android:targetActivity=".FixtureOpenWeb"
+        android:exported="true" android:label="Fixture Associated Inbox">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:scheme="https" android:host="store.edgeswitch.example" android:pathPrefix="/mail/u/"/>
+      </intent-filter>
+    </activity-alias>
     <activity-alias android:name=".FacebookLinks" android:targetActivity=".FixtureOpenWeb"
         android:exported="true" android:label="Fixture Facebook">
       <intent-filter>

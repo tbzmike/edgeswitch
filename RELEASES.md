@@ -219,3 +219,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 ## 1.0.52
 - Recover frozen website handlers from their exact installed manifest filters when the ordinary resolver omits them. Verify Android approval for automatic routing and revalidate the original link after enabling. No background scans, guessed domain associations or URL logging.
+
+## 1.0.53
+- Recover associated frozen site packages independently of the ordinary resolver and APK filters. Revalidate the complete URI after thaw with the chosen package, including DEFAULT-only VIEW filters. The verified Gmail seed is restricted to the official signing fingerprints and exact mail host/path; other apps use their Android domain association.
+- Search compatible enabled and frozen apps in the incoming web and email chooser. Remember and Clear default remain accessible.

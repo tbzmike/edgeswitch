@@ -1,5 +1,9 @@
 # EdgeSwitch
 
+## New in 1.0.53
+- Recover a frozen website app using Android’s verified domain association even when both exact activity discovery sources miss it. After waking it, resolve the original URL using Android itself; never substitute the app’s home page. Includes an offline, Google-signed Gmail association for mail.google.com/mail/ when the platform omits association metadata. Auto links still requires Android approval; an explicitly remembered compatible app can also open automatically.
+- Search the incoming web and email app chooser by name, package or installed description, including frozen candidates. Remember and Clear default remain available.
+
 ## New in 1.0.52
 - Frozen website handlers omitted by Android’s resolver are recovered from their installed APK’s exact supported-link declarations, then rechecked after enabling. Auto links, remembered choices, explicit site exceptions, and browser fallback stay intact.
 

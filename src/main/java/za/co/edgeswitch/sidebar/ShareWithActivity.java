@@ -199,7 +199,7 @@ public final class ShareWithActivity extends Activity {
         for(WebLinkRouting.Choice choice:linkOptions){
             if(choice.website&&site==null)site=appSearch.group(linkHeading("Apps for this website"));
             if(!choice.website&&browser==null)browser=appSearch.group(linkHeading("Web browsers"));
-            String support=choice.website?"Declared support for "+host:"Open this link in a browser";
+            String support=choice.frozen&&WebLinkRouting.deferred(choice.component)?"Verified site association; check exact link after enabling":choice.website?"Declared support for "+host:"Open this link in a browser";
             View row=PickerViews.appRow(this,palette,choice.component,choice.label,support,
                     choice.frozen,()->{if(!openLink(active,choice))status.setText("That app no longer handles this link.");});
             Ui.place(this,screen,row,6);
@@ -236,13 +236,13 @@ public final class ShareWithActivity extends Activity {
                 Intent request=WebLinkRouting.view(url).setClass(this,EnableActivity.class)
                         .putExtra(WebLinkRouting.PRIVATE_REQUEST,true)
                         .putExtra(WebLinkRouting.REQUIRE_SITE_MATCH,live.website)
-                        .putExtra(EnableActivity.TARGET,live.component.flattenToString());
+                        .putExtra(EnableActivity.TARGET,(WebLinkRouting.deferred(choice.component)?choice.component:live.component).flattenToString());
                 report(HandoffReport.Outcome.WAITING);
                 startActivityForResult(request,ENABLE);
                 enabling=true;
                 return true;
             }
-            if(!WebLinkRouting.open(this,url,live.component,live.website)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
+            if(!WebLinkRouting.open(this,url,choice.component,live.website)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
             report(HandoffReport.Outcome.OPENED);
             finish();return true;
         }catch(RuntimeException unavailable){report(HandoffReport.Outcome.UNAVAILABLE);return false;}

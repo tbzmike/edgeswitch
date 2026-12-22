@@ -123,7 +123,8 @@ final class WebLinkTester {
                     :plan.reason==IncomingRoutePlan.Reason.REMEMBERED_BROWSER?
                     "No site app matched this exact link, so EdgeSwitch would use your remembered browser."
                     :"Auto links is on and Android approves this app for the site.";
-            return prefix+"Would open in "+appLabel(choice)+"\n"+why;
+            return prefix+(WebLinkRouting.deferred(choice.component)?
+                    "Would enable and check the exact link in ":"Would open in ")+appLabel(choice)+"\n"+why;
         }
         StringBuilder message=new StringBuilder(prefix);
         if(plan.siteMode==SiteRoutePolicy.Mode.BROWSER)message.append("Would ask you to choose a browser. This site is set to open in a browser.");

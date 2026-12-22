@@ -17,6 +17,7 @@ public class IncomingRouteActivity extends Activity {
     private int sequence=313, awaiting;
     private URI uri;
     private String attemptedPackage;
+    private String appQuery="";
     private boolean attemptedFrozen,retryApproval;
     private String retryComponent,retryKey;
     private HandoffReport.Outcome problem;
@@ -49,6 +50,7 @@ public class IncomingRouteActivity extends Activity {
     private void present(Intent source,Bundle saved){
         if(lookup!=null){lookup.interrupt();lookup=null;}
         remember=null;
+        appQuery=saved==null?"":saved.getString("appQuery","");
         attemptedPackage=saved==null?null:saved.getString("attemptedPackage");
         attemptedFrozen=saved!=null&&saved.getBoolean("attemptedFrozen");
         retryComponent=saved==null?null:saved.getString("retryComponent");
@@ -82,7 +84,11 @@ public class IncomingRouteActivity extends Activity {
         rows.setPadding(pad,pad,pad,pad);
         rows.setBackgroundColor(colors.bg);
         scroll.addView(rows);
+        rows.setFocusableInTouchMode(true);
         setContentView(scroll);
+        rows.requestFocus();
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                |android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if(quiet)scroll.setVisibility(android.view.View.INVISIBLE);
         status=Ui.label(this,"Finding compatible apps…",14,colors.sub);
         Ui.place(this,rows,Ui.label(this,mail?"Compose email":"Open "+uri.getHost(),20,colors.text),10);
@@ -115,6 +121,7 @@ public class IncomingRouteActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
         out.putBoolean("waiting",waiting);
+        out.putString("appQuery",appQuery);
         out.putString("attemptedPackage",attemptedPackage);
         out.putBoolean("attemptedFrozen",attemptedFrozen);
         out.putString("retryComponent",retryComponent);
@@ -178,10 +185,27 @@ public class IncomingRouteActivity extends Activity {
             if(!mail)clearChoice("Clear default browser",RoutePrefs.FALLBACK,plan.savedBrowser!=null,items);
             else if(plan.savedApp==null)clearChoice("Clear default email app",siteKey,false,items);
         }
-        if(!mail&&!plan.apps.isEmpty())Ui.place(this,rows,Ui.label(this,"Site apps",14,colors.sub),6);
-        for(WebLinkRouting.Choice item:plan.apps)choice(item,siteKey,item==plan.preferred);
-        if(!plan.browsers.isEmpty())Ui.place(this,rows,Ui.label(this,"Browsers",14,colors.sub),6);
-        for(WebLinkRouting.Choice item:plan.browsers)choice(item,RoutePrefs.FALLBACK,item==plan.fallback);
+        // Filter the same verified candidates, not arbitrary apps that cannot
+        // open the link. Remember and Clear default remain outside the filter.
+        PickerAppSearch search=new PickerAppSearch(rows,colors,appQuery,q->appQuery=q,"");
+        PickerAppSearch.Group site=null,browsers=null;
+        if(!mail&&!plan.apps.isEmpty()){
+            TextView heading=Ui.label(this,"Site apps",14,colors.sub);
+            Ui.place(this,rows,heading,6);site=search.group(heading);
+        }
+        for(WebLinkRouting.Choice item:plan.apps){
+            TextView button=choice(item,siteKey,item==plan.preferred);
+            search.add(button,item.label,item.component,item.frozen?"Frozen":"Enabled",site);
+        }
+        if(!plan.browsers.isEmpty()){
+            TextView heading=Ui.label(this,"Browsers",14,colors.sub);
+            Ui.place(this,rows,heading,6);browsers=search.group(heading);
+        }
+        for(WebLinkRouting.Choice item:plan.browsers){
+            TextView button=choice(item,RoutePrefs.FALLBACK,item==plan.fallback);
+            search.add(button,item.label,item.component,item.frozen?"Frozen":"Enabled",browsers);
+        }
+        search.finish();
         TextView cancel=Ui.action(this,"Cancel",false,colors);
         cancel.setOnClickListener(v->finish());Ui.place(this,rows,cancel,8);
         if(!scan&&!plan.autoSite&&plan.automatic!=null)open(plan.automatic,null,false);
@@ -193,7 +217,7 @@ public class IncomingRouteActivity extends Activity {
         Runnable retry=target==null?null:()->{
             WebLinkRouting.Choice live=mail?MailLinkRouting.find(this,uri,target):WebLinkRouting.find(this,uri,target);
             if(live==null){status.setText("That app no longer handles this action.");return;}
-            open(live,retryKey,retryApproval);
+            open(WebLinkRouting.deferred(target)?new WebLinkRouting.Choice(target,live.label,live.website,live.frozen):live,retryKey,retryApproval);
         };
         HandoffReport.recovery(this,rows,colors,problem,retry,true);
     }
@@ -209,12 +233,14 @@ public class IncomingRouteActivity extends Activity {
         Ui.place(this,rows,clear,7);
     }
 
-    private void choice(WebLinkRouting.Choice item,String key,boolean saved){
+    private TextView choice(WebLinkRouting.Choice item,String key,boolean saved){
         String detail=item.frozen?" · Frozen":"";
+        if(item.frozen&&WebLinkRouting.deferred(item.component))detail+=" · Check link after enabling";
         TextView button=Ui.action(this,item.label+detail+(saved?" · Default":""),saved||item.website,colors);
-        button.setContentDescription(item.label+(item.frozen?", frozen":"")+(saved?", default":""));
+        button.setContentDescription(item.label+(item.frozen?", frozen":"")+(saved?", default":"")+(item.frozen&&WebLinkRouting.deferred(item.component)?", check exact link after enabling":""));
         button.setOnClickListener(v->open(item,remember.isChecked()?key:null,false));
         Ui.place(this,rows,button,7);
+        return button;
     }
 
     private boolean open(WebLinkRouting.Choice item,String key,boolean requireApproval){
@@ -236,13 +262,13 @@ public class IncomingRouteActivity extends Activity {
         }
         // Remember the compatible selection before asking Android to thaw it.
         // A declined or failed enable is separate from the user's explicit default choice.
-        if(!oneOff())RoutePrefs.save(this,key,live.component);
+        if(!oneOff())RoutePrefs.save(this,key,WebLinkRouting.deferred(item.component)?item.component:live.component);
         try{
             if(live.frozen||EnableRules.configured(this,live.component.getPackageName())){
                 Intent enable=mail?MailLinkRouting.request(uri,getIntent())
                         .putExtra(MailLinkRouting.PRIVATE_REQUEST,true):
                         WebLinkRouting.view(uri).putExtra(WebLinkRouting.PRIVATE_REQUEST,true);
-                enable.setClass(this,EnableActivity.class).putExtra(EnableActivity.TARGET,live.component.flattenToString())
+                enable.setClass(this,EnableActivity.class).putExtra(EnableActivity.TARGET,(WebLinkRouting.deferred(item.component)?item.component:live.component).flattenToString())
                         .putExtra(WebLinkRouting.REQUIRE_SITE_APPROVAL,requireApproval)
                         .putExtra(WebLinkRouting.REQUIRE_SITE_MATCH,!mail&&live.website);
                 if(!fromScanner())enable.putExtra("incoming_route_entry",mail?RoutePrefs.MAIL:RoutePrefs.WEB);
@@ -254,7 +280,7 @@ public class IncomingRouteActivity extends Activity {
                 return true;
             }
             boolean ok=mail?MailLinkRouting.open(this,uri,getIntent(),live.component):
-                    WebLinkRouting.open(this,uri,live.component,live.website);
+                    WebLinkRouting.open(this,uri,item.component,live.website);
             if(ok){report(HandoffReport.Outcome.OPENED);finish();return true;}
             report(HandoffReport.Outcome.UNAVAILABLE);
             status.setText("Couldn’t open in "+live.label+". Choose another app.");

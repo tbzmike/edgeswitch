@@ -13,9 +13,10 @@ final class ApkLinkManifestTest {
         must(!links.supports("https","private.example"));
         must(!links.supports("https","missing-category.example"));
         must(!links.supports("https","mime.example"));
-        must(links.declarations.size()==1);
+        must(links.declarations.size()==2);
         ApkLinkManifest.Declaration exact=links.declarations.get(0);
-        must(exact.activity.equals(".Web")&&exact.enabled);
+        must(exact.activity.equals(".Web")&&exact.enabled&&exact.browsable);
+        must(links.declarations.stream().anyMatch(d->!d.browsable&&d.data.stream().anyMatch(x->"missing-category.example".equals(x.get("host")))));
         must(exact.data.stream().anyMatch(d->"https".equals(d.get("scheme"))));
         must(exact.data.stream().anyMatch(d->"www.jw.org".equals(d.get("host"))&&"/finder".equals(d.get("pathPrefix"))));
         must(exact.data.stream().anyMatch(d->"*.shop.example".equals(d.get("host"))));
