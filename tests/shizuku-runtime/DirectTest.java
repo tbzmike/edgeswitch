@@ -146,6 +146,7 @@ public final class DirectTest extends Instrumentation {
             if(swipeUpTest)featureCheck("Swipe up actions",this::verifySwipeUpActions,failures);
             if(barcodeScannerTest)featureCheck("Handle scanner",this::verifyBarcodeScanner,failures);
             if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
+            if(freezePauseTest)featureCheck("Instant app freeze",this::verifyInstantFreeze,failures);
             if(handleSwipeTest)featureCheck("Handle swipe",this::verifyHandleSwipe,failures);
             if(pinnedFoldersTest)featureCheck("Pinned folders",this::verifyPinnedFolders,failures);
             require(failures.isEmpty(),String.join("\n",failures));
@@ -2047,6 +2048,41 @@ public final class DirectTest extends Instrumentation {
         }
     }
 
+    private void verifyInstantFreeze() throws Exception {
+        android.content.Context c=getTargetContext();
+        SharedPreferences freeze=c.getSharedPreferences("auto_freeze",0);
+        java.util.Set<String> selected=new java.util.HashSet<>(java.util.Arrays.asList(BROWSER));
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("pm enable --user 0 "+FIXTURE);
+        shell("pm enable --user 0 "+BROWSER);
+        freeze.edit().putStringSet("apps",selected).putString("freeze_provider","SHIZUKU")
+                .putBoolean("freezer_root_fallback",false).putInt("delay",0).commit();
+        try{
+            leaveSmartPanel();
+            openFixturePauseMenu();
+            require(clickEdgeText("Freeze app"),"Instant Freeze app action missing");
+            awaitRadio("selected app frozen from long press",()->{
+                try{return shell("pm list packages -d").contains("package:"+FIXTURE);}
+                catch(Exception ignored){return false;}
+            },40000);
+            require(smartPanelVisible(),"Single-app freeze opened another screen instead of retaining panel");
+            require(shell("pm list packages -e").contains("package:"+BROWSER),
+                    "Instant freeze changed a different app");
+            require(freeze.getStringSet("apps",java.util.Collections.emptySet()).equals(selected),
+                    "Instant freeze altered the scheduled selection");
+            openFixturePauseMenu();
+            require(!containsHandoffText(ui.getRootInActiveWindow(),"Freeze app",0),
+                    "Already-frozen app still offers Freeze app");
+            require(clickEdgeText("Cancel"),"Could not dismiss app menu");
+            status("PASS: app long-press Freeze app immediately froze only the chosen unselected app, retained the sidebar (no Freezer list), and preserved Auto Freeze selection.");
+        }finally{
+            freeze.edit().remove("apps").commit();
+            leaveSmartPanel();
+            shell("pm enable --user 0 "+FIXTURE);
+            shell("pm enable --user 0 "+BROWSER);
+        }
+    }
+
     private void runDueFreeze(android.content.Context c,SharedPreferences freeze,String report) throws Exception {
         android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
         ClassLoader loader=c.getClassLoader();
@@ -2444,6 +2480,29 @@ public final class DirectTest extends Instrumentation {
         shell("am start -W -n "+FIXTURE+"/.FixtureFileSender --es mode external-web");
         assertWebOpened(exact);
         status("PASS: Android default browser received a normal external link and thawed the remembered site app with the full URL.");
+        // Real external link, but this time Android owns a verified association.
+        // The first frozen tap should go through EdgeSwitch and the eventual
+        // handoff should be an unscoped Android VIEW just like the next tap.
+        shell("pm set-app-links --package "+BROWSER+" 2 "+HOST);
+        shell("pm set-app-links-allowed --user 0 --package "+BROWSER+" true");
+        require(shell("pm disable-user --user 0 "+BROWSER).contains("disabled-user"),"Native fixture not frozen");
+        long started=SystemClock.elapsedRealtime();
+        shell("am start -W -n "+FIXTURE+"/.FixtureFileSender --es mode external-web");
+        assertWebOpened(exact);
+        require(SystemClock.elapsedRealtime()-started>=1500,"Cold link was sent before enable settled");
+        String nativeScreen=summarize(ui.getRootInActiveWindow(),0);
+        require(nativeScreen.contains("SCOPED=false"),"Verified native handoff was still forced to a package: "+nativeScreen);
+        SharedPreferences handoff=c.getSharedPreferences("last_handoff_result",0);
+        long deadline=SystemClock.elapsedRealtime()+4000;
+        while(!"Android native link".equals(handoff.getString("delivery",""))&&SystemClock.elapsedRealtime()<deadline)
+            SystemClock.sleep(100);
+        require("Android native link".equals(handoff.getString("delivery",""))&&
+                handoff.getString("activity","").endsWith(".AutoRouteTest"),"Native delivery diagnostic absent");
+        shell("am start -W -n "+FIXTURE+"/.FixtureFileSender --es mode external-web");
+        assertWebOpened(exact);
+        require(summarize(ui.getRootInActiveWindow(),0).contains("SCOPED=false"),"Second native tap changed delivery");
+        status("PASS: cold verified website app opened on first external tap using the same native unscoped link as the next tap, with exact URI preserved.");
+        shell("pm set-app-links-allowed --user 0 --package "+BROWSER+" false");
         SharedPreferences exceptions=c.getSharedPreferences("incoming_site_exceptions",0);
         String origin="website:https://"+HOST;
         exceptions.edit().putString(origin,"ASK").commit();

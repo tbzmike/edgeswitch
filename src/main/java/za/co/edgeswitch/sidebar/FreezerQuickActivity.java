@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -12,10 +15,13 @@ import android.widget.Toast;
 
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /** Authentication only: no Freezer screen, progress dialog or review list. */
 public final class FreezerQuickActivity extends Activity {
     private static final AtomicBoolean ACTIVE = new AtomicBoolean();
+    private static final String SINGLE="za.co.edgeswitch.sidebar.action.FREEZE_APP";
+    private static final String SINGLE_PACKAGE="freeze_package";
     private final FreezerDeviceAuth auth = new FreezerDeviceAuth(this);
     private boolean ownsAttempt;
 
@@ -24,8 +30,95 @@ public final class FreezerQuickActivity extends Activity {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
+    static Intent singleIntent(Context c,String pkg) {
+        return new Intent(c,FreezerQuickActivity.class).setAction(SINGLE)
+                .putExtra(SINGLE_PACKAGE,pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    /** Never offer the action for stale, frozen or protected packages. Includes active
+     * third-party launchers, keyboards and device admins, not just system apps. */
+    static ApplicationInfo singleTarget(Context c,String pkg) {
+        ApplicationInfo target=singleSafeTarget(c,pkg);
+        return target!=null&&!SearchAction.frozen(c,pkg)?target:null;
+    }
+
+    private static ApplicationInfo singleSafeTarget(Context c,String pkg) {
+        // The freezer provider must remain reachable to thaw the user's apps.
+        if(!RecentDismissPolicy.validPackage(pkg)||DhizukuFreezer.MANAGER.equals(pkg)
+                ||"moe.shizuku.privileged.api".equals(pkg))return null;
+        try {
+            PackageInfo p=c.getPackageManager().getPackageInfo(pkg,AppLaunch.MATCH_INACTIVE);
+            ApplicationInfo a=p.applicationInfo;
+            if(a==null||!AutoFreeze.manageable(c,a)
+                    ||FreezerSystemTargets.protectedPackage(a,FreezerSystemTargets.apex(p),FreezerSystemTargets.active(c)))return null;
+            return a;
+        } catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return null;}
+    }
+
+    // A normal app is changed directly from its menu without opening any Activity.
+    // System apps enter the private auth-only shortcut first. Neither changes the
+    // selected Auto Freeze list, records a bulk undo, or asks for a second tap.
+    static void freezeOne(Context c,String pkg,boolean systemAuthorized,Consumer<Boolean> done) {
+        Context app=c.getApplicationContext();
+        ApplicationInfo target=singleTarget(app,pkg);
+        if(target==null||AutoFreeze.system(target)!=systemAuthorized
+                ||systemAuthorized&&!FreezerSystemTargets.unlocked(app)){
+            message(app,"This app cannot be frozen.");done.accept(false);return;
+        }
+        if(!FreezeBatchUndo.acquire()){
+            message(app,"Another Freezer batch is running.");done.accept(false);return;
+        }
+        java.util.function.BooleanSupplier allowed=()->{
+            if(Thread.currentThread().isInterrupted()||!ManualData.interactive(app))return false;
+            KeyguardManager lock=app.getSystemService(KeyguardManager.class);
+            if(lock==null||lock.isDeviceLocked())return false;
+            // Do not treat Dhizuku's in-flight ownership ledger as an unsafe
+            // target: it records the package before asking Android to hide it.
+            ApplicationInfo a=singleSafeTarget(app,pkg);
+            return a!=null&&AutoFreeze.system(a)==systemAuthorized
+                    &&(!systemAuthorized||FreezerSystemTargets.unlocked(app));
+        };
+        try {
+            new Thread(()->{
+                boolean success=false;
+                try(ShizukuRecents access=AutoFreeze.provider(app)==AutoFreeze.Provider.SHIZUKU
+                        &&ShizukuEnable.allowed()?new ShizukuRecents(app,"singlefreeze"):null){
+                    if(access!=null)access.connected(35000);
+                    if(allowed.getAsBoolean())
+                        success=AutoFreeze.manualQuickFreeze(app,pkg,systemAuthorized,access,allowed);
+                }catch(InterruptedException canceled){Thread.currentThread().interrupt();}
+                catch(RuntimeException unavailable){/* Report only confirmed changes. */}
+                finally{FreezeBatchUndo.release();}
+                final boolean changed=success;
+                new Handler(Looper.getMainLooper()).post(()->{
+                    message(app,changed?"App frozen.":"Could not freeze app. Check the provider in Auto Freeze settings.");
+                    done.accept(changed);
+                });
+            },"EdgeSwitch single app freeze").start();
+        }catch(RuntimeException unavailable){
+            FreezeBatchUndo.release();
+            message(app,"Could not start Freezer.");done.accept(false);
+        }
+    }
+
+    private void authenticateSingle(Bundle state) {
+        String pkg=getIntent().getStringExtra(SINGLE_PACKAGE);
+        ApplicationInfo a=singleTarget(this,pkg);
+        if(state!=null||a==null||!AutoFreeze.system(a)||!ACTIVE.compareAndSet(false,true)){finish();return;}
+        ownsAttempt=true;
+        KeyguardManager lock=getSystemService(KeyguardManager.class);
+        if(lock==null||!lock.isDeviceSecure()){
+            message(this,"Set a phone screen lock before freezing a system app.");finish();return;
+        }
+        auth.start("Unlock to freeze "+a.loadLabel(getPackageManager()),ok->{
+            if(ok&&canProceed(this,lock))freezeOne(this,pkg,true,changed->{});
+            finish();
+        });
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if(SINGLE.equals(getIntent().getAction())){authenticateSingle(state);return;}
         FreezerBulkAction action=FreezerBulkAction.fromAction(getIntent().getAction());
         if(state!=null || action==null || !ACTIVE.compareAndSet(false,true)){finish();return;}
         ownsAttempt=true;

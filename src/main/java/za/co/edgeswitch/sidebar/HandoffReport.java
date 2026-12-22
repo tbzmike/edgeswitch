@@ -36,9 +36,18 @@ final class HandoffReport {
         return c==null?null:c.getPackageName();
     }
     static void record(Context c,Kind kind,Outcome result,String pkg,boolean frozen){
-        prefs(c).edit().putString("kind",kind.name()).putString("outcome",result.name())
+        SharedPreferences.Editor edit=prefs(c).edit().putString("kind",kind.name()).putString("outcome",result.name())
                 .putString("package",pkg!=null&&pkg.length()<=255&&pkg.matches("[a-zA-Z0-9_.]+")?pkg:null)
-                .putBoolean("frozen",frozen).putLong("time",System.currentTimeMillis()).apply();
+                .putBoolean("frozen",frozen).putLong("time",System.currentTimeMillis());
+        if(kind!=Kind.WEB||result!=Outcome.OPENED)edit.remove("delivery").remove("activity");
+        edit.apply();
+    }
+    // Only local route metadata: no URLs, message IDs, account names, or payloads.
+    static void webDelivery(Context c,ComponentName target,String mode){
+        if(target==null)return;
+        String activity=target.getClassName();
+        if(activity.length()>255||!activity.matches("[a-zA-Z0-9_.$]+"))activity=null;
+        prefs(c).edit().putString("delivery",mode).putString("activity",activity).apply();
     }
     static Intent resultData(Outcome outcome){return new Intent().putExtra(OUTCOME,outcome.name());}
     static Outcome result(int result,Intent data){
@@ -95,6 +104,11 @@ final class HandoffReport {
                     System.currentTimeMillis(),DateUtils.MINUTE_IN_MILLIS)
                     +(label==null?"":"\n"+label+(p.getBoolean("frozen",false)?" · Was frozen":""))
                     +"\n\n"+outcome.message;
+            if(kind==Kind.WEB&&outcome==Outcome.OPENED){
+                String delivery=p.getString("delivery",null),target=p.getString("activity",null);
+                if(delivery!=null)value+="\n\nDelivery: "+delivery;
+                if(target!=null)value+="\nActivity: "+target;
+            }
         }catch(IllegalArgumentException unavailable){}
         new AlertDialog.Builder(activity).setTitle("Last handoff").setMessage(value)
                 .setNeutralButton("Clear result",(dialog,which)->p.edit().clear().apply())

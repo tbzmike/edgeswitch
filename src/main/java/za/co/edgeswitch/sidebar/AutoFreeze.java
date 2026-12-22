@@ -300,6 +300,12 @@ public final class AutoFreeze extends BroadcastReceiver {
                           java.util.function.BooleanSupplier authorized) {
         return manual(c,pkg,freeze,allowSystem,session,authorized,false,false);
     }
+    /** Explicit one-app action, independent of the scheduled selection. The caller must
+     * authenticate system targets; Dhizuku can then hide eligible system packages too. */
+    static boolean manualQuickFreeze(Context c,String pkg,boolean allowSystem,ShizukuRecents session,
+                                     java.util.function.BooleanSupplier authorized) {
+        return manual(c,pkg,true,allowSystem,session,authorized,false,allowSystem);
+    }
     static boolean freezeSelected(Context c,String pkg,boolean allowSystem,ShizukuRecents session,
                                   java.util.function.BooleanSupplier authorized,boolean combinedShortcut){
         return manual(c,pkg,true,allowSystem,session,authorized,true,combinedShortcut);

@@ -182,8 +182,11 @@ final class WebLinkRouting {
 
     private static final class SiteDelivery {
         final Choice choice;
-        final Intent intent;
-        SiteDelivery(Choice choice,Intent intent){this.choice=choice;this.intent=intent;}
+        final Intent intent,nativeIntent;
+        SiteDelivery(Choice choice,Intent intent){this(choice,intent,null);}
+        SiteDelivery(Choice choice,Intent intent,Intent nativeIntent){
+            this.choice=choice;this.intent=intent;this.nativeIntent=nativeIntent;
+        }
     }
 
     // Query the same category combination that will actually be delivered.
@@ -219,16 +222,15 @@ final class WebLinkRouting {
                     matches.put(component,new Choice(component,label==null?pkg:label.toString(),true,false));
                 }
                 if(matches.isEmpty())continue;
-                // Prefer the exact component Android itself would select once
-                // the app is enabled. Keep delivery restricted to the app that
-                // the user selected, so a race cannot reopen EdgeSwitch.
+                // Prefer the exact component Android itself selects once
+                // the app is enabled. Keep a package-restricted fallback.
                 ComponentName nativeTarget=resolvedComponent(pm.resolveActivity(request,flags));
                 ComponentName scopedTarget=resolvedComponent(pm.resolveActivity(scoped,flags));
                 Choice nativeChoice=matches.get(nativeTarget);
                 Choice scopedChoice=matches.get(scopedTarget);
                 if(nativeChoice!=null){
                     return new SiteDelivery(nativeChoice,nativeTarget.equals(scopedTarget)
-                            ?scoped:scoped.setComponent(nativeTarget));
+                            ?scoped:scoped.setComponent(nativeTarget),request);
                 }
                 if(scopedChoice!=null)return new SiteDelivery(scopedChoice,scoped);
                 Choice exact=matches.get(selected);
@@ -237,6 +239,13 @@ final class WebLinkRouting {
             }
         }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){}
         return null;
+    }
+
+    // This check is only used by the active foreground handoff immediately
+    // after enabling an app. It does not launch anything or persist the URI.
+    static boolean nativeReady(Context c,URI link,ComponentName selected,boolean preferBrowsable){
+        SiteDelivery found=resolveSite(c,link,selected.getPackageName(),selected,preferBrowsable);
+        return found!=null&&found.nativeIntent!=null;
     }
 
     private static ComponentName resolvedComponent(ResolveInfo resolved){
@@ -348,10 +357,30 @@ final class WebLinkRouting {
                 // Do not force a new task for an Activity-to-Activity deep
                 // link: restoring an old launcher task can lose a cold-start
                 // destination. No URL rewriting, launcher or other-app fallback.
+                // Once the system's unscoped resolver identifies the exact
+                // selected component, deliver as an ordinary external VIEW.
+                // REQUIRE flags prevent a browser/chooser fallback; recheck the
+                // target immediately before handing the request to Android.
+                if(delivery.nativeIntent!=null&&android.os.Build.VERSION.SDK_INT>=30){
+                    Intent nativeRequest=delivery.nativeIntent.addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER
+                            |Intent.FLAG_ACTIVITY_REQUIRE_DEFAULT);
+                    if(!(c instanceof android.app.Activity))nativeRequest.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ComponentName target=resolvedComponent(c.getPackageManager().resolveActivity(nativeRequest,
+                            PackageManager.MATCH_DEFAULT_ONLY));
+                    if(delivery.choice.component.equals(target)){
+                        try{
+                            c.startActivity(nativeRequest);
+                            HandoffReport.webDelivery(c,delivery.choice.component,"Android native link");
+                            return true;
+                        }catch(android.content.ActivityNotFoundException unavailable){/* exact package fallback */}
+                    }
+                }
                 if(!(c instanceof android.app.Activity))delivery.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 c.startActivity(delivery.intent);
+                HandoffReport.webDelivery(c,delivery.choice.component,"Selected app link");
             }else{
                 c.startActivity(view(link).setComponent(live.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                HandoffReport.webDelivery(c,live.component,"Browser");
             }
             return true;
         }catch(RuntimeException unavailable){return false;}

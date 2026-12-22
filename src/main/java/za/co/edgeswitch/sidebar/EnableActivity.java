@@ -149,11 +149,36 @@ public final class EnableActivity extends Activity {
     private final Handler main=new Handler(Looper.getMainLooper());
     private boolean watchingPackage, packageChanged;
     private Runnable pendingLaunch;
-    private final Runnable deliverLaunch=()->{
+    // Only the foreground web handoff waits. A PACKAGE_CHANGED notification
+    // can precede a usable domain resolver and the frozen process cleanup.
+    // Do not wake a frozen app's launcher or start background monitoring.
+    private long linkSettleUntil,linkNativeUntil;
+    private final Runnable deliverLaunch=this::deliverPending;
+    private void deliverPending(){
+        if(pendingLaunch==null||isFinishing()||isDestroyed())return;
+        long now=android.os.SystemClock.uptimeMillis();
+        if(linkSettleUntil>0){
+            if(!routeStillAllowed()||!handoffMayProceed()){
+                stopWatchingPackage();finish();return;
+            }
+            if(now<linkSettleUntil){
+                main.removeCallbacks(deliverLaunch);
+                main.postAtTime(deliverLaunch,linkSettleUntil);
+                return;
+            }
+            boolean approved=WebLinkRouting.approval(this,chosenLink,targetPackage())>0
+                    ||SignedSiteAssociations.matches(getPackageManager(),chosenLink,targetPackage());
+            if(approved&&now<linkNativeUntil&&!WebLinkRouting.nativeReady(this,chosenLink,target,
+                    getIntent().getBooleanExtra(WebLinkRouting.BROWSABLE_REQUEST,true))){
+                main.removeCallbacks(deliverLaunch);
+                main.postDelayed(deliverLaunch,250);
+                return;
+            }
+        }
         Runnable launch=pendingLaunch;
         stopWatchingPackage();
-        if(launch!=null&&!isFinishing()&&!isDestroyed())launch.run();
-    };
+        launch.run();
+    }
     private final BroadcastReceiver packageChange=new BroadcastReceiver() {
         @Override public void onReceive(Context context,Intent intent) {
             if(intent.getData()==null||!targetPackage().equals(intent.getData().getSchemeSpecificPart()))return;
@@ -176,6 +201,7 @@ public final class EnableActivity extends Activity {
         if(watchingPackage)unregisterReceiver(packageChange);
         watchingPackage=false;
         pendingLaunch=null;
+        linkSettleUntil=0;linkNativeUntil=0;
     }
 
     private void finishEnable(boolean enabled,String message) {
@@ -187,8 +213,16 @@ public final class EnableActivity extends Activity {
                 failure(message);
             }
         };
-        // Android may still be killing the old process after the enable command exits.
-        if(enabled&&!packageChanged)main.postDelayed(deliverLaunch,2500);
+        // A first-tap site link should behave like the same tap when the app
+        // is already enabled. Wait a bounded interval after enable completion,
+        // even if PACKAGE_CHANGED arrived early, then re-resolve the deep link.
+        if(enabled&&chosenLink!=null&&getIntent().getBooleanExtra(WebLinkRouting.REQUIRE_SITE_MATCH,false)){
+            long now=android.os.SystemClock.uptimeMillis();
+            linkSettleUntil=now+1800L;
+            linkNativeUntil=now+4500L;
+            status("Preparing the original link…");
+            main.postAtTime(deliverLaunch,linkSettleUntil);
+        }else if(enabled&&!packageChanged)main.postDelayed(deliverLaunch,2500);
         else deliverLaunch.run();
     }
 

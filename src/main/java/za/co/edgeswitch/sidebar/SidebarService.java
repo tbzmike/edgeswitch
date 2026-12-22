@@ -2772,6 +2772,8 @@ public final class SidebarService extends Service {
             menuButton("View notifications",()->showNotificationPreview(app),true);
         if(app.name!=null&&!getPackageName().equals(app.name.getPackageName())){
             String pkg=app.name.getPackageName();
+            if(FreezerQuickActivity.singleTarget(this,pkg)!=null)
+                menuButton("Freeze app",()->freezeSelectedApp(app),true);
             menuButton(FreezePause.active(this,pkg)?"Resume Auto Freeze":"Pause Auto Freeze",
                     ()->showFreezePause(app),true);
             if(FreezeControls.useOnceEnabled(this))menuButton("Use once",()->beginUseOnce(app),true);
@@ -2799,6 +2801,33 @@ public final class SidebarService extends Service {
             }
         }
         menuButton("Cancel",this::dismissItemMenu,true);
+    }
+
+    private void freezeSelectedApp(Entry app){
+        if(panel==null||app.name==null||inSplitPicker()||filesPanel!=null||hasViewer())return;
+        String pkg=app.name.getPackageName();
+        android.content.pm.ApplicationInfo target=FreezerQuickActivity.singleTarget(this,pkg);
+        if(target==null){
+            Toast.makeText(this,"This app cannot be frozen.",Toast.LENGTH_SHORT).show();
+            dismissItemMenu();
+            return;
+        }
+        dismissItemMenu();
+        hideKeyboard();
+        if(AutoFreeze.system(target)){
+            try{
+                startActivity(FreezerQuickActivity.singleIntent(this,pkg));
+                closePanel();
+            }catch(RuntimeException denied){
+                Toast.makeText(this,"Could not open the Freezer unlock prompt.",Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        FreezerQuickActivity.freezeOne(this,pkg,false,changed->{
+            if(!changed||destroyed)return;
+            adoptSnapshot();
+            if(panel!=null&&!inSplitPicker()&&filesPanel==null&&!hasViewer())renderList();
+        });
     }
 
     private void showFreezePause(Entry app){
