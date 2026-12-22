@@ -1180,12 +1180,64 @@ public final class DirectTest extends Instrumentation {
         leaveSmartPanel();
         configureSwipeUpInSettings("Calculator");
         awaitRadio("settings saved calculator",()->prefs.getInt(key,0)==1,5000);
+        getTargetContext().getSharedPreferences("floating_calculator",0).edit().clear().commit();
+        android.app.Instrumentation.ActivityMonitor calcMonitor=addMonitor(EDGE+".CalculatorActivity",null,false);
         swipeHandle(0,-105);
         awaitHandoffText("Close calculator");
+        Activity calc=waitForMonitorWithTimeout(calcMonitor,8000);
+        require(calc!=null,"Swipe up did not launch calculator activity");
+        AtomicBoolean floating=new AtomicBoolean(false);
+        runOnMainSync(()->{
+            View decor=calc.getWindow().getDecorView();
+            android.graphics.Rect screen=calc.getWindowManager().getMaximumWindowMetrics().getBounds();
+            floating.set(decor.getWidth()>0&&decor.getWidth()<screen.width()&&decor.getHeight()>0&&decor.getHeight()<screen.height());
+        });
+        require(floating.get(),"Calculator is not smaller than the display");
         require(!smartPanelVisible()&&!runningStripVisible(),"Direct swipe opened more than the calculator");
         require(tapText("7")&&tapText("Plus")&&tapText("5")&&tapText("Equals"),"Calculator keys did not accept 7 + 5");
         require(waitExact("12"),"Calculator did not show 12");
+        require(tapText("Calculation history"),"History button missing");
+        awaitHandoffText("7+5 = 12");
+        require(tapText("Done"),"Could not return from history");
+        require(tapText("Minimize calculator"),"Could not minimize calculator");
+        awaitRadio("calculator minimized",()->!containsHandoffText(ui.getRootInActiveWindow(),"Close calculator",0),8000);
+        SystemClock.sleep(550);
+        swipeHandle(0,-105);
+        awaitHandoffText("Close calculator");
+        require(waitExact("12"),"Minimize lost the current result");
+        require(tapText("Clear all")&&tapText("1")&&tapText("Divide")&&tapText("3")&&tapText("Equals"),"Fraction input did not work");
+        require(tapText("Fraction or decimal"),"Fraction mode button missing");
+        require(waitExact("1÷3"),"Exact fraction was not displayed");
+        require(tapText("Clear all")&&tapText("sin")&&tapText("9")&&tapText("0")&&tapText("Close parenthesis")&&tapText("Equals"),"Scientific input failed");
+        require(waitExact("1"),"sin(90°) was not 1");
+        shell("input keyevent KEYCODE_BACK");
+        awaitRadio("Back minimized calculator",()->!containsHandoffText(ui.getRootInActiveWindow(),"Close calculator",0),8000);
+        SystemClock.sleep(550);
+        android.app.Instrumentation.ActivityMonitor historyMonitor=addMonitor(EDGE+".CalculatorActivity",null,false);
+        swipeHandle(0,-105);
+        awaitHandoffText("Close calculator");
+        Activity restored=waitForMonitorWithTimeout(historyMonitor,8000);
+        require(restored!=null&&waitExact("1"),"Back dismissal lost calculator result");
+        // Exercise 205 completed calculations through the same key handler; this does not seed the history directly.
+        java.lang.reflect.Method calcKey=restored.getClass().getDeclaredMethod("press",String.class);
+        calcKey.setAccessible(true);
+        runOnMainSync(()->{
+            try{
+                for(int i=0;i<205;i++){
+                    calcKey.invoke(restored,"AC");
+                    for(char ch:Integer.toString(i).toCharArray())calcKey.invoke(restored,String.valueOf(ch));
+                    calcKey.invoke(restored,"=");
+                }
+            }catch(Exception failure){throw new AssertionError(failure);}
+        });
+        android.content.SharedPreferences calculations=getTargetContext().getSharedPreferences("floating_calculator",0);
+        org.json.JSONArray recorded=new org.json.JSONArray(calculations.getString("history","[]"));
+        require(recorded.length()==200&&"204".equals(recorded.getJSONObject(0).getString("result"))
+                &&"5".equals(recorded.getJSONObject(199).getString("result")),"History did not retain the latest 200 calculations");
         require(tapText("Close calculator"),"Could not close the calculator");
+        awaitRadio("explicit close clears session",()->!calculations.contains("expression"),8000);
+        require(new org.json.JSONArray(calculations.getString("history","[]")).length()==200,"Explicit close erased history");
+        status("PASS: floating calculator, scientific calculation, exact fraction, 200-history retention and minimize/close verified.");
 
         configureSwipeUpInSettings("QR and barcode scanner","Wi-Fi settings");
         awaitRadio("settings saved three actions",()->prefs.getInt(key,0)==(1|2|8),5000);
@@ -1197,6 +1249,11 @@ public final class DirectTest extends Instrumentation {
                 "Menu listed an unselected action");
         require(tapText("Calculator"),"Menu did not open the selected calculator");
         awaitHandoffText("Close calculator");
+        require(waitExact("0"),"Explicit close did not reset current calculation");
+        require(tapText("Calculation history"),"History missing after reopening");
+        awaitHandoffText("204 = 204");
+        require(tapText("204 = 204"),"Could not recall last calculation");
+        require(waitExact("204"),"History recall failed");
         require(tapText("Close calculator"),"Could not close the calculator from the menu");
         SystemClock.sleep(550);
         swipeHandle(-105,5);

@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.51
+- Wider floating scientific calculator with haptic key presses, exact fractions, degree/radian trig, powers, roots, logarithms and factorials. Minimize or dismiss to resume from swipe-up; Close ends the calculation without deleting the last 200 saved calculations. History stays on the device.
+
 ## New in 1.0.50
 - **Settings → Sidebar handle → Swipe up actions** adds an offline calculator and configurable quick actions. One action opens directly; several open a menu. No action is selected by default, and the existing inward/down swipes and long presses are unchanged.
 

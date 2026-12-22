@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="164" android:versionName="1.0.50">
+    package="za.co.edgeswitch.sidebar" android:versionCode="165" android:versionName="1.0.51">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
@@ -138,7 +138,8 @@
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
         <activity android:name=".BarcodeScannerActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity="" />
-        <activity android:name=".CalculatorActivity" android:exported="false" />
+        <activity android:name=".CalculatorActivity" android:exported="false" android:enableOnBackInvokedCallback="false"
+            android:taskAffinity="" android:excludeFromRecents="true" android:theme="@style/CalculatorFloatingTheme" />
         <activity android:name=".HandleActionsActivity" android:exported="false"
             android:taskAffinity="" android:excludeFromRecents="true"
             android:theme="@style/SearchSessionTheme" />

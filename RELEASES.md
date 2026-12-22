@@ -213,3 +213,6 @@ F-Droid or other store submissions are separate from a GitHub release.
 - In the full floating panel, use Pinned → Pinned folders to group apps, shortcuts and settings without changing ordinary pins. Folder items use the same launch and frozen-app rules.
 - Open Widgets from Pinned or Sidebar widgets from Settings. Choose Android widgets, use floating or full-screen view, and remove widgets individually. The widget host listens only while its screen is visible; it doesn’t wake frozen widget providers.
 - Settings → Sidebar handle → Hide handle in selected apps uses the existing optional Accessibility service. It is inactive with an empty list, does not poll, and never reads screen contents.
+
+## 1.0.51
+- Wider floating scientific calculator with haptic keys, fraction/decimal toggle, degrees/radians, and local 200-calculation history. Minimize or dismiss to preserve the current session; Close clears the current session only.
