@@ -60,9 +60,9 @@ wait_window(){
 }
 
 adb_device shell am start -W -n "$app/.MainActivity" >/dev/null
-if ! tap_text 'Start sidebar'; then
+if ! tap_text 'Start EdgeSwitch'; then
     tap_text 'Continue to EdgeSwitch'
-    tap_text 'Start sidebar'
+    tap_text 'Start EdgeSwitch'
 fi
 adb_device shell input keyevent KEYCODE_HOME
 wait_window drawn >/dev/null
@@ -79,7 +79,10 @@ for cycle in {1..5}; do
 done
 
 adb_device shell am start -W -n "$app/.MainActivity" >/dev/null
-tap_text 'Stop sidebar'
+tap_text 'Search EdgeSwitch settings'
+adb_device shell input text stop%sedgeswitch
+adb_device shell input keyevent KEYCODE_BACK
+tap_text 'Stop EdgeSwitch'
 adb_device shell input keyevent KEYCODE_SLEEP
 adb_device shell input keyevent KEYCODE_WAKEUP
 adb_device shell wm dismiss-keyguard

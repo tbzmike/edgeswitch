@@ -49,9 +49,9 @@ a shell wm dismiss-keyguard
 a shell settings put system accelerometer_rotation 0
 a shell settings put system user_rotation 0
 a shell am start -W -n "$app/.MainActivity" >/dev/null
-if ! tap 'Start sidebar'; then
+if ! tap 'Start EdgeSwitch'; then
     tap 'Continue to EdgeSwitch'
-    tap 'Start sidebar'
+    tap 'Start EdgeSwitch'
 fi
 read -r oldl oldt oldr oldb <<<"$(wait_frame)"
 # Sidebar handle is a Settings button. If it is below the fold, search settings for it.

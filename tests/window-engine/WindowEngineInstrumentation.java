@@ -80,7 +80,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
 
     private void exerciseHandle() {
         app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        tapVisible("Start sidebar");
+        tapVisible("Start EdgeSwitch");
         Rect start=handleFrame();
         android.view.WindowManager wm=app.getSystemService(android.view.WindowManager.class);
         android.view.WindowMetrics metrics=wm.getMaximumWindowMetrics();
@@ -190,7 +190,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         shell("pm disable-user --user 0 "+FIXTURE);
         shell("pm disable-user --user 0 "+reader);
         require(packageDisabled(FIXTURE)&&packageDisabled(reader),"Both fixtures must begin frozen");
-        tapVisible("Start sidebar");
+        tapVisible("Start EdgeSwitch");
         openSidebarHandle();
         if(findBounds("Hide keyboard")==null) tapVisible("Show keyboard");
         shell("input text Edge%sTest");
@@ -277,7 +277,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
                 +"\"label\":\"Fixture quick search\",\"type\":\"shortcut\"}]").commit();
         app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         runOnMainSync(()->EdgeWindowRoot.saveConsent(app));
-        tapVisible("Start sidebar");
+        tapVisible("Start EdgeSwitch");
         openSidebarHandle();
         tapVisible("Show keyboard");
         shell("input text Edge%sTest");
@@ -566,7 +566,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         ComponentName first = new ComponentName(FIXTURE, FIXTURE + ".FixtureActivity");
         ComponentName second = new ComponentName(FIXTURE, FIXTURE + ".SecondActivity");
         app.startActivity(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        Rect startSidebar = labeledNode("Start sidebar");
+        Rect startSidebar = labeledNode("Start EdgeSwitch");
         tap(startSidebar.centerX(), startSidebar.centerY());
         waitFor("sidebar handle", () -> frame("EdgeSwitch handle") != null);
         runOnMainSync(() -> EdgeWindowRoot.saveConsent(app));

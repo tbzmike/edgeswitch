@@ -1,5 +1,9 @@
 # EdgeSwitch
 
+## New in 1.0.56
+- Settings shows **Start EdgeSwitch** only when the sidebar is off. Search settings for **Stop EdgeSwitch** to stop it; the notification no longer has a Stop action.
+- Optional **Device Admin** protects against accidental stopping and uninstalling wherever Android enforces that protection. Deactivate it at any time in EdgeSwitch or Android settings. No device policies are requested; Android retains control of stopping the app.
+
 ## New in 1.0.55
 - A frozen website app is enabled first, then EdgeSwitch waits briefly for Android's real link handler to become ready and forwards the exact original link through native dispatch when available. No separate launcher page or background watcher; Last handoff includes only the local delivery method and target activity.
 - Long-press an enabled app and select **Freeze app** to freeze that app directly without opening the freezer list.

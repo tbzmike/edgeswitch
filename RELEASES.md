@@ -230,3 +230,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 1.0.55
 - A frozen website app is enabled first, then EdgeSwitch waits briefly for Android's real link handler to become ready and forwards the exact original link through native dispatch when available. No separate launcher page or background watcher; Last handoff includes only the local delivery method and target activity.
 - Freeze one enabled app directly from its long-press menu without opening the freezer list.
+
+## 1.0.56
+- Show Start EdgeSwitch only while the sidebar is stopped; Stop EdgeSwitch is available through settings search only.
+- Optional revocable Device Admin without device policies. Android determines its system-level force-stop and uninstall protections.

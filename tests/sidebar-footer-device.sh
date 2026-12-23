@@ -75,7 +75,7 @@ if xy 'Set up EdgeSwitch' >/dev/null; then
  tap 'Continue to EdgeSwitch'
  dump
 fi
-tap 'Start sidebar'
+tap 'Start EdgeSwitch'
 sleep 2
 p=$(window handle)
 a shell input tap $p
@@ -185,7 +185,7 @@ dump
 xy 'Compact mode'
 tap 'Open EdgeSwitch settings'
 dump
-xy 'Stop sidebar'
+xy 'Sidebar is on'
 tap 'Search EdgeSwitch settings'
 a shell input text icon%ssize
 dump
@@ -212,7 +212,7 @@ xy 'Full mode'
 xy 'App icon: Edge Test App'
 tap 'Open EdgeSwitch settings'
 dump
-xy 'Stop sidebar'
+xy 'Sidebar is on'
 a shell input tap $p
 sleep 2
 dump

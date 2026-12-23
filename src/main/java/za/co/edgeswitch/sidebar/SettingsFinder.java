@@ -25,8 +25,12 @@ final class SettingsFinder {
     interface Open { void go(String target); }
     static final class Row {
         final View view; final int tab; final String name,keywords; final Open open;
+        final java.util.function.BooleanSupplier available;
         Row(View view,int tab,String name,String keywords,Open open){
-            this.view=view;this.tab=tab;this.name=name;this.keywords=keywords;this.open=open;
+            this(view,tab,name,keywords,open,()->true);
+        }
+        Row(View view,int tab,String name,String keywords,Open open,java.util.function.BooleanSupplier available){
+            this.view=view;this.tab=tab;this.name=name;this.keywords=keywords;this.open=open;this.available=available;
         }
     }
     private final Activity a;
@@ -132,6 +136,9 @@ final class SettingsFinder {
     void place(View view,int tab){ groups[tab].addView(view); }
     void add(View view,int tab,String label,String words){index.add(new Row(view,tab,label,words,null));}
     void add(View parent,int tab,String label,String words,Open open){index.add(new Row(parent,tab,label,words,open));}
+    void addWhen(View parent,int tab,String label,String words,Open open,java.util.function.BooleanSupplier available){
+        index.add(new Row(parent,tab,label,words,open,available));
+    }
     void finish(){setExpanded(openMask);refresh();}
     boolean back(){
         if(search.length()==0)return false;
@@ -160,7 +167,7 @@ final class SettingsFinder {
             chips[i].setBackground(Ui.shape(a,expanded?colors.accent:colors.container,22));
         }
     }
-    private void refresh(){
+    void refresh(){
         String query=SettingsMatch.normal(search.getText().toString());
         boolean typing=!query.isEmpty();
         clear.setVisibility(typing?View.VISIBLE:View.GONE);
@@ -170,7 +177,7 @@ final class SettingsFinder {
         topResult=null;
         if(!typing)return;
         ArrayList<Row> found=new ArrayList<>();
-        for(Row row:index)if(localVisible(row.view)
+        for(Row row:index)if(row.available.getAsBoolean()&&localVisible(row.view)
                 &&SettingsMatch.score(query,row.name,row.keywords)>=0)found.add(row);
         found.sort((x,y)->Integer.compare(SettingsMatch.score(query,y.name,y.keywords),
                 SettingsMatch.score(query,x.name,x.keywords)));
@@ -195,6 +202,7 @@ final class SettingsFinder {
         }
     }
     private void select(Row row){
+        if(!row.available.getAsBoolean()){refresh();return;}
         hideKeyboard();
         if(row.open!=null){host.requestFocus();row.open.go(row.name);return;}
         clearSearch();

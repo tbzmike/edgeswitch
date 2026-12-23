@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="169" android:versionName="1.0.55">
+    package="za.co.edgeswitch.sidebar" android:versionCode="170" android:versionName="1.0.56">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
@@ -135,6 +135,12 @@
     </queries>
     <application android:label="EdgeSwitch" android:icon="@drawable/ic_sidebar"
         android:theme="@style/AppTheme" android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:supportsRtl="true">
+        <receiver android:name=".EdgeSwitchAdmin" android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:label="EdgeSwitch" android:description="@string/edgeswitch_admin_description">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/edgeswitch_admin" />
+            <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent-filter>
+        </receiver>
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
         <activity android:name=".BarcodeScannerActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity="" />

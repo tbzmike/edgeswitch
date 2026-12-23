@@ -69,7 +69,7 @@ a shell am start -W -n "$pkg/.MainActivity"
 for attempt in 1 2 3; do
   if xy "System UI isn't responding" >/dev/null 2>&1; then tap 'Wait'; sleep 4; else break; fi
 done
-tap 'Start sidebar'
+tap 'Start EdgeSwitch'
 sleep 2
 check_window handle 1
 check_window panel 0
@@ -146,7 +146,10 @@ if [[ -n $fixture ]]; then
   echo 'Android runtime smoke passed: disabled app listed, manually enabled, and automatically opened.'
 fi
 a shell am start -W -n "$pkg/.MainActivity"
-tap 'Stop sidebar'
+tap 'Search EdgeSwitch settings'
+a shell input text stop%sedgeswitch
+a shell input keyevent KEYCODE_BACK
+tap 'Stop EdgeSwitch'
 sleep 2
 check_window handle 0
 check_window panel 0

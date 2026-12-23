@@ -1,0 +1,1 @@
+Start EdgeSwitch only appears while stopped. Search settings for Stop EdgeSwitch. Optional, revocable Android Device Admin protects against accidental stopping or uninstall on supported devices, without requesting device policies.

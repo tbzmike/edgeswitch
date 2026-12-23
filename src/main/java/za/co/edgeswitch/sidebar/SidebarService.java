@@ -479,7 +479,11 @@ public final class SidebarService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         lastStartId = startId;
-        if (intent != null && STOP.equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
+        // Ignore obsolete notification Stop intents left by an older version.
+        if (intent != null && STOP.equals(intent.getAction())) {
+            if(!running&&!searchOnly)stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         boolean openSearch = intent != null && OpenSearchActivity.ACTION.equals(intent.getAction());
         boolean fromFiles = intent != null && OPEN_FILES.equals(intent.getAction());
         boolean fromArchive = intent != null && OPEN_FROM_ARCHIVE.equals(intent.getAction());
@@ -516,12 +520,12 @@ public final class SidebarService extends Service {
             nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Sidebar control",NotificationManager.IMPORTANCE_LOW));
             PendingIntent settings = PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE);
-            PendingIntent stop = PendingIntent.getService(this,2,new Intent(this,SidebarService.class).setAction(STOP),
-                    PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent oldStop = PendingIntent.getService(this,2,new Intent(this,SidebarService.class).setAction(STOP),
+                    PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_NO_CREATE);
+            if(oldStop!=null)oldStop.cancel();
             Notification notification = new Notification.Builder(this,CHANNEL)
                     .setSmallIcon(R.drawable.ic_status).setContentTitle(searchOnly ? "EdgeSwitch search" : "EdgeSwitch is on")
-                    .setContentText(searchOnly ? "Search is open." : "Tap for settings or stop the sidebar.").setContentIntent(settings)
-                    .addAction(new Notification.Action.Builder(null,"Stop",stop).build())
+                    .setContentText(searchOnly ? "Search is open." : "Tap for EdgeSwitch settings.").setContentIntent(settings)
                     .setOnlyAlertOnce(true).setOngoing(true).setVisibility(Notification.VISIBILITY_SECRET).build();
             if (Build.VERSION.SDK_INT >= 34) startForeground(10,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(10,notification);

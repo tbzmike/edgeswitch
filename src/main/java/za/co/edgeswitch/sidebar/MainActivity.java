@@ -23,7 +23,7 @@ import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
     private static final int EXPORT_APP_LIST=6159;
-    private TextView summary, enable, edge, notifications, enableMethod, windows;
+    private TextView summary, enable, edge, notifications, enableMethod, windows, deviceAdmin;
     private TextView motion, iconPacks, panelDock, panelOpening, panelSpeed, idleSleep, recentRoot, recentShizuku, recentLimit;
     private static final int REQUEST_RECENTS_SHIZUKU=671, REQUEST_SLEEP_BLUETOOTH=672;
     private boolean requestingRecentShizuku;
@@ -104,15 +104,22 @@ public final class MainActivity extends Activity {
         Ui.emphasize(summary);
         Ui.place(this,controls,summary,columns?0:22);
         enable = Ui.action(this,"",true,colors);
-        enable.setOnClickListener(this::toggle);
+        enable.setOnClickListener(this::startSidebar);
         Ui.place(this,controls,enable,8);
         handleGuide=GettingStarted.tip(this,colors,"Tip: open the sidebar",
                 "Tap or swipe inward on the handle. Hold and release to scan a QR code.");
         handleGuide.setVisibility(View.GONE);
         Ui.place(this,controls,handleGuide,4);
         finder=new SettingsFinder(this,controls,colors,b);
+        finder.addWhen(summary,0,"Stop EdgeSwitch","stop sidebar turn off disable",
+                target->requestStop(),()->SidebarService.running);
+        deviceAdmin=Ui.action(this,"Device Admin",false,colors);
         LinearLayout staging=new LinearLayout(this);
         java.util.IdentityHashMap<View,Integer> sectionByView=new java.util.IdentityHashMap<>();
+        deviceAdmin.setOnClickListener(v->EdgeSwitchAdmin.manage(this));
+        Ui.place(this,staging,deviceAdmin,8);
+        Ui.place(this,staging,Ui.label(this,
+                "Optional protection against accidental stopping or uninstalling. You can revoke it at any time.",13,colors.sub),0);
         TextView appearance=Ui.action(this,"Appearance · themes, colors & styles",false,colors);
         appearance.setOnClickListener(v->startActivity(new Intent(this,AppearanceActivity.class)));
         Ui.place(this,staging,appearance,8);
@@ -448,6 +455,8 @@ public final class MainActivity extends Activity {
         finder.add(edge,0,HandleActionsActivity.LABEL,
                 "gesture calculator swipe up quick actions wifi bluetooth settings",
                 target->HandleActionsActivity.configure(this));
+        sectionByView.put(deviceAdmin,0); finder.add(deviceAdmin,0,"Device Admin",
+                "device administrator protection accidental stop deactivate uninstall",target->deviceAdmin.performClick());
         sectionByView.put(edge,0); finder.add(edge,0,"Sidebar handle","handle position look size color style",target->edge.performClick());
         sectionByView.put(panelDock,0); finder.add(panelDock,0,"Panel position","left right centre center dock");
         sectionByView.put(panelOpening,0); finder.add(panelOpening,0,"Panel entrance","animation slide from bottom top left right fade no animation");
@@ -997,7 +1006,10 @@ public final class MainActivity extends Activity {
             handleGuide.setVisibility(View.VISIBLE);
             GettingStarted.tipShown(this,GettingStarted.HANDLE);
         }
-        enable.setText(SidebarService.running ? "Stop sidebar" : allowed ? "Start sidebar" : "Allow display over other apps");
+        enable.setVisibility(SidebarService.running ? View.GONE : View.VISIBLE);
+        enable.setText(allowed ? "Start EdgeSwitch" : "Allow display over other apps");
+        deviceAdmin.setText(EdgeSwitchAdmin.active(this)?"Device Admin: Active":"Device Admin: Off");
+        finder.refresh();
         edge.setText("Sidebar handle");
         enableMethod.setText("Frozen app launch method: "+EnableActivity.METHODS[EnableActivity.method(this)]);
         notifications.setVisibility(Build.VERSION.SDK_INT >= 33
@@ -1005,9 +1017,21 @@ public final class MainActivity extends Activity {
                 ? View.VISIBLE : View.GONE);
     }
 
-    private void toggle(View unused) {
+    private void requestStop() {
+        if(!SidebarService.running)return;
+        if(EdgeSwitchAdmin.active(this)){
+            new android.app.AlertDialog.Builder(this).setTitle("Device Admin is active")
+                    .setMessage("Deactivate EdgeSwitch Device Admin before stopping the sidebar. You can do this in Android's Device admin apps settings or here with your confirmation.")
+                    .setNegativeButton("Cancel",null)
+                    .setPositiveButton("Manage Device Admin",(d,w)->EdgeSwitchAdmin.manage(this)).show();
+            return;
+        }
+        stopService(new Intent(this,SidebarService.class));
+    }
+
+    private void startSidebar(View unused) {
+        if(SidebarService.running)return;
         Intent service = new Intent(this,SidebarService.class);
-        if (SidebarService.running) { stopService(service); return; }
         try {
             if (!Settings.canDrawOverlays(this)) {
                 Intent settings = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:" + getPackageName()));

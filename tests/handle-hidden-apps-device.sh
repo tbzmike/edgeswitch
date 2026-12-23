@@ -59,7 +59,7 @@ if xy 'Welcome to EdgeSwitch' >/dev/null;then
     tap 'Skip setup for now'
     if xy 'Continue without sidebar' >/dev/null;then tap 'Continue without sidebar';fi
 fi
-tap 'Start sidebar'
+tap 'Start EdgeSwitch'
 wait_handle shown
 new_services=$component
 [[ $old_services == null || -z $old_services ]] || new_services="$old_services:$component"

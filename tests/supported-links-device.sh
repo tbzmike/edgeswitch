@@ -80,8 +80,8 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell wm size 1080x2400
 settings
-tap 'Start sidebar'
-waitxy 'Stop sidebar' >/dev/null
+tap 'Start EdgeSwitch'
+waitxy 'Sidebar is on' >/dev/null
 scrolltap 'Supported links'
 for _ in {1..10};do if dump | grep -F 'Updated ' >/dev/null;then break;fi;sleep .4;done
 dump | grep -F 'Updated ' >/dev/null

@@ -145,8 +145,8 @@ echo 'PASS: Expand all opens multiple Settings tabs without closing Settings.'
 # EdgeSwitch app itself does not write this Android development setting.
 # With Shizuku active but unverified, the actual quick popup control is absent.
 settings
-tap 'Start sidebar'
-waitxy 'Stop sidebar' >/dev/null
+tap 'Start EdgeSwitch'
+waitxy 'Sidebar is on' >/dev/null
 a shell input keyevent KEYCODE_HOME
 open_from_handle
 tap 'Show keyboard'
@@ -262,13 +262,16 @@ open_from_handle
 waitxy 'Show keyboard' >/dev/null
 tap Close
 settings
-tap 'Stop sidebar'
+tap 'Search EdgeSwitch settings'
+a shell input text stop%sedgeswitch
+a shell input keyevent KEYCODE_BACK
+tap 'Stop EdgeSwitch'
 a shell input keyevent KEYCODE_SLEEP
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 wait_handle_count 0
 echo 'PASS: three screen-off cycles restore one usable handle; an explicit Stop is respected.'
-tap 'Start sidebar'
+tap 'Start EdgeSwitch'
 wait_handle_count 1
 a shell am force-stop za.co.edgeswitch.testfixture
 a install -r --no-incremental build/emulator-split-fixture.apk

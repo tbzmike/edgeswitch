@@ -95,7 +95,7 @@ restored() {
   echo "$target did not return to $expected" >&2
   return 1
 }
-tap 'Start sidebar'
+tap 'Start EdgeSwitch'
 sleep 1; windows
 read -r l t r b <<<"$(frame 'EdgeSwitch handle')"
 height=$(a shell wm size | tr -d '\r' | tail -1 | sed 's/.*x//')

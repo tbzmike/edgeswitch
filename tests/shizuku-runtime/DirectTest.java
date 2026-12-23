@@ -1399,9 +1399,9 @@ public final class DirectTest extends Instrumentation {
             require(tapText("Continue to EdgeSwitch"),"Could not dismiss device setup in the test");
             shell("am start -W -n "+EDGE+"/.MainActivity");
         }
-        if(!containsHandoffText(ui.getRootInActiveWindow(),"Stop sidebar",0))
-            require(tapText("Start sidebar"),"Could not start the persistent sidebar");
-        awaitHandoffText("Stop sidebar");
+        if(!containsHandoffText(ui.getRootInActiveWindow(),"Sidebar is on",0))
+            require(tapText("Start EdgeSwitch"),"Could not start the persistent sidebar");
+        awaitHandoffText("Sidebar is on");
         shell("input keyevent KEYCODE_HOME");
         SystemClock.sleep(650);
         awaitRadio("persistent handle present on launcher",()->!scannerHandle().isEmpty(),15000);

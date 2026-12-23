@@ -113,7 +113,7 @@ a shell dumpsys battery unplug
 a shell dumpsys deviceidle disable
 a shell am force-stop "$fixture"
 a shell am start -W -f 0x10008000 -n "$pkg/.MainActivity" >/dev/null
-tap 'Start sidebar'
+tap 'Start EdgeSwitch'
 tap 'Search EdgeSwitch settings'
 a shell input text auto%sfreeze
 tap 'Auto Freeze'
