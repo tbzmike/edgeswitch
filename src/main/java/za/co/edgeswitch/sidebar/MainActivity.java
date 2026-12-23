@@ -26,10 +26,17 @@ public final class MainActivity extends Activity {
     private TextView summary, enable, edge, notifications, enableMethod, windows;
     private boolean deviceAdminActive;
     private TextView motion, iconPacks, panelDock, panelOpening, panelSpeed, idleSleep, recentRoot, recentShizuku, recentLimit;
-    private static final int REQUEST_RECENTS_SHIZUKU=671, REQUEST_SLEEP_BLUETOOTH=672;
+    private static final int REQUEST_RECENTS_SHIZUKU=671, REQUEST_SLEEP_BLUETOOTH=672, REQUEST_HONOR_WATCHDOG=673;
     private boolean requestingRecentShizuku;
     private Thread recentAccessWork;
     private final Shizuku.OnRequestPermissionResultListener recentPermission=(request,grant)->{
+        if(request==REQUEST_HONOR_WATCHDOG){
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                if(grant==PackageManager.PERMISSION_GRANTED)HonorWatchdog.sync(this);
+                HonorSidebarRecovery.watchdogOptions(this);
+            });return;
+        }
         if(request!=REQUEST_RECENTS_SHIZUKU)return;
         runOnUiThread(()->{
             if(!requestingRecentShizuku||isFinishing()||isDestroyed())return;
@@ -135,7 +142,7 @@ public final class MainActivity extends Activity {
             Ui.place(this,staging,honorRecovery,8);
             sectionByView.put(honorRecovery,0);
             finder.add(honorRecovery,0,HonorSidebarRecovery.LABEL,
-                    "magic os magicos persistent sidebar recovery handle killed app launch battery",
+                    "magic os magicos persistent sidebar recovery handle killed app launch battery shizuku watchdog",
                     target->honorRecovery.performClick());
         }
         panelDock=Ui.action(this,"",false,colors);
@@ -658,6 +665,14 @@ public final class MainActivity extends Activity {
         int visibility=RecentTaskSnapshot.enabled(this)?View.VISIBLE:View.GONE;
         if(recentRoot!=null)recentRoot.setVisibility(visibility);
         if(recentShizuku!=null)recentShizuku.setVisibility(visibility);
+    }
+    void requestWatchdogPermission(){
+        try{
+            if(ShizukuEnable.available()&&!ShizukuEnable.allowed()&&!Shizuku.shouldShowRequestPermissionRationale()){
+                Shizuku.requestPermission(REQUEST_HONOR_WATCHDOG);return;
+            }
+        }catch(RuntimeException ignored){}
+        HonorSidebarRecovery.watchdogOptions(this);
     }
     private void recentAccessResult(String message){
         if(!isFinishing()&&!isDestroyed())new android.app.AlertDialog.Builder(this).setTitle("Live Recents")

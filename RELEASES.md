@@ -249,3 +249,6 @@ F-Droid or other store submissions are separate from a GitHub release.
 - HONOR-specific Android-managed sticky sidebar recovery when previously started, bounded transient handle retries and local background protection diagnostics. Manual stop and OS force stop remain available; no new background monitor or changes to system packages. Other devices retain their service policy.
 
 Simple mode now shares universal search with Full and Compact, including Android settings, shortcuts, saved searches and optional web fallback.
+
+## 1.0.61
+- Optional HONOR Shizuku-assisted recovery after unexpected low-memory or SIGKILL process termination. Requires non-root authorized Shizuku and Android 15+. Event-driven, bounded, cancellable; does not override explicit stop or ambiguous exits. Other devices unchanged.

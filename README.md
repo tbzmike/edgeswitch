@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.61
+- Optional Shizuku watchdog for HONOR Android 15+: a separate authorized non-root helper waits for sidebar process death, checks the system exit reason, and makes a single cancellable recovery request after unexpected low-memory/SIGKILL termination. Enable under HONOR background protection → Shizuku watchdog. Off by default; manual Stop and Android stop controls remain effective. No polling, wake locks or system-package changes. Normal Android recovery remains first.
+
 ## New in 1.0.60
 - Simple mode keeps its narrow app shelf when search is empty; typed queries now use the same universal search as Full and Compact, including settings, app actions, history, contacts where permitted, tags and web fallback.
 - HONOR-only system-managed sticky sidebar recovery after unexpected process termination, with a local background protection status and Android process-exit diagnostics. Intentional Stop and operating-system force stop remain respected; no privileged watchdog, wake locks, polling or system package changes. Other manufacturers keep the existing non-sticky service policy.

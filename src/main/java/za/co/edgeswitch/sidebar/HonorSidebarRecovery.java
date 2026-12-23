@@ -17,6 +17,7 @@ import java.util.List;
 
 /** Local runtime intent, never imported by settings backup. No monitor, wakelock or alarm. */
 final class HonorSidebarRecovery {
+    private static final String WATCHDOG = "shizuku_watchdog", WATCHDOG_LAST = "watchdog_last";
     private static final String PREFS = "honor_sidebar_runtime";
     private static final String WANTED = "wanted", STARTED = "last_start", RECOVERED = "last_recovered", MANUAL_STOP = "manual_stop";
     static final String LABEL = "HONOR background protection";
@@ -30,16 +31,24 @@ final class HonorSidebarRecovery {
     static boolean wanted(Context c) {
         return supported() && state(c).getBoolean(WANTED,false);
     }
+    static boolean watchdogEnabled(Context c){return HonorWatchdog.supported()&&state(c).getBoolean(WATCHDOG,false);}
+    static boolean watchdogRecoveryAllowed(Context c){
+        long last=state(c).getLong(WATCHDOG_LAST,0);
+        return watchdogEnabled(c)&&canRecover(c)&&(last==0||System.currentTimeMillis()-last>=600000);
+    }
+    static void watchdogRecovered(Context c){state(c).edit().putLong(WATCHDOG_LAST,System.currentTimeMillis()).commit();}
     static void ready(Context c, boolean recovered) {
         if(!supported())return;
-        state(c).edit().putBoolean(WANTED,true).putLong(STARTED,System.currentTimeMillis())
+        SharedPreferences.Editor editor=state(c).edit();
+        if(!recovered)editor.remove(WATCHDOG_LAST);
+        editor.putBoolean(WANTED,true).putLong(STARTED,System.currentTimeMillis())
                 .putBoolean(RECOVERED,recovered).putBoolean(MANUAL_STOP,false).commit();
     }
     static void stopped(Context c) {
         if(supported() && wanted(c))state(c).edit().putBoolean(WANTED,false).commit();
     }
     static void manualStop(Context c) {
-        if(supported())state(c).edit().putBoolean(WANTED,false).putBoolean(MANUAL_STOP,true).commit();
+        if(supported()){state(c).edit().putBoolean(WANTED,false).putBoolean(MANUAL_STOP,true).commit();HonorWatchdog.stop(c);}
     }
     static boolean permitsBoot(Context c) {
         return !supported() || !state(c).getBoolean(MANUAL_STOP,false);
@@ -54,15 +63,35 @@ final class HonorSidebarRecovery {
         PowerManager power=a.getSystemService(PowerManager.class);
         String exempt=power!=null&&power.isIgnoringBatteryOptimizations(a.getPackageName())?"Exempt":"Not exempt";
         String info="Automatic sidebar recovery: enabled while the sidebar is running."
+                +"\nShizuku watchdog: "+HonorWatchdog.status(a)
                 +"\nAndroid battery optimization: "+exempt
                 +"\nLast sidebar start: "+(started==0?"Not recorded":date(started)+(s.getBoolean(RECOVERED,false)?" (system recovery)":" (normal start)"))
+                +"\nLast watchdog restore: "+(s.getLong(WATCHDOG_LAST,0)==0?"Not recorded":date(s.getLong(WATCHDOG_LAST,0)))
                 +"\nLast process exit: "+lastExit(a)
                 +"\n\nIn HONOR Settings, open App launch. For EdgeSwitch and Shizuku, turn off Manage automatically and allow auto-launch, secondary launch and background activity. Exempt both from battery optimization, and lock EdgeSwitch in Recents if available."
                 +"\n\nAndroid may still prevent recovery. Manual Stop and Android Force stop remain effective. No system apps are changed.";
         new AlertDialog.Builder(a).setTitle(LABEL).setMessage(info)
-                .setNeutralButton("Battery settings",(d,w)->open(a,new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)))
+                .setNeutralButton("Shizuku watchdog",(d,w)->watchdogOptions(a))
                 .setPositiveButton("App info",(d,w)->open(a,new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",a.getPackageName(),null))))
                 .setNegativeButton("Close",null).show();
+    }
+    static void watchdogOptions(Activity a){
+        if(!HonorWatchdog.supported()){
+            new AlertDialog.Builder(a).setTitle("Shizuku watchdog")
+                .setMessage("Requires HONOR with Android 15 or later.").setPositiveButton("OK",null).show();return;
+        }
+        boolean on=watchdogEnabled(a);
+        String detail="Status: "+HonorWatchdog.status(a)+"\n\nOptional backup recovery using an authorized non-root Shizuku service. "
+                +"It waits for an unexpected process death, checks Android's exit reason and tries once if Android has not already recovered. "
+                +"Manual stop, force-stop and ambiguous exit reasons are respected. No polling or wake locks. "
+                +"Keep Shizuku running. If permission is denied, authorize EdgeSwitch in Shizuku and reopen this setting. If MagicOS kills both processes, recovery may not work.";
+        new AlertDialog.Builder(a).setTitle("Shizuku watchdog").setMessage(detail)
+                .setNeutralButton("Battery settings",(d,w)->open(a,new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)))
+                .setPositiveButton(on?"Turn off":"Turn on",(d,w)->{
+                    state(a).edit().putBoolean(WATCHDOG,!on).commit();HonorWatchdog.sync(a);
+                    if(!on&&!ShizukuEnable.allowed()&&a instanceof MainActivity)((MainActivity)a).requestWatchdogPermission();
+                    else watchdogOptions(a);
+                }).setNegativeButton("Close",null).show();
     }
     private static void open(Activity a,Intent intent){
         try{a.startActivity(intent);}catch(RuntimeException unavailable){

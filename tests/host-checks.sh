@@ -81,3 +81,6 @@ compile "$src"/{PickerAppFilter,DescriptionStores}.java tests/DescriptionStoresT
 java -cp "$out" za.co.edgeswitch.sidebar.DescriptionStoresTest
 compile "$src/SidebarRecoveryPolicy.java" tests/SidebarRecoveryPolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.SidebarRecoveryPolicyTest
+
+compile "$src/WatchdogExitPolicy.java" tests/WatchdogExitPolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.WatchdogExitPolicyTest

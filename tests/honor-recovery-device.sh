@@ -97,3 +97,101 @@ if service; then echo 'Sidebar restarted after Android force-stop' >&2;exit 1;fi
 settings
 findxy 'Sidebar is off' >/dev/null
 echo 'PASS: simulated HONOR identity, genuine process death during screen-off, OS sticky recreation with new PID, handle on wake, manual Stop and Android force-stop respected.'
+# Exercise the separate fallback after ordinary sticky recovery was proven.
+# The fixture alone returns START_NOT_STICKY when the watchdog is enabled.
+a unroot
+a wait-for-device
+[[ "$(a shell id -u | tr -d '\r')" == 2000 ]]
+a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' >diagnostics/honor-shizuku-start.txt || true
+settings
+tap 'Start EdgeSwitch'
+findxy 'Sidebar is on' >/dev/null
+tap 'Search EdgeSwitch settings'
+a shell input text shizuku%swatchdog
+a shell input keyevent KEYCODE_BACK
+tap 'HONOR background protection'
+tap 'Shizuku watchdog'
+tap 'Turn on'
+for _ in {1..12}; do
+ if xy 'Allow all the time' >/dev/null; then tap 'Allow all the time';break;fi
+ if xy 'Always allow' >/dev/null; then tap 'Always allow';break;fi
+ if xy 'Allow' >/dev/null; then tap 'Allow';break;fi
+ if xy 'Close' >/dev/null; then break;fi
+ sleep .5
+done
+tap Close
+# Restart explicitly to apply the fixture-only non-sticky mode.
+tap 'Clear settings search'
+tap 'Search EdgeSwitch settings'
+a shell input text stop%sedgeswitch
+a shell input keyevent KEYCODE_BACK
+tap 'Stop EdgeSwitch'
+findxy 'Sidebar is off' >/dev/null
+tap 'Clear settings search'
+a shell logcat -c
+tap 'Start EdgeSwitch'
+findxy 'Sidebar is on' >/dev/null
+# Screen-on and genuine runtime status arm the helper after authorization.
+a shell input keyevent KEYCODE_HOME
+a shell input keyevent KEYCODE_SLEEP
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+wait_armed(){
+ for _ in {1..45}; do
+  if a shell logcat -d -s EdgeHonorWatchdog:I | grep -F 'Armed' >/dev/null;then return;fi
+  sleep 1
+ done
+ echo 'Watchdog did not arm' >&2;return 1
+}
+wait_armed
+a root
+a wait-for-device
+old=$(pid)
+a shell input keyevent KEYCODE_SLEEP
+a shell kill -9 "$old"
+new=
+for _ in {1..50}; do
+ new=$(pid)
+ if [[ "$new" =~ ^[0-9]+$ && "$new" != "$old" ]] && service;then break;fi
+ sleep 1
+done
+[[ "$new" =~ ^[0-9]+$ && "$new" != "$old" ]]
+service
+a shell logcat -d -s EdgeHonorWatchdog:I | grep -F 'Recovery token delivered'
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+wait_handle
+# Deliberate OS task-manager stop (distinct from Settings force-stop) is forbidden.
+settings
+findxy 'Sidebar is on' >/dev/null
+# Confirm recovery rearmed the watchdog rather than leaving an inert option.
+if xy 'Clear settings search' >/dev/null; then tap 'Clear settings search'; fi
+tap 'Search EdgeSwitch settings'
+a shell input text stop%sedgeswitch
+a shell input keyevent KEYCODE_BACK
+tap 'Stop EdgeSwitch'
+findxy 'Sidebar is off' >/dev/null
+sleep 15
+if service;then echo 'Watchdog restarted after in-app Stop' >&2;exit 1;fi
+tap 'Clear settings search'
+a shell logcat -c
+tap 'Start EdgeSwitch'
+findxy 'Sidebar is on' >/dev/null
+wait_armed
+a shell input keyevent KEYCODE_HOME
+a shell am stop-app "$pkg"
+sleep 20
+if service;then echo 'Watchdog restarted after task manager Stop' >&2;exit 1;fi
+settings
+findxy 'Sidebar is off' >/dev/null
+a shell logcat -c
+tap 'Start EdgeSwitch'
+findxy 'Sidebar is on' >/dev/null
+wait_armed
+a shell input keyevent KEYCODE_HOME
+a shell am force-stop "$pkg"
+sleep 20
+if service;then echo 'Watchdog restarted after force-stop' >&2;exit 1;fi
+settings
+findxy 'Sidebar is off' >/dev/null
+echo 'PASS: non-root Shizuku fallback after genuine process death, handle restored, task-manager Stop and force-stop respected.'

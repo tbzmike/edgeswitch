@@ -1,0 +1,1 @@
+Optional HONOR Shizuku watchdog. Event-driven recovery after unexpected process termination, with deliberate stops respected. Android 15+ and authorized non-root Shizuku required.

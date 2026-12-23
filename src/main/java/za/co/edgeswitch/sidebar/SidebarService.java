@@ -345,6 +345,7 @@ public final class SidebarService extends Service {
                 AutoFreeze.cancel(SidebarService.this);
                 reevaluateIdle();
                 if(ManualData.interactive(SidebarService.this)&&!addHandle())handleRejected();
+                if(HonorWatchdog.supported()&&HonorSidebarRecovery.watchdogEnabled(SidebarService.this))HonorWatchdog.sync(SidebarService.this);
             } else if(Intent.ACTION_POWER_CONNECTED.equals(i.getAction())
                     ||Intent.ACTION_POWER_DISCONNECTED.equals(i.getAction())){
                 reevaluateIdle();
@@ -490,7 +491,11 @@ public final class SidebarService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         lastStartId = startId;
-        boolean recovering = intent == null && HonorSidebarRecovery.supported();
+        boolean watchdogRecovery = intent!=null&&HonorWatchdog.ACTION.equals(intent.getAction());
+        if(watchdogRecovery&&!running&&!HonorSidebarRecovery.watchdogRecoveryAllowed(this)){
+            stopSelf(startId);return START_NOT_STICKY;
+        }
+        boolean recovering = (intent == null || watchdogRecovery) && HonorSidebarRecovery.supported();
         // The OS, not an independent watchdog, may recreate a previously started sidebar.
         if(recovering && !HonorSidebarRecovery.canRecover(this)){
             stopSelf(startId);
@@ -585,6 +590,8 @@ public final class SidebarService extends Service {
             }
             else {
                 HonorSidebarRecovery.ready(this,recovering);
+                if(watchdogRecovery)HonorSidebarRecovery.watchdogRecovered(this);
+                HonorWatchdog.sync(this);
                 if(initialHandleRejected)handleRejected();
                 announce();
             }
@@ -4564,6 +4571,7 @@ public final class SidebarService extends Service {
     }
     @Override public void onDestroy() {
         destroyed = true;
+        HonorWatchdog.stop(this);
         main.removeCallbacks(retryHandle);
         if(running)ForegroundEnableService.observeHandle(null);
         SleepRadios.get(this).screenOrSleepChanged(false);
