@@ -94,7 +94,7 @@ jobs:
           # Only the test's screen coordinate mapping and this workflow changed.
           diff -u <(printf '%s\n' .github/workflows/release-1.0.64.yml tests/shizuku-runtime/DirectTest.java) <(git diff --name-only "$prior" "$GITHUB_SHA" | sort)
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/51434633083" --jq .head_sha | grep -Fx "$prior"
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/158936133658/logs" > previous-regressions.log
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/158936133658/logs" > previous-regressions.log
           for proof in \
             'dist/EdgeSwitch-1.0.64.apk: OK' \
             'PASS: signed upgrade opened existing Settings without showing onboarding.' \
@@ -125,7 +125,7 @@ jobs:
             'PASS: cards and actual non-freezing background close in mode 0' \
             'PASS: cards and actual non-freezing background close in mode 1'
           do
-            grep -F "$proof" previous-regressions.log >/dev/null
+            grep -F "$proof" previous-regressions.log >/dev/null || { echo "Missing regression proof: $proof"; exit 1; }
           done
           echo 'Previous run passed all original regressions with byte-identical APK. Re-running the corrected card test.'
       - name: Verify separated cards and real background-task closure in all modes
