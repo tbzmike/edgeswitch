@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.58
+- Device Admin is search-only whether inactive or active. Search for **Device Admin** to see the activation or active-management control, including deactivation. Android device-admin settings remain available.
+
 ## New in 1.0.57
 - Search EdgeSwitch settings for **Activate Device Admin**. The main settings page hides activation while inactive; active Device Admin remains visible and can always be deactivated by the owner.
 

@@ -23,7 +23,7 @@ import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
     private static final int EXPORT_APP_LIST=6159;
-    private TextView summary, enable, edge, notifications, enableMethod, windows, deviceAdmin, deviceAdminHelp;
+    private TextView summary, enable, edge, notifications, enableMethod, windows;
     private boolean deviceAdminActive;
     private TextView motion, iconPacks, panelDock, panelOpening, panelSpeed, idleSleep, recentRoot, recentShizuku, recentLimit;
     private static final int REQUEST_RECENTS_SHIZUKU=671, REQUEST_SLEEP_BLUETOOTH=672;
@@ -117,16 +117,10 @@ public final class MainActivity extends Activity {
         deviceAdminActive=EdgeSwitchAdmin.active(this);
         finder.addWhen(summary,0,"Activate Device Admin","device administrator optional protection accidental stop uninstall",
                 target->{if(!EdgeSwitchAdmin.active(this))EdgeSwitchAdmin.manage(this);},()->!deviceAdminActive);
-        deviceAdmin=Ui.action(this,"Device Admin: Active",false,colors);
-        deviceAdmin.setVisibility(deviceAdminActive?View.VISIBLE:View.GONE);
+        finder.addWhen(summary,0,"Device Admin: Active","device administrator manage status deactivate revoke",
+                target->{if(EdgeSwitchAdmin.active(this))EdgeSwitchAdmin.manage(this);},()->deviceAdminActive);
         LinearLayout staging=new LinearLayout(this);
         java.util.IdentityHashMap<View,Integer> sectionByView=new java.util.IdentityHashMap<>();
-        deviceAdmin.setOnClickListener(v->EdgeSwitchAdmin.manage(this));
-        Ui.place(this,staging,deviceAdmin,8);
-        deviceAdminHelp=Ui.label(this,
-                "Tap to manage or deactivate Device Admin. You can also deactivate it in Android settings.",13,colors.sub);
-        deviceAdminHelp.setVisibility(deviceAdminActive?View.VISIBLE:View.GONE);
-        Ui.place(this,staging,deviceAdminHelp,0);
         TextView appearance=Ui.action(this,"Appearance · themes, colors & styles",false,colors);
         appearance.setOnClickListener(v->startActivity(new Intent(this,AppearanceActivity.class)));
         Ui.place(this,staging,appearance,8);
@@ -462,8 +456,6 @@ public final class MainActivity extends Activity {
         finder.add(edge,0,HandleActionsActivity.LABEL,
                 "gesture calculator swipe up quick actions wifi bluetooth settings",
                 target->HandleActionsActivity.configure(this));
-        sectionByView.put(deviceAdmin,0); finder.add(deviceAdmin,0,"Device Admin",
-                "device administrator protection accidental stop deactivate uninstall",target->deviceAdmin.performClick());
         sectionByView.put(edge,0); finder.add(edge,0,"Sidebar handle","handle position look size color style",target->edge.performClick());
         sectionByView.put(panelDock,0); finder.add(panelDock,0,"Panel position","left right centre center dock");
         sectionByView.put(panelOpening,0); finder.add(panelOpening,0,"Panel entrance","animation slide from bottom top left right fade no animation");
@@ -1016,8 +1008,6 @@ public final class MainActivity extends Activity {
         enable.setVisibility(SidebarService.running ? View.GONE : View.VISIBLE);
         enable.setText(allowed ? "Start EdgeSwitch" : "Allow display over other apps");
         deviceAdminActive=EdgeSwitchAdmin.active(this);
-        deviceAdmin.setVisibility(deviceAdminActive?View.VISIBLE:View.GONE);
-        deviceAdminHelp.setVisibility(deviceAdminActive?View.VISIBLE:View.GONE);
         finder.refresh();
         edge.setText("Sidebar handle");
         enableMethod.setText("Frozen app launch method: "+EnableActivity.METHODS[EnableActivity.method(this)]);

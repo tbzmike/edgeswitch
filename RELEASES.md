@@ -237,3 +237,6 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 ## 1.0.57
 - Device Admin activation is search-only; active admin management/deactivation remains visible.
+
+## 1.0.58
+- Device Admin status and controls are search-only in both states. Owner can deactivate through search or Android settings.

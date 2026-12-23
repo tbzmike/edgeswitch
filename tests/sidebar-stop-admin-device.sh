@@ -29,7 +29,7 @@ findxy(){ for _ in {1..6}; do xy "$1" && return; sleep .5; done; echo "Missing c
 tap(){ local p; p=$(findxy "$1"); a shell input tap $p; }
 absent(){ if xy "$1" >/dev/null; then echo "Unexpected control: $1" >&2; return 1; fi; }
 settings(){ a shell am start -W -n "$pkg/.MainActivity" >/dev/null; }
-search(){ tap 'Search EdgeSwitch settings'; sleep .4; a shell input text "$1"; sleep .4; a shell input keyevent KEYCODE_BACK; }
+search(){ if xy 'Clear settings search' >/dev/null; then clear; fi; tap 'Search EdgeSwitch settings'; sleep .4; a shell input text "$1"; sleep .4; a shell input keyevent KEYCODE_BACK; }
 clear(){ tap 'Clear settings search'; }
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell input keyevent KEYCODE_WAKEUP
@@ -56,8 +56,16 @@ tap 'Activate Device Admin'
 tap 'Activate this device admin app'
 findxy 'Sidebar is on' >/dev/null
 clear
+# Both inactive and active states must be absent from the ordinary tabs.
+absent 'Device Admin: Active'
+absent 'Activate Device Admin'
+search device%sadmin
 findxy 'Device Admin: Active' >/dev/null
 absent 'Activate Device Admin'
+tap 'Device Admin: Active'
+findxy 'Deactivate Device Admin' >/dev/null
+tap 'Cancel'
+clear
 # Query the platform directly to distinguish an active admin from a saved preference.
 a shell dumpsys device_policy | grep -E "$pkg/(.*\.)?EdgeSwitchAdmin"
 # Android's own App info page decides whether force stop is available.
@@ -79,6 +87,11 @@ tap 'Cancel'
 findxy 'Sidebar is on' >/dev/null
 tap 'Stop EdgeSwitch'
 tap 'Manage Device Admin'
+findxy 'Deactivate Device Admin' >/dev/null
+tap 'Cancel'
+# Deactivation must be possible directly from the searchable admin status.
+search device%sadmin
+tap 'Device Admin: Active'
 tap 'Deactivate Device Admin'
 sleep 2
 # Relaunch Settings without killing the running sidebar to refresh actual admin status.
@@ -100,4 +113,4 @@ a shell am force-stop "$pkg"
 settings
 findxy 'Sidebar is off' >/dev/null
 findxy 'Start EdgeSwitch' >/dev/null
-echo 'PASS: Start only while stopped, Stop only through search, search-only activation, visible admin management when active, real optional admin consent and deactivation, deliberate stop and process-kill recovery.'
+echo 'PASS: Start only while stopped, Stop only through search, search-only activation, search-only active admin management, real optional admin consent and deactivation, deliberate stop and process-kill recovery.'
