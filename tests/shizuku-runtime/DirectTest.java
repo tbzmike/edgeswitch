@@ -1182,7 +1182,12 @@ public final class DirectTest extends Instrumentation {
                                 "Card not individually rounded/elevated");
                         require(rows.getDividerHeight()>=8,"Missing space between cards");
                     }
-                    row.getGlobalVisibleRect(bounds);
+                    // View global coordinates are relative to the window root. Simple is
+                    // offset to the screen edge; shell input needs physical screen coordinates.
+                    if(row.getLocalVisibleRect(bounds)){
+                        int[] onScreen=new int[2];row.getLocationOnScreen(onScreen);
+                        bounds.offset(onScreen[0],onScreen[1]);
+                    }
                     break;
                 }
             }
@@ -1231,7 +1236,10 @@ public final class DirectTest extends Instrumentation {
                 awaitRadio("Close all apps enabled",this::closeAllReady,13000);
                 if(mode==2){
                     android.graphics.Rect r=runningCard("Edge Test App",true);
+                    require(r.width()>80&&r.height()>20,"Incomplete Simple card bounds: "+r);
+                    status("Simple running card on screen: "+r);
                     shell("input swipe "+(r.left+r.width()/7)+" "+r.centerY()+" "+(r.right-r.width()/7)+" "+r.centerY()+" 360");
+                    require(smartPanelVisible(),"Swipe went outside the Simple panel");
                 }else require(tapText("Close all apps"),"Close all apps could not be pressed");
                 awaitRadio("background task removed",()->taskGone(FIXTURE),25000);
                 awaitRadio("green dot removed",()->runningCard("Edge Test App",false).isEmpty(),15000);
