@@ -1531,7 +1531,19 @@ public final class DirectTest extends Instrumentation {
         awaitRadio("settings saved calculator",()->prefs.getInt(key,0)==1,5000);
         getTargetContext().getSharedPreferences("floating_calculator",0).edit().clear().commit();
         android.app.Instrumentation.ActivityMonitor calcMonitor=addMonitor(EDGE+".CalculatorActivity",null,false);
+        // Settings applies the gesture by rebuilding the handle. Wait for the new
+        // attached handle and let any launcher/permission transition settle.
+        awaitRadio("configured handle ready",()->!scannerHandle().isEmpty(),15000);
+        SystemClock.sleep(1200);
         swipeHandle(0,-105);
+        long calculatorDeadline=SystemClock.elapsedRealtime()+5000;
+        while(SystemClock.elapsedRealtime()<calculatorDeadline
+                &&!containsHandoffText(ui.getRootInActiveWindow(),"Close calculator",0))SystemClock.sleep(150);
+        if(!containsHandoffText(ui.getRootInActiveWindow(),"Close calculator",0)){
+            require(!smartPanelVisible()&&!runningStripVisible(),"Calculator gesture opened the wrong surface");
+            status("Retrying the actual swipe after launcher transition");
+            swipeHandle(0,-105);
+        }
         awaitHandoffText("Close calculator");
         Activity calc=waitForMonitorWithTimeout(calcMonitor,8000);
         require(calc!=null,"Swipe up did not launch calculator activity");
@@ -2315,7 +2327,8 @@ public final class DirectTest extends Instrumentation {
             require(tapText("Pinned folders"),"Folders entry unavailable");
             require(tapText("Road Trip"),"Named folder unavailable");
             checkDisabled();
-            require(tapText("Edge Test App"),"Frozen app was missing from its folder");
+            awaitRadio("frozen app present in the selected folder model",()->resultNames().contains("Edge Test App"),15000);
+            require(tapText("Edge Test App"),"Could not activate the frozen app from its folder");
             assertOpened("Pinned folder");
             status("PASS: pinned folder saved without changing ordinary pins and thawed the exact app.");
         }finally{
@@ -3115,7 +3128,9 @@ public final class DirectTest extends Instrumentation {
                 node=description(root.getChild(j),label);
                 if(node!=null)break;
             }
-            for(int i=0;i<4&&node!=null;i++,node=node.getParent())
+            // A full-width shortcut group adds one identity container above the row.
+            // Walk to the real clickable ListView item, not merely its title container.
+            for(int i=0;i<6&&node!=null;i++,node=node.getParent())
                 if(node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
             SystemClock.sleep(150);
         }

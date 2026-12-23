@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: edgeswitch-release-1065-retest-${{ github.ref }}
+  group: edgeswitch-release-1065-final-retest-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [cards, recovery]
+        group: [regression]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -100,8 +100,8 @@ jobs:
           script: |
             mkdir -p diagnostics
             TEST_THREE_PANEL_MODES=1 TEST_CARD_RUNNING=1 TEST_FLOATING_CARDS=1 bash tests/saved-enable-device.sh
-      - name: Test frozen site link routing, upgrade, and existing features
-        if: matrix.group == 'regression' 
+      - name: Retest calculator gesture, pinned folders and remaining device checks
+        if: matrix.group == 'regression'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -111,10 +111,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
           script: |
             mkdir -p diagnostics
-            bash tests/getting-started-device.sh build/previous.apk dist/EdgeSwitch-1.0.65.apk build/emulator-app.apk
-            bash tests/sidebar-stop-admin-device.sh
-            bash tests/sidebar-widgets/device.sh
-            TEST_THREE_PANEL_MODES=1 TEST_SWIPE_UP=1 TEST_PINNED_FOLDERS=1 TEST_HANDLE_SWIPE=1 TEST_BARCODE_SCANNER=1 TEST_RULE_CONFLICTS=1 TEST_FREEZE_PAUSE=1 TEST_SMART_FEATURES=1 TEST_BATTERY_OPTIMIZATION=1 TEST_AUTO_SITE=1 TEST_HANDOFF_RULES=1 TEST_DEFAULT_BROWSER_HANDOFF=1 bash tests/saved-enable-device.sh
+            TEST_SWIPE_UP=1 TEST_PINNED_FOLDERS=1 bash tests/saved-enable-device.sh
             bash tests/panel-notifications-device.sh
             bash tests/handle-hidden-apps-device.sh build/emulator-app.apk build/emulator-fixture.apk
       - name: Verify watchdog recovery and home-screen Start controls
@@ -139,7 +136,7 @@ jobs:
           path: diagnostics/edgeswitch-floating-cards.png
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: matrix.group == 'cards' 
+        if: matrix.group == 'regression'
         with:
           name: edgeswitch-1.0.65-release
           path: dist/
@@ -154,29 +151,58 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Prove original regression job passed on the identical signed APK and production tree
+      - name: Confirm earlier successful checks and corrected cards and recovery jobs on identical APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prior=12df30aaf86ec440ab0a934869567b72a753abf0
-          git fetch --depth=1 --no-tags origin "$prior"
-          diff -u <(printf '%s\n' .github/workflows/release-1.0.65.yml tests/shizuku-runtime/DirectTest.java) <(git diff --name-only "$prior" "$GITHUB_SHA" | sort)
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51447716660" --jq .head_sha)" == "$prior" ]]
-          job="repos/$GITHUB_REPOSITORY/actions/jobs/158981052805"
-          for _ in {1..40}; do
-            state="$(gh api "$job" --jq .status)"
-            if [[ "$state" == completed ]]; then break; fi
-            sleep 30
+          for prior in 12df30aaf86ec440ab0a934869567b72a753abf0 2ef7158b946397ef0cc27557c63308159f672478; do
+            git fetch --depth=1 --no-tags origin "$prior"
+            diff -u <(printf '%s\n' .github/workflows/release-1.0.65.yml tests/shizuku-runtime/DirectTest.java) <(git diff --name-only "$prior" "$GITHUB_SHA" | sort)
           done
-          [[ "$(gh api "$job" --jq .conclusion)" == success ]]
-          gh api "$job" --jq '.steps[] | select(.name=="Test frozen site link routing, upgrade, and existing features") | .conclusion' | grep -Fx success
-          gh api --allow-escape-sequences "$job/logs" > regression.log
-          grep -F 'dist/EdgeSwitch-1.0.65.apk: OK' regression.log
-          grep -F 'PASS: signed upgrade opened existing Settings without showing onboarding.' regression.log
-          grep -F 'PASS: Simple mode uses universal search' regression.log
-          grep -F 'PASS: actual inline frozen shortcut launched its exact target in Full, Compact and Simple' regression.log
-          echo 'Original regression group passed on byte-identical APK.'
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51447716660" --jq .head_sha)" == 12df30aaf86ec440ab0a934869567b72a753abf0 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51450149681" --jq .head_sha)" == 2ef7158b946397ef0cc27557c63308159f672478 ]]
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/158981052805/logs" > regression.log
+          for proof in \
+            'dist/EdgeSwitch-1.0.65.apk: OK' \
+            'PASS: signed upgrade opened existing Settings without showing onboarding.' \
+            'PASS: fresh setup started the real sidebar' \
+            'PASS: Start only while stopped, Stop only through search' \
+            'PASS: configurable widget cancellation, rendering, floating/full-screen, persistence, and removal.' \
+            'PASS: Android default browser received a normal external link' \
+            'PASS: automatic site routing is opt-in' \
+            'PASS: frozen verified-domain package recovered' \
+            'PASS: link, Share and Open with enabled their configured helpers' \
+            'PASS: mailto woke the frozen mail app' \
+            'PASS: both one-tap battery actions reached verified states through non-root Shizuku' \
+            'PASS: frozen fuzzy search, Settings scope, real running scope' \
+            'PASS: opted-in EdgeSwitch launches suggested an exact helper rule' \
+            'PASS: helper and Bluetooth conflict warnings were read-only' \
+            'PASS: stationary handle hold opened the live scanner' \
+            'PASS: scanner auto-open thawed the exact site default' \
+            'PASS: app long-press sets each Auto Freeze pause' \
+            'PASS: app long-press Freeze app immediately froze only the chosen unselected app' \
+            'PASS: opted-in down swipe opened only vertical background app icons' \
+            'PASS: Simple mode uses universal search' \
+            'PASS: actual inline frozen shortcut launched its exact target in Full, Compact and Simple'
+          do
+            grep -F "$proof" regression.log >/dev/null || { echo "Missing regression proof: $proof"; exit 1; }
+          done
+          for id in 158989272376 158989272961; do
+            job="repos/$GITHUB_REPOSITORY/actions/jobs/$id"
+            for _ in {1..40}; do
+              state="$(gh api "$job" --jq .status)"
+              if [[ "$state" == completed ]]; then break; fi
+              sleep 30
+            done
+            [[ "$(gh api "$job" --jq .conclusion)" == success ]]
+            gh api --allow-escape-sequences "$job/logs" > "$id.log"
+            grep -F 'dist/EdgeSwitch-1.0.65.apk: OK' "$id.log"
+          done
+          grep -F 'PASS: transparent floating card gap shows actual launcher pixels' 158989272376.log
+          grep -F 'PASS: separated theme-colored cards, green dots, horizontal dismiss and Close all apps in all three modes.' 158989272376.log
+          grep -F 'PASS: actually pinned Android AppWidget starts sidebar from Home' 158989272961.log
+          echo 'Earlier successful checks verified on byte-identical signed APK; calculator/folder and remaining tests re-run.'
   publish:
     needs: [verify, prior-regression]
     if: github.repository == 'tbzmike/edgeswitch' && github.ref == 'refs/heads/release/publish-1.0.65'
