@@ -252,3 +252,7 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 ## 1.0.61
 - Optional HONOR Shizuku-assisted recovery after unexpected low-memory or SIGKILL process termination. Requires non-root authorized Shizuku and Android 15+. Event-driven, bounded, cancellable; does not override explicit stop or ambiguous exits. Other devices unchanged.
+
+## 1.0.62
+
+- Shizuku watchdog is discoverable on every device and opt-in on Android 15+ regardless of manufacturer. The existing HONOR automatic recovery remains separate; manual stop is respected.

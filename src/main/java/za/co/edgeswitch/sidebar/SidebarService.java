@@ -495,7 +495,7 @@ public final class SidebarService extends Service {
         if(watchdogRecovery&&!running&&!HonorSidebarRecovery.watchdogRecoveryAllowed(this)){
             stopSelf(startId);return START_NOT_STICKY;
         }
-        boolean recovering = (intent == null || watchdogRecovery) && HonorSidebarRecovery.supported();
+        boolean recovering = watchdogRecovery || (intent == null && HonorSidebarRecovery.supported());
         // The OS, not an independent watchdog, may recreate a previously started sidebar.
         if(recovering && !HonorSidebarRecovery.canRecover(this)){
             stopSelf(startId);
@@ -556,7 +556,7 @@ public final class SidebarService extends Service {
             }
             boolean initialHandleRejected = !searchOnly && ManualData.interactive(this) && !addHandle();
             if(!Settings.canDrawOverlays(this)||(searchOnly ? !ManualData.interactive(this)
-                    : initialHandleRejected && !HonorSidebarRecovery.supported())) {
+                    : initialHandleRejected && !HonorSidebarRecovery.recoveryEnabled(this))) {
                 HonorSidebarRecovery.stopped(this); stopSelf(); return START_NOT_STICKY;
             }
             IntentFilter screen=new IntentFilter(Intent.ACTION_SCREEN_OFF);
@@ -741,7 +741,7 @@ public final class SidebarService extends Service {
         if(!addHandle())handleRejected();else handleRetryCount=0;
     };
     private void handleRejected() {
-        if(!HonorSidebarRecovery.supported()){
+        if(!HonorSidebarRecovery.recoveryEnabled(this)){
             stopSelf();
             return;
         }
@@ -753,7 +753,7 @@ public final class SidebarService extends Service {
         // Bounded retries for a transient screen/unlock overlay rejection, not a periodic task.
         main.removeCallbacks(retryHandle);
         if(handleRetryCount<3)main.postDelayed(retryHandle, new long[]{250,750,2000}[handleRetryCount++]);
-        else Log.w("EdgeSwitch","HONOR handle rejected; wait for the next screen wake or foreground change");
+        else Log.w("EdgeSwitch","Recovery handle rejected; wait for the next screen wake or foreground change");
     }
 
     private boolean addHandle() {

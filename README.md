@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.62
+- Shizuku watchdog is now a direct, optional Settings control on every model. Android 15+ and authorized non-root Shizuku are required; it remains off by default. Automatic HONOR recovery is unchanged.
+
 ## New in 1.0.61
 - Optional Shizuku watchdog for HONOR Android 15+: a separate authorized non-root helper waits for sidebar process death, checks the system exit reason, and makes a single cancellable recovery request after unexpected low-memory/SIGKILL termination. Enable under HONOR background protection → Shizuku watchdog. Off by default; manual Stop and Android stop controls remain effective. No polling, wake locks or system-package changes. Normal Android recovery remains first.
 

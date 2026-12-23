@@ -35,9 +35,13 @@ for w in re.split(r"\n\s*Window #\d+",sys.stdin.read())[1:]:
 sys.exit(1)
 '; }
 wait_handle(){ for _ in {1..30}; do handle && return; sleep .5; done; return 1; }
-# Other manufacturers' signed-build regression already passed; now isolate the simulated HONOR path.
+# Exercise the simulated HONOR and the unmodified non-HONOR release separately.
 a uninstall "$pkg" >/dev/null || true
-a install --no-incremental build/emulator-honor-recovery.apk
+if [[ ${TEST_GENERIC_WATCHDOG:-0} == 1 ]]; then
+ a install --no-incremental build/emulator-app.apk
+else
+ a install --no-incremental build/emulator-honor-recovery.apk
+fi
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
@@ -47,6 +51,28 @@ tap 'Skip setup for now'
 findxy 'Start EdgeSwitch' >/dev/null
 tap 'Start EdgeSwitch'
 findxy 'Sidebar is on' >/dev/null
+# Default-off on the general release, without any watchdog service or recovery.
+if [[ ${TEST_GENERIC_WATCHDOG:-0} == 1 ]]; then
+ tap 'Search EdgeSwitch settings'
+ a shell input text shizuku%swatchdog
+ a shell input keyevent KEYCODE_BACK
+ tap 'Shizuku watchdog'
+ findxy 'Turn on' >/dev/null
+ tap Close
+ a shell input keyevent KEYCODE_HOME
+ wait_handle
+ if a shell pidof "$pkg:honor_watchdog" >/dev/null; then echo 'Watchdog unexpectedly running by default' >&2; exit 1; fi
+ old=$(pid);[[ "$old" =~ ^[0-9]+$ ]]
+ a shell input keyevent KEYCODE_SLEEP
+ a shell su 0 kill -9 "$old"
+ sleep 18
+ if service; then echo 'Generic sidebar unexpectedly recovered without opt-in' >&2; exit 1; fi
+ a shell input keyevent KEYCODE_WAKEUP
+ a shell wm dismiss-keyguard
+ settings
+ findxy 'Sidebar is off' >/dev/null
+ echo 'PASS: generic model direct search control and default-off behavior; no recovery until opted in.'
+else
 # Settings status is accessible and reflects the actual manufacturer-specific policy.
 tap 'Search EdgeSwitch settings'
 a shell input text honor%sbackground
@@ -97,8 +123,9 @@ if service; then echo 'Sidebar restarted after Android force-stop' >&2;exit 1;fi
 settings
 findxy 'Sidebar is off' >/dev/null
 echo 'PASS: simulated HONOR identity, genuine process death during screen-off, OS sticky recreation with new PID, handle on wake, manual Stop and Android force-stop respected.'
+fi
 # Exercise the separate fallback after ordinary sticky recovery was proven.
-# The fixture alone returns START_NOT_STICKY when the watchdog is enabled.
+# The HONOR fixture alone returns START_NOT_STICKY when opted in; the generic release already does.
 a unroot
 a wait-for-device
 [[ "$(a shell id -u | tr -d '\r')" == 2000 ]]
@@ -109,7 +136,6 @@ findxy 'Sidebar is on' >/dev/null
 tap 'Search EdgeSwitch settings'
 a shell input text shizuku%swatchdog
 a shell input keyevent KEYCODE_BACK
-tap 'HONOR background protection'
 tap 'Shizuku watchdog'
 tap 'Turn on'
 for _ in {1..12}; do
@@ -203,3 +229,24 @@ if service;then echo 'Watchdog restarted after force-stop' >&2;exit 1;fi
 settings
 findxy 'Sidebar is off' >/dev/null
 echo 'PASS: non-root Shizuku fallback after genuine process death, handle restored, task-manager Stop and force-stop respected.'
+
+
+# Re-enable the sidebar, then turn the watchdog off without stopping the sidebar.
+a shell logcat -c
+tap 'Start EdgeSwitch'
+findxy 'Sidebar is on' >/dev/null
+wait_armed
+tap 'Search EdgeSwitch settings'
+a shell input text shizuku%swatchdog
+a shell input keyevent KEYCODE_BACK
+tap 'Shizuku watchdog'
+tap 'Turn off'
+findxy 'Turn on' >/dev/null
+tap Close
+findxy 'Sidebar is on' >/dev/null
+for _ in {1..20}; do
+ if ! a shell pidof "$pkg:honor_watchdog" >/dev/null;then break;fi
+ sleep .5
+done
+if a shell pidof "$pkg:honor_watchdog" >/dev/null;then echo 'Watchdog remained after opt-out' >&2;exit 1;fi
+echo 'PASS: watchdog opt-out stops helper but leaves sidebar running.'

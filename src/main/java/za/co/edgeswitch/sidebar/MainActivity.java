@@ -142,9 +142,16 @@ public final class MainActivity extends Activity {
             Ui.place(this,staging,honorRecovery,8);
             sectionByView.put(honorRecovery,0);
             finder.add(honorRecovery,0,HonorSidebarRecovery.LABEL,
-                    "magic os magicos persistent sidebar recovery handle killed app launch battery shizuku watchdog",
+                    "magic os magicos persistent sidebar recovery handle killed app launch battery",
                     target->honorRecovery.performClick());
         }
+        TextView watchdog=Ui.action(this,"Shizuku watchdog",false,colors);
+        watchdog.setOnClickListener(v->HonorSidebarRecovery.watchdogOptions(this));
+        Ui.place(this,staging,watchdog,8);
+        sectionByView.put(watchdog,0);
+        finder.add(watchdog,0,"Shizuku watchdog",
+                "optional sidebar background protection recovery handle killed android redmi honor",
+                target->watchdog.performClick());
         panelDock=Ui.action(this,"",false,colors);
         panelDock.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Panel position")

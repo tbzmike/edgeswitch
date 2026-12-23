@@ -38,7 +38,7 @@ final class HonorWatchdog implements ServiceConnection {
         Shizuku.addBinderDeadListener(dead);
         connect();
     }
-    static boolean supported(){return Build.VERSION.SDK_INT>=35&&HonorSidebarRecovery.supported();}
+    static boolean supported(){return Build.VERSION.SDK_INT>=35;}
     static void sync(Context c){
         if(!supported()||!SidebarService.running||!HonorSidebarRecovery.watchdogEnabled(c)){
             stop(c);return;

@@ -29,8 +29,9 @@ final class HonorSidebarRecovery {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
     static boolean wanted(Context c) {
-        return supported() && state(c).getBoolean(WANTED,false);
+        return state(c).getBoolean(WANTED,false);
     }
+    static boolean recoveryEnabled(Context c){return supported() || watchdogEnabled(c);}
     static boolean watchdogEnabled(Context c){return HonorWatchdog.supported()&&state(c).getBoolean(WATCHDOG,false);}
     static boolean watchdogRecoveryAllowed(Context c){
         long last=state(c).getLong(WATCHDOG_LAST,0);
@@ -38,23 +39,23 @@ final class HonorSidebarRecovery {
     }
     static void watchdogRecovered(Context c){state(c).edit().putLong(WATCHDOG_LAST,System.currentTimeMillis()).commit();}
     static void ready(Context c, boolean recovered) {
-        if(!supported())return;
+        if(!supported()&&!HonorWatchdog.supported())return;
         SharedPreferences.Editor editor=state(c).edit();
         if(!recovered)editor.remove(WATCHDOG_LAST);
         editor.putBoolean(WANTED,true).putLong(STARTED,System.currentTimeMillis())
                 .putBoolean(RECOVERED,recovered).putBoolean(MANUAL_STOP,false).commit();
     }
     static void stopped(Context c) {
-        if(supported() && wanted(c))state(c).edit().putBoolean(WANTED,false).commit();
+        if((supported() || HonorWatchdog.supported()) && wanted(c))state(c).edit().putBoolean(WANTED,false).commit();
     }
     static void manualStop(Context c) {
-        if(supported()){state(c).edit().putBoolean(WANTED,false).putBoolean(MANUAL_STOP,true).commit();HonorWatchdog.stop(c);}
+        if(supported() || HonorWatchdog.supported()){state(c).edit().putBoolean(WANTED,false).putBoolean(MANUAL_STOP,true).commit();HonorWatchdog.stop(c);}
     }
     static boolean permitsBoot(Context c) {
-        return !supported() || !state(c).getBoolean(MANUAL_STOP,false);
+        return !recoveryEnabled(c) || !state(c).getBoolean(MANUAL_STOP,false);
     }
     static boolean canRecover(Context c) {
-        return SidebarRecoveryPolicy.recover(supported(),wanted(c),Settings.canDrawOverlays(c));
+        return SidebarRecoveryPolicy.recover(recoveryEnabled(c),wanted(c),Settings.canDrawOverlays(c));
     }
     static void show(Activity a) {
         if(!supported())return;
@@ -78,13 +79,13 @@ final class HonorSidebarRecovery {
     static void watchdogOptions(Activity a){
         if(!HonorWatchdog.supported()){
             new AlertDialog.Builder(a).setTitle("Shizuku watchdog")
-                .setMessage("Requires HONOR with Android 15 or later.").setPositiveButton("OK",null).show();return;
+                .setMessage("Requires Android 15 or later (any manufacturer).").setPositiveButton("OK",null).show();return;
         }
         boolean on=watchdogEnabled(a);
         String detail="Status: "+HonorWatchdog.status(a)+"\n\nOptional backup recovery using an authorized non-root Shizuku service. "
                 +"It waits for an unexpected process death, checks Android's exit reason and tries once if Android has not already recovered. "
                 +"Manual stop, force-stop and ambiguous exit reasons are respected. No polling or wake locks. "
-                +"Keep Shizuku running. If permission is denied, authorize EdgeSwitch in Shizuku and reopen this setting. If MagicOS kills both processes, recovery may not work.";
+                +"Keep Shizuku running. If permission is denied, authorize EdgeSwitch in Shizuku and reopen this setting. If Android kills both processes, recovery may not work.";
         new AlertDialog.Builder(a).setTitle("Shizuku watchdog").setMessage(detail)
                 .setNeutralButton("Battery settings",(d,w)->open(a,new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)))
                 .setPositiveButton(on?"Turn off":"Turn on",(d,w)->{
