@@ -144,11 +144,19 @@ wait_armed(){
  echo 'Watchdog did not arm' >&2;return 1
 }
 wait_armed
-a root
-a wait-for-device
+# Restarting adbd with 'adb root' would terminate the shell-launched
+# Shizuku server and its UserService. Keep adbd as shell and use the
+# disposable userdebug emulator's su only for the simulated app kill.
+[[ "$(a shell id -u | tr -d '\r')" == 2000 ]]
+[[ "$(a shell su 0 id -u | tr -d '\r')" == 0 ]]
+helper=$(a shell pidof "$pkg:honor_watchdog" | tr -d '\r')
+[[ "$helper" =~ ^[0-9]+$ ]]
 old=$(pid)
+[[ "$old" =~ ^[0-9]+$ ]]
 a shell input keyevent KEYCODE_SLEEP
-a shell kill -9 "$old"
+a shell su 0 kill -9 "$old"
+# Establish that the separate helper wasn't killed along with the app.
+a shell su 0 kill -0 "$helper"
 new=
 for _ in {1..50}; do
  new=$(pid)
