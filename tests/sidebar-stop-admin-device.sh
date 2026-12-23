@@ -5,11 +5,19 @@ a(){ timeout 25 adb -s "${EV:-emulator-5554}" "$@"; }
 pkg=za.co.edgeswitch.sidebar
 mkdir -p diagnostics
 dump(){ a shell uiautomator dump /sdcard/edgeswitch-stop.xml >/dev/null && a exec-out cat /sdcard/edgeswitch-stop.xml; }
-trap 'dump >diagnostics/stop-admin.xml || true; a shell dumpsys device_policy >diagnostics/stop-admin-policy.txt || true; a shell logcat -d >diagnostics/stop-admin-log.txt || true' ERR
+diagnose(){
+ echo "Stop/admin test failed at line $1" >&2
+ dump >diagnostics/stop-admin.xml || true
+ python3 -c 'import xml.etree.ElementTree as E;print([n.get("text") for n in E.parse("diagnostics/stop-admin.xml").iter("node") if n.get("text")])' || true
+ a shell dumpsys device_policy >diagnostics/stop-admin-policy.txt || true
+ a shell logcat -d >diagnostics/stop-admin-log.txt || true
+}
+trap 'diagnose "$LINENO"' ERR
 xy(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 needle=sys.argv[1].casefold()
 for n in E.parse(sys.stdin).iter("node"):
+ if n.get("class")=="android.widget.EditText" and needle!="search edgeswitch settings":continue
  for v in (n.get("text","").casefold(),n.get("content-desc","").casefold()):
   if v==needle or needle.endswith("*") and v.startswith(needle[:-1]):
    if needle=="activate*" and n.get("clickable")!="true": continue

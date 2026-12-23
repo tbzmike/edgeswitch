@@ -446,7 +446,7 @@ public final class MainActivity extends Activity {
         refreshMotion();
         Ui.place(this,staging,Ui.label(this,"How to use it",19,colors.text),26);
         Ui.place(this,staging,Ui.label(this,
-                "• Tap the handle over any app. Hold and drag it to move it.\n• Search for apps or settings. Press Enter to open the top match, or hold a result for options.\n• Tap Refresh in the sidebar header to update searchable data. Recent updates when you open an item.\n• Tap an app under Disabled to enable and open it.\n• Stop the sidebar here or from its notification.",15,colors.sub),8);
+                "• Tap the handle over any app. Hold and drag it to move it.\n• Search for apps or settings. Press Enter to open the top match, or hold a result for options.\n• Tap Refresh in the sidebar header to update searchable data. Recent updates when you open an item.\n• Tap an app under Disabled to enable and open it.\n• To stop the sidebar, search these settings for Stop EdgeSwitch. If optional Device Admin is active, deactivate it first.",15,colors.sub),8);
         Ui.place(this,staging,Ui.label(this,
                 "EdgeSwitch contacts GitHub only when you check for updates. App Usage is optional and requires Android Usage Access. Some secure screens hide overlays.",13,colors.sub),18);
         sectionByView.put(appearance,1); finder.add(appearance,1,"Appearance","theme colors palette styles dark light",target->appearance.performClick());
