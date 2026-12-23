@@ -1119,6 +1119,36 @@ public final class DirectTest extends Instrumentation {
         return match.get();
     }
 
+    // OPEN_SEARCH explicitly requests IME after the entrance animation. Wait for
+    // its real appearance before dismissing it, otherwise the delayed request can
+    // move row coordinates between a test tap and screenshot.
+    private void settleSearchKeyboard() throws Exception {
+        awaitRadio("keyboard state is visible",()->description(ui.getRootInActiveWindow(),"Hide keyboard")!=null,15000);
+        require(tapText("Hide keyboard"),"Keyboard hide button did not accept tap");
+        awaitRadio("keyboard fully hidden",()->description(ui.getRootInActiveWindow(),"Show keyboard")!=null,15000);
+        SystemClock.sleep(600);
+    }
+
+    private void tapVisibleInlineShortcut(String label) throws Exception{
+        final android.graphics.Rect position=new android.graphics.Rect();
+        awaitRadio("actual visible inline shortcut",()->{
+            runOnMainSync(()->{
+                position.setEmpty();
+                for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                    if(findSearch(root)==null)continue;
+                    View button=badgeInTree(root,label);
+                    if(button==null||!button.isShown()||!button.isClickable())continue;
+                    android.graphics.Rect local=new android.graphics.Rect();
+                    if(!button.getLocalVisibleRect(local)||local.width()<30||local.height()<30)continue;
+                    int[] xy=new int[2];button.getLocationOnScreen(xy);
+                    local.offset(xy[0],xy[1]);position.set(local);
+                }
+            });
+            return !position.isEmpty();
+        },25000);
+        shell("input tap "+position.centerX()+" "+position.centerY());
+    }
+
     private void verifyThreePanelModes() throws Exception{
         // This test also runs alone on a newly provisioned emulator.
         shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
@@ -1131,6 +1161,7 @@ public final class DirectTest extends Instrumentation {
                 shell("pm disable-user --user 0 "+FIXTURE);
                 require(shell("pm list packages -d").contains("package:"+FIXTURE),"Fixture not frozen for mode "+mode);
                 openSmartPanel();
+                settleSearchKeyboard();
                 if(mode==1){
                     awaitHandoffText("Compact mode");
                     require(tapText("Compact mode"),"Mode switch Full to Compact not accessible");
@@ -1144,9 +1175,16 @@ public final class DirectTest extends Instrumentation {
                     awaitHandoffText("Full mode");
                 }
                 setSearch("Edge Test App");
-                awaitRadio("visible quick shortcut in mode "+mode,()->description(ui.getRootInActiveWindow(),shortcut)!=null,25000);
-                require(tapText(shortcut),"Inline shortcut did not accept tap in mode "+mode);
+                // Let the forced IME request settle before choosing the exact
+                // button. Mode switching preserves the current keyboard state.
+                if(description(ui.getRootInActiveWindow(),"Hide keyboard")!=null) {
+                    require(tapText("Hide keyboard"),"Could not hide keyboard after mode change");
+                    awaitRadio("mode keyboard hidden",()->description(ui.getRootInActiveWindow(),"Show keyboard")!=null,12000);
+                    SystemClock.sleep(600);
+                }
+                tapVisibleInlineShortcut(shortcut);
                 awaitShortcut("static-exact",".ExactShortcutActivity");
+                status("PASS: actual tapped frozen inline shortcut in mode "+mode);
                 leaveSmartPanel();
             }
             openSmartPanel();
@@ -1355,12 +1393,13 @@ public final class DirectTest extends Instrumentation {
                     .putString("recent",fixtureKey+"\n"+otherKey).putString("pins","").putInt("tab",1)
                     .putInt("panel_entrance",1).putInt("panel_entrance_speed",1).commit();
             shell("input keyevent KEYCODE_HOME");
-            SystemClock.sleep(700);
+            SystemClock.sleep(1500);
+            shell("screencap -p /sdcard/edgeswitch-before-cards.png");
             android.graphics.Bitmap beforePanel=ui.takeScreenshot();
             require(beforePanel!=null,"Could not capture underlying launcher");
             openSmartPanel();setSearch("");
             awaitRadio("two actual recents",()->resultNames().contains("Edge Test App")&&resultNames().contains("Fixture Text Reader"),25000);
-            if(description(ui.getRootInActiveWindow(),"Hide keyboard")!=null)tapText("Hide keyboard");
+            settleSearchKeyboard();
             // Actual visible row gap and actual shortcut bounds, not a screenshot mock-up.
             final android.graphics.Rect gap=new android.graphics.Rect();
             final android.graphics.Rect[] rowBounds={new android.graphics.Rect()};
@@ -1410,6 +1449,7 @@ public final class DirectTest extends Instrumentation {
             SystemClock.sleep(700);
             android.graphics.Bitmap afterPanel=ui.takeScreenshot();
             require(afterPanel!=null,"Could not capture separate cards");
+            shell("screencap -p /sdcard/edgeswitch-floating-cards.png");
             int equal=0,total=0;
             int yy=gap.centerY();
             require(yy>0&&yy<beforePanel.getHeight(),"Gap outside screenshot: "+gap);
