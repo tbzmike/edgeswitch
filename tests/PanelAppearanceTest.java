@@ -42,6 +42,17 @@ public final class PanelAppearanceTest {
 
     public static void main(String[] args) {
         clockDrivenEntrance();
+        for(int direction:new int[]{PanelEntrance.TOP,PanelEntrance.LEFT,PanelEntrance.RIGHT,PanelEntrance.FADE}){
+            check(PanelEntrance.cardProgress(.1f,0,4,direction)>0);
+            check(PanelEntrance.cardProgress(.1f,3,4,direction)==0);
+            check(PanelEntrance.cardProgress(.4f,0,4,direction)>PanelEntrance.cardProgress(.4f,1,4,direction));
+            check(PanelEntrance.cardProgress(.4f,1,4,direction)>PanelEntrance.cardProgress(.4f,2,4,direction));
+            for(int rank=0;rank<4;rank++)check(PanelEntrance.cardProgress(1f,rank,4,direction)==1f);
+        }
+        check(PanelEntrance.cardProgress(.1f,3,4,PanelEntrance.BOTTOM)>0);
+        check(PanelEntrance.cardProgress(.1f,0,4,PanelEntrance.BOTTOM)==0);
+        check(PanelEntrance.cardProgress(.5f,0,1,PanelEntrance.TOP)==.5f);
+
         check(SidebarIdle.MINUTES.length==SidebarIdle.LABELS.length);
         check("1 minute".equals(SidebarIdle.LABELS[SidebarIdle.selected(1)]));
         check("5 minutes".equals(SidebarIdle.LABELS[SidebarIdle.selected(5)]));

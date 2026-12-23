@@ -265,3 +265,7 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 - Optional Glass cards and Separate cards with theme-derived colors, individual spacing, subtle outlines and elevation. Existing styles remain unchanged.
 - Simple mode Live Recents green dots and horizontal dismiss. Close all apps uses the existing safe task removal flow on Android 15+ with authorized Shizuku or root, never freezes or clears app data, and skips protected apps.
+
+## 1.0.65
+
+- Separate cards: truly transparent gaps without a panel background, individual thicker theme borders, full-width shortcut group, roomy shortcuts, and staggered entrance using the existing animation setting. All other styles unchanged.

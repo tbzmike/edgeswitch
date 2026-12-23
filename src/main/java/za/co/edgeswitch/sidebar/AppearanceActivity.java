@@ -93,7 +93,7 @@ public final class AppearanceActivity extends Activity {
         String[] descriptions={"Soft: the original EdgeSwitch look.","Arc: rounder cards and controls.",
                 "Outline: defined borders and squarer corners.",
                 "Glass cards: individually outlined, rounded cards with a softly translucent panel.",
-                "Separate cards: individual rounded cards, generous spacing and soft shadows."};
+                "Separate cards: floating tiles, transparent gaps, defined borders and individual entrance motion."};
         Ui.place(this,root,Ui.label(this,descriptions[draft.style],13,p.sub),6);
         heading(root,"Colors",p);
         choices(root,AppearanceSpec.PALETTES,draft.palette,p,i->{
@@ -166,7 +166,12 @@ public final class AppearanceActivity extends Activity {
         sample.setPadding(pad,pad,pad,pad);
         sample.setBackground(Ui.panelSurface(this,p,draft,false));
         TextView title=Ui.label(this,"EdgeSwitch preview",18,p.text);
-        Ui.emphasize(title);Ui.place(this,sample,title,0);
+        Ui.emphasize(title);
+        if(draft.floatingCards()){
+            title.setPadding(pad,pad,pad,pad);
+            title.setBackground(Ui.shape(this,p.panel,20));
+        }
+        Ui.place(this,sample,title,0);
         TextView search=Ui.label(this,"Search your apps",14,p.sub);
         search.setPadding(pad,pad,pad,pad);
         search.setBackground(Ui.styled(this,p.surface,draft.radius(28),p.outline,draft.style));
@@ -185,7 +190,7 @@ public final class AppearanceActivity extends Activity {
             second.setPadding(pad,pad,pad,pad);
             second.setBackground(Ui.cardSurface(this,p,draft));
             second.setElevation(Ui.dp(this,2));
-            Ui.place(this,sample,second,10);
+            Ui.place(this,sample,second,draft.floatingCards()?8:10);
         }
         return sample;
     }

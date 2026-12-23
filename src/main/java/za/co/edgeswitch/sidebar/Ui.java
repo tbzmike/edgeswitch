@@ -117,6 +117,7 @@ final class Ui {
         return d;
     }
     static GradientDrawable panelSurface(Context c,Palette p,AppearanceSpec spec,boolean narrow) {
+        if(spec.floatingCards())return shape(c,android.graphics.Color.TRANSPARENT,0);
         if(!spec.separateCards()&&narrow)return shape(c,p.panel,Math.min(18,spec.radius(18)));
         int fill=spec.glassCards()?(p.panel&0x00ffffff)|0xf5000000:p.panel;
         return bordered(c,fill,narrow?24:spec.radius(32),spec.style==2?p.outline:
@@ -124,6 +125,11 @@ final class Ui {
     }
     static GradientDrawable cardSurface(Context c,Palette p,AppearanceSpec spec) {
         // Theme colors are deliberately unchanged; no fixed light/cream or dark palette.
+        if(spec.floatingCards()){
+            GradientDrawable card=shape(c,p.bg,20);
+            card.setStroke(dp(c,2),PanelTones.blend(p.bg,p.outline,.63));
+            return card;
+        }
         return bordered(c,p.bg,spec.glassCards()?18:20,
                 PanelTones.blend(p.bg,p.outline,spec.glassCards()?.42:.20));
     }

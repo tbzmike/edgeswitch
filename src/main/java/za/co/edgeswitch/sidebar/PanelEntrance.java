@@ -37,6 +37,16 @@ final class PanelEntrance {
         return Math.round(Math.max(0,panelExtent)*.60f);
     }
 
+    /** One shared timeline. Later visible cards start slightly later; all end
+     * within the selected panel duration. No new per-item timer. */
+    static float cardProgress(float progress,int index,int count,int direction) {
+        if(!Float.isFinite(progress))return 1f;
+        if(count<=1)return Math.max(0f,Math.min(1f,progress));
+        int rank=Math.max(0,Math.min(count-1,index));
+        if(direction==BOTTOM)rank=count-1-rank;
+        float delay=.34f*rank/(count-1);
+        return Math.max(0f,Math.min(1f,(progress-delay)/(1f-.34f)));
+    }
     static float fadeOpacity(float progress) {
         return easedProgress(progress);
     }

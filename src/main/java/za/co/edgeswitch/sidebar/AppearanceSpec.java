@@ -35,6 +35,7 @@ final class AppearanceSpec {
     }
     boolean separateCards(){return style==3||style==4;}
     boolean glassCards(){return style==3;}
+    boolean floatingCards(){return style==4;}
     int radius(int normal) {
         if(separateCards())return normal>=28?32:Math.max(18,normal);
         if(style==1)return normal>=28?normal+8:normal+Math.min(normal,12);

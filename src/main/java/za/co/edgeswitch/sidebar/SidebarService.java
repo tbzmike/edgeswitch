@@ -1225,7 +1225,7 @@ public final class SidebarService extends Service {
         frame.setOrientation(LinearLayout.VERTICAL);
         frame.setFocusableInTouchMode(true);
         frame.setBackground(Ui.panelSurface(windowContext,colors,panelAppearance,frame.simple));
-        frame.setElevation(dp(8));
+        frame.setElevation(panelAppearance.floatingCards()?0:dp(8));
         frame.setPadding(dp(12),dp(10),dp(12),dp(12));
         LinearLayout bar = new LinearLayout(windowContext);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -1400,6 +1400,12 @@ public final class SidebarService extends Service {
         frame.archiveTimestamp.setPadding(dp(3),0,dp(3),0);
         showArchiveTimestamp(frame.archiveTimestamp);
         Ui.place(windowContext,frame,frame.archiveTimestamp,3);
+        if(panelAppearance.floatingCards()){
+            bar.setBackground(Ui.shape(windowContext,colors.panel,20));
+            // The tabs and footer already consist of independent rounded controls.
+            frame.archiveTimestamp.setBackground(Ui.shape(windowContext,colors.panel,12));
+            frame.archiveTimestamp.setPadding(dp(8),dp(3),dp(8),dp(3));
+        }
         List<FreeformOverlayService.HiddenMiniature> hidden = fromHandle
                 ? FreeformOverlayService.listHiddenMiniatures() : java.util.Collections.emptyList();
         if (!hidden.isEmpty()) {
@@ -1419,6 +1425,7 @@ public final class SidebarService extends Service {
         frame.actions.setVisibility(View.GONE);
         frame.actions.addView(itemMenu,new android.widget.ScrollView.LayoutParams(-1,-2));
         Ui.place(windowContext,frame,frame.actions,4);
+        if(panelAppearance.floatingCards())frame.actions.setBackground(Ui.shape(windowContext,colors.panel,18));
 
         SidebarTabStrip tabs = new SidebarTabStrip(windowContext);
         pinnedTab = tab(tabs,"Pinned",0);
@@ -1496,18 +1503,21 @@ public final class SidebarService extends Service {
         frame.quickLinks.addView(frame.simpleRefresh,new LinearLayout.LayoutParams(buttonHeight,buttonHeight));
         frame.simpleRefresh.setVisibility(frame.simple?View.VISIBLE:View.GONE);
         Ui.place(windowContext,frame,frame.quickLinks,0);
+        if(panelAppearance.floatingCards())frame.quickLinks.setBackground(Ui.shape(windowContext,colors.panel,18));
         frame.panelProfile=Ui.label(windowContext,"",13,colors.sub);
         frame.panelProfile.setPadding(dp(10),dp(3),dp(10),dp(2));
         frame.panelProfile.setSingleLine(true);
         frame.panelProfile.setEllipsize(TextUtils.TruncateAt.END);
         frame.panelProfile.setVisibility(View.GONE);
         Ui.place(windowContext,frame,frame.panelProfile,0);
+        if(panelAppearance.floatingCards())frame.panelProfile.setBackground(Ui.shape(windowContext,colors.panel,12));
         frame.endSession=PanelButtonSize.action(windowContext,"End Use once session",false,colors);
         frame.endSession.setVisibility(View.GONE);
         frame.endSession.setOnClickListener(v->endUseOnce(frame));
         Ui.place(windowContext,frame,frame.endSession,3);
         recentSummary=Ui.label(windowContext,"",13,colors.sub);
         recentSummary.setPadding(dp(10),dp(5),dp(10),dp(6));
+        if(panelAppearance.floatingCards())recentSummary.setBackground(Ui.shape(windowContext,colors.panel,14));
         recentSummary.setVisibility(View.GONE);
         LinearLayout runningControls=new LinearLayout(windowContext);
         runningControls.setGravity(Gravity.CENTER_VERTICAL);
@@ -1518,7 +1528,9 @@ public final class SidebarService extends Service {
         closeAllApps.setVisibility(View.GONE);
         closeAllApps.setTooltipText("Close background tasks without freezing apps");
         closeAllApps.setOnClickListener(v->closeAllBackgroundApps());
-        runningControls.addView(closeAllApps,new LinearLayout.LayoutParams(-2,-2));
+        LinearLayout.LayoutParams closeAllSize=new LinearLayout.LayoutParams(-2,-2);
+        if(panelAppearance.floatingCards())closeAllSize.setMarginStart(dp(5));
+        runningControls.addView(closeAllApps,closeAllSize);
         Ui.place(windowContext,frame,runningControls,0);
         recentUsageAccess=PanelButtonSize.action(windowContext,"Allow usage access for durations",false,colors);
         recentUsageAccess.setVisibility(View.GONE);
@@ -1531,6 +1543,7 @@ public final class SidebarService extends Service {
         Ui.place(windowContext,frame,quickTip,0);
         empty = Ui.label(windowContext,"Loading apps…",14,colors.sub);
         empty.setPadding(dp(8),dp(14),dp(8),dp(8));
+        if(panelAppearance.floatingCards())empty.setBackground(Ui.shape(windowContext,colors.panel,18));
         Ui.place(windowContext,frame,empty,0);
         list = new RecentSwipeList(windowContext,new RecentSwipeList.Dismiss(){
             @Override public String candidate(int position){return backgroundSwipeKey(position);}
@@ -1555,6 +1568,7 @@ public final class SidebarService extends Service {
         frame.addView(list,lp);
         webPane=new android.widget.ScrollView(windowContext);
         webPane.setFillViewport(false);
+        if(panelAppearance.floatingCards())webPane.setBackground(Ui.shape(windowContext,colors.panel,18));
         webPane.setVisibility(View.GONE);
         webRows=new LinearLayout(windowContext);
         webRows.setOrientation(LinearLayout.VERTICAL);
@@ -4271,6 +4285,7 @@ public final class SidebarService extends Service {
         },false,state);
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,0,1);
         params.topMargin=dp(5);
+        if(panelAppearance.floatingCards())filesPanel.setBackground(Ui.shape(windowContext,colors.panel,18));
         panel.addView(filesPanel,panel.indexOfChild(panel.lowerControls),params);
         renderList();
     }
@@ -4353,6 +4368,7 @@ public final class SidebarService extends Service {
             }
             @Override public void externalOpened(){if(panel==owner)closePanel();}
         },state,false);
+        if(panelAppearance.floatingCards())usageViewer.setBackground(Ui.shape(windowContext,colors.panel,18));
         panel.addView(usageViewer,panel.indexOfChild(panel.lowerControls),new LinearLayout.LayoutParams(-1,0,1));
     }
 
@@ -4378,6 +4394,7 @@ public final class SidebarService extends Service {
                 }
             }
         });
+        if(panelAppearance.floatingCards())archiveViewer.setBackground(Ui.shape(windowContext,colors.panel,18));
         panel.addView(archiveViewer,panel.indexOfChild(panel.lowerControls),new LinearLayout.LayoutParams(-1,0,1));
     }
 
@@ -4764,6 +4781,7 @@ public final class SidebarService extends Service {
         private boolean resizing;
         private final android.graphics.Paint resizeMarks=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private PanelMotion entrance;
+        private RecentSwipeList enteringCards;
         private Runnable finishKeyboard;
         private Runnable openWork;
         private int entryDirection=PanelEntrance.NONE;
@@ -4845,6 +4863,10 @@ public final class SidebarService extends Service {
                     ||prefs.getBoolean(Ui.REDUCE_MOTION,false))return;
             entrance=new PanelMotion(panelClock,PanelEntrance.durationMs(speed),this::drawEntranceFrame);
             entryDirection=direction;
+            if(panelAppearance.floatingCards()&&list instanceof RecentSwipeList){
+                enteringCards=(RecentSwipeList)list;
+                enteringCards.cardEntrance(direction,0f);
+            }
             updateEntranceLayout(layout);
         }
 
@@ -4852,7 +4874,7 @@ public final class SidebarService extends Service {
             if(entrance==null)return;
             entranceTravelX=PanelEntrance.travel(layout.width);
             entranceTravelY=PanelEntrance.travel(layout.height);
-            if(entryDirection==PanelEntrance.FADE)layout.alpha=entranceOpacity();
+            if(enteringCards==null&&entryDirection==PanelEntrance.FADE)layout.alpha=entranceOpacity();
         }
 
         private float entranceOpacity() {
@@ -4860,7 +4882,7 @@ public final class SidebarService extends Service {
         }
 
         @Override public void draw(Canvas canvas) {
-            if(entrance!=null&&entryDirection!=PanelEntrance.FADE) {
+            if(entrance!=null&&enteringCards==null&&entryDirection!=PanelEntrance.FADE) {
                 int checkpoint=canvas.save();
                 canvas.translate(PanelEntrance.offset(entryDirection,true,entranceTravelX,entranceProgress),
                         PanelEntrance.offset(entryDirection,false,entranceTravelY,entranceProgress));
@@ -4890,7 +4912,9 @@ public final class SidebarService extends Service {
             if(panel!=this||!isAttachedToWindow()){finishEntrance(false);return;}
             if(progress>=1f){finishEntrance(true);return;}
             entranceProgress=progress;
-            if(entryDirection==PanelEntrance.FADE) {
+            if(enteringCards!=null){
+                enteringCards.cardEntrance(entryDirection,progress);
+            } else if(entryDirection==PanelEntrance.FADE) {
                 // Apply our opacity directly to the surface without repainting the panel content.
                 setEntranceOpacity(entranceOpacity());
             } else invalidate();
@@ -4900,6 +4924,7 @@ public final class SidebarService extends Service {
             if(entrance==null)return;
             entrance.cancel();
             entrance=null;
+            if(enteringCards!=null){enteringCards.cardEntrance(PanelEntrance.NONE,1f);enteringCards=null;}
             if(panel==this&&isAttachedToWindow()) {
                 if(entryDirection==PanelEntrance.FADE)setEntranceOpacity(1f);
                 invalidate();
@@ -4934,13 +4959,17 @@ public final class SidebarService extends Service {
             wide=landscape;
             compact=desiredCompact;
             inlineHeader=inline;
-            setClipToOutline(compact||simple);
+            setClipToOutline(!panelAppearance.floatingCards()&&(compact||simple));
             setPadding(simple?dp(6):compact?0:dp(12),simple?dp(8):compact?0:dp(12),simple?dp(6):compact?0:dp(12),simple?dp(6):compact?0:dp(12));
             setBackground(Ui.panelSurface(windowContext,colors,panelAppearance,compact||simple));
             boolean separated=panelAppearance.separateCards();
             list.setDivider(new android.graphics.drawable.ColorDrawable(compact&&!separated
                     ?PanelTones.blend(colors.bg,colors.outline,.26):android.graphics.Color.TRANSPARENT));
-            list.setDividerHeight(dp(separated?10:compact?1:3));
+            list.setDividerHeight(dp(panelAppearance.floatingCards()?8:separated?10:compact?1:3));
+            if(panelAppearance.floatingCards()){
+                list.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+                list.setCacheColorHint(android.graphics.Color.TRANSPARENT);
+            }
             list.setPadding(dp(separated?6:0),dp(separated?4:0),dp(separated?6:0),dp(separated?4:0));
             list.setClipToPadding(!separated);
             list.setClipChildren(!separated);
@@ -5285,6 +5314,8 @@ public final class SidebarService extends Service {
             return super.onTouchEvent(e);
         }
         @Override public boolean dispatchTouchEvent(MotionEvent event){
+            // Finish a partially drawn stack before handling a real tap/swipe.
+            if(event.getActionMasked()==MotionEvent.ACTION_DOWN&&enteringCards!=null)finishEntrance(true);
             if(panel==this&&(event.getActionMasked()==MotionEvent.ACTION_DOWN
                     ||event.getActionMasked()==MotionEvent.ACTION_UP))noteSidebarUse();
             return super.dispatchTouchEvent(event);
@@ -5641,12 +5672,20 @@ public final class SidebarService extends Service {
             int align=simple?Gravity.CENTER_HORIZONTAL:grouped?Gravity.LEFT:Gravity.RIGHT;
             int iconSize=AppIconSize.scaled(dp(simple?50:34),iconStep);
             int rowButton=PanelButtonSize.pixels(windowContext,48);
-            int verticalPadding=dp(3+PanelButtonSize.selected(windowContext));
+            boolean floatingStyle=panelAppearance.floatingCards();
+            int verticalPadding=dp((floatingStyle?8:3)+PanelButtonSize.selected(windowContext));
             setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-            setOrientation(simple?VERTICAL:HORIZONTAL);
+            setOrientation(simple||floatingStyle?VERTICAL:HORIZONTAL);
             setGravity(simple?Gravity.CENTER_HORIZONTAL:Gravity.CENTER_VERTICAL);
             setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-            setPadding(dp(8),verticalPadding,dp(8),verticalPadding);
+            setPadding(dp(floatingStyle?10:8),verticalPadding,dp(floatingStyle?10:8),verticalPadding);
+            LinearLayout mainRow=this;
+            if(floatingStyle&&!simple){
+                mainRow=new LinearLayout(windowContext);
+                mainRow.setOrientation(HORIZONTAL);
+                mainRow.setGravity(Gravity.CENTER_VERTICAL);
+                addView(mainRow,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
+            }
             setMinimumHeight(Math.max(dp(44),rowButton+2*verticalPadding));
 
             LinearLayout copy=new LinearLayout(windowContext);
@@ -5694,12 +5733,12 @@ public final class SidebarService extends Service {
             tagButton.setPadding(dp(4),0,dp(4),0);
             tagButton.setFocusable(false);
             if(quick||simple)copy.addView(tagButton,new LayoutParams(LayoutParams.WRAP_CONTENT,rowButton));
-            else addView(tagButton,new LayoutParams(rowButton,rowButton));
+            else mainRow.addView(tagButton,new LayoutParams(rowButton,rowButton));
 
             shortcuts=new LinearLayout(windowContext);
             shortcuts.setOrientation(VERTICAL);
             shortcuts.setVisibility(View.GONE);
-            copy.addView(shortcuts,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
+            if(!floatingStyle)copy.addView(shortcuts,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
 
             commands=new LinearLayout(windowContext);
             commands.setOrientation(grouped?HORIZONTAL:VERTICAL);
@@ -5712,8 +5751,8 @@ public final class SidebarService extends Service {
                 if(grouped)second.leftMargin=dp(4);
                 else second.topMargin=dp(5);
                 commands.addView(floating,second);
-                if(grouped)copy.addView(commands,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
-                else addView(commands,new LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT));
+                if(grouped){if(!floatingStyle)copy.addView(commands,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));}
+                else mainRow.addView(commands,new LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT));
             } else {
                 split=null;
                 floating=null;
@@ -5723,7 +5762,7 @@ public final class SidebarService extends Service {
                 more.setTextSize(20);
                 more.setPadding(0,0,0,0);
                 more.setFocusable(false);
-                addView(more,new LayoutParams(rowButton,rowButton));
+                mainRow.addView(more,new LayoutParams(rowButton,rowButton));
             } else more=null;
 
             LayoutParams copySize=simple?new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT)
@@ -5732,14 +5771,14 @@ public final class SidebarService extends Service {
                 if(!grouped||!quick)copySize.leftMargin=dp(6);
                 copySize.rightMargin=dp(8);
             }
-            addView(copy,copySize);
+            mainRow.addView(copy,copySize);
             icon=new ImageView(windowContext);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             if(simple){
                 LayoutParams iconParams=new LayoutParams(iconSize,iconSize);
                 iconParams.bottomMargin=dp(5);
-                addView(icon,0,iconParams);
-            }else addView(icon,new LayoutParams(iconSize,iconSize));
+                mainRow.addView(icon,0,iconParams);
+            }else mainRow.addView(icon,new LayoutParams(iconSize,iconSize));
 
             notificationBadge=Ui.label(windowContext,"",12,colors.onAccent);
             notificationBadge.setGravity(Gravity.CENTER);
@@ -5747,7 +5786,17 @@ public final class SidebarService extends Service {
                     Ui.shape(windowContext,colors.accent,12),dp(9),dp(10),dp(9),dp(10)));
             notificationBadge.setFocusable(false);
             notificationBadge.setVisibility(View.GONE);
-            addView(notificationBadge,new LayoutParams(dp(48),dp(44)));
+            mainRow.addView(notificationBadge,new LayoutParams(dp(48),dp(44)));
+            if(floatingStyle){
+                LayoutParams shortcutSize=new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT);
+                shortcutSize.topMargin=dp(2);
+                addView(shortcuts,shortcutSize);
+                if(quick&&grouped&&layout!=PanelRowLayout.MENU){
+                    LayoutParams windowSize=new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT);
+                    windowSize.topMargin=dp(6);
+                    addView(commands,windowSize);
+                }
+            }
         }
 
         void bindShortcuts(List<SearchAction> actions,Entry app,boolean frozen){
@@ -5764,33 +5813,34 @@ public final class SidebarService extends Service {
                     SearchRank.score(query,SearchRank.key(b.label),"")));
             final int limit=Math.min(4,ordered.size());
             // Slim mode uses stacked buttons; wider grouped cards use two columns.
-            boolean two=!simple&&layout==PanelRowLayout.GROUPED;
+            boolean floatingStyle=panelAppearance.floatingCards();
+            boolean two=!simple&&(floatingStyle||layout==PanelRowLayout.GROUPED);
             LinearLayout line=null;
             for(int i=0;i<limit;i++){
                 if(!two||i%2==0){
                     line=new LinearLayout(windowContext);line.setOrientation(HORIZONTAL);
                     LayoutParams p=new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT);
-                    p.topMargin=dp(4);shortcuts.addView(line,p);
+                    p.topMargin=dp(floatingStyle?7:4);shortcuts.addView(line,p);
                 }
                 final SearchAction action=ordered.get(i);
                 TextView button=PanelButtonSize.action(windowContext,action.label,false,colors);
-                button.setTextSize(12);
-                button.setMinHeight(dp(simple?44:37));button.setMaxLines(2);
+                button.setTextSize(floatingStyle?14+PanelButtonSize.selected(windowContext):12);
+                button.setMinHeight(dp(floatingStyle?44:simple?44:37));button.setMaxLines(2);
                 button.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
                 button.setEllipsize(TextUtils.TruncateAt.END);button.setPadding(dp(8),dp(4),dp(8),dp(4));
                 button.setContentDescription(action.label+" · "+app.label+" shortcut");
                 button.setFocusable(false);
                 button.setOnClickListener(v->open(new Entry(action,frozen)));
                 LayoutParams placement=new LayoutParams(two?0:LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT,two?1:0);
-                if(two&&i%2==1)placement.leftMargin=dp(4);
+                if(two&&i%2==1)placement.leftMargin=dp(floatingStyle?7:4);
                 line.addView(button,placement);
             }
             if(ordered.size()>limit){
                 TextView more=PanelButtonSize.action(windowContext,"More shortcuts",false,colors);
-                more.setTextSize(12);more.setMinHeight(dp(36));more.setFocusable(false);
+                more.setTextSize(floatingStyle?14:12);more.setMinHeight(dp(floatingStyle?44:36));more.setFocusable(false);
                 more.setOnClickListener(v->showItemMenu(app));
                 LayoutParams size=new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT);
-                size.topMargin=dp(4);shortcuts.addView(more,size);
+                size.topMargin=dp(floatingStyle?7:4);shortcuts.addView(more,size);
             }
         }
 

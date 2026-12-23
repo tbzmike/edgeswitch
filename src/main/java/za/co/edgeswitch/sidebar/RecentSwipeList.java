@@ -23,6 +23,32 @@ final class RecentSwipeList extends ListView {
         slop=ViewConfiguration.get(context).getScaledTouchSlop();
         minimum=Ui.dp(context,68);
     }
+    private int cardDirection=PanelEntrance.NONE;
+    private float cardEntrance=1f;
+    void cardEntrance(int direction,float progress){
+        cardDirection=direction;cardEntrance=progress;invalidate();
+    }
+    @Override protected boolean drawChild(android.graphics.Canvas canvas,View child,long time){
+        if(cardDirection==PanelEntrance.NONE||cardEntrance>=1f)return super.drawChild(canvas,child,time);
+        int index=indexOfChild(child);
+        if(index<0)return super.drawChild(canvas,child,time);
+        float p=PanelEntrance.cardProgress(cardEntrance,index,getChildCount(),cardDirection);
+        if(p<=0f)return true;
+        if(p>=1f)return super.drawChild(canvas,child,time);
+        int save=canvas.save();
+        if(cardDirection==PanelEntrance.FADE){
+            // Bound the alpha layer to this card; only active during entrance.
+            int shadow=Ui.dp(getContext(),5);
+            canvas.saveLayerAlpha(child.getLeft()-shadow,child.getTop()-shadow,
+                    child.getRight()+shadow,child.getBottom()+shadow,
+                    Math.round(255*PanelEntrance.fadeOpacity(p)));
+        }else canvas.translate(PanelEntrance.offset(cardDirection,true,PanelEntrance.travel(getWidth()),p),
+                PanelEntrance.offset(cardDirection,false,PanelEntrance.travel(getHeight()),p));
+        boolean more=super.drawChild(canvas,child,time);
+        canvas.restoreToCount(save);
+        return more;
+    }
+
     @Override public boolean onInterceptTouchEvent(MotionEvent e){
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
@@ -78,5 +104,5 @@ final class RecentSwipeList extends ListView {
         if(row!=null)row.setTranslationX(0);
         row=null;key=null;horizontal=false;vertical=false;
     }
-    @Override protected void onDetachedFromWindow(){reset();super.onDetachedFromWindow();}
+    @Override protected void onDetachedFromWindow(){reset();cardDirection=PanelEntrance.NONE;cardEntrance=1f;super.onDetachedFromWindow();}
 }

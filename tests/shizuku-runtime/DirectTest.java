@@ -26,7 +26,7 @@ public final class DirectTest extends Instrumentation {
     private UiAutomation ui;
     private SharedPreferences prefs;
     private String shortcutPhase;
-    private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest;
+    private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -36,6 +36,7 @@ public final class DirectTest extends Instrumentation {
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         threePanelModesTest=args!=null&&"true".equals(args.getString("threePanelModesTest"));
         cardRunningTest=args!=null&&"true".equals(args.getString("cardRunningTest"));
+        floatingCardsTest=args!=null&&"true".equals(args.getString("floatingCardsTest"));
         swipeUpTest=args!=null&&"true".equals(args.getString("swipeUpTest"));
         pinnedFoldersTest=args!=null&&"true".equals(args.getString("pinnedFoldersTest"));
         handleSwipeTest=args!=null&&"true".equals(args.getString("handleSwipeTest"));
@@ -153,6 +154,7 @@ public final class DirectTest extends Instrumentation {
             if(pinnedFoldersTest)featureCheck("Pinned folders",this::verifyPinnedFolders,failures);
             if(threePanelModesTest)featureCheck("Three panel modes",this::verifyThreePanelModes,failures);
             if(cardRunningTest)featureCheck("Card styles and running controls",this::verifyCardRunning,failures);
+            if(floatingCardsTest)featureCheck("Floating separate cards",this::verifyFloatingCards,failures);
             require(failures.isEmpty(),String.join("\n",failures));
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
@@ -1270,6 +1272,103 @@ public final class DirectTest extends Instrumentation {
             e.commit();freeze.edit().putBoolean("skip_active_notifications",keep).commit();
         }
         status("PASS: separated theme-colored cards, green dots, horizontal dismiss and Close all apps in all three modes.");
+    }
+
+    private void verifyFloatingCards() throws Exception{
+        java.util.Map<String,?> before=prefs.getAll();
+        String fixtureKey=FIXTURE+"/"+FIXTURE+".FixtureActivity";
+        String otherKey=BROWSER+"/"+BROWSER+".Launcher";
+        try{
+            leaveSmartPanel();
+            shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+            shell("pm enable --user 0 "+FIXTURE);
+            shell("pm enable --user 0 "+BROWSER);
+            prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false)
+                    .putBoolean("live_recents_enabled",false).putString("appearance_v1","2:6:4:#3673AB")
+                    .putString("recent",fixtureKey+"\n"+otherKey).putString("pins","").putInt("tab",1)
+                    .putInt("panel_entrance",1).putInt("panel_entrance_speed",1).commit();
+            shell("input keyevent KEYCODE_HOME");
+            SystemClock.sleep(700);
+            android.graphics.Bitmap beforePanel=ui.takeScreenshot();
+            require(beforePanel!=null,"Could not capture underlying launcher");
+            openSmartPanel();setSearch("");
+            awaitRadio("two actual recents",()->resultNames().contains("Edge Test App")&&resultNames().contains("Fixture Text Reader"),25000);
+            if(description(ui.getRootInActiveWindow(),"Hide keyboard")!=null)tapText("Hide keyboard");
+            // Actual visible row gap and actual shortcut bounds, not a screenshot mock-up.
+            final android.graphics.Rect gap=new android.graphics.Rect();
+            final android.graphics.Rect[] rowBounds={new android.graphics.Rect()};
+            awaitRadio("visible floating cards and shortcuts",()->{
+                AtomicBoolean ready=new AtomicBoolean(false);
+                runOnMainSync(()->{
+                    for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                        if(findSearch(root)==null)continue;
+                        android.widget.ListView rows=panelList(root);
+                        if(rows==null||rows.getChildCount()<2)continue;
+                        View first=rows.getChildAt(0),second=rows.getChildAt(1);
+                        if(findText(first,"Edge Test App")==null)continue;
+                        View shortcut=badgeInTree(first,"Vaultmarker · Edge Test App shortcut");
+                        if(shortcut==null||!shortcut.isShown()||shortcut.getWidth()==0)continue;
+                        android.graphics.drawable.Drawable outer=root.getBackground();
+                        require(outer instanceof android.graphics.drawable.GradientDrawable,"Missing transparent root surface");
+                        require(((android.graphics.drawable.GradientDrawable)outer).getColor().getDefaultColor()==0,
+                                "Full panel was still painted");
+                        require(root.getElevation()==0,"Outer background shadow still present");
+                        require(rows.getBackground() instanceof android.graphics.drawable.ColorDrawable
+                                &&((android.graphics.drawable.ColorDrawable)rows.getBackground()).getColor()==0,
+                                "List was painted behind cards");
+                        require(rows.getDividerHeight()>0&&rows.getDividerHeight()<=Math.round(10*getTargetContext().getResources().getDisplayMetrics().density),
+                                "Gap is too large or absent");
+                        require(first.getBackground() instanceof android.graphics.drawable.GradientDrawable&&first.getElevation()>0,
+                                "Individual rounded card missing");
+                        require(((android.graphics.drawable.GradientDrawable)first.getBackground()).getColor().getDefaultColor()!=0,
+                                "Individual app card is not opaque");
+                        float d=getTargetContext().getResources().getDisplayMetrics().density;
+                        require(shortcut.getHeight()>=Math.round(44*d),"Shortcut too small");
+                        require(shortcut.getParent() instanceof ViewGroup,"Shortcut row missing");
+                        ViewGroup line=(ViewGroup)shortcut.getParent();
+                        require(line.getChildCount()>=2,"Fixture pair was not visible");
+                        View left=line.getChildAt(0),right=line.getChildAt(1);
+                        int leftGap=right.getLeft()-left.getRight();
+                        require(leftGap>=Math.round(6*d),"Shortcut borders touch or are cramped: "+leftGap);
+                        int[] p=new int[2],q=new int[2];
+                        first.getLocationOnScreen(p);second.getLocationOnScreen(q);
+                        if(q[1]<=p[1]+first.getHeight())continue;
+                        gap.set(p[0]+first.getWidth()/4,p[1]+first.getHeight(),p[0]+first.getWidth()*3/4,q[1]);
+                        rowBounds[0].set(p[0],p[1],p[0]+first.getWidth(),p[1]+first.getHeight());
+                        ready.set(true);
+                    }
+                });
+                return ready.get();
+            },20000);
+            SystemClock.sleep(700);
+            android.graphics.Bitmap afterPanel=ui.takeScreenshot();
+            require(afterPanel!=null,"Could not capture separate cards");
+            int equal=0,total=0;
+            int yy=gap.centerY();
+            require(yy>0&&yy<beforePanel.getHeight(),"Gap outside screenshot: "+gap);
+            for(int x=gap.left;x<gap.right;x+=Math.max(1,gap.width()/20)){
+                int a=beforePanel.getPixel(x,yy),b=afterPanel.getPixel(x,yy);
+                int diff=Math.abs(android.graphics.Color.red(a)-android.graphics.Color.red(b))
+                        +Math.abs(android.graphics.Color.green(a)-android.graphics.Color.green(b))
+                        +Math.abs(android.graphics.Color.blue(a)-android.graphics.Color.blue(b));
+                total++;if(diff<=12)equal++;
+            }
+            status("Floating gap pixels matching underlying launcher: "+equal+"/"+total+" at "+gap);
+            require(equal>=total*3/4,"Wallpaper/app did not show through the app-card gap");
+            beforePanel.recycle();afterPanel.recycle();
+            leaveSmartPanel();
+        }finally{
+            SharedPreferences.Editor e=prefs.edit();
+            for(String k:new String[]{"compact_panel","simple_panel","live_recents_enabled","appearance_v1","recent","pins","tab","panel_entrance","panel_entrance_speed"}){
+                Object v=before.get(k);
+                if(v instanceof Boolean)e.putBoolean(k,(Boolean)v);
+                else if(v instanceof Integer)e.putInt(k,(Integer)v);
+                else if(v instanceof String)e.putString(k,(String)v);
+                else e.remove(k);
+            }
+            e.commit();
+        }
+        status("PASS: transparent floating card gap shows actual launcher pixels, tile borders remain opaque and shortcuts have full-size separated bounds.");
     }
 
     private void verifySimpleUniversalSearch() throws Exception {
