@@ -1,5 +1,9 @@
 # EdgeSwitch
 
+## New in 1.0.64
+- Appearance → Panel style: Glass cards and Separate cards use individually spaced rounded cards, outlines and shadows with your existing theme colors. Existing styles remain.
+- Simple mode shows live green-dot apps with the existing Live Recents permission. Swipe a background app sideways to dismiss its task without freezing it. Close all apps is available in Full, Compact and Simple when live task access is available on Android 15+; focused/visible tasks, protected packages and configured notification exceptions are skipped.
+
 ## New in 1.0.63
 - Start EdgeSwitch directly from a Home-screen widget or pinned shortcut; Settings → Home-screen Start controls. No periodic widget refresh or separate background service.
 

@@ -26,7 +26,7 @@ public final class DirectTest extends Instrumentation {
     private UiAutomation ui;
     private SharedPreferences prefs;
     private String shortcutPhase;
-    private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest;
+    private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -35,6 +35,7 @@ public final class DirectTest extends Instrumentation {
         super.onCreate(args);
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         threePanelModesTest=args!=null&&"true".equals(args.getString("threePanelModesTest"));
+        cardRunningTest=args!=null&&"true".equals(args.getString("cardRunningTest"));
         swipeUpTest=args!=null&&"true".equals(args.getString("swipeUpTest"));
         pinnedFoldersTest=args!=null&&"true".equals(args.getString("pinnedFoldersTest"));
         handleSwipeTest=args!=null&&"true".equals(args.getString("handleSwipeTest"));
@@ -151,6 +152,7 @@ public final class DirectTest extends Instrumentation {
             if(handleSwipeTest)featureCheck("Handle swipe",this::verifyHandleSwipe,failures);
             if(pinnedFoldersTest)featureCheck("Pinned folders",this::verifyPinnedFolders,failures);
             if(threePanelModesTest)featureCheck("Three panel modes",this::verifyThreePanelModes,failures);
+            if(cardRunningTest)featureCheck("Card styles and running controls",this::verifyCardRunning,failures);
             require(failures.isEmpty(),String.join("\n",failures));
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
@@ -1161,6 +1163,105 @@ public final class DirectTest extends Instrumentation {
             prefs.edit().putBoolean("compact_panel",oldCompact).putBoolean("simple_panel",oldSimple).commit();
         }
         status("PASS: actual inline frozen shortcut launched its exact target in Full, Compact and Simple; cyclic mode selection and bottom search verified.");
+    }
+
+    private android.graphics.Rect runningCard(String label,boolean checkStyle){
+        android.graphics.Rect bounds=new android.graphics.Rect();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(findSearch(root)==null)continue;
+                android.widget.ListView rows=panelList(root);
+                if(rows==null)continue;
+                for(int i=0;i<rows.getChildCount();i++){
+                    View row=rows.getChildAt(i);
+                    if(findText(row,label)==null||findText(row,"Running in background")==null)continue;
+                    View dot=findText(row,"●");
+                    if(dot==null||!dot.isShown())continue;
+                    if(checkStyle){
+                        require(row.getElevation()>0&&row.getBackground() instanceof android.graphics.drawable.GradientDrawable,
+                                "Card not individually rounded/elevated");
+                        require(rows.getDividerHeight()>=8,"Missing space between cards");
+                    }
+                    row.getGlobalVisibleRect(bounds);
+                    break;
+                }
+            }
+        });
+        return bounds;
+    }
+    private boolean closeAllReady(){
+        AtomicBoolean ready=new AtomicBoolean(false);
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                View close=findText(root,"Close all apps");
+                if(close!=null&&close.isShown()&&close.isEnabled())ready.set(true);
+            }
+        });
+        return ready.get();
+    }
+    private boolean taskGone(String pkg){
+        try{return !shell("dumpsys activity activities | grep 'ActivityRecord{'").contains(pkg+"/");}
+        catch(Exception failed){throw new AssertionError(failed);}
+    }
+    private void verifyCardRunning() throws Exception{
+        java.util.Map<String,?> before=prefs.getAll();
+        SharedPreferences freeze=getTargetContext().getSharedPreferences("auto_freeze",0);
+        boolean keep=freeze.getBoolean("skip_active_notifications",false);
+        freeze.edit().putBoolean("skip_active_notifications",false).commit();
+        String key=FIXTURE+"/"+FIXTURE+".FixtureActivity";
+        try{
+            shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+            for(int mode=0;mode<3;mode++){
+                leaveSmartPanel();
+                prefs.edit().putBoolean("compact_panel",mode==1).putBoolean("simple_panel",mode==2)
+                        .putBoolean("live_recents_enabled",true).putBoolean("live_recents_shizuku",true)
+                        .putString("appearance_v1",(mode==0?"2:6:3:#3673AB":"1:6:4:#3673AB"))
+                        .putString("recent",key).putString("pins","").putInt("tab",1).commit();
+                shell("pm enable --user 0 "+FIXTURE);
+                shell("am force-stop "+FIXTURE);
+                shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
+                awaitHandoffText("Edge Test App opened");
+                shell("input keyevent KEYCODE_HOME");
+                SystemClock.sleep(700);
+                openSmartPanel();
+                setSearch("");
+                awaitRadio("card layout active",()->resultNames().contains("Edge Test App"),20000);
+                if(description(ui.getRootInActiveWindow(),"Hide keyboard")!=null)tapText("Hide keyboard");
+                awaitRadio("actual green-dot background card",()->!runningCard("Edge Test App",true).isEmpty(),42000);
+                awaitRadio("Close all apps enabled",this::closeAllReady,13000);
+                if(mode==2){
+                    android.graphics.Rect r=runningCard("Edge Test App",true);
+                    shell("input swipe "+(r.left+r.width()/7)+" "+r.centerY()+" "+(r.right-r.width()/7)+" "+r.centerY()+" 360");
+                }else require(tapText("Close all apps"),"Close all apps could not be pressed");
+                awaitRadio("background task removed",()->taskGone(FIXTURE),25000);
+                awaitRadio("green dot removed",()->runningCard("Edge Test App",false).isEmpty(),15000);
+                require(shell("pm list packages -e").contains("package:"+FIXTURE),"Closing froze the fixture");
+                require(resultNames().contains("Edge Test App"),"Closing removed the app from the panel");
+                status("PASS: cards and actual non-freezing background close in mode "+mode);
+            }
+            // Reopen Simple mode and exercise bulk close there too.
+            leaveSmartPanel();
+            shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
+            shell("input keyevent KEYCODE_HOME");
+            SystemClock.sleep(700);
+            openSmartPanel();setSearch("");
+            awaitRadio("Simple Close all apps enabled",this::closeAllReady,42000);
+            require(tapText("Close all apps"),"Simple Close all apps did not accept tap");
+            awaitRadio("Simple close all removed background app",()->taskGone(FIXTURE),25000);
+            require(shell("pm list packages -e").contains("package:"+FIXTURE),"Close all froze app");
+            leaveSmartPanel();
+        }finally{
+            SharedPreferences.Editor e=prefs.edit();
+            for(String k:new String[]{"compact_panel","simple_panel","live_recents_enabled","live_recents_shizuku","appearance_v1","recent","pins","tab"}){
+                Object v=before.get(k);
+                if(v instanceof Boolean)e.putBoolean(k,(Boolean)v);
+                else if(v instanceof Integer)e.putInt(k,(Integer)v);
+                else if(v instanceof String)e.putString(k,(String)v);
+                else e.remove(k);
+            }
+            e.commit();freeze.edit().putBoolean("skip_active_notifications",keep).commit();
+        }
+        status("PASS: separated theme-colored cards, green dots, horizontal dismiss and Close all apps in all three modes.");
     }
 
     private void verifySimpleUniversalSearch() throws Exception {

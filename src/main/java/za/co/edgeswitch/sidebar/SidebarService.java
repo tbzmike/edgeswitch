@@ -125,7 +125,7 @@ public final class SidebarService extends Service {
     private boolean watchingRecentTasks,recentSnapshotKnown;
     private final Runnable recentTaskRefresh=this::refreshRecentTasks;
     private final Map<String,SearchAction> publisherRecents=new java.util.LinkedHashMap<>();
-    private TextView recentSummary, recentUsageAccess;
+    private TextView recentSummary, recentUsageAccess, closeAllApps;
     private boolean probingWindows, triedWindowProbe, triedPixelProbe, windowFloatingReady, windowPopupReady, windowMiniatureReady, windowSplitReady;
     private TextView empty, allTab, recentTab, pinnedTab, disabledTab, settingsTab;
     private List<Entry> catalog;
@@ -1165,6 +1165,7 @@ public final class SidebarService extends Service {
         boolean restartRefresh=query!=null;
         if(restartRefresh){cancelRefresh();if(catalog==null)initialRequested=false;}
         clearArchiveLookup();clearWebFallback();clearDescriptionIndex();
+        dismissGeneration++;closingBackgroundRecent=false;
         panel=null;
         detach(current);
         if(list!=null)list.setAdapter(null);
@@ -1223,8 +1224,7 @@ public final class SidebarService extends Service {
         Panel frame = new Panel(windowContext);
         frame.setOrientation(LinearLayout.VERTICAL);
         frame.setFocusableInTouchMode(true);
-        frame.setBackground(Ui.bordered(windowContext,colors.panel,panelAppearance.radius(32),
-                panelAppearance.style==2?colors.outline:PanelTones.blend(colors.panel,colors.outline,.24)));
+        frame.setBackground(Ui.panelSurface(windowContext,colors,panelAppearance,frame.simple));
         frame.setElevation(dp(8));
         frame.setPadding(dp(12),dp(10),dp(12),dp(12));
         LinearLayout bar = new LinearLayout(windowContext);
@@ -1509,7 +1509,17 @@ public final class SidebarService extends Service {
         recentSummary=Ui.label(windowContext,"",13,colors.sub);
         recentSummary.setPadding(dp(10),dp(5),dp(10),dp(6));
         recentSummary.setVisibility(View.GONE);
-        Ui.place(windowContext,frame,recentSummary,0);
+        LinearLayout runningControls=new LinearLayout(windowContext);
+        runningControls.setGravity(Gravity.CENTER_VERTICAL);
+        runningControls.addView(recentSummary,new LinearLayout.LayoutParams(0,-2,1));
+        closeAllApps=PanelButtonSize.action(windowContext,"Close all apps",false,colors);
+        closeAllApps.setTextSize(12);
+        closeAllApps.setMinHeight(dp(36));
+        closeAllApps.setVisibility(View.GONE);
+        closeAllApps.setTooltipText("Close background tasks without freezing apps");
+        closeAllApps.setOnClickListener(v->closeAllBackgroundApps());
+        runningControls.addView(closeAllApps,new LinearLayout.LayoutParams(-2,-2));
+        Ui.place(windowContext,frame,runningControls,0);
         recentUsageAccess=PanelButtonSize.action(windowContext,"Allow usage access for durations",false,colors);
         recentUsageAccess.setVisibility(View.GONE);
         recentUsageAccess.setOnClickListener(v->launchFileWindow(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
@@ -2112,12 +2122,12 @@ public final class SidebarService extends Service {
     }
 
     private boolean liveTabsVisible(){
-        return RecentTaskSnapshot.enabled(this)&&panel!=null&&!panel.simple&&list!=null&&list.getVisibility()==View.VISIBLE
-                &&searchKey.isEmpty()&&!inSplitPicker()&&filesPanel==null&&!hasViewer()
+        return RecentTaskSnapshot.enabled(this)&&panel!=null&&list!=null&&list.getVisibility()==View.VISIBLE
+                &&(searchKey.isEmpty()||panel.simple&&!smartSearch.running())&&!inSplitPicker()&&filesPanel==null&&!hasViewer()
                 &&ManualData.interactive(this);
     }
     private boolean recentTaskListVisible(){
-        return liveTabsVisible()&&(selected==1||selected==RUNNING_TAB);
+        return liveTabsVisible()&&(panel.simple||selected==1||selected==RUNNING_TAB);
     }
 
     private boolean runningSearchVisible(){
@@ -2127,6 +2137,7 @@ public final class SidebarService extends Service {
 
     private void syncRunningTab(){
         if(runningTab==null)return;
+        if(panel.simple){runningEntries=java.util.Collections.emptyList();runningTab.setVisibility(View.GONE);return;}
         List<Entry> found=java.util.Collections.emptyList();
         boolean eligible=liveTabsVisible()&&RecentTaskSnapshot.allowed(this);
         if(eligible&&recentSnapshotKnown&&catalog!=null&&!recentTasks.isEmpty()){
@@ -2170,14 +2181,17 @@ public final class SidebarService extends Service {
         else if(list!=null&&list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).updateRunningOrder();
     }
     private boolean closingBackgroundRecent;
-    private int dismissGeneration;
+    private volatile int dismissGeneration;
+    private String taskPackage(Entry entry){
+        return entry.name!=null?entry.name.getPackageName():AppLaunch.recentTarget(prefs,entry.key);
+    }
     private String backgroundSwipeKey(int position){
         if(Build.VERSION.SDK_INT<35||closingBackgroundRecent||!recentTaskListVisible()||
                 !recentSnapshotKnown||!RecentTaskSnapshot.allowed(this)||!(list.getAdapter() instanceof Rows))return null;
         Rows entries=(Rows)list.getAdapter();
         if(position<0||position>=entries.getCount()||entries.runningAt(position)!=RecentTaskState.IN_MEMORY)return null;
         Entry entry=entries.getItem(position);
-        String pkg=AppLaunch.recentTarget(prefs,entry.key);
+        String pkg=taskPackage(entry);
         return RecentDismissPolicy.validPackage(pkg)?entry.key:null;
     }
 
@@ -2185,40 +2199,98 @@ public final class SidebarService extends Service {
         if(key==null||closingBackgroundRecent||!recentTaskListVisible()||!recentSnapshotKnown||
                 !RecentTaskSnapshot.allowed(this)||!(list.getAdapter() instanceof Rows))return;
         Rows entries=(Rows)list.getAdapter();
-        boolean stillOffered=false;
-        for(int i=0;i<entries.getCount();i++)
-            if(key.equals(entries.getItem(i).key)&&entries.runningAt(i)==RecentTaskState.IN_MEMORY){stillOffered=true;break;}
-        String pkg=AppLaunch.recentTarget(prefs,key);
-        if(!stillOffered||!RecentDismissPolicy.validPackage(pkg))return;
+        for(int i=0;i<entries.getCount();i++){
+            Entry entry=entries.getItem(i);
+            if(key.equals(entry.key)&&entries.runningAt(i)==RecentTaskState.IN_MEMORY){
+                String pkg=taskPackage(entry);
+                if(RecentDismissPolicy.validPackage(pkg))closeBackgroundTasks(java.util.Collections.singleton(pkg),false);
+                return;
+            }
+        }
+    }
+
+    private Set<String> backgroundTargets(){
+        Set<String> targets=new java.util.LinkedHashSet<>();
+        if(catalog==null||!recentSnapshotKnown)return targets;
+        for(Entry entry:catalog){
+            if(entry.name==null)continue;
+            String pkg=entry.name.getPackageName();
+            if(RecentDismissPolicy.validPackage(pkg)&&
+                    recentTasks.getOrDefault(pkg,RecentTaskState.NOT_RUNNING)==RecentTaskState.IN_MEMORY)
+                targets.add(pkg);
+        }
+        return targets;
+    }
+    private void closeAllBackgroundApps(){
+        if(Build.VERSION.SDK_INT<35||!liveTabsVisible()||closingBackgroundRecent||
+                !recentSnapshotKnown||!RecentTaskSnapshot.allowed(this))return;
+        Set<String> targets=backgroundTargets();
+        if(!targets.isEmpty())closeBackgroundTasks(targets,true);
+    }
+    private boolean protectedCloseTarget(String pkg){
+        try{
+            android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(pkg,AppLaunch.MATCH_INACTIVE);
+            return info.applicationInfo==null||FreezerSystemTargets.protectedPackage(info.applicationInfo,
+                    FreezerSystemTargets.apex(info),FreezerSystemTargets.active(this))
+                    ||AppLaunch.isDisabled(getPackageManager(),info.applicationInfo)
+                    ||DhizukuFreezer.owns(this,pkg)||FreezePause.active(this,pkg);
+        }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return true;}
+    }
+    private void closeBackgroundTasks(Set<String> targets,boolean bulk){
+        if(closingBackgroundRecent||targets.isEmpty())return;
         closingBackgroundRecent=true;
         final int request=++dismissGeneration;
         Panel owner=panel;
         ShizukuRecents session=recentShizuku;
+        updateRecentSummary();
         foregroundWorker().submit(()->{
-            int count=-1;
+            Set<String> removed=new HashSet<>();
+            int skipped=0,failed=0;
             try{
-                if(RecentTaskSnapshot.shizukuAllowed(this)){
-                    if(session!=null)count=session.closeBackground(pkg,2400);
-                    else try(ShizukuRecents one=new ShizukuRecents(this,"dismiss")){
-                        count=one.closeBackground(pkg,3200);
-                    }
+                // Manual close is not Auto Freeze: never disable any package or clear its data.
+                // For bulk close preserve active calls, media, windows and configured notification exceptions.
+                android.media.AudioManager audio=getSystemService(android.media.AudioManager.class);
+                boolean busy=bulk&&(audio==null||audio.isMusicActive()||audio.getMode()!=android.media.AudioManager.MODE_NORMAL
+                        ||FreeformOverlayService.hasManaged(this));
+                Set<String> notifications=java.util.Collections.emptySet();
+                if(AutoFreeze.prefs(this).getBoolean(AutoFreeze.KEEP_NOTIFICATIONS,false)){
+                    notifications=session==null?null:session.notificationPackages(1800);
+                    if(notifications==null)notifications=LiveNotificationArchive.activePackages(this);
+                    if(notifications==null&&RecentTaskSnapshot.rootAllowed(this))notifications=AutoFreeze.activeNotifications(
+                            new String[]{"su","-c","exec /system/bin/cmd notification list"},android.os.Process.myUid()/100000);
                 }
-                if(count<0&&!Thread.currentThread().isInterrupted()&&RecentTaskSnapshot.rootAllowed(this))
-                    count=BackgroundTaskDismiss.closeWithRoot(this,pkg);
+                for(String pkg:targets){
+                    if(request!=dismissGeneration||Thread.currentThread().isInterrupted()||!ManualData.interactive(this))break;
+                    if(busy||notifications==null||notifications.contains(pkg)||protectedCloseTarget(pkg)){skipped++;continue;}
+                    int count=-1;
+                    if(RecentTaskSnapshot.shizukuAllowed(this)){
+                        if(session!=null)count=session.closeBackground(pkg,2400);
+                        else try(ShizukuRecents one=new ShizukuRecents(this,"dismiss")){
+                            count=one.closeBackground(pkg,3200);
+                        }
+                    }
+                    if(count<0&&!Thread.currentThread().isInterrupted()&&request==dismissGeneration&&RecentTaskSnapshot.rootAllowed(this))
+                        count=BackgroundTaskDismiss.closeWithRoot(this,pkg);
+                    if(count>0)removed.add(pkg);else if(count==0)skipped++;else failed++;
+                }
             }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
-            final int result=count;
+            final int protectedCount=skipped,errorCount=failed;
             main.post(()->{
                 if(request!=dismissGeneration)return;
                 closingBackgroundRecent=false;
-                if(panel!=owner||!recentTaskListVisible())return;
-                if(result>0){
+                if(panel!=owner)return;
+                if(!removed.isEmpty()){
                     java.util.Map<String,Integer> now=new HashMap<>(recentTasks);
-                    now.remove(pkg);
+                    for(String pkg:removed)now.remove(pkg);
                     recentTasks=now;
                     applyRunningSnapshot();
                     list.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
-                    updateRecentSummary();
-                } else Toast.makeText(this,result==0?"No background task to close.":"Couldn’t close the background task.",Toast.LENGTH_SHORT).show();
+                }
+                String message=bulk?("Closed "+removed.size()+" apps"+(protectedCount>0?" · "+protectedCount+" protected or no longer running":"")
+                        +(errorCount>0?" · "+errorCount+" unavailable":"")):removed.isEmpty()?
+                        (errorCount>0?"Couldn’t close the background task.":"App protected or no background task to close."):"";
+                if(!message.isEmpty())Toast.makeText(this,message,Toast.LENGTH_SHORT).show();
+                updateRecentSummary();
                 if(recentTaskWork==null&&watchingRecentTasks){
                     main.removeCallbacks(recentTaskRefresh);
                     main.post(recentTaskRefresh);
@@ -2230,6 +2302,13 @@ public final class SidebarService extends Service {
     private void updateRecentSummary(){
         if(recentSummary==null)return;
         boolean show=recentTaskListVisible();
+        if(closeAllApps!=null){
+            boolean available=Build.VERSION.SDK_INT>=35&&liveTabsVisible()&&RecentTaskSnapshot.allowed(this);
+            closeAllApps.setVisibility(available?View.VISIBLE:View.GONE);
+            closeAllApps.setEnabled(available&&recentSnapshotKnown&&!closingBackgroundRecent&&!backgroundTargets().isEmpty());
+            closeAllApps.setAlpha(closeAllApps.isEnabled()?1f:.55f);
+            closeAllApps.setText(closingBackgroundRecent?"Closing…":"Close all apps");
+        }
         recentSummary.setVisibility(show?View.VISIBLE:View.GONE);
         if(!show)return;
         boolean allowed=RecentTaskSnapshot.allowed(this);
@@ -2282,6 +2361,7 @@ public final class SidebarService extends Service {
     }
     private void refreshRecentTasks(){
         if((!liveTabsVisible()&&!runningSearchVisible())||!RecentTaskSnapshot.allowed(this)){stopRecentTasks();return;}
+        if(closingBackgroundRecent){main.postDelayed(recentTaskRefresh,PanelRefreshPolicy.recentDelay(0));return;}
         final int epoch=recentTaskEpoch;
         if(recentShizuku==null&&RecentTaskSnapshot.shizukuAllowed(this))
             recentShizuku=new ShizukuRecents(this,"panel");
@@ -2322,6 +2402,7 @@ public final class SidebarService extends Service {
         unchangedRecentReads=0;
         closeRecentShizuku();
         if(recentSummary!=null)recentSummary.setVisibility(View.GONE);
+        if(closeAllApps!=null)closeAllApps.setVisibility(View.GONE);
         recentSnapshotKnown=false;
         if(!watchingRecentTasks&&recentTaskWork==null&&recentTasks.isEmpty())return;
         watchingRecentTasks=false;
@@ -2628,8 +2709,7 @@ public final class SidebarService extends Service {
         panel.updateCompactVisibility();
         panel.pinUndo.setAvailable(true);
         updatePanelBackButton();
-        clearArchiveLookup();clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();
-        recentSummary.setVisibility(View.GONE);
+        clearArchiveLookup();clearWebFallback();hideRecentUsageAccess();clearRecentDurations();
         selected=2;pinnedFolderId=null;
         List<String> pins=AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible=new ArrayList<>();
@@ -2662,6 +2742,7 @@ public final class SidebarService extends Service {
         empty.setVisibility(visible.isEmpty()?View.VISIBLE:View.GONE);
         empty.setText(catalog==null?"Loading apps…":"No apps found. Tap Refresh.");
         setPanelRows(new Rows(visible,pins,false));
+        syncRecentTasks();
         if(panelAppearanceDirty&&!hasPanelSubpage()){
             main.removeCallbacks(applyPanelAppearance);main.post(applyPanelAppearance);
         }
@@ -4438,6 +4519,7 @@ public final class SidebarService extends Service {
         if (list != null) list.setAdapter(null);
         list = null;
         recentSummary=null;
+        closeAllApps=null;
         recentUsageAccess=null;
         search = null;
         searchKey = "";
@@ -4854,13 +4936,14 @@ public final class SidebarService extends Service {
             inlineHeader=inline;
             setClipToOutline(compact||simple);
             setPadding(simple?dp(6):compact?0:dp(12),simple?dp(8):compact?0:dp(12),simple?dp(6):compact?0:dp(12),simple?dp(6):compact?0:dp(12));
-            setBackground(compact||simple
-                    ? Ui.shape(windowContext,colors.panel,Math.min(18,panelAppearance.radius(18)))
-                    : Ui.bordered(windowContext,colors.panel,panelAppearance.radius(32),
-                        panelAppearance.style==2?colors.outline:PanelTones.blend(colors.panel,colors.outline,.24)));
-            list.setDivider(new android.graphics.drawable.ColorDrawable(compact
+            setBackground(Ui.panelSurface(windowContext,colors,panelAppearance,compact||simple));
+            boolean separated=panelAppearance.separateCards();
+            list.setDivider(new android.graphics.drawable.ColorDrawable(compact&&!separated
                     ?PanelTones.blend(colors.bg,colors.outline,.26):android.graphics.Color.TRANSPARENT));
-            list.setDividerHeight(dp(compact?1:3));
+            list.setDividerHeight(dp(separated?10:compact?1:3));
+            list.setPadding(dp(separated?6:0),dp(separated?4:0),dp(separated?6:0),dp(separated?4:0));
+            list.setClipToPadding(!separated);
+            list.setClipChildren(!separated);
             header.setOrientation(inline?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
             brandBadge.setVisibility(wide||compact?View.GONE:View.VISIBLE);
             brandTitle.setVisibility(wide||compact?View.GONE:View.VISIBLE);
@@ -5323,7 +5406,7 @@ public final class SidebarService extends Service {
                     ?new ArrayList<>(timeline.subList(0,profilePrefix)):null;
             for(int index=0;index<timeline.size();index++){
                 Entry entry=timeline.get(index);
-                String target=smartSearch.running()&&entry.name!=null?entry.name.getPackageName()
+                String target=entry.name!=null?entry.name.getPackageName()
                         :AppLaunch.recentTarget(prefs,entry.key);
                 Integer live=target==null?null:recentTasks.get(target);
                 if(live==null||live==RecentTaskState.NOT_RUNNING||currentlyDisabled(entry)||!marked.add(target))continue;
@@ -5450,7 +5533,9 @@ public final class SidebarService extends Service {
             position|=flush?4:0;
             if (!Integer.valueOf(position).equals(row.getTag())) {
                 row.setTag(position);
-                row.setBackground(flush?new android.graphics.drawable.ColorDrawable(colors.bg):panelAppearance.style==0
+                row.setElevation(panelAppearance.separateCards()?dp(3):0);
+                row.setBackground(panelAppearance.separateCards()?Ui.cardSurface(windowContext,colors,panelAppearance):
+                        flush?new android.graphics.drawable.ColorDrawable(colors.bg):panelAppearance.style==0
                         ? Ui.segmented(windowContext,colors.bg,22,8,first,last)
                         : Ui.styled(windowContext,colors.bg,panelAppearance.radius(18),colors.outline,panelAppearance.style));
             }

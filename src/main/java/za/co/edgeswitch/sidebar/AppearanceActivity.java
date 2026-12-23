@@ -91,7 +91,9 @@ public final class AppearanceActivity extends Activity {
             redraw();
         },null);
         String[] descriptions={"Soft: the original EdgeSwitch look.","Arc: rounder cards and controls.",
-                "Outline: defined borders and squarer corners."};
+                "Outline: defined borders and squarer corners.",
+                "Glass cards: individually outlined, rounded cards with a softly translucent panel.",
+                "Separate cards: individual rounded cards, generous spacing and soft shadows."};
         Ui.place(this,root,Ui.label(this,descriptions[draft.style],13,p.sub),6);
         heading(root,"Colors",p);
         choices(root,AppearanceSpec.PALETTES,draft.palette,p,i->{
@@ -162,8 +164,7 @@ public final class AppearanceActivity extends Activity {
         LinearLayout sample=column();
         int pad=Ui.dp(this,12);
         sample.setPadding(pad,pad,pad,pad);
-        sample.setBackground(Ui.bordered(this,p.panel,draft.radius(32),
-                draft.style==2?p.outline:PanelTones.blend(p.panel,p.outline,.24)));
+        sample.setBackground(Ui.panelSurface(this,p,draft,false));
         TextView title=Ui.label(this,"EdgeSwitch preview",18,p.text);
         Ui.emphasize(title);Ui.place(this,sample,title,0);
         TextView search=Ui.label(this,"Search your apps",14,p.sub);
@@ -176,8 +177,16 @@ public final class AppearanceActivity extends Activity {
         Ui.place(this,sample,tabs,6);
         TextView row=Ui.label(this,"♫   Music",15,p.text);
         row.setPadding(pad,pad,pad,pad);
-        row.setBackground(Ui.styled(this,p.bg,draft.radius(18),p.outline,draft.style));
+        row.setBackground(draft.separateCards()?Ui.cardSurface(this,p,draft):Ui.styled(this,p.bg,draft.radius(18),p.outline,draft.style));
+        row.setElevation(draft.separateCards()?Ui.dp(this,2):0);
         Ui.place(this,sample,row,6);
+        if(draft.separateCards()){
+            TextView second=Ui.label(this,"◈   Files",15,p.text);
+            second.setPadding(pad,pad,pad,pad);
+            second.setBackground(Ui.cardSurface(this,p,draft));
+            second.setElevation(Ui.dp(this,2));
+            Ui.place(this,sample,second,10);
+        }
         return sample;
     }
 

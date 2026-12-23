@@ -7,7 +7,7 @@ final class AppearanceSpec {
     static final String KEY="appearance_v1";
     static final String[] MODES={"Follow system","Light","Dark"};
     static final String[] PALETTES={"Wallpaper","Lagoon","Jade","Ember","Orchid","Graphite","Custom"};
-    static final String[] STYLES={"Soft","Arc","Outline"};
+    static final String[] STYLES={"Soft","Arc","Outline","Glass cards","Separate cards"};
     private static final int[] SEEDS={0,0xff168db6,0xff128165,0xffd96a32,0xffa55acc,0xff647183};
     static final int CUSTOM=6, DEFAULT_SEED=0xff2787b5;
     static final AppearanceSpec DEFAULT=new AppearanceSpec(0,0,0,DEFAULT_SEED);
@@ -33,7 +33,10 @@ final class AppearanceSpec {
         }
         return new AppearanceSpec(mode,palette,style,hex);
     }
+    boolean separateCards(){return style==3||style==4;}
+    boolean glassCards(){return style==3;}
     int radius(int normal) {
+        if(separateCards())return normal>=28?32:Math.max(18,normal);
         if(style==1)return normal>=28?normal+8:normal+Math.min(normal,12);
         if(style==2)return normal>=28?14:Math.min(normal,8);
         return normal;

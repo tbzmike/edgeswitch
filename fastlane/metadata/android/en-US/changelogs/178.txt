@@ -1,0 +1,1 @@
+Two optional individually spaced card styles using existing colors. Simple mode green dots and swipe dismissal; Close all apps across all three modes with Live Recents access.

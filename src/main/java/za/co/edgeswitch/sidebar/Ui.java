@@ -116,6 +116,17 @@ final class Ui {
         if(style==2)d.setStroke(dp(c,1),stroke);
         return d;
     }
+    static GradientDrawable panelSurface(Context c,Palette p,AppearanceSpec spec,boolean narrow) {
+        if(!spec.separateCards()&&narrow)return shape(c,p.panel,Math.min(18,spec.radius(18)));
+        int fill=spec.glassCards()?(p.panel&0x00ffffff)|0xf5000000:p.panel;
+        return bordered(c,fill,narrow?24:spec.radius(32),spec.style==2?p.outline:
+                PanelTones.blend(p.panel,p.outline,spec.glassCards()?.45:.24));
+    }
+    static GradientDrawable cardSurface(Context c,Palette p,AppearanceSpec spec) {
+        // Theme colors are deliberately unchanged; no fixed light/cream or dark palette.
+        return bordered(c,p.bg,spec.glassCards()?18:20,
+                PanelTones.blend(p.bg,p.outline,spec.glassCards()?.42:.20));
+    }
     static GradientDrawable bordered(Context c,int fill,int radius,int stroke) {
         GradientDrawable d=shape(c,fill,radius);
         d.setStroke(dp(c,1),stroke);

@@ -260,3 +260,8 @@ Simple mode now shares universal search with Full and Compact, including Android
 ## 1.0.63
 
 - One-tap Start EdgeSwitch home-screen widget and pinnable app shortcut. Explicitly starts the existing sidebar, never stops it, and respects Android overlay permission.
+
+## 1.0.64
+
+- Optional Glass cards and Separate cards with theme-derived colors, individual spacing, subtle outlines and elevation. Existing styles remain unchanged.
+- Simple mode Live Recents green dots and horizontal dismiss. Close all apps uses the existing safe task removal flow on Android 15+ with authorized Shizuku or root, never freezes or clears app data, and skips protected apps.

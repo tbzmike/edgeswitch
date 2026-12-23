@@ -575,7 +575,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(motion,1); finder.add(motion,1,"Reduce motion","animations accessibility");
         sectionByView.put(keepLive,0); finder.add(keepLive,0,"Keep live windows running with screen off","miniature background video audio");
         sectionByView.put(windows,0); finder.add(windows,0,"Recover floating windows","restore lost missing miniature");
-        sub(appearance,1,AppearanceActivity.class,"Mode|dark light system theme","Panel style|soft arc outline rounded cards",
+        sub(appearance,1,AppearanceActivity.class,"Mode|dark light system theme","Panel style|soft arc outline glass separate rounded individual cards",
                 "Colors|colour palette wallpaper lagoon jade ember orchid graphite","Custom|hex custom colour");
         sub(edge,0,t->HandleSettings.show(this,t),"Position|move bottom top left right","Orientation|vertical horizontal",
                 "Left/right position|distance from edge inset flush","Up/down position|raise lower vertical placement",
