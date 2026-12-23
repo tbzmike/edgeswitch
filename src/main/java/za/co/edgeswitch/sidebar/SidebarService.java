@@ -1299,8 +1299,8 @@ public final class SidebarService extends Service {
         search.setTextSize(14+sizeChoice);
         search.setTextColor(colors.text);
         search.setHintTextColor(colors.sub);
-        search.setHint(frame.simple?"Search apps":"Search phone");
-        search.setContentDescription(frame.simple?"Search apps":"Search apps & settings");
+        search.setHint("Search phone");
+        search.setContentDescription("Search apps & settings");
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
                 | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
@@ -1719,7 +1719,7 @@ public final class SidebarService extends Service {
     /** Typing, switching tabs and updating Recents filter the manually loaded contacts in RAM. */
     private void updateContactSearch() {
         contactMatches=java.util.Collections.emptyList();
-        if(panel==null||panel.simple||inSplitPicker()||smartSearch.scoped()||!ContactSearch.allowed(this)) return;
+        if(panel==null||inSplitPicker()||smartSearch.scoped()||!ContactSearch.allowed(this)) return;
         ContactSearch.Index contacts=ManualData.current.contacts;
         if(contacts==ContactSearch.Index.EMPTY) return;
         if(searchKey.isEmpty()&&selected==1)
@@ -2114,7 +2114,7 @@ public final class SidebarService extends Service {
     }
 
     private boolean runningSearchVisible(){
-        return smartSearch.running()&&RecentTaskSnapshot.enabled(this)&&panel!=null&&!panel.simple&&list!=null
+        return smartSearch.running()&&RecentTaskSnapshot.enabled(this)&&panel!=null&&list!=null
                 &&catalog!=null&&!inSplitPicker()&&filesPanel==null&&!hasViewer()&&ManualData.interactive(this);
     }
 
@@ -2357,7 +2357,7 @@ public final class SidebarService extends Service {
                 }
             return;
         }
-        if(!panel.simple&&SavedWebMatch.firstLetter(searchKey)&&archiveQuery!=null)return;
+        if(SavedWebMatch.firstLetter(searchKey)&&archiveQuery!=null)return;
         int index=SearchSubmit.resultIndex(searchKey,list==null?0:list.getCount());
         if(index>=0)open((Entry)list.getItemAtPosition(bottomUpSearch()?list.getCount()-1-index:index));
         else if(webEligible(0))openWeb(WebSearchPolicy.query(search.getText()));
@@ -2403,7 +2403,7 @@ public final class SidebarService extends Service {
     }
 
     private boolean webEligible(int localCount){
-        return panel!=null&&!panel.simple&&search!=null&&catalog!=null&&query==null&&archiveQuery==null&&localCount==0
+        return panel!=null&&search!=null&&catalog!=null&&query==null&&archiveQuery==null&&localCount==0
                 &&!inSplitPicker()&&filesPanel==null&&!hasViewer()&&(panel.actions==null||panel.actions.getVisibility()!=View.VISIBLE)
                 &&prefs.getBoolean(WebSearch.ENABLED,false)&&!searchKey.isEmpty()&&!smartSearch.scoped()
                 &&!WebSearchPolicy.query(search.getText()).isEmpty();
@@ -2626,10 +2626,8 @@ public final class SidebarService extends Service {
         selected=2;pinnedFolderId=null;
         List<String> pins=AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible=new ArrayList<>();
-        Map<String,List<SearchAction>> shortcuts=shortcutGroups();
         if(catalog!=null){
             java.util.Set<String> seen=new java.util.HashSet<>();
-            Map<Entry,Integer> ranks=new HashMap<>();
             Map<String,Integer> priority=new HashMap<>();
             int order=0;
             for(String pin:pins){
@@ -2644,16 +2642,10 @@ public final class SidebarService extends Service {
                 if(e.name==null)continue;
                 String pkg=e.name.getPackageName();
                 if(!seen.add(pkg))continue;
-                int rank=searchKey.isEmpty()?0:SearchRank.score(searchKey,SearchRank.key(displayName(e)),SearchRank.key(pkg));
-                if(!searchKey.isEmpty())for(SearchAction action:shortcuts.getOrDefault(pkg,java.util.Collections.emptyList()))
-                    rank=Math.min(rank,SearchRank.score(searchKey,SearchRank.key(action.label),""));
-                if(rank==SearchRank.NO_MATCH)continue;
-                ranks.put(e,rank);visible.add(e);
+                visible.add(e);
             }
             Collator names=Collator.getInstance();
             visible.sort((a,b)->{
-                int rank=Integer.compare(ranks.get(a),ranks.get(b));
-                if(rank!=0)return rank;
                 int prioritized=Integer.compare(priority.getOrDefault(a.name.getPackageName(),Integer.MAX_VALUE),
                         priority.getOrDefault(b.name.getPackageName(),Integer.MAX_VALUE));
                 return prioritized!=0?prioritized:names.compare(displayName(a),displayName(b));
@@ -2661,7 +2653,7 @@ public final class SidebarService extends Service {
         }
         list.setVisibility(View.VISIBLE);
         empty.setVisibility(visible.isEmpty()?View.VISIBLE:View.GONE);
-        empty.setText(catalog==null?"Loading apps…":searchKey.isEmpty()?"No apps found. Tap Refresh.":"No matching apps or shortcuts.");
+        empty.setText(catalog==null?"Loading apps…":"No apps found. Tap Refresh.");
         setPanelRows(new Rows(visible,pins,false));
         if(panelAppearanceDirty&&!hasPanelSubpage()){
             main.removeCallbacks(applyPanelAppearance);main.post(applyPanelAppearance);
@@ -2675,7 +2667,9 @@ public final class SidebarService extends Service {
 
     private void renderList() {
         if (panel == null) return;
-        if(panel.simple&&!inSplitPicker()&&filesPanel==null&&!hasViewer()){renderSimple();return;}
+        // Simple is only a presentation of the empty-query app shelf. All typed
+        // queries share the exact same catalog, filters, ranking, history and web fallback.
+        if(panel.simple&&searchKey.isEmpty()&&!inSplitPicker()&&filesPanel==null&&!hasViewer()){renderSimple();return;}
         panel.panelProfile.setVisibility(View.GONE);
         boolean folderScope=!panel.compact&&selected==0&&searchKey.isEmpty()&&!inSplitPicker()
                 &&filesPanel==null&&!hasViewer();
@@ -3675,8 +3669,8 @@ public final class SidebarService extends Service {
         if(panel.hiddenPanel!=null) panel.hiddenPanel.setVisibility(View.VISIBLE);
         refreshButton.setVisibility(View.VISIBLE);
         splitCaption.setVisibility(View.GONE);
-        search.setHint(panel.simple?"Search apps":"Search phone");
-        search.setContentDescription(panel.simple?"Search apps":"Search apps & settings");
+        search.setHint("Search phone");
+        search.setContentDescription("Search apps & settings");
         search.setText(restore==null ? "" : restore);
         updateContactSearch();
         renderList();
@@ -4917,7 +4911,7 @@ public final class SidebarService extends Service {
             compactTabs.setVisibility(hasCompactTabs?View.VISIBLE:View.GONE);
             autoLinks.setVisibility(simple?View.GONE:View.VISIBLE);
             compactTitle.setVisibility((simple||compact)&&mainPage&&!hasCompactTabs?View.VISIBLE:View.GONE);
-            if(simple){compactTitle.setText("EdgeSwitch");simpleRefresh.setVisibility(mainPage?View.VISIBLE:View.GONE);}
+            if(simple){compactTitle.setText(searchKey.isEmpty()?"EdgeSwitch":"Search results");simpleRefresh.setVisibility(mainPage?View.VISIBLE:View.GONE);}
             if(compact&&mainPage) {
                 String heading=searchKey.isEmpty()?"Recents":"Search results";
                 if(!TextUtils.equals(compactTitle.getText(),heading))compactTitle.setText(heading);
@@ -5437,7 +5431,7 @@ public final class SidebarService extends Service {
             }
             boolean editTags=!pickingSplit && !searchKey.isEmpty() && e.web==null && !e.archived;
             boolean editSaved=!pickingSplit && e.web!=null;
-            row.tagButton.setVisibility(!simple&&(editTags||editSaved) ? View.VISIBLE : View.GONE);
+            row.tagButton.setVisibility((editTags||editSaved) ? View.VISIBLE : View.GONE);
             row.tagButton.setText(editSaved?"↖":"Tags");
             row.tagButton.setTextSize(editSaved?18+PanelButtonSize.selected(windowContext)*2:12+PanelButtonSize.selected(windowContext));
             row.tagButton.setContentDescription(editSaved?"Edit saved web search: "+label:editTags?"Tags for "+label:null);

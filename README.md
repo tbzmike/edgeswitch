@@ -1,6 +1,7 @@
 # EdgeSwitch
 
 ## New in 1.0.60
+- Simple mode keeps its narrow app shelf when search is empty; typed queries now use the same universal search as Full and Compact, including settings, app actions, history, contacts where permitted, tags and web fallback.
 - HONOR-only system-managed sticky sidebar recovery after unexpected process termination, with a local background protection status and Android process-exit diagnostics. Intentional Stop and operating-system force stop remain respected; no privileged watchdog, wake locks, polling or system package changes. Other manufacturers keep the existing non-sticky service policy.
 - Bounded recovery attempts after a transient overlay rejection on HONOR. Actual MagicOS firmware behaviour is device-dependent.
 

@@ -247,3 +247,5 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 ## 1.0.60
 - HONOR-specific Android-managed sticky sidebar recovery when previously started, bounded transient handle retries and local background protection diagnostics. Manual stop and OS force stop remain available; no new background monitor or changes to system packages. Other devices retain their service policy.
+
+Simple mode now shares universal search with Full and Compact, including Android settings, shortcuts, saved searches and optional web fallback.

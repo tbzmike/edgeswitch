@@ -1,1 +1,3 @@
 HONOR-specific sidebar recovery after unexpected process termination, bounded handle recovery attempts and background protection diagnostics. Manual stopping remains supported, and other devices retain their current behaviour.
+
+Simple mode now shares universal search with Full and Compact, including Android settings, shortcuts, saved searches and optional web fallback.

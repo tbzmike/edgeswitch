@@ -1107,7 +1107,7 @@ public final class DirectTest extends Instrumentation {
             for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
                 android.widget.EditText search=findSearch(root);
                 android.widget.ListView rows=panelList(root);
-                if(search==null||rows==null||!"Search apps".contentEquals(search.getHint())||rows.getHeight()<=0)continue;
+                if(search==null||rows==null||!"Search phone".contentEquals(search.getHint())||rows.getHeight()<=0)continue;
                 int[] a=new int[2],b=new int[2];search.getLocationOnScreen(a);rows.getLocationOnScreen(b);
                 match.set(a[1]>=b[1]+rows.getHeight()&&root.getWidth()<getTargetContext().getResources().getDisplayMetrics().widthPixels);
             }
@@ -1152,6 +1152,7 @@ public final class DirectTest extends Instrumentation {
             require(tapText(keyboard),"Simple keyboard toggle did not accept tap");
             String opposite="Hide keyboard".equals(keyboard)?"Show keyboard":"Hide keyboard";
             awaitRadio("Simple keyboard toggle changes state",()->description(ui.getRootInActiveWindow(),opposite)!=null,12000);
+            verifySimpleUniversalSearch();
             require(tapText("Full mode"),"Mode switch Simple to Full not accessible");
             awaitRadio("Full selected",()->!prefs.getBoolean("simple_panel",false)&&!prefs.getBoolean("compact_panel",false),8000);
             awaitHandoffText("Compact mode");
@@ -1160,6 +1161,54 @@ public final class DirectTest extends Instrumentation {
             prefs.edit().putBoolean("compact_panel",oldCompact).putBoolean("simple_panel",oldSimple).commit();
         }
         status("PASS: actual inline frozen shortcut launched its exact target in Full, Compact and Simple; cyclic mode selection and bottom search verified.");
+    }
+
+    private void verifySimpleUniversalSearch() throws Exception {
+        java.util.Map<String,?> original=prefs.getAll();
+        try {
+            prefs.edit().putBoolean("web_search_enabled",true)
+                    .putBoolean("web_search_suggestions",false)
+                    .putString("web_search_engine","google")
+                    .putBoolean("archive_phone_searches",true).commit();
+            setSearch("settings display");
+            awaitRadio("Simple mode returns real Android settings",()->resultNames().stream()
+                    .anyMatch(x->x.equals("Display")||x.equals("Display settings")),15000);
+            setSearch("vaultmarker");
+            awaitRadio("Simple mode returns shortcut itself",()->resultNames().stream()
+                    .anyMatch(x->x.toLowerCase(java.util.Locale.ROOT).contains("vaultmarker")),15000);
+            setSearch("edge tset app");
+            awaitRadio("Simple mode uses normal fuzzy app ranking",()->resultNames().contains("Edge Test App"),15000);
+            // A submitted phone search must appear as a distinct history result in Simple.
+            android.content.Context c=getTargetContext();
+            ClassLoader loader=c.getClassLoader();
+            Class<?> archive=loader.loadClass(EDGE+".SearchArchive");
+            Class<?> engine=loader.loadClass(EDGE+".WebSearchPolicy$Engine");
+            java.lang.reflect.Method save=archive.getDeclaredMethod("save",android.content.Context.class,engine,CharSequence.class,long.class);
+            save.setAccessible(true);
+            save.invoke(null,c,null,"persistent search test marker",System.currentTimeMillis());
+            java.lang.reflect.Method match=archive.getDeclaredMethod("match",android.content.Context.class,String.class,android.os.CancellationSignal.class);
+            match.setAccessible(true);
+            awaitRadio("Simple history fixture committed",()->{
+                try{return !((java.util.List<?>)match.invoke(null,c,"persistent search test marker",new android.os.CancellationSignal())).isEmpty();}
+                catch(Exception fail){throw new AssertionError(fail);}
+            },8000);
+            setSearch("persistent search test marker");
+            awaitRadio("Simple mode finds phone search history",()->resultNames().contains("persistent search test marker"),15000);
+            setSearch("zzqsimplefallbackqqzz");
+            awaitHandoffText("Search Google");
+            setSearch("");
+            awaitRadio("Simple shelf and bottom search restored when cleared",this::simpleBottomSearch,15000);
+        } finally {
+            SharedPreferences.Editor edit=prefs.edit();
+            for(String key:new String[]{"web_search_enabled","web_search_suggestions","archive_phone_searches","web_search_engine"}){
+                Object old=original.get(key);
+                if(old instanceof Boolean)edit.putBoolean(key,(Boolean)old);
+                else if(old instanceof String)edit.putString(key,(String)old);
+                else edit.remove(key);
+            }
+            edit.commit();
+        }
+        status("PASS: Simple mode uses universal search for Android settings, exact shortcut, fuzzy app, phone history, and web fallback.");
     }
 
     private boolean tapDialogButton(int id,String label){

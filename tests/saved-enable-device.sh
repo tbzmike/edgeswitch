@@ -75,10 +75,11 @@ if [[ ${TEST_DEFAULT_BROWSER_HANDOFF:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
     instrument_args+=(-e defaultBrowserHandoff true)
 fi
-timeout 650 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
+timeout 720 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
 grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
 if [[ ${TEST_THREE_PANEL_MODES:-0} == 1 ]]; then
     grep -F "PASS: actual inline frozen shortcut launched its exact target in Full, Compact and Simple" diagnostics/saved-enable.txt
+    grep -F "PASS: Simple mode uses universal search" diagnostics/saved-enable.txt
 fi
 if [[ ${TEST_SWIPE_UP:-0} == 1 ]]; then
     grep -F 'PASS: swipe up is opt-in, opens Calculator directly or from a selected-actions menu, and preserves inward swipe.' diagnostics/saved-enable.txt
