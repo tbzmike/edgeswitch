@@ -269,3 +269,7 @@ Simple mode now shares universal search with Full and Compact, including Android
 ## 1.0.65
 
 - Separate cards: truly transparent gaps without a panel background, individual thicker theme borders, and staggered entrance using the existing animation setting. All five styles have roomy full-card-width shortcut groups; other styles retain their existing background and animation.
+
+## 1.0.66
+
+- Remove touching control surfaces in Separate cards: consistent 5dp gaps between header rows, tabs, Auto links, running controls, optional usage-access action and footer buttons. Auto links becomes a compact independent switch; Simple title and refresh are independent.

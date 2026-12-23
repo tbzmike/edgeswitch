@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.66
+- Separate cards: independent, spaced header controls, compact Auto links pill, gaps between tabs, running controls and Simple-mode title/refresh. The usage access action remains available in a narrower pill when needed. Other styles and all existing functions unchanged.
+
 ## New in 1.0.65
 - Separate cards now removes the outer panel background entirely so the underlying app or wallpaper shows through small gaps. Each tile has its own 2dp themed outline. All five styles now have comfortable full-card-width shortcuts with 7dp spacing.
 - Separate cards enters as a staggered stack, respecting the chosen entrance direction/fade, speed and reduced-motion setting. Other styles retain their existing motion.

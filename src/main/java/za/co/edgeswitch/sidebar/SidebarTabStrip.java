@@ -15,7 +15,7 @@ final class SidebarTabStrip extends HorizontalScrollView {
     SidebarTabStrip(Context context) {
         super(context);
         setId(R.id.sidebar_tab_strip);
-        space=Ui.dp(context,4);
+        space=Ui.dp(context,Ui.appearance(context).floatingCards()?5:4);
         setFillViewport(false);
         setHorizontalScrollBarEnabled(true);
         row=new LinearLayout(context);

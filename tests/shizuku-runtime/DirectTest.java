@@ -1212,6 +1212,69 @@ public final class DirectTest extends Instrumentation {
         try{return !shell("dumpsys activity activities | grep 'ActivityRecord{'").contains(pkg+"/");}
         catch(Exception failed){throw new AssertionError(failed);}
     }
+    private static android.graphics.Rect screenRect(View v){
+        int[] xy=new int[2];v.getLocationOnScreen(xy);
+        return new android.graphics.Rect(xy[0],xy[1],xy[0]+v.getWidth(),xy[1]+v.getHeight());
+    }
+    private View panelControl(View panel,String name){
+        try{
+            java.lang.reflect.Field field=panel.getClass().getDeclaredField(name);
+            field.setAccessible(true);
+            return (View)field.get(panel);
+        }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+    }
+    private void verifySeparateControlSpacing(int mode){
+        AtomicBoolean verified=new AtomicBoolean(false);
+        runOnMainSync(()->{
+            final int minGap=Math.round(4*getTargetContext().getResources().getDisplayMetrics().density);
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(findSearch(root)==null||panelList(root)==null)continue;
+                View archive=panelControl(root,"archiveTimestamp"),tabs=panelControl(root,"tabs");
+                View quick=panelControl(root,"quickLinks"),running=panelControl(root,"runningControls");
+                View toggle=panelControl(root,"autoLinks"),heading=panelControl(root,"compactTitle");
+                View refresh=panelControl(root,"simpleRefresh"),footer=panelControl(root,"footer");
+                require(quick.isShown()&&running.isShown(),"Missing visible control group");
+                require(quick.getBackground()==null,"Auto links still has an enclosing full-width strip");
+                if(archive.isShown()&&tabs.isShown()){
+                    require(screenRect(tabs).top-screenRect(archive).bottom>=minGap,"Archive touches tabs");
+                }
+                if(tabs.isShown()){
+                    require(screenRect(quick).top-screenRect(tabs).bottom>=minGap,"Tabs touch Auto links");
+                }else if(archive.isShown()){
+                    require(screenRect(quick).top-screenRect(archive).bottom>=minGap,"Archive touches mode heading");
+                }
+                require(screenRect(running).top-screenRect(quick).bottom>=minGap,"Mode controls touch running row");
+                ViewGroup live=(ViewGroup)running;
+                require(screenRect(live.getChildAt(1)).left-screenRect(live.getChildAt(0)).right>=minGap,
+                        "Running count touches Close all apps");
+                View usage=findText(root,"Allow usage access for durations");
+                if(usage!=null&&usage.isShown()){
+                    require(screenRect(usage).top-screenRect(running).bottom>=minGap,
+                            "Usage permission prompt touches running row");
+                    require(screenRect(panelList(root)).top-screenRect(usage).bottom>=minGap,
+                            "Usage prompt touches app-card results");
+                }
+                if(mode==0)require(toggle.isShown()&&toggle.getWidth()<quick.getWidth()*.8f,
+                        "Full Auto links is still stretched");
+                if(mode==1&&heading.isShown())require(
+                        screenRect(toggle).left-screenRect(heading).right>=minGap,
+                        "Compact heading touches Auto links");
+                if(mode==2)require(heading.isShown()&&refresh.isShown()
+                        &&screenRect(refresh).left-screenRect(heading).right>=minGap,
+                        "Simple title touches refresh");
+                if(footer.isShown()){
+                    ViewGroup f=(ViewGroup)footer;
+                    for(int x=1;x<f.getChildCount();x++)require(
+                        screenRect(f.getChildAt(x)).left-screenRect(f.getChildAt(x-1)).right>=minGap,
+                        "Footer controls touch");
+                }
+                verified.set(true);
+            }
+        });
+        require(verified.get(),"Could not inspect Separate cards controls");
+        status("PASS: floating controls have real screen gaps in mode "+mode);
+    }
+
     private void verifyCardRunning() throws Exception{
         java.util.Map<String,?> before=prefs.getAll();
         SharedPreferences freeze=getTargetContext().getSharedPreferences("auto_freeze",0);
@@ -1224,7 +1287,7 @@ public final class DirectTest extends Instrumentation {
                 leaveSmartPanel();
                 prefs.edit().putBoolean("compact_panel",mode==1).putBoolean("simple_panel",mode==2)
                         .putBoolean("live_recents_enabled",true).putBoolean("live_recents_shizuku",true)
-                        .putString("appearance_v1",(mode==0?"2:6:3:#3673AB":"1:6:4:#3673AB"))
+                        .putString("appearance_v1",(mode==0?"2:6:4:#3673AB":"1:6:4:#3673AB"))
                         .putString("recent",key).putString("pins","").putInt("tab",1).commit();
                 shell("pm enable --user 0 "+FIXTURE);
                 shell("am force-stop "+FIXTURE);
@@ -1238,6 +1301,8 @@ public final class DirectTest extends Instrumentation {
                 if(description(ui.getRootInActiveWindow(),"Hide keyboard")!=null)tapText("Hide keyboard");
                 awaitRadio("actual green-dot background card",()->!runningCard("Edge Test App",true).isEmpty(),42000);
                 awaitRadio("Close all apps enabled",this::closeAllReady,13000);
+                verifySeparateControlSpacing(mode);
+                shell("screencap -p /sdcard/edgeswitch-controls-"+mode+".png");
                 if(mode==2){
                     android.graphics.Rect r=runningCard("Edge Test App",true);
                     require(r.width()>80&&r.height()>20,"Incomplete Simple card bounds: "+r);

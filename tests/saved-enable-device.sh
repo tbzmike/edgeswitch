@@ -89,6 +89,10 @@ if [[ ${TEST_FLOATING_CARDS:-0} == 1 ]]; then
 fi
 if [[ ${TEST_CARD_RUNNING:-0} == 1 ]]; then
     grep -F 'PASS: separated theme-colored cards, green dots, horizontal dismiss and Close all apps in all three modes.' diagnostics/saved-enable.txt
+    for mode in 0 1 2; do
+        grep -F "PASS: floating controls have real screen gaps in mode $mode" diagnostics/saved-enable.txt
+        a pull "/sdcard/edgeswitch-controls-$mode.png" "diagnostics/edgeswitch-controls-$mode.png"
+    done
 fi
 if [[ ${TEST_THREE_PANEL_MODES:-0} == 1 ]]; then
     grep -F "PASS: actual inline frozen shortcut launched its exact target in Full, Compact and Simple" diagnostics/saved-enable.txt

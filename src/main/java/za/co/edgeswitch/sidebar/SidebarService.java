@@ -1399,10 +1399,15 @@ public final class SidebarService extends Service {
         frame.archiveTimestamp.setEllipsize(TextUtils.TruncateAt.END);
         frame.archiveTimestamp.setPadding(dp(3),0,dp(3),0);
         showArchiveTimestamp(frame.archiveTimestamp);
-        Ui.place(windowContext,frame,frame.archiveTimestamp,3);
+        Ui.place(windowContext,frame,frame.archiveTimestamp,panelAppearance.floatingCards()?5:3);
         if(panelAppearance.floatingCards()){
-            bar.setBackground(Ui.shape(windowContext,colors.panel,20));
-            // The tabs and footer already consist of independent rounded controls.
+            // Each brand/control has its own surface, never a shared backing strip.
+            title.setBackground(Ui.shape(windowContext,colors.panel,18));
+            title.setPadding(dp(5),0,dp(5),0);
+            title.setTextSize(16+sizeChoice);
+            LinearLayout.LayoutParams brandSize=(LinearLayout.LayoutParams)title.getLayoutParams();
+            brandSize.setMarginEnd(dp(5));
+            title.setLayoutParams(brandSize);
             frame.archiveTimestamp.setBackground(Ui.shape(windowContext,colors.panel,12));
             frame.archiveTimestamp.setPadding(dp(8),dp(3),dp(8),dp(3));
         }
@@ -1418,13 +1423,13 @@ public final class SidebarService extends Service {
         splitCaption.setPadding(dp(12),dp(5),dp(12),dp(5));
         splitCaption.setBackground(Ui.shape(windowContext,colors.container,16));
         splitCaption.setVisibility(View.GONE);
-        Ui.place(windowContext,frame,splitCaption,4);
+        Ui.place(windowContext,frame,splitCaption,panelAppearance.floatingCards()?5:4);
         itemMenu=new LinearLayout(windowContext);
         itemMenu.setOrientation(LinearLayout.VERTICAL);
         frame.actions=new ActionsScroll(windowContext);
         frame.actions.setVisibility(View.GONE);
         frame.actions.addView(itemMenu,new android.widget.ScrollView.LayoutParams(-1,-2));
-        Ui.place(windowContext,frame,frame.actions,4);
+        Ui.place(windowContext,frame,frame.actions,panelAppearance.floatingCards()?5:4);
         if(panelAppearance.floatingCards())frame.actions.setBackground(Ui.shape(windowContext,colors.panel,18));
 
         SidebarTabStrip tabs = new SidebarTabStrip(windowContext);
@@ -1452,9 +1457,9 @@ public final class SidebarService extends Service {
         widgets.setOnClickListener(v->launchFileWindow(new Intent(this,SidebarWidgetsActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
         LinearLayout.LayoutParams widgetSize=new LinearLayout.LayoutParams(-2,-2);
-        widgetSize.setMarginStart(dp(4));
+        widgetSize.setMarginStart(dp(panelAppearance.floatingCards()?5:4));
         frame.pinnedTools.addView(widgets,widgetSize);
-        Ui.place(windowContext,frame,frame.pinnedTools,3);
+        Ui.place(windowContext,frame,frame.pinnedTools,panelAppearance.floatingCards()?5:3);
         frame.compactTitle=Ui.label(windowContext,"Recents",17,colors.text);
         Ui.emphasize(frame.compactTitle);
         frame.compactTitle.setAccessibilityHeading(true);
@@ -1462,7 +1467,7 @@ public final class SidebarService extends Service {
         frame.compactTitle.setVisibility(View.GONE);
         frame.quickLinks=new LinearLayout(windowContext);
         frame.quickLinks.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
-        frame.quickLinks.setPadding(dp(4),0,dp(6),0);
+        frame.quickLinks.setPadding(dp(panelAppearance.floatingCards()?0:4),0,dp(panelAppearance.floatingCards()?0:6),0);
         frame.quickLinks.addView(frame.compactTitle,new LinearLayout.LayoutParams(0,-2,1));
         frame.compactTabs=new LinearLayout(windowContext);
         frame.compactTabs.setGravity(Gravity.CENTER_VERTICAL);
@@ -1474,7 +1479,7 @@ public final class SidebarService extends Service {
             tab.setEllipsize(TextUtils.TruncateAt.END);
             tab.setPadding(dp(3),dp(4),dp(3),dp(4));
             LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,-2,1);
-            size.setMarginEnd(dp(3));
+            size.setMarginEnd(dp(panelAppearance.floatingCards()?5:3));
             frame.compactTabs.addView(tab,size);
         }
         frame.compactRecent.setOnClickListener(v->recentTab.performClick());
@@ -1495,26 +1500,43 @@ public final class SidebarService extends Service {
         frame.autoLinks.setOnCheckedChangeListener((v,on)->{
             if(on!=RoutePrefs.autoSite(this)){RoutePrefs.autoSite(this,on);noteSidebarUse();}
         });
-        frame.quickLinks.addView(frame.autoLinks,new LinearLayout.LayoutParams(-2,-2));
+        LinearLayout.LayoutParams autoLinkSize=new LinearLayout.LayoutParams(-2,-2);
+        if(panelAppearance.floatingCards()){
+            frame.autoLinks.setBackground(Ui.shape(windowContext,colors.panel,18));
+            frame.autoLinks.setPadding(dp(10),0,dp(8),0);
+            frame.autoLinks.setMinHeight(dp(36));
+            autoLinkSize.setMarginStart(dp(5));
+        }
+        frame.quickLinks.addView(frame.autoLinks,autoLinkSize);
         frame.simpleRefresh=PanelButtonSize.action(windowContext,"↻",false,colors);
         frame.simpleRefresh.setContentDescription("Refresh EdgeSwitch data");
         frame.simpleRefresh.setTooltipText("Refresh apps and shortcuts");
         frame.simpleRefresh.setOnClickListener(v->refreshData(true));
-        frame.quickLinks.addView(frame.simpleRefresh,new LinearLayout.LayoutParams(buttonHeight,buttonHeight));
+        LinearLayout.LayoutParams simpleRefreshSize=new LinearLayout.LayoutParams(buttonHeight,buttonHeight);
+        if(panelAppearance.floatingCards())simpleRefreshSize.setMarginStart(dp(5));
+        frame.quickLinks.addView(frame.simpleRefresh,simpleRefreshSize);
         frame.simpleRefresh.setVisibility(frame.simple?View.VISIBLE:View.GONE);
-        Ui.place(windowContext,frame,frame.quickLinks,0);
-        if(panelAppearance.floatingCards())frame.quickLinks.setBackground(Ui.shape(windowContext,colors.panel,18));
+        Ui.place(windowContext,frame,frame.quickLinks,panelAppearance.floatingCards()?5:0);
+        if(panelAppearance.floatingCards()){
+            // No full-width filled strip. The title and switch are separate floating pills.
+            frame.compactTitle.setBackground(Ui.shape(windowContext,colors.panel,18));
+            frame.compactTitle.setMinHeight(buttonHeight);
+            frame.compactTitle.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+            frame.compactTitle.setPadding(dp(10),0,dp(10),0);
+            frame.compactTitle.setSingleLine(true);
+            frame.compactTitle.setEllipsize(TextUtils.TruncateAt.END);
+        }
         frame.panelProfile=Ui.label(windowContext,"",13,colors.sub);
         frame.panelProfile.setPadding(dp(10),dp(3),dp(10),dp(2));
         frame.panelProfile.setSingleLine(true);
         frame.panelProfile.setEllipsize(TextUtils.TruncateAt.END);
         frame.panelProfile.setVisibility(View.GONE);
-        Ui.place(windowContext,frame,frame.panelProfile,0);
+        Ui.place(windowContext,frame,frame.panelProfile,panelAppearance.floatingCards()?5:0);
         if(panelAppearance.floatingCards())frame.panelProfile.setBackground(Ui.shape(windowContext,colors.panel,12));
         frame.endSession=PanelButtonSize.action(windowContext,"End Use once session",false,colors);
         frame.endSession.setVisibility(View.GONE);
         frame.endSession.setOnClickListener(v->endUseOnce(frame));
-        Ui.place(windowContext,frame,frame.endSession,3);
+        Ui.place(windowContext,frame,frame.endSession,panelAppearance.floatingCards()?5:3);
         recentSummary=Ui.label(windowContext,"",13,colors.sub);
         recentSummary.setPadding(dp(10),dp(5),dp(10),dp(6));
         if(panelAppearance.floatingCards())recentSummary.setBackground(Ui.shape(windowContext,colors.panel,14));
@@ -1531,20 +1553,30 @@ public final class SidebarService extends Service {
         LinearLayout.LayoutParams closeAllSize=new LinearLayout.LayoutParams(-2,-2);
         if(panelAppearance.floatingCards())closeAllSize.setMarginStart(dp(5));
         runningControls.addView(closeAllApps,closeAllSize);
-        Ui.place(windowContext,frame,runningControls,0);
+        frame.runningControls=runningControls;
+        if(panelAppearance.floatingCards())runningControls.setVisibility(View.GONE);
+        Ui.place(windowContext,frame,runningControls,panelAppearance.floatingCards()?5:0);
         recentUsageAccess=PanelButtonSize.action(windowContext,"Allow usage access for durations",false,colors);
         recentUsageAccess.setVisibility(View.GONE);
         recentUsageAccess.setOnClickListener(v->launchFileWindow(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
-        Ui.place(windowContext,frame,recentUsageAccess,0);
+        Ui.place(windowContext,frame,recentUsageAccess,panelAppearance.floatingCards()?5:0);
+        if(panelAppearance.floatingCards()){
+            // Retain the same permission action and readable text, without a wide slab.
+            LinearLayout.LayoutParams usagePromptSize=(LinearLayout.LayoutParams)recentUsageAccess.getLayoutParams();
+            usagePromptSize.width=LinearLayout.LayoutParams.WRAP_CONTENT;
+            usagePromptSize.gravity=Gravity.END;
+            recentUsageAccess.setLayoutParams(usagePromptSize);
+            recentUsageAccess.setMinHeight(dp(36));
+        }
         TextView quickTip=GettingStarted.tip(windowContext,colors,"Tip: search your phone",
                 "Find apps, shortcuts and settings here. Hold an app for more actions.");
         quickTip.setVisibility(View.GONE);
-        Ui.place(windowContext,frame,quickTip,0);
+        Ui.place(windowContext,frame,quickTip,panelAppearance.floatingCards()?5:0);
         empty = Ui.label(windowContext,"Loading apps…",14,colors.sub);
         empty.setPadding(dp(8),dp(14),dp(8),dp(8));
         if(panelAppearance.floatingCards())empty.setBackground(Ui.shape(windowContext,colors.panel,18));
-        Ui.place(windowContext,frame,empty,0);
+        Ui.place(windowContext,frame,empty,panelAppearance.floatingCards()?5:0);
         list = new RecentSwipeList(windowContext,new RecentSwipeList.Dismiss(){
             @Override public String candidate(int position){return backgroundSwipeKey(position);}
             @Override public void close(String key){dismissBackgroundRecent(key);}
@@ -1574,10 +1606,12 @@ public final class SidebarService extends Service {
         webRows.setOrientation(LinearLayout.VERTICAL);
         webRows.setPadding(dp(8),dp(3),dp(8),dp(4));
         webPane.addView(webRows,new android.widget.ScrollView.LayoutParams(-1,-2));
-        frame.addView(webPane,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout.LayoutParams webSize=new LinearLayout.LayoutParams(-1,0,1);
+        if(panelAppearance.floatingCards())webSize.topMargin=dp(5);
+        frame.addView(webPane,webSize);
         frame.pinUndo=new UndoBanner(windowContext,colors);
         if(keep!=null&&keep.undo!=null)keep.undo.copyTo(frame.pinUndo);
-        Ui.place(windowContext,frame,frame.pinUndo,3);
+        Ui.place(windowContext,frame,frame.pinUndo,panelAppearance.floatingCards()?5:3);
         // Outside the weighted result list: neither action scrolls away with the results.
         LinearLayout footer=new LinearLayout(windowContext);
         footer.setGravity(Gravity.CENTER_VERTICAL);
@@ -1614,7 +1648,7 @@ public final class SidebarService extends Service {
         Ui.place(windowContext,frame,frame.lowerControls,0);
         if(frame.buttonsAtTop){
             LinearLayout.LayoutParams footerLp=new LinearLayout.LayoutParams(-1,-2);
-            footerLp.bottomMargin=dp(4);
+            footerLp.bottomMargin=dp(panelAppearance.floatingCards()?5:4);
             frame.addView(footer,frame.indexOfChild(frame.header),footerLp);
         }else Ui.place(windowContext,frame.lowerControls,footer,6);
         if(frame.searchAtBottom)Ui.place(windowContext,frame.lowerControls,searchBar,7);
@@ -1723,7 +1757,7 @@ public final class SidebarService extends Service {
 
     private void addFooterButton(LinearLayout row,TextView button,boolean icon,int height) {
         LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(icon?height:0,height,icon?0:1);
-        if(row.getChildCount()>0) size.setMarginStart(dp(4));
+        if(row.getChildCount()>0) size.setMarginStart(dp(panelAppearance.floatingCards()?5:4));
         row.addView(button,size);
     }
 
@@ -2324,6 +2358,7 @@ public final class SidebarService extends Service {
             closeAllApps.setText(closingBackgroundRecent?"Closing…":"Close all apps");
         }
         recentSummary.setVisibility(show?View.VISIBLE:View.GONE);
+        if(panel!=null)panel.syncRunningControlRow();
         if(!show)return;
         boolean allowed=RecentTaskSnapshot.allowed(this);
         boolean needsCheck=!allowed||(!recentSnapshotKnown&&!watchingRecentTasks);
@@ -2417,6 +2452,7 @@ public final class SidebarService extends Service {
         closeRecentShizuku();
         if(recentSummary!=null)recentSummary.setVisibility(View.GONE);
         if(closeAllApps!=null)closeAllApps.setVisibility(View.GONE);
+        if(panel!=null)panel.syncRunningControlRow();
         recentSnapshotKnown=false;
         if(!watchingRecentTasks&&recentTaskWork==null&&recentTasks.isEmpty())return;
         watchingRecentTasks=false;
@@ -4789,7 +4825,7 @@ public final class SidebarService extends Service {
         private float entranceProgress;
         private EditText pendingEditor;
         private TextView keyboardButton,dismissButton,modeButton,archiveTimestamp,clearSearch,compactTitle,simpleRefresh;
-        private LinearLayout quickLinks,compactTabs;
+        private LinearLayout quickLinks,compactTabs,runningControls;
         private TextView compactRecent,compactRunning;
         private android.widget.Switch autoLinks;
         private TextView endSession,panelProfile;
@@ -4999,10 +5035,10 @@ public final class SidebarService extends Service {
             clearSearch.setLayoutParams(clearLp);
             clearSearch.setText(compact||simple?"×":"Clear");
             clearSearch.setTooltipText(compact||simple?"Clear search":null);
-            gap(tabs,wide||compact?3:7);
+            gap(tabs,panelAppearance.floatingCards()?5:wide||compact?3:7);
             if (hiddenPanel != null) gap(hiddenPanel,wide||compact?3:7);
-            gap(results,compact?0:wide?2:6);
-            gap(footer,buttonsAtTop?0:compact?0:wide?3:6);
+            gap(results,panelAppearance.floatingCards()?5:compact?0:wide?2:6);
+            gap(footer,panelAppearance.floatingCards()?5:buttonsAtTop?0:compact?0:wide?3:6);
             modeButton.setText(simple?R.string.sidebar_go_full:compact?R.string.sidebar_go_simple:R.string.sidebar_go_compact);
             modeButton.setTooltipText(modeButton.getText());
             if(simple){modeButton.setContentDescription(getString(R.string.sidebar_go_full));modeButton.setText("Full");}
@@ -5021,6 +5057,13 @@ public final class SidebarService extends Service {
             }
             compactGrip.setVisibility(compact&&mainPage?View.VISIBLE:View.GONE);
             updateCompactHeader();
+        }
+
+        private void syncRunningControlRow(){
+            if(!panelAppearance.floatingCards()||runningControls==null)return;
+            boolean visible=recentSummary!=null&&recentSummary.getVisibility()==View.VISIBLE
+                    ||closeAllApps!=null&&closeAllApps.getVisibility()==View.VISIBLE;
+            runningControls.setVisibility(visible?View.VISIBLE:View.GONE);
         }
 
         private void updateCompactHeader(){
