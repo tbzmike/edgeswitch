@@ -26,7 +26,7 @@ public final class DirectTest extends Instrumentation {
     private UiAutomation ui;
     private SharedPreferences prefs;
     private String shortcutPhase;
-    private boolean argsNotificationPreviews,swipeUpTest;
+    private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -34,6 +34,7 @@ public final class DirectTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
+        threePanelModesTest=args!=null&&"true".equals(args.getString("threePanelModesTest"));
         swipeUpTest=args!=null&&"true".equals(args.getString("swipeUpTest"));
         pinnedFoldersTest=args!=null&&"true".equals(args.getString("pinnedFoldersTest"));
         handleSwipeTest=args!=null&&"true".equals(args.getString("handleSwipeTest"));
@@ -149,6 +150,7 @@ public final class DirectTest extends Instrumentation {
             if(freezePauseTest)featureCheck("Instant app freeze",this::verifyInstantFreeze,failures);
             if(handleSwipeTest)featureCheck("Handle swipe",this::verifyHandleSwipe,failures);
             if(pinnedFoldersTest)featureCheck("Pinned folders",this::verifyPinnedFolders,failures);
+            if(threePanelModesTest)featureCheck("Three panel modes",this::verifyThreePanelModes,failures);
             require(failures.isEmpty(),String.join("\n",failures));
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
@@ -286,7 +288,7 @@ public final class DirectTest extends Instrumentation {
         return null;
     }
     private android.widget.EditText findSearch(View view){
-        if(view instanceof android.widget.EditText&&"Search phone".equals(String.valueOf(((android.widget.EditText)view).getHint())))
+        if(view instanceof android.widget.EditText&&("Search phone".equals(String.valueOf(((android.widget.EditText)view).getHint()))||"Search apps".equals(String.valueOf(((android.widget.EditText)view).getHint()))))
             return (android.widget.EditText)view;
         if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){
             android.widget.EditText edit=findSearch(((ViewGroup)view).getChildAt(i));
@@ -1097,6 +1099,67 @@ public final class DirectTest extends Instrumentation {
         shell("input keyevent KEYCODE_HOME");
         awaitRadio("search panel dismissed",()->!smartPanelVisible(),12000);
         SystemClock.sleep(500);
+    }
+
+    private boolean simpleBottomSearch(){
+        AtomicBoolean match=new AtomicBoolean(false);
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                android.widget.EditText search=findSearch(root);
+                android.widget.ListView rows=panelList(root);
+                if(search==null||rows==null||!"Search apps".contentEquals(search.getHint())||rows.getHeight()<=0)continue;
+                int[] a=new int[2],b=new int[2];search.getLocationOnScreen(a);rows.getLocationOnScreen(b);
+                match.set(a[1]>=b[1]+rows.getHeight()&&root.getWidth()<getTargetContext().getResources().getDisplayMetrics().widthPixels);
+            }
+        });
+        return match.get();
+    }
+
+    private void verifyThreePanelModes() throws Exception{
+        boolean oldCompact=prefs.getBoolean("compact_panel",false),oldSimple=prefs.getBoolean("simple_panel",false);
+        final String shortcut="Vaultmarker · Edge Test App shortcut";
+        try{
+            leaveSmartPanel();
+            prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false).commit();
+            for(int mode=0;mode<3;mode++){
+                shell("pm disable-user --user 0 "+FIXTURE);
+                require(shell("pm list packages -d").contains("package:"+FIXTURE),"Fixture not frozen for mode "+mode);
+                openSmartPanel();
+                if(mode==1){
+                    awaitHandoffText("Compact mode");
+                    require(tapText("Compact mode"),"Mode switch Full to Compact not accessible");
+                    awaitRadio("compact selected",()->prefs.getBoolean("compact_panel",false),8000);
+                    awaitHandoffText("Simple mode");
+                }else if(mode==2){
+                    awaitHandoffText("Simple mode");
+                    require(tapText("Simple mode"),"Mode switch Compact to Simple not accessible");
+                    awaitRadio("simple selected",()->prefs.getBoolean("simple_panel",false),8000);
+                    awaitRadio("narrow Simple panel with bottom search",this::simpleBottomSearch,15000);
+                    awaitHandoffText("Full mode");
+                }
+                setSearch("Edge Test App");
+                awaitRadio("visible quick shortcut in mode "+mode,()->description(ui.getRootInActiveWindow(),shortcut)!=null,25000);
+                require(tapText(shortcut),"Inline shortcut did not accept tap in mode "+mode);
+                awaitShortcut("static-exact",".ExactShortcutActivity");
+                leaveSmartPanel();
+            }
+            openSmartPanel();
+            awaitRadio("Simple persists with bottom search",this::simpleBottomSearch,15000);
+            // Use the existing keyboard toggle in both directions; it remains in the footer.
+            awaitRadio("keyboard control visible",()->description(ui.getRootInActiveWindow(),"Hide keyboard")!=null
+                    ||description(ui.getRootInActiveWindow(),"Show keyboard")!=null,9000);
+            String keyboard=description(ui.getRootInActiveWindow(),"Hide keyboard")!=null?"Hide keyboard":"Show keyboard";
+            require(tapText(keyboard),"Simple keyboard toggle did not accept tap");
+            String opposite="Hide keyboard".equals(keyboard)?"Show keyboard":"Hide keyboard";
+            awaitRadio("Simple keyboard toggle changes state",()->description(ui.getRootInActiveWindow(),opposite)!=null,12000);
+            require(tapText("Full mode"),"Mode switch Simple to Full not accessible");
+            awaitRadio("Full selected",()->!prefs.getBoolean("simple_panel",false)&&!prefs.getBoolean("compact_panel",false),8000);
+            awaitHandoffText("Compact mode");
+            leaveSmartPanel();
+        }finally{
+            prefs.edit().putBoolean("compact_panel",oldCompact).putBoolean("simple_panel",oldSimple).commit();
+        }
+        status("PASS: actual inline frozen shortcut launched its exact target in Full, Compact and Simple; cyclic mode selection and bottom search verified.");
     }
 
     private boolean tapDialogButton(int id,String label){

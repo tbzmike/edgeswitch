@@ -176,10 +176,13 @@ dump
 xy 'Close EdgeSwitch panel'
 tap 'Compact mode'
 dump
-xy 'Full mode'
+xy 'Simple mode'
 read -r kx ky <<<"$(xy 'Show keyboard')"
 read -r cx cy <<<"$(xy 'Close EdgeSwitch panel')"
 [[ $cx -lt $kx && $ky -eq $cy ]]
+tap 'Simple mode'
+dump
+xy 'Full mode'
 tap 'Full mode'
 dump
 xy 'Compact mode'
@@ -208,7 +211,7 @@ read -r width height <<<"$(xy 'App icon: Edge Test App' size)"
 [[ $width -eq $((3*normal_width)) && $height -eq $((3*normal_height)) ]]
 tap 'Compact mode'
 dump
-xy 'Full mode'
+xy 'Simple mode'
 xy 'App icon: Edge Test App'
 tap 'Open EdgeSwitch settings'
 dump
@@ -216,7 +219,7 @@ xy 'Sidebar is on'
 a shell input tap $p
 sleep 2
 dump
-xy 'Full mode'
+xy 'Simple mode'
 tap 'Show keyboard'
 ime true
 a shell input text Edge%sTest%sApp
@@ -258,6 +261,9 @@ read -r _ medium_height <<<"$(xy 'Show keyboard' size)"
 choose_button_size Large
 read -r _ large_height <<<"$(xy 'Show keyboard' size)"
 [[ $small_height -lt $medium_height && $medium_height -lt $large_height ]]
+tap 'Simple mode'
+dump
+xy 'Full mode'
 tap 'Full mode'
 dump
 read -r _ full_height <<<"$(xy 'Show keyboard' size)"

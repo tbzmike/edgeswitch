@@ -81,6 +81,7 @@ final class SettingsRollback {
     private static Object current(Context c,String key) {
         SharedPreferences p=Ui.prefs(c);
         switch(key) {
+            case PanelModes.ROLLBACK: return PanelModes.selected(p);
             case ARRANGEMENT:
                 int mask=0;
                 for(int i=0;i<ARRANGEMENT_KEYS.length;i++) if(p.getBoolean(ARRANGEMENT_KEYS[i],false)) mask|=1<<i;
@@ -103,6 +104,7 @@ final class SettingsRollback {
     }
 
     private static void write(SharedPreferences.Editor edit,String key,Object value) {
+        if(PanelModes.ROLLBACK.equals(key)){PanelModes.write(edit,(Integer)value);return;}
         if(ARRANGEMENT.equals(key)) {
             int mask=(Integer)value;
             for(int i=0;i<ARRANGEMENT_KEYS.length;i++) edit.putBoolean(ARRANGEMENT_KEYS[i],(mask&(1<<i))!=0);
@@ -137,6 +139,7 @@ final class SettingsRollback {
                     list.append(ARRANGEMENT_LABELS[i]);
                 }
                 return list.length()==0?"Default arrangement":list.toString();
+            case PanelModes.ROLLBACK: return PanelModes.valid(n)?PanelModes.LABELS[n]:null;
             case RecentLimit.PREF: return RecentLimit.valid(n)?n+" items":null;
             case SidebarPlacement.PREF: return n>=0&&n<=2 ? new String[]{"Left","Centre","Right"}[n] : null;
             case PanelEntrance.PREF: return PanelEntrance.valid(n)?PanelEntrance.OPTIONS[n]:null;
@@ -161,6 +164,7 @@ final class SettingsRollback {
             case AppIconSize.PREF: return "app icon size";
             case PanelButtonSize.PREF: return "panel button size";
             case PanelRowLayout.PREF: return "panel row layout";
+            case PanelModes.ROLLBACK: return "panel mode";
             case Ui.COMPACT_PANEL: return "compact panel";
             case Ui.KEYBOARD_ON_LAUNCH: return "keyboard on launch";
             case Ui.REDUCE_MOTION: return "reduce motion";

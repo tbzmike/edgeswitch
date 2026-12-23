@@ -240,3 +240,7 @@ F-Droid or other store submissions are separate from a GitHub release.
 
 ## 1.0.58
 - Device Admin status and controls are search-only in both states. Owner can deactivate through search or Android settings.
+
+## 1.0.59
+- Quick inline shortcuts in Full, Compact and Simple. Exact saved/published shortcut identity uses the existing enable-and-launch path.
+- Simple mode presents a slim edge panel with grouped applications and bottom search, keyboard and mode switching.

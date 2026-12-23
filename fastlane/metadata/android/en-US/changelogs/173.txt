@@ -1,0 +1,1 @@
+Three panel modes: Full, Compact, Simple. Inline real app shortcuts, including frozen apps, use exact thaw-and-launch. Simple has grouped app icons/shortcuts and bottom search, keyboard and mode controls.

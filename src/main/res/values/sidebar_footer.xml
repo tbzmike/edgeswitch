@@ -12,4 +12,5 @@
     <string name="sidebar_open_settings">Open EdgeSwitch settings</string>
     <string name="sidebar_go_compact">Compact mode</string>
     <string name="sidebar_go_full">Full mode</string>
+    <string name="sidebar_go_simple">Simple mode</string>
 </resources>

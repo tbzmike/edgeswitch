@@ -1,5 +1,9 @@
 # EdgeSwitch
 
+## New in 1.0.59
+- App cards display up to four real published or saved shortcuts for quick access, including frozen apps. Additional shortcuts remain available through the app actions menu.
+- Three panel modes: Full, Compact and a narrow Simple mode with centred app icons, grouped shortcuts, bottom app search and keyboard/mode controls. Settings also provides a Panel mode picker.
+
 ## New in 1.0.58
 - Device Admin is search-only whether inactive or active. Search for **Device Admin** to see the activation or active-management control, including deactivation. Android device-admin settings remain available.
 

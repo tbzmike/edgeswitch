@@ -39,6 +39,8 @@ public final class MainActivity extends Activity {
         });
     };
     private Switch keyboardOnLaunch, contactSearch, pixelSwipe, compactPanel, panelBack;
+    private TextView panelMode;
+    private boolean updatingPanelMode;
     private boolean updatingContactSwitch;
     private final BroadcastReceiver state = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { refresh(); }
@@ -189,12 +191,23 @@ public final class MainActivity extends Activity {
         compactPanel.setText("Compact panel");
         compactPanel.setTextColor(colors.text);
         compactPanel.setMinHeight(Ui.dp(this,48));
-        compactPanel.setChecked(Ui.prefs(this).getBoolean(Ui.COMPACT_PANEL,false));
-        compactPanel.setOnCheckedChangeListener((button,checked) ->
-                SettingsRollback.set(this,Ui.COMPACT_PANEL,checked));
+        compactPanel.setChecked(PanelModes.selected(Ui.prefs(this))==PanelModes.COMPACT);
+        compactPanel.setOnCheckedChangeListener((button,checked) -> {
+            if(updatingPanelMode)return;
+            SettingsRollback.set(this,PanelModes.ROLLBACK,checked?PanelModes.COMPACT:PanelModes.FULL);
+            refreshPanelMode();
+        });
         Ui.place(this,staging,compactPanel,8);
         Ui.place(this,staging,Ui.label(this,
                 "Open to Recents. Show the keyboard to search in the same panel.",13,colors.sub),0);
+        panelMode=Ui.action(this,"Panel mode",false,colors);
+        panelMode.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Panel mode")
+                .setSingleChoiceItems(PanelModes.LABELS,PanelModes.selected(Ui.prefs(this)),(dialog,choice)->{
+                    SettingsRollback.set(this,PanelModes.ROLLBACK,choice);
+                    refreshPanelMode();dialog.dismiss();
+                }).setNegativeButton("Cancel",null).show());
+        Ui.place(this,staging,panelMode,8);
+        refreshPanelMode();
         recentLimit=Ui.action(this,"",false,colors);
         recentLimit.setOnClickListener(v->showRecentLimit());
         Ui.place(this,staging,recentLimit,8);
@@ -483,6 +496,7 @@ public final class MainActivity extends Activity {
                 "recheck available support unsupported hardware shizuku permissions scan again",
                 target->rescanDevice.performClick());
         sectionByView.put(compactPanel,0); finder.add(compactPanel,0,"Compact panel","recent apps immersive small");
+        sectionByView.put(panelMode,0); finder.add(panelMode,0,"Panel mode","full compact simple slim shortcut mode",target->panelMode.performClick());
         sectionByView.put(recentLimit,4); finder.add(recentLimit,4,"Recents limit","show up to 100 recent items count");
         sectionByView.put(webSearch,2); finder.add(webSearch,2,"Web search","search engines google bing duckduckgo",target->webSearch.performClick());
         sectionByView.put(searchHistory,4); finder.add(searchHistory,4,"Search history","save phone web local searches",target->searchHistory.performClick());
@@ -985,10 +999,18 @@ public final class MainActivity extends Activity {
         for (TextView view : new TextView[]{enable,edge,notifications,enableMethod,motion,windows,panelDock,panelOpening,panelSpeed}) Ui.pressMotion(view);
     }
 
+    private void refreshPanelMode(){
+        int mode=PanelModes.selected(Ui.prefs(this));
+        updatingPanelMode=true;
+        compactPanel.setChecked(mode==PanelModes.COMPACT);
+        updatingPanelMode=false;
+        panelMode.setText("Panel mode: "+PanelModes.LABELS[mode]);
+    }
+
     private void refresh() {
         boolean allowed = Settings.canDrawOverlays(this);
         refreshPanelSettings();
-        compactPanel.setChecked(Ui.prefs(this).getBoolean(Ui.COMPACT_PANEL,false));
+        refreshPanelMode();
         // A denied or revoked Android permission is independent of the in-app switch.
         keyboardOnLaunch.setChecked(Ui.prefs(this).getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
         panelBack.setChecked(Ui.prefs(this).getBoolean(PanelPreferences.BACK_NAVIGATION,true));
