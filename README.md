@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.57
+- Search EdgeSwitch settings for **Activate Device Admin**. The main settings page hides activation while inactive; active Device Admin remains visible and can always be deactivated by the owner.
+
 ## New in 1.0.56
 - Settings shows **Start EdgeSwitch** only when the sidebar is off. Search settings for **Stop EdgeSwitch** to stop it; the notification no longer has a Stop action.
 - Optional **Device Admin** protects against accidental stopping and uninstalling wherever Android enforces that protection. Deactivate it at any time in EdgeSwitch or Android settings. No device policies are requested; Android retains control of stopping the app.

@@ -234,3 +234,6 @@ F-Droid or other store submissions are separate from a GitHub release.
 ## 1.0.56
 - Show Start EdgeSwitch only while the sidebar is stopped; Stop EdgeSwitch is available through settings search only.
 - Optional revocable Device Admin without device policies. Android determines its system-level force-stop and uninstall protections.
+
+## 1.0.57
+- Device Admin activation is search-only; active admin management/deactivation remains visible.

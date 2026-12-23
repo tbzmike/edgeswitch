@@ -23,7 +23,8 @@ import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
     private static final int EXPORT_APP_LIST=6159;
-    private TextView summary, enable, edge, notifications, enableMethod, windows, deviceAdmin;
+    private TextView summary, enable, edge, notifications, enableMethod, windows, deviceAdmin, deviceAdminHelp;
+    private boolean deviceAdminActive;
     private TextView motion, iconPacks, panelDock, panelOpening, panelSpeed, idleSleep, recentRoot, recentShizuku, recentLimit;
     private static final int REQUEST_RECENTS_SHIZUKU=671, REQUEST_SLEEP_BLUETOOTH=672;
     private boolean requestingRecentShizuku;
@@ -113,13 +114,19 @@ public final class MainActivity extends Activity {
         finder=new SettingsFinder(this,controls,colors,b);
         finder.addWhen(summary,0,"Stop EdgeSwitch","stop sidebar turn off disable",
                 target->requestStop(),()->SidebarService.running);
-        deviceAdmin=Ui.action(this,"Device Admin",false,colors);
+        deviceAdminActive=EdgeSwitchAdmin.active(this);
+        finder.addWhen(summary,0,"Activate Device Admin","device administrator optional protection accidental stop uninstall",
+                target->{if(!EdgeSwitchAdmin.active(this))EdgeSwitchAdmin.manage(this);},()->!deviceAdminActive);
+        deviceAdmin=Ui.action(this,"Device Admin: Active",false,colors);
+        deviceAdmin.setVisibility(deviceAdminActive?View.VISIBLE:View.GONE);
         LinearLayout staging=new LinearLayout(this);
         java.util.IdentityHashMap<View,Integer> sectionByView=new java.util.IdentityHashMap<>();
         deviceAdmin.setOnClickListener(v->EdgeSwitchAdmin.manage(this));
         Ui.place(this,staging,deviceAdmin,8);
-        Ui.place(this,staging,Ui.label(this,
-                "Optional protection against accidental stopping or uninstalling. You can revoke it at any time.",13,colors.sub),0);
+        deviceAdminHelp=Ui.label(this,
+                "Tap to manage or deactivate Device Admin. You can also deactivate it in Android settings.",13,colors.sub);
+        deviceAdminHelp.setVisibility(deviceAdminActive?View.VISIBLE:View.GONE);
+        Ui.place(this,staging,deviceAdminHelp,0);
         TextView appearance=Ui.action(this,"Appearance · themes, colors & styles",false,colors);
         appearance.setOnClickListener(v->startActivity(new Intent(this,AppearanceActivity.class)));
         Ui.place(this,staging,appearance,8);
@@ -1008,7 +1015,9 @@ public final class MainActivity extends Activity {
         }
         enable.setVisibility(SidebarService.running ? View.GONE : View.VISIBLE);
         enable.setText(allowed ? "Start EdgeSwitch" : "Allow display over other apps");
-        deviceAdmin.setText(EdgeSwitchAdmin.active(this)?"Device Admin: Active":"Device Admin: Off");
+        deviceAdminActive=EdgeSwitchAdmin.active(this);
+        deviceAdmin.setVisibility(deviceAdminActive?View.VISIBLE:View.GONE);
+        deviceAdminHelp.setVisibility(deviceAdminActive?View.VISIBLE:View.GONE);
         finder.refresh();
         edge.setText("Sidebar handle");
         enableMethod.setText("Frozen app launch method: "+EnableActivity.METHODS[EnableActivity.method(this)]);

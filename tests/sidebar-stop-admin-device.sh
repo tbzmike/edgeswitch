@@ -42,16 +42,22 @@ tap 'Start EdgeSwitch'
 findxy 'Sidebar is on' >/dev/null
 absent 'Start EdgeSwitch'
 absent 'Stop EdgeSwitch'
+# The inactive activation control must not appear in ordinary Settings.
+absent 'Activate Device Admin'
+absent 'Device Admin: Off'
+absent 'Device Admin: Active'
 # Canceling the system opt-in leaves the app unchanged.
 search device%sadmin
-tap 'Device Admin'
+tap 'Activate Device Admin'
 findxy 'Activate this device admin app' >/dev/null
 a shell input keyevent KEYCODE_BACK
 findxy 'Sidebar is on' >/dev/null
-tap 'Device Admin'
+tap 'Activate Device Admin'
 tap 'Activate this device admin app'
 findxy 'Sidebar is on' >/dev/null
 clear
+findxy 'Device Admin: Active' >/dev/null
+absent 'Activate Device Admin'
 # Query the platform directly to distinguish an active admin from a saved preference.
 a shell dumpsys device_policy | grep -E "$pkg/(.*\.)?EdgeSwitchAdmin"
 # Android's own App info page decides whether force stop is available.
@@ -84,6 +90,9 @@ findxy 'Sidebar is off' >/dev/null
 findxy 'Start EdgeSwitch' >/dev/null
 absent 'Stop EdgeSwitch'
 clear
+absent 'Device Admin: Active'
+absent 'Activate Device Admin'
+absent 'Device Admin: Off'
 tap 'Start EdgeSwitch'
 findxy 'Sidebar is on' >/dev/null
 a shell input keyevent KEYCODE_HOME
@@ -91,4 +100,4 @@ a shell am force-stop "$pkg"
 settings
 findxy 'Sidebar is off' >/dev/null
 findxy 'Start EdgeSwitch' >/dev/null
-echo 'PASS: Start only while stopped, Stop only through search, real optional admin consent and deactivation, deliberate stop and process-kill recovery.'
+echo 'PASS: Start only while stopped, Stop only through search, search-only activation, visible admin management when active, real optional admin consent and deactivation, deliberate stop and process-kill recovery.'

@@ -1,0 +1,1 @@
+Search settings for Activate Device Admin. Hide the inactive activation control; preserve visible management and deactivation when active.
