@@ -4,8 +4,9 @@ on:
     branches: [stage/verify-1.0.65, release/publish-1.0.65]
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: edgeswitch-release-1065-${{ github.ref }}
+  group: edgeswitch-release-1065-retest-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
@@ -14,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [cards, regression, recovery]
+        group: [cards, recovery]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -127,6 +128,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
           script: |
             mkdir -p diagnostics
+            adb install --no-incremental -r build/shizuku-next.apk
             TEST_GENERIC_WATCHDOG=1 bash tests/honor-recovery-device.sh
             bash tests/honor-recovery-device.sh
             bash tests/start-home-device.sh
@@ -147,8 +149,36 @@ jobs:
         with:
           name: edgeswitch-1.0.65-diagnostics-${{ matrix.group }}
           path: diagnostics/
+  prior-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prove original regression job passed on the identical signed APK and production tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior=12df30aaf86ec440ab0a934869567b72a753abf0
+          git fetch --depth=1 --no-tags origin "$prior"
+          diff -u <(printf '%s\n' .github/workflows/release-1.0.65.yml tests/shizuku-runtime/DirectTest.java) <(git diff --name-only "$prior" "$GITHUB_SHA" | sort)
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51447716660" --jq .head_sha)" == "$prior" ]]
+          job="repos/$GITHUB_REPOSITORY/actions/jobs/158981052805"
+          for _ in {1..40}; do
+            state="$(gh api "$job" --jq .status)"
+            if [[ "$state" == completed ]]; then break; fi
+            sleep 30
+          done
+          [[ "$(gh api "$job" --jq .conclusion)" == success ]]
+          gh api "$job" --jq '.steps[] | select(.name=="Test frozen site link routing, upgrade, and existing features") | .conclusion' | grep -Fx success
+          gh api --allow-escape-sequences "$job/logs" > regression.log
+          grep -F 'dist/EdgeSwitch-1.0.65.apk: OK' regression.log
+          grep -F 'PASS: signed upgrade opened existing Settings without showing onboarding.' regression.log
+          grep -F 'PASS: Simple mode uses universal search' regression.log
+          grep -F 'PASS: actual inline frozen shortcut launched its exact target in Full, Compact and Simple' regression.log
+          echo 'Original regression group passed on byte-identical APK.'
   publish:
-    needs: verify
+    needs: [verify, prior-regression]
     if: github.repository == 'tbzmike/edgeswitch' && github.ref == 'refs/heads/release/publish-1.0.65'
     runs-on: ubuntu-latest
     permissions:

@@ -1120,6 +1120,8 @@ public final class DirectTest extends Instrumentation {
     }
 
     private void verifyThreePanelModes() throws Exception{
+        // This test also runs alone on a newly provisioned emulator.
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
         boolean oldCompact=prefs.getBoolean("compact_panel",false),oldSimple=prefs.getBoolean("simple_panel",false);
         final String shortcut="Vaultmarker · Edge Test App shortcut";
         try{
