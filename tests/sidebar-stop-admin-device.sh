@@ -20,7 +20,6 @@ for n in E.parse(sys.stdin).iter("node"):
  if n.get("class")=="android.widget.EditText" and needle!="search edgeswitch settings":continue
  for v in (n.get("text","").casefold(),n.get("content-desc","").casefold()):
   if v==needle or needle.endswith("*") and v.startswith(needle[:-1]):
-   if needle=="activate*" and n.get("clickable")!="true": continue
    l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
    if l<r and t<b:
     print((l+r)//2,(t+b)//2);sys.exit(0)
@@ -46,11 +45,11 @@ absent 'Stop EdgeSwitch'
 # Canceling the system opt-in leaves the app unchanged.
 search device%sadmin
 tap 'Device Admin'
-findxy 'Activate*' >/dev/null
+findxy 'Activate this device admin app' >/dev/null
 a shell input keyevent KEYCODE_BACK
 findxy 'Sidebar is on' >/dev/null
 tap 'Device Admin'
-tap 'Activate*'
+tap 'Activate this device admin app'
 findxy 'Sidebar is on' >/dev/null
 clear
 # Query the platform directly to distinguish an active admin from a saved preference.
