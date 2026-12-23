@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.63
+- Start EdgeSwitch directly from a Home-screen widget or pinned shortcut; Settings → Home-screen Start controls. No periodic widget refresh or separate background service.
+
 ## New in 1.0.62
 - Shizuku watchdog is now a direct, optional Settings control on every model. Android 15+ and authorized non-root Shizuku are required; it remains off by default. Automatic HONOR recovery is unchanged.
 

@@ -1,0 +1,1 @@
+One-tap Start EdgeSwitch home-screen widget and shortcut. Add either through EdgeSwitch Settings; no separate background monitor.

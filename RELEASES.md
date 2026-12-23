@@ -256,3 +256,7 @@ Simple mode now shares universal search with Full and Compact, including Android
 ## 1.0.62
 
 - Shizuku watchdog is discoverable on every device and opt-in on Android 15+ regardless of manufacturer. The existing HONOR automatic recovery remains separate; manual stop is respected.
+
+## 1.0.63
+
+- One-tap Start EdgeSwitch home-screen widget and pinnable app shortcut. Explicitly starts the existing sidebar, never stops it, and respects Android overlay permission.

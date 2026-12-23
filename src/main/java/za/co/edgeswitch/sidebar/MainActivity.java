@@ -145,6 +145,13 @@ public final class MainActivity extends Activity {
                     "magic os magicos persistent sidebar recovery handle killed app launch battery",
                     target->honorRecovery.performClick());
         }
+        TextView homeStart=Ui.action(this,StartHomeControls.LABEL,false,colors);
+        homeStart.setOnClickListener(v->StartHomeControls.show(this));
+        Ui.place(this,staging,homeStart,8);
+        sectionByView.put(homeStart,0);
+        finder.add(homeStart,0,StartHomeControls.LABEL,
+                "start edgeswitch widget shortcut pin launcher home screen quick start",
+                target->homeStart.performClick());
         TextView watchdog=Ui.action(this,"Shizuku watchdog",false,colors);
         watchdog.setOnClickListener(v->HonorSidebarRecovery.watchdogOptions(this));
         Ui.place(this,staging,watchdog,8);
