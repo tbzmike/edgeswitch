@@ -26,6 +26,7 @@ sys.exit(1)
 findxy(){ for _ in {1..6}; do xy "$1" && return; sleep .5; done; echo "Missing control: $1" >&2; return 1; }
 tap(){ local p; p=$(findxy "$1"); a shell input tap $p; }
 settings(){ a shell am start -W -n "$pkg/.MainActivity" >/dev/null; }
+clear_search_if_needed(){ if xy 'Clear settings search' >/dev/null; then tap 'Clear settings search'; fi; }
 pid(){ a shell pidof "$pkg" | tr -d '\r' || true; }
 service(){ a shell dumpsys activity services "$pkg" | grep 'ServiceRecord.*SidebarService' >/dev/null; }
 handle(){ a shell dumpsys window windows | python3 -c '
@@ -53,7 +54,8 @@ tap 'Start EdgeSwitch'
 findxy 'Sidebar is on' >/dev/null
 # Default-off on the general release, without any watchdog service or recovery.
 if [[ ${TEST_GENERIC_WATCHDOG:-0} == 1 ]]; then
- tap 'Search EdgeSwitch settings'
+ clear_search_if_needed
+tap 'Search EdgeSwitch settings'
  a shell input text shizuku%swatchdog
  a shell input keyevent KEYCODE_BACK
  tap 'Shizuku watchdog'
@@ -74,6 +76,7 @@ if [[ ${TEST_GENERIC_WATCHDOG:-0} == 1 ]]; then
  echo 'PASS: generic model direct search control and default-off behavior; no recovery until opted in.'
 else
 # Settings status is accessible and reflects the actual manufacturer-specific policy.
+clear_search_if_needed
 tap 'Search EdgeSwitch settings'
 a shell input text honor%sbackground
 a shell input keyevent KEYCODE_BACK
@@ -104,7 +107,7 @@ wait_handle
 settings
 findxy 'Sidebar is on' >/dev/null
 # Deliberate stop must cancel sticky recovery and leave the handle gone.
-if xy 'Clear settings search' >/dev/null; then tap 'Clear settings search'; fi
+clear_search_if_needed
 tap 'Search EdgeSwitch settings'
 a shell input text stop%sedgeswitch
 a shell input keyevent KEYCODE_BACK
@@ -133,6 +136,7 @@ a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(
 settings
 tap 'Start EdgeSwitch'
 findxy 'Sidebar is on' >/dev/null
+clear_search_if_needed
 tap 'Search EdgeSwitch settings'
 a shell input text shizuku%swatchdog
 a shell input keyevent KEYCODE_BACK
@@ -148,6 +152,7 @@ done
 tap Close
 # Restart explicitly to apply the fixture-only non-sticky mode.
 tap 'Clear settings search'
+clear_search_if_needed
 tap 'Search EdgeSwitch settings'
 a shell input text stop%sedgeswitch
 a shell input keyevent KEYCODE_BACK
@@ -199,7 +204,7 @@ wait_handle
 settings
 findxy 'Sidebar is on' >/dev/null
 # Confirm recovery rearmed the watchdog rather than leaving an inert option.
-if xy 'Clear settings search' >/dev/null; then tap 'Clear settings search'; fi
+clear_search_if_needed
 tap 'Search EdgeSwitch settings'
 a shell input text stop%sedgeswitch
 a shell input keyevent KEYCODE_BACK
@@ -236,6 +241,7 @@ a shell logcat -c
 tap 'Start EdgeSwitch'
 findxy 'Sidebar is on' >/dev/null
 wait_armed
+clear_search_if_needed
 tap 'Search EdgeSwitch settings'
 a shell input text shizuku%swatchdog
 a shell input keyevent KEYCODE_BACK
