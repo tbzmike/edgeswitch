@@ -84,6 +84,8 @@ timeout 720 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w -r "$
 grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
 if [[ ${TEST_FLOATING_CARDS:-0} == 1 ]]; then
     grep -F 'PASS: transparent floating card gap shows actual launcher pixels, tile borders remain opaque and shortcuts have full-size separated bounds.' diagnostics/saved-enable.txt
+    for style in 0 1 2 3; do grep -F "PASS: full-size spaced shortcut buttons in appearance style $style" diagnostics/saved-enable.txt; done
+    a pull /sdcard/edgeswitch-floating-cards.png diagnostics/edgeswitch-floating-cards.png
 fi
 if [[ ${TEST_CARD_RUNNING:-0} == 1 ]]; then
     grep -F 'PASS: separated theme-colored cards, green dots, horizontal dismiss and Close all apps in all three modes.' diagnostics/saved-enable.txt

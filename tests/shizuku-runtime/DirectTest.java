@@ -1356,7 +1356,33 @@ public final class DirectTest extends Instrumentation {
             status("Floating gap pixels matching underlying launcher: "+equal+"/"+total+" at "+gap);
             require(equal>=total*3/4,"Wallpaper/app did not show through the app-card gap");
             beforePanel.recycle();afterPanel.recycle();
+            shell("screencap -p /sdcard/edgeswitch-floating-cards.png");
             leaveSmartPanel();
+            for(int style=0;style<4;style++){
+                final int selectedStyle=style;
+                prefs.edit().putString("appearance_v1","2:6:"+style+":#3673AB").commit();
+                openSmartPanel();setSearch("Edge Test App");
+                if(description(ui.getRootInActiveWindow(),"Hide keyboard")!=null)tapText("Hide keyboard");
+                awaitRadio("spacious shortcuts in style "+style,()->{
+                    AtomicBoolean match=new AtomicBoolean(false);
+                    runOnMainSync(()->{
+                        for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                            View shortcut=badgeInTree(root,"Vaultmarker · Edge Test App shortcut");
+                            if(shortcut==null||!shortcut.isShown()||shortcut.getWidth()==0||!(shortcut.getParent() instanceof ViewGroup))continue;
+                            ViewGroup line=(ViewGroup)shortcut.getParent();
+                            if(line.getChildCount()<2)continue;
+                            float d=getTargetContext().getResources().getDisplayMetrics().density;
+                            require(shortcut.getHeight()>=Math.round(44*d),"Small shortcut in style "+selectedStyle);
+                            require(line.getChildAt(1).getLeft()-line.getChildAt(0).getRight()>=Math.round(6*d),
+                                    "Shortcut borders touch in style "+selectedStyle);
+                            match.set(true);
+                        }
+                    });
+                    return match.get();
+                },20000);
+                status("PASS: full-size spaced shortcut buttons in appearance style "+style);
+                leaveSmartPanel();
+            }
         }finally{
             SharedPreferences.Editor e=prefs.edit();
             for(String k:new String[]{"compact_panel","simple_panel","live_recents_enabled","appearance_v1","recent","pins","tab","panel_entrance","panel_entrance_speed"}){

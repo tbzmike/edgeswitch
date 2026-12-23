@@ -1,7 +1,7 @@
 # EdgeSwitch
 
 ## New in 1.0.65
-- Separate cards now removes the outer panel background entirely so the underlying app or wallpaper shows through small gaps. Each tile has its own 2dp themed outline and comfortable full-card-width shortcuts with 7dp spacing.
+- Separate cards now removes the outer panel background entirely so the underlying app or wallpaper shows through small gaps. Each tile has its own 2dp themed outline. All five styles now have comfortable full-card-width shortcuts with 7dp spacing.
 - Separate cards enters as a staggered stack, respecting the chosen entrance direction/fade, speed and reduced-motion setting. Other styles retain their existing motion.
 
 ## New in 1.0.64

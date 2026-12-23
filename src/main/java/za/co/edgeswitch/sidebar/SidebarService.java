@@ -5481,10 +5481,14 @@ public final class SidebarService extends Service {
             int iconStep=AppIconSize.step(windowContext);
             PanelRowLayout layout=PanelRowLayout.selected(windowContext);
             boolean simple=panel!=null&&panel.simple&&!pickingSplit;
+            Entry e = getItem(index);
+            List<SearchAction> appShortcuts=!pickingSplit&&e.name!=null?shortcutGroups().get(e.name.getPackageName()):null;
+            // Keep the established layout for ordinary rows; give shortcut-bearing rows the whole card width.
+            boolean roomy=panelAppearance.floatingCards()||appShortcuts!=null&&!appShortcuts.isEmpty();
             Row row = recycled instanceof Row && ((Row)recycled).quick==quick
                     && ((Row)recycled).iconStep==iconStep && ((Row)recycled).layout==layout&&((Row)recycled).simple==simple
-                    ? (Row)recycled : new Row(quick,iconStep,layout,simple);
-            Entry e = getItem(index);
+                    && ((Row)recycled).roomy==roomy
+                    ? (Row)recycled : new Row(quick,iconStep,layout,simple,roomy);
             String label=displayName(e);
             row.label.setText(label);
             bindNotificationBadge(row,e);
@@ -5492,7 +5496,7 @@ public final class SidebarService extends Service {
             row.label.setTextColor(savedSearch?colors.savedSearch:colors.text);
             row.detail.setTextColor(savedSearch?colors.savedSearch:colors.sub);
             boolean disabled=currentlyDisabled(e);
-            row.bindShortcuts(!pickingSplit&&e.name!=null?shortcutGroups().get(e.name.getPackageName()):null,e,disabled);
+            row.bindShortcuts(appShortcuts,e,disabled);
             long launched=selected==1&&!pickingSplit&&searchKey.isEmpty()
                     ?recentStamp(e):0;
             String launchTime=formatRecentLaunch(launched);
@@ -5659,13 +5663,13 @@ public final class SidebarService extends Service {
         private boolean boundFrozen;
         final ImageView icon;
         final View split,floating;
-        final boolean quick,simple;
+        final boolean quick,simple,roomy;
         final int iconStep;
         final PanelRowLayout layout;
 
-        Row(boolean quick,int iconStep,PanelRowLayout layout,boolean simple) {
+        Row(boolean quick,int iconStep,PanelRowLayout layout,boolean simple,boolean roomy) {
             super(windowContext);
-            this.quick=quick;this.simple=simple;
+            this.quick=quick;this.simple=simple;this.roomy=roomy;
             this.iconStep=iconStep;
             this.layout=layout;
             boolean grouped=layout==PanelRowLayout.GROUPED;
@@ -5675,12 +5679,12 @@ public final class SidebarService extends Service {
             boolean floatingStyle=panelAppearance.floatingCards();
             int verticalPadding=dp((floatingStyle?8:3)+PanelButtonSize.selected(windowContext));
             setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-            setOrientation(simple||floatingStyle?VERTICAL:HORIZONTAL);
+            setOrientation(simple||roomy?VERTICAL:HORIZONTAL);
             setGravity(simple?Gravity.CENTER_HORIZONTAL:Gravity.CENTER_VERTICAL);
             setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             setPadding(dp(floatingStyle?10:8),verticalPadding,dp(floatingStyle?10:8),verticalPadding);
             LinearLayout mainRow=this;
-            if(floatingStyle&&!simple){
+            if(roomy&&!simple){
                 mainRow=new LinearLayout(windowContext);
                 mainRow.setOrientation(HORIZONTAL);
                 mainRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -5738,7 +5742,7 @@ public final class SidebarService extends Service {
             shortcuts=new LinearLayout(windowContext);
             shortcuts.setOrientation(VERTICAL);
             shortcuts.setVisibility(View.GONE);
-            if(!floatingStyle)copy.addView(shortcuts,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
+            if(!roomy)copy.addView(shortcuts,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
 
             commands=new LinearLayout(windowContext);
             commands.setOrientation(grouped?HORIZONTAL:VERTICAL);
@@ -5751,7 +5755,7 @@ public final class SidebarService extends Service {
                 if(grouped)second.leftMargin=dp(4);
                 else second.topMargin=dp(5);
                 commands.addView(floating,second);
-                if(grouped){if(!floatingStyle)copy.addView(commands,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));}
+                if(grouped){if(!roomy)copy.addView(commands,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));}
                 else mainRow.addView(commands,new LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT));
             } else {
                 split=null;
@@ -5787,7 +5791,7 @@ public final class SidebarService extends Service {
             notificationBadge.setFocusable(false);
             notificationBadge.setVisibility(View.GONE);
             mainRow.addView(notificationBadge,new LayoutParams(dp(48),dp(44)));
-            if(floatingStyle){
+            if(roomy){
                 LayoutParams shortcutSize=new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT);
                 shortcutSize.topMargin=dp(2);
                 addView(shortcuts,shortcutSize);
@@ -5813,34 +5817,33 @@ public final class SidebarService extends Service {
                     SearchRank.score(query,SearchRank.key(b.label),"")));
             final int limit=Math.min(4,ordered.size());
             // Slim mode uses stacked buttons; wider grouped cards use two columns.
-            boolean floatingStyle=panelAppearance.floatingCards();
-            boolean two=!simple&&(floatingStyle||layout==PanelRowLayout.GROUPED);
+            boolean two=!simple;
             LinearLayout line=null;
             for(int i=0;i<limit;i++){
                 if(!two||i%2==0){
                     line=new LinearLayout(windowContext);line.setOrientation(HORIZONTAL);
                     LayoutParams p=new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT);
-                    p.topMargin=dp(floatingStyle?7:4);shortcuts.addView(line,p);
+                    p.topMargin=dp(7);shortcuts.addView(line,p);
                 }
                 final SearchAction action=ordered.get(i);
                 TextView button=PanelButtonSize.action(windowContext,action.label,false,colors);
-                button.setTextSize(floatingStyle?14+PanelButtonSize.selected(windowContext):12);
-                button.setMinHeight(dp(floatingStyle?44:simple?44:37));button.setMaxLines(2);
+                button.setTextSize(14+PanelButtonSize.selected(windowContext));
+                button.setMinHeight(dp(44));button.setMaxLines(2);
                 button.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
                 button.setEllipsize(TextUtils.TruncateAt.END);button.setPadding(dp(8),dp(4),dp(8),dp(4));
                 button.setContentDescription(action.label+" · "+app.label+" shortcut");
                 button.setFocusable(false);
                 button.setOnClickListener(v->open(new Entry(action,frozen)));
                 LayoutParams placement=new LayoutParams(two?0:LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT,two?1:0);
-                if(two&&i%2==1)placement.leftMargin=dp(floatingStyle?7:4);
+                if(two&&i%2==1)placement.leftMargin=dp(7);
                 line.addView(button,placement);
             }
             if(ordered.size()>limit){
                 TextView more=PanelButtonSize.action(windowContext,"More shortcuts",false,colors);
-                more.setTextSize(floatingStyle?14:12);more.setMinHeight(dp(floatingStyle?44:36));more.setFocusable(false);
+                more.setTextSize(14+PanelButtonSize.selected(windowContext));more.setMinHeight(dp(44));more.setFocusable(false);
                 more.setOnClickListener(v->showItemMenu(app));
                 LayoutParams size=new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT);
-                size.topMargin=dp(floatingStyle?7:4);shortcuts.addView(more,size);
+                size.topMargin=dp(7);shortcuts.addView(more,size);
             }
         }
 

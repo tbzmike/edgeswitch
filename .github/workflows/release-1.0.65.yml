@@ -64,7 +64,7 @@ jobs:
           while IFS= read -r path; do
             git show "$GITHUB_SHA:$path" | base64 -d
           done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets/1.0.65 | grep '/apk-') | gzip -d > dist/EdgeSwitch-1.0.65.apk
-          printf '%s  %s\n' 6ce0671e460a23984e8cf907c4b7c9df9ec5bca277bc08fe183f59b9fa05c539 dist/EdgeSwitch-1.0.65.apk | sha256sum -c
+          printf '%s  %s\n' ddc10aca1183d601a91601ea551d5d761d3918df1be3fda3feff9076362cbeb7 dist/EdgeSwitch-1.0.65.apk | sha256sum -c
           "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.65.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
           "$BUILD_TOOLS/zipalign" -c 4 dist/EdgeSwitch-1.0.65.apk
           "$BUILD_TOOLS/aapt2" dump badging dist/EdgeSwitch-1.0.65.apk > dist/version-info.txt
@@ -133,6 +133,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.group == 'cards'
         with:
+          name: edgeswitch-1.0.65-ui-proof
+          path: diagnostics/edgeswitch-floating-cards.png
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.group == 'cards' 
+        with:
           name: edgeswitch-1.0.65-release
           path: dist/
           if-no-files-found: error
@@ -162,7 +168,7 @@ jobs:
           (cd dist; sha256sum EdgeSwitch-1.0.65.apk EdgeSwitch-1.0.65-source.zip) >sha256.txt
           gh release create v1.0.65 dist/EdgeSwitch-1.0.65.apk dist/EdgeSwitch-1.0.65-source.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.65' \
-            --notes 'Separate cards now float directly over the underlying wallpaper or app with no enclosing background, smaller transparent gaps, individual 2dp theme borders, roomy full-width shortcut groups and staggered per-card entrance using the selected direction and speed. Other panel styles unchanged. Android 16 emulator checks and existing regressions passed; physical phones not tested.'
+            --notes 'Separate cards now float directly over the underlying wallpaper or app with no enclosing background, smaller transparent gaps, individual 2dp theme borders, roomy full-width shortcut groups and staggered per-card entrance using the selected direction and speed. All styles now have full-width, spaced shortcut groups; other backgrounds and animations unchanged. Android 16 emulator checks and existing regressions passed; physical phones not tested.'
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.65 ]]
           gh release download v1.0.65 --repo "$GITHUB_REPOSITORY" --dir downloaded
           (cd downloaded; sha256sum -c ../sha256.txt)

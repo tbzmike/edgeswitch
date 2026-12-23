@@ -268,4 +268,4 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 ## 1.0.65
 
-- Separate cards: truly transparent gaps without a panel background, individual thicker theme borders, full-width shortcut group, roomy shortcuts, and staggered entrance using the existing animation setting. All other styles unchanged.
+- Separate cards: truly transparent gaps without a panel background, individual thicker theme borders, and staggered entrance using the existing animation setting. All five styles have roomy full-card-width shortcut groups; other styles retain their existing background and animation.
