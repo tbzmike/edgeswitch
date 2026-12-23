@@ -129,6 +129,15 @@ public final class MainActivity extends Activity {
         edge = Ui.action(this,"",false,colors);
         edge.setOnClickListener(v -> HandleSettings.show(this));
         Ui.place(this,staging,edge,8);
+        if(HonorSidebarRecovery.supported()){
+            TextView honorRecovery=Ui.action(this,HonorSidebarRecovery.LABEL,false,colors);
+            honorRecovery.setOnClickListener(v->HonorSidebarRecovery.show(this));
+            Ui.place(this,staging,honorRecovery,8);
+            sectionByView.put(honorRecovery,0);
+            finder.add(honorRecovery,0,HonorSidebarRecovery.LABEL,
+                    "magic os magicos persistent sidebar recovery handle killed app launch battery",
+                    target->honorRecovery.performClick());
+        }
         panelDock=Ui.action(this,"",false,colors);
         panelDock.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Panel position")
@@ -1047,6 +1056,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Manage Device Admin",(d,w)->EdgeSwitchAdmin.manage(this)).show();
             return;
         }
+        HonorSidebarRecovery.manualStop(this);
         stopService(new Intent(this,SidebarService.class));
     }
 

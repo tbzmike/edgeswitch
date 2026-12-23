@@ -12,7 +12,8 @@ public final class SidebarStartupReceiver extends BroadcastReceiver {
 
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
-        if (!Ui.prefs(context).getBoolean(OPT_IN, false) || !Settings.canDrawOverlays(context)) return;
+        if (!Ui.prefs(context).getBoolean(OPT_IN, false) || !Settings.canDrawOverlays(context)
+                || !HonorSidebarRecovery.permitsBoot(context)) return;
         try {
             context.startForegroundService(new Intent(context, SidebarService.class));
         } catch (RuntimeException denied) {

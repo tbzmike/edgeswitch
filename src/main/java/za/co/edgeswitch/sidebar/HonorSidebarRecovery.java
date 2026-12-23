@@ -1,0 +1,97 @@
+package za.co.edgeswitch.sidebar;
+
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.AlertDialog;
+import android.app.ApplicationExitInfo;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
+import java.text.DateFormat;
+import java.util.Date;
+import java.util.List;
+
+/** Local runtime intent, never imported by settings backup. No monitor, wakelock or alarm. */
+final class HonorSidebarRecovery {
+    private static final String PREFS = "honor_sidebar_runtime";
+    private static final String WANTED = "wanted", STARTED = "last_start", RECOVERED = "last_recovered", MANUAL_STOP = "manual_stop";
+    static final String LABEL = "HONOR background protection";
+    private HonorSidebarRecovery() {}
+    static boolean supported() {
+        return SidebarRecoveryPolicy.isHonor(Build.MANUFACTURER, Build.BRAND);
+    }
+    private static SharedPreferences state(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+    static boolean wanted(Context c) {
+        return supported() && state(c).getBoolean(WANTED,false);
+    }
+    static void ready(Context c, boolean recovered) {
+        if(!supported())return;
+        state(c).edit().putBoolean(WANTED,true).putLong(STARTED,System.currentTimeMillis())
+                .putBoolean(RECOVERED,recovered).putBoolean(MANUAL_STOP,false).commit();
+    }
+    static void stopped(Context c) {
+        if(supported() && wanted(c))state(c).edit().putBoolean(WANTED,false).commit();
+    }
+    static void manualStop(Context c) {
+        if(supported())state(c).edit().putBoolean(WANTED,false).putBoolean(MANUAL_STOP,true).commit();
+    }
+    static boolean permitsBoot(Context c) {
+        return !supported() || !state(c).getBoolean(MANUAL_STOP,false);
+    }
+    static boolean canRecover(Context c) {
+        return SidebarRecoveryPolicy.recover(supported(),wanted(c),Settings.canDrawOverlays(c));
+    }
+    static void show(Activity a) {
+        if(!supported())return;
+        SharedPreferences s=state(a);
+        long started=s.getLong(STARTED,0);
+        PowerManager power=a.getSystemService(PowerManager.class);
+        String exempt=power!=null&&power.isIgnoringBatteryOptimizations(a.getPackageName())?"Exempt":"Not exempt";
+        String info="Automatic sidebar recovery: enabled while the sidebar is running."
+                +"\nAndroid battery optimization: "+exempt
+                +"\nLast sidebar start: "+(started==0?"Not recorded":date(started)+(s.getBoolean(RECOVERED,false)?" (system recovery)":" (normal start)"))
+                +"\nLast process exit: "+lastExit(a)
+                +"\n\nIn HONOR Settings, open App launch. For EdgeSwitch and Shizuku, turn off Manage automatically and allow auto-launch, secondary launch and background activity. Exempt both from battery optimization, and lock EdgeSwitch in Recents if available."
+                +"\n\nAndroid may still prevent recovery. Manual Stop and Android Force stop remain effective. No system apps are changed.";
+        new AlertDialog.Builder(a).setTitle(LABEL).setMessage(info)
+                .setNeutralButton("Battery settings",(d,w)->open(a,new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)))
+                .setPositiveButton("App info",(d,w)->open(a,new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",a.getPackageName(),null))))
+                .setNegativeButton("Close",null).show();
+    }
+    private static void open(Activity a,Intent intent){
+        try{a.startActivity(intent);}catch(RuntimeException unavailable){
+            try{a.startActivity(new Intent(Settings.ACTION_SETTINGS));}catch(RuntimeException ignored){}
+        }
+    }
+    private static String date(long time){return DateFormat.getDateTimeInstance().format(new Date(time));}
+    private static String lastExit(Context c) {
+        if(Build.VERSION.SDK_INT<30)return "Not available on this Android version";
+        try {
+            ActivityManager am=c.getSystemService(ActivityManager.class);
+            if(am==null)return "Unavailable";
+            List<ApplicationExitInfo> history=am.getHistoricalProcessExitReasons(c.getPackageName(),0,8);
+            for(ApplicationExitInfo exit:history){
+                if(!c.getPackageName().equals(exit.getProcessName()))continue;
+                String reason;
+                switch(exit.getReason()){
+                    case ApplicationExitInfo.REASON_LOW_MEMORY: reason="Low memory";break;
+                    case ApplicationExitInfo.REASON_CRASH: reason="App crash";break;
+                    case ApplicationExitInfo.REASON_CRASH_NATIVE: reason="Native crash";break;
+                    case ApplicationExitInfo.REASON_ANR: reason="Not responding";break;
+                    case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE: reason="Resource usage";break;
+                    case ApplicationExitInfo.REASON_USER_REQUESTED: reason="Android reported user-requested stop";break;
+                    case ApplicationExitInfo.REASON_SIGNALED: reason="Process terminated by signal "+exit.getStatus();break;
+                    default:reason="Android reason "+exit.getReason()+" (cause not confirmed)";
+                }
+                return reason+" · "+date(exit.getTimestamp());
+            }
+        }catch(RuntimeException unavailable){return "Unavailable";}
+        return "No record";
+    }
+}

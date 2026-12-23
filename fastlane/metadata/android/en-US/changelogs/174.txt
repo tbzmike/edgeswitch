@@ -1,0 +1,1 @@
+HONOR-specific sidebar recovery after unexpected process termination, bounded handle recovery attempts and background protection diagnostics. Manual stopping remains supported, and other devices retain their current behaviour.

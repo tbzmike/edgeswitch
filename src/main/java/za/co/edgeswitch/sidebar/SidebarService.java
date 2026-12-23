@@ -301,7 +301,7 @@ public final class SidebarService extends Service {
     };
     private final AppOpsManager.OnOpChangedListener opListener = (op,pkg) -> {
         if (getPackageName().equals(pkg)) getMainExecutorCompat(() -> {
-            if (!destroyed && !Settings.canDrawOverlays(this)) stopSelf();
+            if (!destroyed && !Settings.canDrawOverlays(this)) { HonorSidebarRecovery.stopped(this); stopSelf(); }
         });
     };
     private final BroadcastReceiver homeReceiver = new BroadcastReceiver() {
@@ -328,6 +328,8 @@ public final class SidebarService extends Service {
     private final BroadcastReceiver screenReceiver=new BroadcastReceiver() {
         @Override public void onReceive(Context c,Intent i) {
             if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                main.removeCallbacks(retryHandle);
+                handleRetryCount=0;
                 closePanel();
                 detach(handle);
                 handle=null;
@@ -342,7 +344,7 @@ public final class SidebarService extends Service {
                 SleepRadios.get(SidebarService.this).screenTurnedOn();
                 AutoFreeze.cancel(SidebarService.this);
                 reevaluateIdle();
-                if(ManualData.interactive(SidebarService.this)&&!addHandle())stopSelf();
+                if(ManualData.interactive(SidebarService.this)&&!addHandle())handleRejected();
             } else if(Intent.ACTION_POWER_CONNECTED.equals(i.getAction())
                     ||Intent.ACTION_POWER_DISCONNECTED.equals(i.getAction())){
                 reevaluateIdle();
@@ -481,12 +483,23 @@ public final class SidebarService extends Service {
         Log.i("EdgeSwitch","Sidebar entered idle sleep");
     }
 
+    private int sidebarRestartMode() {
+        return SidebarRecoveryPolicy.sticky(HonorSidebarRecovery.supported(),running,
+                HonorSidebarRecovery.wanted(this)) ? START_STICKY : START_NOT_STICKY;
+    }
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         lastStartId = startId;
+        boolean recovering = intent == null && HonorSidebarRecovery.supported();
+        // The OS, not an independent watchdog, may recreate a previously started sidebar.
+        if(recovering && !HonorSidebarRecovery.canRecover(this)){
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         // Ignore obsolete notification Stop intents left by an older version.
         if (intent != null && STOP.equals(intent.getAction())) {
             if(!running&&!searchOnly)stopSelf(startId);
-            return START_NOT_STICKY;
+            return sidebarRestartMode();
         }
         boolean openSearch = intent != null && OpenSearchActivity.ACTION.equals(intent.getAction());
         boolean fromFiles = intent != null && OPEN_FILES.equals(intent.getAction());
@@ -504,12 +517,12 @@ public final class SidebarService extends Service {
                 if(archiveViewer!=null)archiveViewer.revealSetting(intent.getStringExtra(SettingsFinder.TARGET));
             }
             if(fromUsage) showUsage(usageState);
-            return START_NOT_STICKY;
+            return sidebarRestartMode();
         }
         if (running || (searchOnly && openSearch)) {
             if (openSearch && attachLauncherSearch(searchId)) showPanel(true);
             else if (searchOnly && launcherSearchId == 0) stopSelfResult(startId);
-            return START_NOT_STICKY;
+            return sidebarRestartMode();
         }
         if (searchOnly) {
             searchOnly = false;
@@ -536,9 +549,10 @@ public final class SidebarService extends Service {
             if (openSearch && !attachLauncherSearch(searchId)) {
                 stopSelf(startId); return START_NOT_STICKY;
             }
+            boolean initialHandleRejected = !searchOnly && ManualData.interactive(this) && !addHandle();
             if(!Settings.canDrawOverlays(this)||(searchOnly ? !ManualData.interactive(this)
-                    : ManualData.interactive(this)&&!addHandle())) {
-                stopSelf(); return START_NOT_STICKY;
+                    : initialHandleRejected && !HonorSidebarRecovery.supported())) {
+                HonorSidebarRecovery.stopped(this); stopSelf(); return START_NOT_STICKY;
             }
             IntentFilter screen=new IntentFilter(Intent.ACTION_SCREEN_OFF);
             screen.addAction(Intent.ACTION_SCREEN_ON);
@@ -569,14 +583,20 @@ public final class SidebarService extends Service {
             }
                 if(fromUsage) showUsage(usageState);
             }
-            else announce();
+            else {
+                HonorSidebarRecovery.ready(this,recovering);
+                if(initialHandleRejected)handleRejected();
+                announce();
+            }
         } catch (RuntimeException ex) {
             if (openSearch) OpenSearchActivity.SESSION.panelClosed(searchId);
             Log.w("EdgeSwitch","Cannot start sidebar",ex);
             Toast.makeText(this,"Could not show the sidebar on this device.",Toast.LENGTH_LONG).show();
+            HonorSidebarRecovery.stopped(this);
             stopSelf();
+            return START_NOT_STICKY;
         }
-        return START_NOT_STICKY;
+        return sidebarRestartMode();
     }
 
     private boolean attachLauncherSearch(long id) {
@@ -706,6 +726,27 @@ public final class SidebarService extends Service {
         int y=HandlePosition.coordinate(options.y,safe.height(),h);
         layout.y=HandlePosition.fit(y,visible.height(),h);
         return layout;
+    }
+
+    private int handleRetryCount;
+    private final Runnable retryHandle = () -> {
+        if(destroyed||!running||!ManualData.interactive(this))return;
+        if(!addHandle())handleRejected();else handleRetryCount=0;
+    };
+    private void handleRejected() {
+        if(!HonorSidebarRecovery.supported()){
+            stopSelf();
+            return;
+        }
+        if(!Settings.canDrawOverlays(this)){
+            HonorSidebarRecovery.stopped(this);
+            stopSelf();
+            return;
+        }
+        // Bounded retries for a transient screen/unlock overlay rejection, not a periodic task.
+        main.removeCallbacks(retryHandle);
+        if(handleRetryCount<3)main.postDelayed(retryHandle, new long[]{250,750,2000}[handleRetryCount++]);
+        else Log.w("EdgeSwitch","HONOR handle rejected; wait for the next screen wake or foreground change");
     }
 
     private boolean addHandle() {
@@ -1078,7 +1119,7 @@ public final class SidebarService extends Service {
                 detach(handle);
                 handle=null;handleDrag=null;
             }
-        }else if(!addHandle())stopSelf();
+        }else if(!addHandle())handleRejected();
     }
 
     private void replaceHandle() {
@@ -1086,7 +1127,7 @@ public final class SidebarService extends Service {
         closeRunningIcons();
         detach(handle);
         handle=null;handleDrag=null;
-        if(ManualData.interactive(this)&&!addHandle())stopSelf();
+        if(ManualData.interactive(this)&&!addHandle())handleRejected();
     }
 
     private void invalidateAppearance() {
@@ -4529,6 +4570,7 @@ public final class SidebarService extends Service {
     }
     @Override public void onDestroy() {
         destroyed = true;
+        main.removeCallbacks(retryHandle);
         if(running)ForegroundEnableService.observeHandle(null);
         SleepRadios.get(this).screenOrSleepChanged(false);
         if(bluetoothRules!=null){bluetoothRules.close();bluetoothRules=null;}

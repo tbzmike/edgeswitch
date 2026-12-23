@@ -1,5 +1,9 @@
 # EdgeSwitch
 
+## New in 1.0.60
+- HONOR-only system-managed sticky sidebar recovery after unexpected process termination, with a local background protection status and Android process-exit diagnostics. Intentional Stop and operating-system force stop remain respected; no privileged watchdog, wake locks, polling or system package changes. Other manufacturers keep the existing non-sticky service policy.
+- Bounded recovery attempts after a transient overlay rejection on HONOR. Actual MagicOS firmware behaviour is device-dependent.
+
 ## New in 1.0.59
 - App cards display up to four real published or saved shortcuts for quick access, including frozen apps. Additional shortcuts remain available through the app actions menu.
 - Three panel modes: Full, Compact and a narrow Simple mode with centred app icons, grouped shortcuts, bottom app search and keyboard/mode controls. Settings also provides a Panel mode picker.
