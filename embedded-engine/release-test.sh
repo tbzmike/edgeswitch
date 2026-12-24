@@ -10,11 +10,11 @@ case "$1" in
       bash tests/handle-hidden-apps-device.sh build/emulator-app.apk build/emulator-fixture.apk
     fi ;;
   legacy)
-    python3 embedded-engine/smoke.py dist/EdgeSwitch-1.0.70.apk dist/EdgeSwitch-Compatibility-1.0.70.apk build/LegacyClient-debug.apk --release ;;
+    python3 embedded-engine/smoke.py dist/EdgeSwitch-1.0.71.apk dist/EdgeSwitch-Compatibility-1.0.71.apk build/LegacyClient-debug.apk --release ;;
   wireless|root)
-    python3 embedded-engine/start-methods.py "$1" dist/EdgeSwitch-1.0.70.apk build/LegacyClient-debug.apk build/upstream --release ;;
+    python3 embedded-engine/start-methods.py "$1" dist/EdgeSwitch-1.0.71.apk build/LegacyClient-debug.apk build/upstream --release ;;
   setup)
-    bash tests/getting-started-device.sh build/previous.apk dist/EdgeSwitch-1.0.70.apk build/emulator-app.apk
+    bash tests/getting-started-device.sh build/previous.apk dist/EdgeSwitch-1.0.71.apk build/emulator-app.apk
     bash tests/sidebar-stop-admin-device.sh
     bash tests/sidebar-widgets/device.sh ;;
   recovery)
