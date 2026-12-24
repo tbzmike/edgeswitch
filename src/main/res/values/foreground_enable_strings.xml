@@ -1,4 +1,4 @@
 <resources>
     <string name="foreground_enable_label">EdgeSwitch app-launch rules</string>
-    <string name="foreground_enable_description">Enable selected helper apps when a configured app opens, or hide the sidebar handle in apps you choose. Uses app window events only and never reads screen contents.</string>
+    <string name="foreground_enable_description">Enable selected helper apps when a configured app opens, or hide the sidebar handle in apps you choose. Also runs selected swipe-up system controls only when you request them. Uses app window events and never reads screen contents.</string>
 </resources>

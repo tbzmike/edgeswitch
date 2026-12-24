@@ -39,6 +39,30 @@ public final class ForegroundEnableService extends AccessibilityService {
         return connected!=null&&connected.hidden;
     }
 
+    /** Fixed, user-selected system controls only. No screen reading or automatic gestures. */
+    static boolean performHandleAction(int action){
+        ForegroundEnableService service=connected;
+        if(service==null||!HandleActionsPolicy.needsAccessibility(action)
+                ||!HandleActionsActivity.unlocked(service)
+                ||(HandleActionsActivity.config(service)&action)==0)return false;
+        int global;
+        switch(action){
+            case HandleActionsPolicy.RECENTS:global=GLOBAL_ACTION_RECENTS;break;
+            case HandleActionsPolicy.NOTIFICATIONS:global=GLOBAL_ACTION_NOTIFICATIONS;break;
+            case HandleActionsPolicy.QUICK_SETTINGS:global=GLOBAL_ACTION_QUICK_SETTINGS;break;
+            case HandleActionsPolicy.LOCK_SCREEN:global=GLOBAL_ACTION_LOCK_SCREEN;break;
+            case HandleActionsPolicy.SCREENSHOT:global=GLOBAL_ACTION_TAKE_SCREENSHOT;break;
+            default:return false;
+        }
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            boolean available=false;
+            for(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction candidate:service.getSystemActions())
+                if(candidate.getId()==global){available=true;break;}
+            if(!available)return false;
+        }
+        return service.performGlobalAction(global);
+    }
+
     private void setHidden(boolean value) {
         if(hidden==value)return;
         hidden=value;

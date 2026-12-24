@@ -21,7 +21,14 @@ public final class HandleSwipeTest {
         check(HandleActionsPolicy.selected(0).length==0,"no actions");
         check(HandleActionsPolicy.selected(1).length==1,"one direct action");
         check(java.util.Arrays.equals(HandleActionsPolicy.selected(19),new int[]{1,2,16}),"menu order");
-        check(HandleActionsPolicy.selected(64).length==0,"unknown config disabled");
+        check(HandleActionsPolicy.selected(1<<30).length==0,"unknown config disabled");
+        check(HandleActionsPolicy.selected(-1).length==0,"negative config disabled");
+        check(HandleActionsPolicy.selected(HandleActionsPolicy.ALL).length==30,"complete catalog");
+        check(java.util.Arrays.equals(HandleActionsPolicy.selected(1|HandleActionsPolicy.MEDIA_NEXT|HandleActionsPolicy.TORCH),
+                new int[]{1,HandleActionsPolicy.MEDIA_NEXT,HandleActionsPolicy.TORCH}),"legacy and new mixed selection");
+        check(HandleActionsPolicy.needsAccessibility(HandleActionsPolicy.NOTIFICATIONS)
+                &&!HandleActionsPolicy.needsAccessibility(HandleActionsPolicy.VOLUME_UP)
+                &&!HandleActionsPolicy.single(HandleActionsPolicy.CALCULATOR|HandleActionsPolicy.SEARCH),"permission and single-action gates");
         check(HandleSwipe.beside(0,40,400,60,4)==44,"left");
         check(HandleSwipe.beside(360,40,400,60,4)==296,"right");
         check(HandleSwipe.beside(160,50,400,60,4)==214,"movable handle");

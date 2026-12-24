@@ -1890,10 +1890,126 @@ public final class DirectTest extends Instrumentation {
             catch(ReflectiveOperationException failed){throw new AssertionError(failed);}
         });
         require(clickEdgeText("Swipe up actions"),"Missing swipe-up settings in Sidebar handle");
-        for(String action:enabled)require(tapText(action),"Could not select "+action);
+        for(String action:enabled)require(tapSwipeUpChoice(action),"Could not select "+action);
         require(tapDialogButton(android.R.id.button1,"Save actions"),"Could not save swipe-up choices");
         shell("input keyevent KEYCODE_HOME");
         SystemClock.sleep(650);
+    }
+
+    private AccessibilityNodeInfo actionChoiceList(AccessibilityNodeInfo node){
+        if(node==null)return null;
+        if(node.isScrollable()&&"android.widget.ListView".contentEquals(String.valueOf(node.getClassName())))return node;
+        for(int i=0;i<node.getChildCount();i++){
+            AccessibilityNodeInfo found=actionChoiceList(node.getChild(i));
+            if(found!=null)return found;
+        }
+        return null;
+    }
+    private boolean tapSwipeUpChoice(String label){
+        for(int i=0;i<15;i++){
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+            AccessibilityNodeInfo node=lookup(root,EDGE,label,false);
+            if(node!=null&&node.isVisibleToUser())return tapText(label);
+            AccessibilityNodeInfo scroll=actionChoiceList(root);
+            if(scroll!=null)scroll.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+            SystemClock.sleep(220);
+        }
+        return false;
+    }
+    private boolean mediaLogContains(int key){
+        try{return shell("logcat -d -s EdgeSwitchMedia:I").contains("key="+key);}
+        catch(Exception failure){return false;}
+    }
+    private void verifyExpandedSwipeUpActions() throws Exception{
+        String key="sidebar_handle_swipe_up_actions";
+        android.media.AudioManager audio=getTargetContext().getSystemService(android.media.AudioManager.class);
+        require(audio!=null,"AudioManager unavailable");
+        int stream=android.media.AudioManager.STREAM_MUSIC,oldVolume=audio.getStreamVolume(stream);
+        boolean oldMute=audio.isStreamMute(stream);
+        try{
+            prefs.edit().remove(key).commit();
+            configureSwipeUpInSettings("Media volume up");
+            awaitRadio("new action saved from real Settings",()->prefs.getInt(key,0)==(1<<9),5000);
+            int min=audio.getStreamMinVolume(stream),max=audio.getStreamMaxVolume(stream);
+            require(max>min,"Emulator volume fixed");
+            int target=Math.max(min,Math.min(max-1,(min+max)/2));
+            audio.adjustStreamVolume(stream,android.media.AudioManager.ADJUST_UNMUTE,0);
+            audio.setStreamVolume(stream,target,0);
+            awaitRadio("fixture media volume baseline",()->audio.getStreamVolume(stream)==target,5000);
+            swipeHandle(0,-105);
+            awaitRadio("single swipe raised real media volume",()->audio.getStreamVolume(stream)>target,8000);
+            SystemClock.sleep(3500);
+            prefs.edit().putInt(key,1<<10).commit();
+            swipeHandle(0,-105);
+            awaitRadio("single swipe lowered real media volume",()->audio.getStreamVolume(stream)==target,8000);
+            SystemClock.sleep(3500);
+            prefs.edit().putInt(key,1<<11).commit();
+            swipeHandle(0,-105);
+            awaitRadio("single swipe mutes media",()->audio.isStreamMute(stream),8000);
+            SystemClock.sleep(3500);
+            swipeHandle(0,-105);
+            awaitRadio("same swipe unmutes media",()->!audio.isStreamMute(stream),8000);
+            SystemClock.sleep(3500);
+            status("PASS: real customizable swipe-up media volume raise/lower/mute/unmute");
+            shell("pm enable --user 0 "+FIXTURE);
+            shell("am start -W -n "+FIXTURE+"/.FixtureMediaActivity");
+            awaitHandoffText("EdgeSwitch media control fixture");
+            prefs.edit().putInt(key,(1<<6)|(1<<7)|(1<<8)).commit();
+            shell("logcat -c");
+            for(int[] item:new int[][]{{1<<6,android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE},
+                    {1<<7,android.view.KeyEvent.KEYCODE_MEDIA_NEXT},{1<<8,android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS}}){
+                String label=item[0]==(1<<6)?"Play / pause media":item[0]==(1<<7)?"Next track":"Previous track";
+                swipeHandle(0,-105);
+                awaitHandoffText("Swipe up actions");
+                require(waitExact("Play / pause media")&&waitExact("Next track")&&waitExact("Previous track"),
+                        "Selected media action menu incomplete");
+                require(!containsHandoffText(ui.getRootInActiveWindow(),"Calculator",0),"Unselected Calculator appeared");
+                require(tapText(label),"Could not choose "+label);
+                awaitRadio("actual media session received "+label,()->mediaLogContains(item[1]),12000);
+                awaitHandoffText("EdgeSwitch media control fixture");
+            }
+            status("PASS: actual media session received play/pause, next and previous from swipe menu (silent fixture)");
+            shell("am force-stop "+FIXTURE);
+            shell("input keyevent KEYCODE_HOME");
+            prefs.edit().putInt(key,1<<23).commit();
+            SystemClock.sleep(500);
+            swipeHandle(0,-105);
+            awaitRadio("native display settings opens",()->{
+                AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+                return root!=null&&"com.android.settings".contentEquals(root.getPackageName());
+            },12000);
+            shell("input keyevent KEYCODE_HOME");
+            // User-authorized accessibility service is optional; explicitly grant it
+            // only on this disposable emulator and test actual Android System UI.
+            final String service=EDGE+"/.ForegroundEnableService";
+            String before=shell("settings get secure enabled_accessibility_services").trim();
+            String enabledBefore=shell("settings get secure accessibility_enabled").trim();
+            try{
+                shell("settings put secure enabled_accessibility_services "+service);
+                shell("settings put secure accessibility_enabled 1");
+                SystemClock.sleep(2000);
+                prefs.edit().putInt(key,1<<17).commit();
+                swipeHandle(0,-105);
+                awaitRadio("notification shade opened by system action",()->{
+                    try{return shell("dumpsys window windows | grep mCurrentFocus").contains("NotificationShade");}
+                    catch(Exception failure){return false;}
+                },12000);
+                shell("input keyevent KEYCODE_BACK");
+                status("PASS: optional authorized accessibility action opens real notification shade");
+            }finally{
+                if("null".equals(before)||before.isEmpty())shell("settings delete secure enabled_accessibility_services");
+                else shell("settings put secure enabled_accessibility_services "+before);
+                if("null".equals(enabledBefore)||enabledBefore.isEmpty())shell("settings delete secure accessibility_enabled");
+                else shell("settings put secure accessibility_enabled "+enabledBefore);
+            }
+            shell("input keyevent KEYCODE_HOME");
+            status("PASS: native display controls and media actions use Android APIs without root or Shizuku");
+        }finally{
+            audio.adjustStreamVolume(stream,oldMute?android.media.AudioManager.ADJUST_MUTE:android.media.AudioManager.ADJUST_UNMUTE,0);
+            if(!oldMute)audio.setStreamVolume(stream,oldVolume,0);
+            prefs.edit().putInt(key,1).commit();
+            shell("am force-stop "+FIXTURE);
+        }
     }
 
     private void verifySwipeUpActions() throws Exception {
@@ -2002,6 +2118,7 @@ public final class DirectTest extends Instrumentation {
         leaveSmartPanel();
         prefs.edit().putInt(key,1).commit();
         status("PASS: swipe up is opt-in, opens Calculator directly or from a selected-actions menu, and preserves inward swipe.");
+        verifyExpandedSwipeUpActions();
     }
 
     private void verifyHandleSwipe() throws Exception{

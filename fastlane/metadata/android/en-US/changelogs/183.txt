@@ -1,0 +1,1 @@
+Expanded swipe-up menu: media playback and volume, phone dialer, alarms, flashlight, Home, Android Recents, notifications, Quick settings, screenshot, lock screen and common settings. Select only the actions you want; existing gestures stay unchanged.

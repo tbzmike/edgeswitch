@@ -497,7 +497,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(widgets,0);
         finder.add(widgets,0,"Sidebar widgets","android widget calendar calculator floating add",target->widgets.performClick());
         finder.add(edge,0,HandleActionsActivity.LABEL,
-                "gesture calculator swipe up quick actions wifi bluetooth settings",
+                "gesture calculator swipe up quick actions wifi bluetooth settings media track volume notifications flashlight lock screenshot dialer alarms",
                 target->HandleActionsActivity.configure(this));
         sectionByView.put(edge,0); finder.add(edge,0,"Sidebar handle","handle position look size color style",target->edge.performClick());
         sectionByView.put(panelDock,0); finder.add(panelDock,0,"Panel position","left right centre center dock");

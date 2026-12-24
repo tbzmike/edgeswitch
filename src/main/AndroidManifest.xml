@@ -1,7 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="182" android:versionName="1.0.68">
+    package="za.co.edgeswitch.sidebar" android:versionCode="183" android:versionName="1.0.69">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
@@ -149,6 +150,8 @@
         <activity android:name=".HandleActionsActivity" android:exported="false"
             android:taskAffinity="" android:excludeFromRecents="true"
             android:theme="@style/SearchSessionTheme" />
+        <activity android:name=".HandleTorchActivity" android:exported="false" android:taskAffinity=""
+            android:excludeFromRecents="true" android:theme="@style/SearchSessionTheme" />
         <activity android:name=".FeatureHelpActivity" android:exported="false" />
         <activity android:name=".SidebarWidgetsActivity" android:exported="false"
             android:launchMode="singleTask" android:taskAffinity="za.co.edgeswitch.sidebar.widgets"

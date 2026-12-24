@@ -1,5 +1,10 @@
 # EdgeSwitch
 
+## New in 1.0.69
+- Choose from 30 swipe-up actions: existing EdgeSwitch tools, media transport and volume, dialer and alarms, flashlight, Home, Android Recents, notifications, Quick settings, screenshot, lock screen and common connectivity/display/battery settings.
+- Native media and volume controls need no root or Shizuku. Some system actions require optional Accessibility access; flashlight requires camera permission and flash hardware. No continuous monitoring. Unsupported controls fail safely.
+- The existing one-action direct launch, multi-action picker, inward/down swipes, long press, and saved selections are unchanged.
+
 ## New in 1.0.68
 - Simple mode: tap the running-app count to bring green-dot apps to the top; tap again to restore the normal shelf.
 - Drag any side or corner with the keyboard hidden. Simple mode remembers its own size and position in portrait and landscape, independently of Full/Compact.
