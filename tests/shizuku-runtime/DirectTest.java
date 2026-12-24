@@ -1569,7 +1569,11 @@ public final class DirectTest extends Instrumentation {
             }
                 }catch(AssertionError failure){invalid.set(failure);}
             });
-            if(invalid.get()!=null)throw invalid.get();
+            if(invalid.get()!=null){
+                try{shell("screencap -p /sdcard/edgeswitch-scroll-failure.png");}catch(Exception ignored){}
+                status("Scroll failure frame: "+currentScrollFrame());
+                throw invalid.get();
+            }
             return checked.get();
         },4000);
         require(checked.get(),"No visible scrolling cards");

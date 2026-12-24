@@ -66,7 +66,16 @@ try:
     print("PASS: original launcher and onboarding remain, engine off by default.",flush=True)
     search_settings("privileged engine")
     tap("Built-in privileged engine")
-    tap("Enable")
+    poll("Explicit engine consent dialog",lambda:ui_has("Enable built-in privileged engine?"))
+    for attempt in range(4):
+        tap("Enable")
+        time.sleep(0.6)
+        if not ui_has("Enable built-in privileged engine?"):break
+    poll("Engine consent was accepted",lambda:not ui_has("Enable built-in privileged engine?"))
+    def manager_resumed():
+        return any("eu.darken.porter.manager." in l and ("MainActivity" in l or "OnboardingActivity" in l)
+                   for l in shell("dumpsys","activity","activities").splitlines() if re.search(r"(topResumedActivity|mResumedActivity|ResumedActivity)\s*[=:]",l))
+    poll("Actual engine manager or onboarding resumed after consent",manager_resumed)
     # Upstream first-run walkthrough must be completed normally (no pre-seeded preferences).
     for i in range(9):
         if ui_has("Get started"):
