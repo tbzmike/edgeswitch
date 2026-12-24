@@ -148,6 +148,10 @@ for el in mr.findall("uses-permission"):
     if el.get(ANDROID+"name")=="moe.shizuku.manager.permission.API_V23": mr.remove(el)
 for el in list(ma):
     n=el.get(ANDROID+"name","")
+    # The privileged SDK permits only ONE endpoint per process. Isolate the optional manager UI and
+    # native API in :engine; the original sidebar and Shizuku legacy client stay in the default process.
+    if el.tag in ("activity","service","receiver","provider"):
+        el.set(ANDROID+"process",":engine")
     if n==".MainActivity":
         el.set(ANDROID+"exported","false")
         el.attrib.pop(ANDROID+"banner",None)
@@ -156,7 +160,25 @@ for el in list(ma):
         el.set(ANDROID+"exported","false") if n!=".adb.AdbPairingAccessibilityService" else None
         el.set(ANDROID+"enabled","false")
 # Only these privileged endpoints are exported; preserve upstream caller checks and OS permission.
-ma.append(ET.Element("activity",{ANDROID+"name":".EdgeSwitchEngineEntry",ANDROID+"exported":"true",ANDROID+"permission":PACKAGE+".engine.permission.MANAGER"}))
+ma.append(ET.Element("activity",{ANDROID+"name":".EdgeSwitchEngineEntry",ANDROID+"exported":"true",ANDROID+"permission":PACKAGE+".engine.permission.MANAGER",ANDROID+"process":":engine"}))
+# WorkManager is only needed by the optional manager. Remove its startup initializer; lazily
+# initialize it in the engine process with Configuration.Provider. Run its jobs/receivers there.
+startup=ET.Element("provider",{ANDROID+"name":"androidx.startup.InitializationProvider",ANDROID+"authorities":PACKAGE+".androidx-startup",ANDROID+"exported":"false",TOOLS+"node":"merge"})
+startup.append(ET.Element("meta-data",{ANDROID+"name":"androidx.work.WorkManagerInitializer",TOOLS+"node":"remove"}))
+ma.append(startup)
+work_components={
+    "service": ["androidx.work.impl.background.systemalarm.SystemAlarmService","androidx.work.impl.background.systemjob.SystemJobService"],
+    "receiver": ["androidx.work.impl.utils.ForceStopRunnable$BroadcastReceiver",
+                 "androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryChargingProxy",
+                 "androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryNotLowProxy",
+                 "androidx.work.impl.background.systemalarm.ConstraintProxy$StorageNotLowProxy",
+                 "androidx.work.impl.background.systemalarm.ConstraintProxy$NetworkStateProxy",
+                 "androidx.work.impl.background.systemalarm.RescheduleReceiver",
+                 "androidx.work.impl.background.systemalarm.ConstraintProxyUpdateReceiver",
+                 "androidx.work.impl.diagnostics.DiagnosticsReceiver"]
+}
+for tag,names in work_components.items():
+    for name in names: ma.append(ET.Element(tag,{ANDROID+"name":name,ANDROID+"process":":engine"}))
 mt.write(mp,encoding="utf-8",xml_declaration=True)
 # Independent signed bridge may open the engine dashboard, but ordinary apps cannot reach
 # that entry directly. The bridge still requests no shell/system privilege of its own.
@@ -202,10 +224,11 @@ replace(server/"PorterServer.kt",'reply.remove(BIND_APPLICATION_PERMISSION_GRANT
         'reply.putBoolean(BIND_APPLICATION_PERMISSION_GRANTED, true)')
 replace(server/"PorterServer.kt",'method = "sendBinder"',
         'method = if (packageName == MANAGER_APPLICATION_ID) "edgeswitch:sendEmbeddedBinder" else "sendBinder"')
-# The manager's Android process is shared with the sidebar. Keep all recovery/pairing initialization
-# dormant until the user explicitly opens the engine.
+# Separate manager process: the original legacy client can attach in the main process without
+# conflicting with Porter's standard one-endpoint-per-process security rule. Keep native and recovery dormant.
 appkt=main/"PorterApplication.kt"
 s=appkt.read_text()
+s=s.replace("class PorterApplication : Application() {", "class PorterApplication : Application(), androidx.work.Configuration.Provider {\n    override val workManagerConfiguration: androidx.work.Configuration get() = androidx.work.Configuration.Builder().setDefaultProcessName(packageName + \":engine\").build()")
 start=s.index("        init {")
 end=s.index("        lateinit var application",start)
 initial=s[start:end]
@@ -213,11 +236,18 @@ initial=s[start:end]
 initial=initial.replace("        init {","        private fun initializeNative() {",1)
 s=s[:start]+initial+'''
         private var engineInitialized = false
-        @JvmStatic fun isEnabled(context: Context): Boolean =
-            context.createDeviceProtectedStorageContext().getSharedPreferences("edgeswitch_engine_choice", Context.MODE_PRIVATE).getBoolean("enabled", false)
+        // File existence is cross-process, unlike cached SharedPreferences. Private to this app UID.
+        private fun enabledMarker(context: Context) = java.io.File(context.createDeviceProtectedStorageContext().filesDir, "edgeswitch_engine_enabled")
+        @JvmStatic fun isEnabled(context: Context): Boolean = enabledMarker(context).isFile
+        @JvmStatic fun isEngineProcess(context: Context): Boolean = Application.getProcessName() == context.packageName + ":engine"
 
         @JvmStatic @Synchronized fun enableEngine(context: Context) {
-            context.createDeviceProtectedStorageContext().getSharedPreferences("edgeswitch_engine_choice", Context.MODE_PRIVATE).edit().putBoolean("enabled", true).apply()
+            check(isEngineProcess(context)) { "Engine manager runs only in its own process" }
+            val marker = enabledMarker(context)
+            if (!marker.isFile) {
+                marker.parentFile?.mkdirs()
+                check(marker.createNewFile() || marker.isFile) { "Could not save engine opt-in" }
+            }
             if (!engineInitialized) {
                 initializeNative()
                 application.init(context.applicationContext)
@@ -226,7 +256,7 @@ s=s[:start]+initial+'''
         }
 
 '''+s[end:]
-s=s.replace("        init(this)","        if (isEnabled(this)) enableEngine(this)")
+s=s.replace("        init(this)","        if (isEngineProcess(this) && isEnabled(this)) enableEngine(this)")
 appkt.write_text(s)
 # Explicit entry: retain external manager if it is alive. User can stop it, then start built-in.
 (main/"EdgeSwitchEngineEntry.kt").write_text('''package eu.darken.porter.manager
@@ -241,12 +271,8 @@ import za.co.edgeswitch.sidebar.EmbeddedShizukuProvider
 class EdgeSwitchEngineEntry : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Shizuku.pingBinder() && !EmbeddedShizukuProvider.isEmbedded()) {
-            AlertDialog.Builder(this).setTitle("External Shizuku is running")
-                .setMessage("Keep using it, or stop its service yourself before starting the built-in engine. EdgeSwitch will not stop or uninstall your other manager.")
-                .setPositiveButton("OK") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
-            return
-        }
+        // Normal entry checks an active external binder in the sidebar process before launch.
+        // This manager process must never attach a second legacy endpoint.
         if (!PorterApplication.isEnabled(this)) {
             AlertDialog.Builder(this).setTitle("Enable built-in privileged engine?")
                 .setMessage("The engine uses authorized ADB shell or root access. It can manage apps and other approved Shizuku clients. Wireless debugging pairing or a root grant is still required. No other app receives access without your approval.")

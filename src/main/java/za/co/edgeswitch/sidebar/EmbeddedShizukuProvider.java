@@ -23,9 +23,9 @@ public final class EmbeddedShizukuProvider extends ShizukuProvider {
         final int uid=Binder.getCallingUid();
         if (uid!=0 && uid!=2000 && uid!=1000) throw new SecurityException("Privileged engine delivery required");
         final Context context=getContext();
-        if (context==null || extras==null || !context.createDeviceProtectedStorageContext()
-                .getSharedPreferences("edgeswitch_engine_choice",Context.MODE_PRIVATE)
-                .getBoolean("enabled",false)) return null;
+        if (context==null || extras==null ||
+                !new java.io.File(context.createDeviceProtectedStorageContext().getFilesDir(),
+                        "edgeswitch_engine_enabled").isFile()) return null;
         extras.setClassLoader(BinderContainer.class.getClassLoader());
         final BinderContainer container=extras.getParcelable("moe.shizuku.privileged.api.intent.extra.BINDER");
         final IBinder offered=container==null?null:container.binder;

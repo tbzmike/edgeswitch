@@ -61,6 +61,7 @@ try:
     tap("Skip all tutorials");tap("Skip setup for now");tap("Continue without sidebar")
     poll("Default EdgeSwitch menu missing",lambda:ui_has("Sidebar is off"))
     assert not shell("pidof",server,check=False)
+    assert not shell("pidof",pkg+":engine",check=False), "Engine manager process started before opt-in"
     assert "package:moe.shizuku.privileged.api" not in shell("pm","list","packages").splitlines()
     print("PASS: original launcher and onboarding remain, engine off by default.",flush=True)
     search_settings("privileged engine")

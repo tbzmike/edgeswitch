@@ -112,6 +112,8 @@ public final class DirectTest extends Instrumentation {
             if(embeddedEngineTest){
                 Class<?> provider=getTargetContext().getClassLoader().loadClass(EDGE+".EmbeddedShizukuProvider");
                 require(Boolean.TRUE.equals(provider.getMethod("isEmbedded").invoke(null)),"Expected the built-in server, not an external binder");
+                String managerPid=shell("pidof "+EDGE+":engine").trim();
+                require(!managerPid.isEmpty()&&!managerPid.equals(String.valueOf(android.os.Process.myPid())),"Manager and legacy client must be distinct processes");
                 require(!shell("pm list packages").contains("package:"+MANAGER),"External Shizuku or companion is installed in own-only test");
                 require((Integer)bridge.getMethod("checkSelfPermission").invoke(null)==PackageManager.PERMISSION_GRANTED,"Built-in manager was not authorized");
                 status("PASS: EdgeSwitch received its own built-in engine binder after explicit activation, with no external manager.");
