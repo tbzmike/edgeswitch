@@ -203,6 +203,22 @@ for module in (mgr,compat):
     for p in res.glob("values*/strings.xml"):
         s=p.read_text()
         s=re.sub(r">([^<]*)<",lambda m:">"+re.sub(r"\bPorter\b","EdgeSwitch Engine",m.group(1))+"<",s)
+        if module == mgr:
+            # Existing Shizuku is never removed or imported automatically.
+            copy = {
+                "compat_conflict_description": "An existing Shizuku installation uses the same Android package name. Keep it, or remove it manually if you decide to use EdgeSwitch Engine with apps that only support Shizuku. Approve those apps again after installation.",
+                "onboarding_shizuku_replace": "Apps that only support Shizuku can connect through the optional EdgeSwitch compatibility app. If another Shizuku is installed, you can choose to keep it or change manually later under Settings → Shizuku compatibility.",
+                "compat_about_details_access": "You decide which apps have access in EdgeSwitch Engine. Access approvals from another Shizuku installation are not imported automatically.",
+                "compat_conflict_remove_first": "To switch from %1$s, stop it and uninstall it manually, then return here to install EdgeSwitch Engine Compatibility.",
+                "compat_restart_required": "Android needs a restart before it can install EdgeSwitch Engine Compatibility. Restart your device, start the engine, and tap Install automatically."
+            }
+            for name, wording in copy.items():
+                expression = r'<string name="' + name + r'"[^>]*>.*?</string>'
+                if p.parent.name == "values":
+                    s, count = re.subn(expression, lambda _: '<string name="' + name + '">' + wording + '</string>', s, flags=re.S)
+                    if count != 1: raise RuntimeError("Missing expected resource: " + name)
+                else:
+                    s = re.sub(expression, "", s, flags=re.S)
         p.write_text(s)
 # Disable automatic import/removal of any installed third-party manager: the compatibility
 # UI can install our companion if absent, but foreign-package replacement is a user-managed step.

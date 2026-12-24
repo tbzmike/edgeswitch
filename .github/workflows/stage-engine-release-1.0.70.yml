@@ -1,0 +1,43 @@
+name: Stage unsigned production EdgeSwitch 1.0.70
+on:
+  push:
+    branches: [stage/engine-release-1.0.70]
+permissions:
+  contents: read
+jobs:
+  unsigned:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Prepare exact production source
+        run: python3 embedded-engine/prepare.py "$RUNNER_TEMP/engine"
+      - name: Install pinned Android toolchain
+        run: |
+          cd "$RUNNER_TEMP/engine"
+          python3 tools/ci/install-sdk.py 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;29.0.14206865' 'cmake;3.31.6' 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Build production unsigned companion
+        run: |
+          cd "$RUNNER_TEMP/engine"
+          ./gradlew --no-daemon --stacktrace :compat:assembleRelease -Pporter.unsignedRelease=true
+          mkdir -p "$GITHUB_WORKSPACE/stage-dist"
+          cp compat/build/outputs/apk/release/*.apk "$GITHUB_WORKSPACE/stage-dist/Compatibility-unsigned.apk"
+      - name: Verify unsigned companion identity and alignment
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/aapt2" dump badging stage-dist/Compatibility-unsigned.apk | grep -F "name='moe.shizuku.privileged.api'"
+          "$tools/zipalign" -c -P 16 4 stage-dist/Compatibility-unsigned.apk
+          if "$tools/apksigner" verify stage-dist/Compatibility-unsigned.apk; then exit 1; fi
+          sha256sum stage-dist/Compatibility-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-production-companion
+          path: stage-dist/Compatibility-unsigned.apk
