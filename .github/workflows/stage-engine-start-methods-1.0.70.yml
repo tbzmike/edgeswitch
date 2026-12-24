@@ -1,0 +1,74 @@
+name: Verify EdgeSwitch phone-only setup and root engine
+on:
+  push:
+    branches: [stage/engine-start-methods-1.0.70]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify exact production build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          previous=a920586559775c3c1fed9c7969c16a99b0156bc7
+          printf '%s\n' '.github/workflows/stage-engine-start-methods-1.0.70.yml' 'embedded-engine/start-methods.py' > "$RUNNER_TEMP/allowed.txt"
+          git diff --name-only "$previous" "$GITHUB_SHA" | sort > "$RUNNER_TEMP/diff.txt"
+          diff -u "$RUNNER_TEMP/allowed.txt" "$RUNNER_TEMP/diff.txt"
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51658776334 --jq .head_sha)" == "$previous" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/159682580216 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17798226748/zip" > "$RUNNER_TEMP/prior.zip"
+          echo '8f65c4ff5e0b6801a80c044a5d491a0b1fa437d7d509007736e244415af1d07b  '"$RUNNER_TEMP/prior.zip" | sha256sum -c
+          mkdir -p stage-dist
+          unzip -q "$RUNNER_TEMP/prior.zip" -d stage-dist EdgeSwitch-debug.apk LegacyClient-debug.apk
+          test -f stage-dist/EdgeSwitch-debug.apk
+          test -f stage-dist/LegacyClient-debug.apk
+          mkdir -p stage-dist/upstream
+          for f in boot-smoke.py emulator-smoke.py; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/d4rken-org/porter/a1ded29c392124848c88d9ba0b450603f567dbea/tools/ci/$f" -o "stage-dist/upstream/$f"
+          done
+          [[ "$(git hash-object stage-dist/upstream/boot-smoke.py)" == cdda8b185ce82d11ee1b7c4b1f77fa195b99ed79 ]]
+          [[ "$(git hash-object stage-dist/upstream/emulator-smoke.py)" == edbb65622907db74510187a5927f3ffd4938f804 ]]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: start-methods-candidate
+          path: stage-dist
+  start:
+    needs: proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [wireless, root]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: start-methods-candidate
+          path: stage-dist
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise real user setup, companion install and manual stop
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: python3 embedded-engine/start-methods.py ${{ matrix.mode }} stage-dist/EdgeSwitch-debug.apk stage-dist/LegacyClient-debug.apk stage-dist/upstream
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: start-methods-${{ matrix.mode }}-diagnostics
+          path: diagnostics
