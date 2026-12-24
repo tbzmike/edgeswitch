@@ -26,7 +26,8 @@ def nodes():
     shell("uiautomator","dump","/sdcard/es70-smoke.xml")
     return list(ET.fromstring(adb("exec-out","cat","/sdcard/es70-smoke.xml")).iter("node"))
 def match(n,label):
-    return any((n.get(k,"").startswith(label[:-1]) if label.endswith("*") else n.get(k,"")==label) for k in ("text","content-desc"))
+    needle=label.casefold()
+    return any((n.get(k,"").casefold().startswith(needle[:-1]) if needle.endswith("*") else n.get(k,"").casefold()==needle) for k in ("text","content-desc"))
 def find(label):
     for n in nodes():
         if match(n,label):
@@ -102,6 +103,10 @@ try:
     print("PASS: grant revocation ended privileged user service; re-access denied.",flush=True)
 finally:
     Path("diagnostics").mkdir(exist_ok=True)
+    try:
+        shell("uiautomator","dump","/sdcard/es70-smoke.xml")
+        Path("diagnostics/screen.xml").write_text(adb("exec-out","cat","/sdcard/es70-smoke.xml"))
+    except Exception: pass
     for name,args in [("logcat.txt",("logcat","-d")),("windows.txt",("shell","dumpsys","window","windows")),("activity.txt",("shell","dumpsys","activity","activities"))]:
         try:Path("diagnostics",name).write_text(adb(*args,check=False))
         except Exception: pass

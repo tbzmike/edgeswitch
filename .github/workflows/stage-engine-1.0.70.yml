@@ -4,47 +4,36 @@ on:
     branches: [stage/engine-1.0.70]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: es70-engine-stage
   cancel-in-progress: true
 jobs:
   compile:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: '21'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Prepare pinned engine and original EdgeSwitch source
-        run: python3 embedded-engine/prepare.py "$RUNNER_TEMP/engine"
-      - name: Install pinned Android SDK and native toolchain
-        run: |
-          cd "$RUNNER_TEMP/engine"
-          python3 tools/ci/install-sdk.py 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;29.0.14206865' 'cmake;3.31.6' 'platforms;android-36' 'build-tools;36.0.0'
-      - name: Build integrated app, same-signed bridge and independent legacy Shizuku client
-        run: |
-          cd "$RUNNER_TEMP/engine"
-          ./gradlew --no-daemon --stacktrace :manager:assembleFossDebug :compat:assembleDebug :probe:assembleLegacyDebug
-          mkdir -p "$GITHUB_WORKSPACE/stage-dist"
-          cp manager/build/outputs/apk/foss/debug/*.apk "$GITHUB_WORKSPACE/stage-dist/EdgeSwitch-debug.apk"
-          cp compat/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/stage-dist/Compatibility-debug.apk"
-          cp probe/build/outputs/apk/legacy/debug/*.apk "$GITHUB_WORKSPACE/stage-dist/LegacyClient-debug.apk"
-      - name: Verify application identity, version and same-signed bridge
+          fetch-depth: 0
+      - name: Verify exact original production source and prior successful compiled artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tools="$ANDROID_HOME/build-tools/37.0.0"
-          "$tools/aapt2" dump badging stage-dist/EdgeSwitch-debug.apk > "$RUNNER_TEMP/engine-badging.txt"
-          grep -F "name='za.co.edgeswitch.sidebar' versionCode='184' versionName='1.0.70'" "$RUNNER_TEMP/engine-badging.txt"
-          "$tools/aapt2" dump badging stage-dist/Compatibility-debug.apk > "$RUNNER_TEMP/compat-badging.txt"
-          grep -F "name='moe.shizuku.privileged.api'" "$RUNNER_TEMP/compat-badging.txt"
-          a=$("$tools/apksigner" verify --print-certs stage-dist/EdgeSwitch-debug.apk | grep 'certificate SHA-256 digest:')
-          b=$("$tools/apksigner" verify --print-certs stage-dist/Compatibility-debug.apk | grep 'certificate SHA-256 digest:')
-          [[ "$a" == "$b" ]]
+          previous=e7b268cba98c5109a6ca792434951ec71c1017f2
+          printf '%s\n' '.github/workflows/stage-engine-1.0.70.yml' 'embedded-engine/smoke.py' > "$RUNNER_TEMP/allowed.txt"
+          git diff --name-only "$previous" "$GITHUB_SHA" | sort > "$RUNNER_TEMP/diff.txt"
+          diff -u "$RUNNER_TEMP/allowed.txt" "$RUNNER_TEMP/diff.txt"
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51652683361 --jq .head_sha)" == "$previous" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/159662333794 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17796475306/zip" > "$RUNNER_TEMP/prior.zip"
+          echo 'c2a1b80bc9323f88efb5225a921ac684d1280ea85121d9a69e20f0f09958b540  '"$RUNNER_TEMP/prior.zip" | sha256sum -c
+          mkdir -p stage-dist
+          unzip -q "$RUNNER_TEMP/prior.zip" -d stage-dist
+          test -f stage-dist/EdgeSwitch-debug.apk
+          test -f stage-dist/Compatibility-debug.apk
+          test -f stage-dist/LegacyClient-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: stage-build-not-for-release
