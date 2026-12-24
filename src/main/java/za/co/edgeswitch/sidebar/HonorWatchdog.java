@@ -33,12 +33,24 @@ final class HonorWatchdog implements ServiceConnection {
         app=c.getApplicationContext();
         args=new Shizuku.UserServiceArgs(new ComponentName(app,HonorWatchdogService.class))
             .tag("edgeswitch_honor_watchdog").processNameSuffix("honor_watchdog")
-            .version(1).daemon(true);
+            .version(2).daemon(true);
         Shizuku.addBinderReceivedListener(received);
         Shizuku.addBinderDeadListener(dead);
         connect();
     }
-    static boolean supported(){return Build.VERSION.SDK_INT>=35;}
+    static boolean supported(){return Build.VERSION.SDK_INT>=30;}
+    // Android 11–14 do not cancel all PendingIntents on force-stop.
+    // Route only a package-scoped, stopped-package-excluding broadcast on
+    // those versions. Android resolves the broadcast before launching us.
+    private static PendingIntent recoveryToken(Context c,int flags){
+        if(Build.VERSION.SDK_INT<35){
+            Intent request=new Intent(ACTION).setPackage(c.getPackageName())
+                    .addFlags(Intent.FLAG_EXCLUDE_STOPPED_PACKAGES|Intent.FLAG_RECEIVER_FOREGROUND);
+            return PendingIntent.getBroadcast(c,REQUEST,request,flags);
+        }
+        return PendingIntent.getForegroundService(c,REQUEST,new Intent(c,SidebarService.class)
+                .setAction(ACTION),flags);
+    }
     static void sync(Context c){
         if(!supported()||!SidebarService.running||!HonorSidebarRecovery.watchdogEnabled(c)){
             stop(c);return;
@@ -47,7 +59,7 @@ final class HonorWatchdog implements ServiceConnection {
         else instance.connect();
     }
     static String status(Context c){
-        if(!supported())return "Unavailable (Android 15 or later required)";
+        if(!supported())return "Unavailable (Android 11 or later required)";
         if(!HonorSidebarRecovery.watchdogEnabled(c))return "Off";
         if(!SidebarService.running)return "Waiting for Start EdgeSwitch";
         if(instance!=null&&instance.armed&&ShizukuEnable.allowed())return "Active";
@@ -60,8 +72,7 @@ final class HonorWatchdog implements ServiceConnection {
                 ||!ShizukuEnable.allowed()||!ShizukuEnable.shellMode())return;
         try{
             bound=true;
-            restart=PendingIntent.getForegroundService(app,REQUEST,new Intent(app,SidebarService.class)
-                .setAction(ACTION),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_ONE_SHOT|PendingIntent.FLAG_CANCEL_CURRENT);
+            restart=recoveryToken(app,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_ONE_SHOT|PendingIntent.FLAG_CANCEL_CURRENT);
             main.postDelayed(timeout,35000);
             Shizuku.bindUserService(args,this);
         }catch(RuntimeException e){disconnect();}
@@ -85,8 +96,7 @@ final class HonorWatchdog implements ServiceConnection {
     }
     static void stop(Context c){
         if(!supported())return;
-        PendingIntent prior=PendingIntent.getForegroundService(c,REQUEST,new Intent(c,SidebarService.class).setAction(ACTION),
-                PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_ONE_SHOT|PendingIntent.FLAG_NO_CREATE);
+        PendingIntent prior=recoveryToken(c,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_ONE_SHOT|PendingIntent.FLAG_NO_CREATE);
         if(prior!=null)prior.cancel();
         if(instance==null)return;
         HonorWatchdog old=instance;instance=null;old.closed=true;

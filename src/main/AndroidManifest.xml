@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="185" android:versionName="1.0.71">
+    package="za.co.edgeswitch.sidebar" android:versionCode="186" android:versionName="1.0.72">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -328,6 +328,9 @@
             android:excludeFromRecents="true" android:theme="@style/ShortcutLaunchTheme" />
         <receiver android:name=".SidebarStartupReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+        </receiver>
+        <receiver android:name=".WatchdogRecoveryReceiver" android:exported="false">
+            <intent-filter><action android:name="za.co.edgeswitch.sidebar.HONOR_WATCHDOG_RECOVERY" /></intent-filter>
         </receiver>
         <service android:name=".SidebarService" android:exported="false"
             android:foregroundServiceType="specialUse">

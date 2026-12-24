@@ -79,7 +79,7 @@ final class HonorSidebarRecovery {
     static void watchdogOptions(Activity a){
         if(!HonorWatchdog.supported()){
             new AlertDialog.Builder(a).setTitle("Shizuku watchdog")
-                .setMessage("Requires Android 15 or later (any manufacturer).").setPositiveButton("OK",null).show();return;
+                .setMessage("Requires Android 11 or later (any manufacturer).").setPositiveButton("OK",null).show();return;
         }
         boolean on=watchdogEnabled(a);
         String detail="Status: "+HonorWatchdog.status(a)+"\n\nOptional backup recovery using an authorized non-root Shizuku service. "
