@@ -10,11 +10,11 @@ case "$1" in
       bash tests/handle-hidden-apps-device.sh build/emulator-app.apk build/emulator-fixture.apk
     fi ;;
   legacy)
-    python3 embedded-engine/smoke.py dist/EdgeSwitch-1.0.71.apk dist/EdgeSwitch-Compatibility-1.0.71.apk build/LegacyClient-debug.apk --release ;;
+    python3 embedded-engine/smoke.py dist/EdgeSwitch-1.0.72.apk dist/EdgeSwitch-Compatibility-1.0.72.apk build/LegacyClient-debug.apk --release ;;
   wireless|root)
-    python3 embedded-engine/start-methods.py "$1" dist/EdgeSwitch-1.0.71.apk build/LegacyClient-debug.apk build/upstream --release ;;
+    python3 embedded-engine/start-methods.py "$1" dist/EdgeSwitch-1.0.72.apk build/LegacyClient-debug.apk build/upstream --release ;;
   setup)
-    bash tests/getting-started-device.sh build/previous.apk dist/EdgeSwitch-1.0.71.apk build/emulator-app.apk
+    bash tests/getting-started-device.sh build/previous.apk dist/EdgeSwitch-1.0.72.apk build/emulator-app.apk
     bash tests/sidebar-stop-admin-device.sh
     bash tests/sidebar-widgets/device.sh ;;
   recovery)
@@ -23,6 +23,9 @@ case "$1" in
     bash tests/honor-recovery-device.sh
     bash tests/start-home-device.sh ;;
   maintenance)
-    bash tests/google-cache-device.sh ;;
+    bash tests/google-cache-device.sh
+    if adb shell pidof za.co.edgeswitch.sidebar:engine || adb shell pidof edgeswitch_engine_server; then
+      echo "Built-in engine unexpectedly active during independent root maintenance";exit 1
+    fi ;;
   *) echo "Unexpected test group: $1"; exit 1 ;;
 esac

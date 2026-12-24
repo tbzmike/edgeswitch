@@ -1,3 +1,8 @@
+## 1.0.72
+- Extend optional Shizuku watchdog to Android 11 and later, with version-specific recovery tokens respecting deliberate stop.
+- Stop the optional engine through its own settings control; external Shizuku and direct root remain independent.
+- Read Live Recents snapshots directly through the authorized embedded engine with bounded read-only commands and no persistent extra helper.
+
 # Publishing stable EdgeSwitch builds
 
 Publish every new signed release build to GitHub so the in-app updater can detect it. For each release, check the version name and increment the version code, run the tests, and verify the APK's package name and signing-certificate fingerprint against the last stable release. Use the matching source tree and the original release signer. Keep the signer and its credentials outside Git and out of release assets.

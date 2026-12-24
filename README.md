@@ -1,5 +1,10 @@
 # EdgeSwitch
 
+## New in 1.0.72
+- Optional Shizuku watchdog supports Android 11 and later with platform-specific recovery; deliberate Stop and Force stop remain effective.
+- Search settings for **Disable built-in engine** to shut down its own server and background work without stopping the sidebar, external Shizuku, or direct-root functionality. Fresh installs leave the optional engine dormant.
+- Built-in-engine Live Recents now reads the bounded task snapshot directly from its authorized shell connection, retaining the UserService fallback and independent external Shizuku and root backends.
+
 ## New in 1.0.71
 - Shizuku compatibility now has one On/Off switch. First activation installs the already bundled signed compatibility component with explicit consent. No separate download.
 - Off pauses third-party engine access and ends their hosted services and tracked commands. EdgeSwitch's own verified engine connections and user services stay available; individual approvals are preserved for reactivation.
@@ -40,7 +45,7 @@
 - Start EdgeSwitch directly from a Home-screen widget or pinned shortcut; Settings → Home-screen Start controls. No periodic widget refresh or separate background service.
 
 ## New in 1.0.62
-- Shizuku watchdog is now a direct, optional Settings control on every model. Android 15+ and authorized non-root Shizuku are required; it remains off by default. Automatic HONOR recovery is unchanged.
+- Shizuku watchdog is now a direct, optional Settings control on every model. Android 11+ and authorized non-root Shizuku are required; it remains off by default. Automatic HONOR recovery is unchanged.
 
 ## New in 1.0.61
 - Optional Shizuku watchdog for HONOR Android 15+: a separate authorized non-root helper waits for sidebar process death, checks the system exit reason, and makes a single cancellable recovery request after unexpected low-memory/SIGKILL termination. Enable under HONOR background protection → Shizuku watchdog. Off by default; manual Stop and Android stop controls remain effective. No polling, wake locks or system-package changes. Normal Android recovery remains first.
