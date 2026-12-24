@@ -72,6 +72,18 @@ shutil.copyfile(mgr/"src/gplay/java/eu/darken/porter/manager/updater/UpdaterFlav
                 mgr/"src/foss/java/eu/darken/porter/manager/updater/UpdaterFlavor.kt")
 shutil.copyfile(mgr/"src/gplay/java/eu/darken/porter/manager/updater/UnsupportedUpdateChecker.kt",
                 mgr/"src/foss/java/eu/darken/porter/manager/updater/UnsupportedUpdateChecker.kt")
+# apksigner v2/v3 preserves the original entries and may insert zero padding
+# before its signing block to align to 4 KiB. Accept precisely that standard
+# padding, never changed entries or metadata. Upstream full signature verification remains.
+replace(ENGINE/"buildSrc/src/main/kotlin/eu/darken/porter/release/ReleaseSigning.kt",
+        'require(ApkSigningBlock.strip(published).contentEquals(unsigned)) {',
+        '''val stripped = ApkSigningBlock.strip(published)
+        val cd = ByteBuffer.wrap(unsigned).order(ByteOrder.LITTLE_ENDIAN).getInt(unsigned.size - 6)
+        require(cd >= 0 && cd <= unsigned.size - 22)
+        val pad = (4096 - cd % 4096) % 4096
+        val padded = unsigned.copyOfRange(0, cd) + ByteArray(pad) + unsigned.copyOfRange(cd, unsigned.size)
+        ByteBuffer.wrap(padded).order(ByteOrder.LITTLE_ENDIAN).putInt(padded.size - 6, cd + pad)
+        require(stripped.contentEquals(unsigned) || stripped.contentEquals(padded)) {''')
 # Main app version and identity stay the normal EdgeSwitch version; server's version info remains pinned upstream.
 build=mgr/"build.gradle.kts"
 replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 184')
@@ -203,12 +215,33 @@ for module in (mgr,compat):
     for p in res.glob("values*/strings.xml"):
         s=p.read_text()
         s=re.sub(r">([^<]*)<",lambda m:">"+re.sub(r"\bPorter\b","EdgeSwitch Engine",m.group(1))+"<",s)
+        if module == mgr:
+            # Existing Shizuku is never removed or imported automatically.
+            copy = {
+                "compat_conflict_description": "An existing Shizuku installation uses the same Android package name. Keep it, or remove it manually if you decide to use EdgeSwitch Engine with apps that only support Shizuku. Approve those apps again after installation.",
+                "onboarding_shizuku_replace": "Apps that only support Shizuku can connect through the optional EdgeSwitch compatibility app. If another Shizuku is installed, you can choose to keep it or change manually later under Settings → Shizuku compatibility.",
+                "compat_about_details_access": "You decide which apps have access in EdgeSwitch Engine. Access approvals from another Shizuku installation are not imported automatically.",
+                "compat_conflict_remove_first": "To switch from %1$s, stop it and uninstall it manually, then return here to install EdgeSwitch Engine Compatibility.",
+                "compat_restart_required": "Android needs a restart before it can install EdgeSwitch Engine Compatibility. Restart your device, start the engine, and tap Install automatically."
+            }
+            for name, wording in copy.items():
+                expression = r'<string name="' + name + r'"[^>]*>.*?</string>'
+                if p.parent.name == "values":
+                    s, count = re.subn(expression, lambda _: '<string name="' + name + '">' + wording + '</string>', s, flags=re.S)
+                    if count != 1: raise RuntimeError("Missing expected resource: " + name)
+                else:
+                    s = re.sub(expression, "", s, flags=re.S)
         p.write_text(s)
 # Disable automatic import/removal of any installed third-party manager: the compatibility
 # UI can install our companion if absent, but foreign-package replacement is a user-managed step.
 cp=main/"compatibility/CompatibilityRepository.kt"
 replace(cp,'val replaceable = status == Status.CONFLICT && running && supported && primaryUser && !otherUsers',
         'val replaceable = false && status == Status.CONFLICT && running && supported && primaryUser && !otherUsers')
+# Keep the strict manager identity check and make lookup failures diagnosable
+# in production (the upstream warning only prints the generic result state).
+replace(server/"PorterServer.kt",
+        'LOGGER.w("manager app is %s in user 0, exiting...", manager.state)',
+        'LOGGER.w("manager app is %s in user 0, exiting...", manager.state)\n                if (manager.cause != null) android.util.Log.e("EdgeSwitchEngine", "Manager identity lookup failed", manager.cause)')
 # Do not force-stop the entire EdgeSwitch app when the engine's manager binder delivery fails.
 replace(server/"PorterServer.kt",'ActivityManagerApis.forceStopPackageNoThrow(MANAGER_APPLICATION_ID, userId)',
         '// EdgeSwitch sidebar must not be force-stopped on a delivery retry.')

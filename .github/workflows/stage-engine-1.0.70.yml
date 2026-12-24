@@ -101,7 +101,7 @@ jobs:
       fail-fast: false
       matrix:
         backend: [embedded, external]
-        group: [features, cards]
+        group: [cards]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

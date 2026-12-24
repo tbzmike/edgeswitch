@@ -22,7 +22,7 @@ final class RecentSwipeList extends ListView {
     // during fling. Repair only a genuinely underfilled laid-out viewport.
     // No polling, no adapter replacement, and never interrupt an active finger.
     private String repairedFrame;
-    private boolean repairPending;
+    private boolean repairPending,repairingViewport;
     private String incompleteFrame(){
         if(!isAttachedToWindow()||!isShown()||getHeight()<=getPaddingTop()+getPaddingBottom()
                 ||getCount()==0||isLayoutRequested())return null;
@@ -30,6 +30,8 @@ final class RecentSwipeList extends ListView {
         int top=getPaddingTop(),bottom=getHeight()-getPaddingBottom();
         int gap=getDividerHeight()+Ui.dp(getContext(),4);
         View a=getChildAt(0),b=getChildAt(n-1);
+        for(int i=0;i<n;i++)if(!getChildAt(i).isAttachedToWindow())
+            return "detached:"+first+":"+last+":"+i+":"+getCount();
         if(a==null||b==null)return "empty:"+getCount()+":"+bottom;
         boolean missingAbove=(first>0||last<getCount()-1)&&a.getTop()>top+gap;
         boolean missingBelow=last<getCount()-1&&b.getBottom()<bottom-gap;
@@ -47,12 +49,22 @@ final class RecentSwipeList extends ListView {
         View anchor=getChildAt(0);
         int offset=anchor==null?0:Math.max(1-anchor.getHeight(),
                 Math.min(0,anchor.getTop()-getPaddingTop()));
-        // A broken fling must not retain its stale pixel distances after repair.
-        if(scrolling)smoothScrollBy(0,0);
-        setSelectionFromTop(position,offset);
+        // A child without an attach-info cannot paint even if its local
+        // bounds appear valid. Rebuild the recycler with the same adapter
+        // only in that exceptional state, preserving the visible anchor.
+        repairingViewport=true;
+        try{
+            if(scrolling)smoothScrollBy(0,0);
+            if(frame.startsWith("detached:")||frame.startsWith("empty:")){
+                android.widget.ListAdapter adapter=getAdapter();
+                if(adapter!=null)setAdapter(adapter);
+            }
+            setSelectionFromTop(position,offset);
+            android.util.Log.w("EdgeSwitch","Recovered incomplete card viewport: "+frame);
+        }finally{repairingViewport=false;}
     };
     private void checkViewport(){
-        if(touching||repairPending)return;
+        if(touching||repairPending||repairingViewport)return;
         String frame=incompleteFrame();
         if(frame==null){if(!isLayoutRequested())repairedFrame=null;return;}
         if(frame.equals(repairedFrame))return;
