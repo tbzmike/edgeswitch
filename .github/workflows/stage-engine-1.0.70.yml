@@ -122,11 +122,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
           script: |
             mkdir -p diagnostics
-            if [[ "$GROUP" == features ]]; then
-              TEST_SWIPE_UP=1 TEST_PINNED_FOLDERS=1 TEST_HANDLE_SWIPE=1 TEST_BARCODE_SCANNER=1 TEST_RULE_CONFLICTS=1 TEST_FREEZE_PAUSE=1 TEST_SMART_FEATURES=1 TEST_BATTERY_OPTIMIZATION=1 TEST_AUTO_SITE=1 TEST_HANDOFF_RULES=1 TEST_DEFAULT_BROWSER_HANDOFF=1 bash tests/saved-enable-device.sh
-            else
-              TEST_THREE_PANEL_MODES=1 TEST_CARD_RUNNING=1 TEST_FLOATING_CARDS=1 bash tests/saved-enable-device.sh
-            fi
+            bash -c 'if [[ "$GROUP" == features ]]; then TEST_SWIPE_UP=1 TEST_PINNED_FOLDERS=1 TEST_HANDLE_SWIPE=1 TEST_BARCODE_SCANNER=1 TEST_RULE_CONFLICTS=1 TEST_FREEZE_PAUSE=1 TEST_SMART_FEATURES=1 TEST_BATTERY_OPTIMIZATION=1 TEST_AUTO_SITE=1 TEST_HANDOFF_RULES=1 TEST_DEFAULT_BROWSER_HANDOFF=1 bash tests/saved-enable-device.sh; else TEST_THREE_PANEL_MODES=1 TEST_CARD_RUNNING=1 TEST_FLOATING_CARDS=1 bash tests/saved-enable-device.sh; fi'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
