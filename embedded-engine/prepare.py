@@ -237,6 +237,19 @@ for module in (mgr,compat):
 cp=main/"compatibility/CompatibilityRepository.kt"
 replace(cp,'val replaceable = status == Status.CONFLICT && running && supported && primaryUser && !otherUsers',
         'val replaceable = false && status == Status.CONFLICT && running && supported && primaryUser && !otherUsers')
+# D8 release-mode generated invalid register typing when the caught
+# NoSuchMethodError was forwarded as a fourth reflection argument. Android 16
+# rejected the entire class before even running its normal package lookup.
+# Keep the exact direct native call, exact typed reflection fallback and
+# original exception policy; do not pass the optional suppressed cause.
+compat17=server/"util/Android17Compat.kt"
+replace(compat17,
+        '        } catch (e: NoSuchMethodError) {\n            return getPackageInfoByReflection(packageName, flags, userId, e)',
+        '        } catch (_: NoSuchMethodError) {\n            return getPackageInfoByReflection(packageName, flags, userId)')
+replace(compat17,
+        'private fun getPackageInfoByReflection(packageName: String, flags: Long, userId: Int, cause: NoSuchMethodError): PackageInfo?',
+        'private fun getPackageInfoByReflection(packageName: String, flags: Long, userId: Int): PackageInfo?')
+replace(compat17,'            failure.addSuppressed(cause)\n','')
 # Keep the strict manager identity check and make lookup failures diagnosable
 # in production (the upstream warning only prints the generic result state).
 replace(server/"PorterServer.kt",
