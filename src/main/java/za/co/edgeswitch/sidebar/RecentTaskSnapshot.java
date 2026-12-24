@@ -13,6 +13,7 @@ final class RecentTaskSnapshot {
     static final String SHIZUKU_ALLOWED="live_recents_shizuku";
     static final String ROOT_ALLOWED="live_recents_root";
     private static final long SNAPSHOT_MS=2700;
+    private static final java.util.concurrent.atomic.AtomicBoolean loggedDirect=new java.util.concurrent.atomic.AtomicBoolean();
     private static final String COMMAND="set -o pipefail; /system/bin/dumpsys -t 2 activity -a activities"
             +" | /system/bin/toybox grep -E '(^ACTIVITY MANAGER ACTIVITIES|^[[:space:]]+(packageName=.* processName=|launchedFromUid=.* userId=|app=|state=|mVisibleRequested=))'";
     private RecentTaskSnapshot(){}
@@ -50,6 +51,47 @@ final class RecentTaskSnapshot {
     }
     static Map<String,Integer> readLocalShell(int user){
         return readCommand(new String[]{"/system/bin/sh","-c",COMMAND},user);
+    }
+    /** Same read-only task command via the already authorized built-in engine.
+     * No arbitrary caller commands, no extra provider, no root prompt, and no
+     * permanent UserService for ordinary live-recents reads. */
+    static Map<String,Integer> readEmbeddedShell(){
+        if(!EmbeddedShizukuProvider.isEmbedded()||!ShizukuEnable.allowed())return null;
+        moe.shizuku.server.IRemoteProcess remote=null;
+        FutureTask<Map<String,Integer>> result=null;
+        android.os.ParcelFileDescriptor pfd=null;
+        try{
+            long end=SystemClock.elapsedRealtime()+SNAPSHOT_MS;
+            moe.shizuku.server.IShizukuService backend=
+                    moe.shizuku.server.IShizukuService.Stub.asInterface(rikka.shizuku.Shizuku.getBinder());
+            if(backend==null)return null;
+            remote=backend.newProcess(new String[]{"/system/bin/sh","-c","{ "+COMMAND+"; } 2>&1"},null,null);
+            if(remote==null)return null;
+            pfd=remote.getInputStream();
+            if(pfd==null)return null;
+            final android.os.ParcelFileDescriptor inputFd=pfd;
+            result=new FutureTask<>(()->{
+                try(InputStreamReader input=new InputStreamReader(
+                        new android.os.ParcelFileDescriptor.AutoCloseInputStream(inputFd),StandardCharsets.UTF_8)){
+                    return RecentTaskState.parse(input,android.os.Process.myUid()/100000);
+                }
+            });
+            Thread reader=new Thread(result,"Built-in engine task snapshot");
+            reader.setDaemon(true);reader.start();
+            Map<String,Integer> map=result.get(Math.max(1,end-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);
+            if(!remote.waitForTimeout(Math.max(0,end-SystemClock.elapsedRealtime()),"MILLISECONDS")
+                    ||remote.exitValue()!=0)return null;
+            if(loggedDirect.compareAndSet(false,true))android.util.Log.i("EdgeRecents","Built-in engine task snapshot succeeded");
+            return map;
+        }catch(InterruptedException canceled){Thread.currentThread().interrupt();return null;}
+        catch(Exception unavailable){
+            android.util.Log.w("EdgeRecents","Built-in task snapshot failed: "+unavailable.getClass().getSimpleName());
+            return null;
+        }finally{
+            if(remote!=null)try{remote.destroy();}catch(Exception ignored){}
+            if(result!=null)result.cancel(true);
+            if(pfd!=null)try{pfd.close();}catch(Exception ignored){}
+        }
     }
     static Map<String,Integer> readRoot(){
         return readCommand(new String[]{"su","-c",COMMAND},android.os.Process.myUid()/100000);

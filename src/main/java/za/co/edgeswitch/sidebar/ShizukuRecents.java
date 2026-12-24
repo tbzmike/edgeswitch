@@ -19,11 +19,19 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
     private volatile IBinder remote;
     private volatile boolean closed;
     private boolean bound;
+    private final java.util.concurrent.atomic.AtomicBoolean bindingStarted=new java.util.concurrent.atomic.AtomicBoolean();
 
     ShizukuRecents(Context c,String scope){
         args=new Shizuku.UserServiceArgs(new ComponentName(c,ShizukuRecentsService.class))
                 .tag("edgeswitch_recents_"+scope).processNameSuffix("shizuku_recents_"+scope)
                 .version(6).daemon(false);
+        // The built-in server can read a fixed, bounded task snapshot directly.
+        // Only create its separate UserService if a caller needs other operations
+        // or the direct snapshot is unavailable. External Shizuku stays unchanged.
+        if(!EmbeddedShizukuProvider.isEmbedded())ensureBinding();
+    }
+    private void ensureBinding(){
+        if(!bindingStarted.compareAndSet(false,true))return;
         main.post(()->{
             if(closed){ready.countDown();return;}
             try{
@@ -42,6 +50,12 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
     @Override public void onServiceDisconnected(ComponentName name){remote=null;ready.countDown();}
 
     Map<String,Integer> read(long bindMs) throws InterruptedException {
+        if(!closed&&EmbeddedShizukuProvider.isEmbedded()&&ShizukuEnable.allowed()){
+            Map<String,Integer> direct=RecentTaskSnapshot.readEmbeddedShell();
+            if(direct!=null)return direct;
+            if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+            android.util.Log.w("EdgeRecents","Built-in task snapshot unavailable; trying its UserService");
+        }
         IBinder service=await(bindMs);
         if(service==null){
             android.util.Log.w("EdgeRecents","No Shizuku service connection");
@@ -55,6 +69,7 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
     }
 
     private IBinder await(long bindMs) throws InterruptedException {
+        ensureBinding();
         return ready.await(bindMs,TimeUnit.MILLISECONDS)&&!closed&&ShizukuEnable.allowed()?remote:null;
     }
     boolean connected(long ms) throws InterruptedException {return await(ms)!=null;}
