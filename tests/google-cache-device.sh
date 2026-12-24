@@ -37,7 +37,7 @@ a shell am start -W -n "$EDGE/.AutoFreezeActivity"
 dump(){ a shell uiautomator dump /sdcard/es-cache.xml >/dev/null 2>&1; a exec-out cat /sdcard/es-cache.xml; }
 coords(){ dump | python3 -c 'import re,sys,xml.etree.ElementTree as ET
 for n in ET.parse(sys.stdin).iter("node"):
-    if sys.argv[1] in n.get("text",""):
+    if sys.argv[1].casefold() in n.get("text","").casefold():
         x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
         if r>x and b>y: print((x+r)//2,(y+b)//2);break
 else: sys.exit(1)' "$1"; }
