@@ -86,8 +86,8 @@ replace(ENGINE/"buildSrc/src/main/kotlin/eu/darken/porter/release/ReleaseSigning
         require(stripped.contentEquals(unsigned) || stripped.contentEquals(padded)) {''')
 # Main app version and identity stay the normal EdgeSwitch version; server's version info remains pinned upstream.
 build=mgr/"build.gradle.kts"
-replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 184')
-replace(build,'versionName = rootProject.extra["versionName"] as String','versionName = "1.0.70"')
+replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 185')
+replace(build,'versionName = rootProject.extra["versionName"] as String','versionName = "1.0.71"')
 replace(build,'implementation(project(":shizuku-compat"))','implementation(project(":edgeswitch-ui"))')
 # No shrink during the first integration: preserve dynamically loaded user services and native class names.
 replace(build,'isMinifyEnabled = true','isMinifyEnabled = false')
@@ -346,4 +346,5 @@ assets=mgr/"src/main/assets/licenses"; assets.mkdir(exist_ok=True)
 for src,name in [(ENGINE/"LICENSE","porter-Apache-2.0.txt"),(ENGINE/"NOTICE","porter-NOTICE.txt"),(ROOT/"LICENSE","EdgeSwitch-LICENSE.txt"),(ROOT/"NOTICE","EdgeSwitch-NOTICE.txt")]:
     shutil.copyfile(src,assets/name)
 for name in ("shizuku","dhizuku","zxing"): shutil.copyfile(ROOT/"third-party"/name/"LICENSE",assets/(name+"-LICENSE.txt"))
+run("patch", "-p1", "--batch", "--forward", "-i", str(ROOT/"embedded-engine/compatibility-toggle.patch"), cwd=ENGINE)
 print("Prepared pinned EdgeSwitch Engine project:", ENGINE)

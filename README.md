@@ -1,5 +1,10 @@
 # EdgeSwitch
 
+## New in 1.0.71
+- Shizuku compatibility now has one On/Off switch. First activation installs the already bundled signed compatibility component with explicit consent. No separate download.
+- Off pauses third-party engine access and ends their hosted services and tracked commands. EdgeSwitch's own verified engine connections and user services stay available; individual approvals are preserved for reactivation.
+- A foreign Shizuku installation is never automatically removed.
+
 ## New in 1.0.70
 - Optional built-in EdgeSwitch Engine, using authorized wireless debugging (Android 11+) or root. It replaces neither your existing EdgeSwitch settings nor the external Shizuku option.
 - In EdgeSwitch Settings, search for **Built-in privileged engine**. Enable it explicitly, then start via wireless pairing or root. Other apps are not automatically authorized.

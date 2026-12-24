@@ -127,7 +127,7 @@ class StartTest(boot.Boot):
         else:self.until("root server sent binders",lambda:"sent binders" in self.server_log(pid),timeout=90)
         print("PASS: actual root engine started in disposable emulator.",flush=True)
 
-    def install_and_authorize(self,uid):
+    def open_compatibility(self):
         self.home_entry()
         # The normal Home has a compatibility card; Settings gives the same screen.
         if self.locate("Shizuku compatibility"):
@@ -137,14 +137,37 @@ class StartTest(boot.Boot):
         else:
             self.tap("Settings",desc="Settings")
             self.tap("Shizuku compatibility",scroll=True)
+    def install_and_authorize(self,uid):
+        self.open_compatibility()
         assert not self.installed(compat)
-        self.tap("Install automatically",scroll=True,screenshot="install-ready")
+        self.tap("Allow other apps to use EdgeSwitch",prefix=True,scroll=True,screenshot="install-ready")
+        self.tap("Cancel")
+        assert not self.installed(compat),"Cancel must not install the companion"
+        self.tap("Allow other apps to use EdgeSwitch",prefix=True,scroll=True)
+        self.tap("Install and enable")
         self.until("companion installed from embedded app",lambda:self.installed(compat),timeout=90)
         print("PASS: user-initiated in-app companion installation succeeded.",flush=True)
         self.launch_probe(legacy,server_uid=uid)
         self.tap("Allow all the time",pkg)
         self.authorized(legacy,server_uid=uid)
         print("PASS: unchanged Shizuku app used real UID "+uid+" service, manager-only operation refused.",flush=True)
+        pid=self.pid(server)
+        self.open_compatibility()
+        self.tap("Allow other apps to use EdgeSwitch",prefix=True,scroll=True,screenshot="compatibility-off")
+        self.until("third-party host ended",lambda:not self.pid(legacy+":porter-probe"))
+        assert self.pid(server)==pid,"Own engine restarted or stopped"
+        assert self.installed(compat),"OFF should not uninstall or download anything"
+        self.shell("am","force-stop",legacy)
+        self.adb("logcat","-c")
+        self.shell("am","start","-W","-n",legacy+"/eu.darken.porter.probe.ProbeActivity")
+        self.until("third-party app was denied while off",lambda:"DENIED" in self.adb("logcat","-d","-s","PorterProbe:I","*:S") or "FAILED" in self.adb("logcat","-d","-s","PorterProbe:I","*:S"))
+        assert not self.pid(legacy+":porter-probe")
+        self.open_compatibility()
+        self.tap("Allow other apps to use EdgeSwitch",prefix=True,scroll=True,screenshot="compatibility-on")
+        self.launch_probe(legacy,server_uid=uid)
+        self.authorized(legacy,server_uid=uid)
+        assert self.pid(server)==pid
+        print("PASS: OFF terminated third-party service, denied new access, kept engine running; ON restored approved access.",flush=True)
 
     def stop_and_verify(self):
         self.home_entry()

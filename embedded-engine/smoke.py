@@ -39,6 +39,18 @@ def find(label):
 def tap(label):
     l,t,r,b=poll("Missing UI: "+label,lambda:find(label));shell("input","tap",str((l+r)//2),str((t+b)//2))
 def ui_has(label):return find(label) is not None
+def open_compat():
+    start_main()
+    if ui_has("Clear settings search"): tap("Clear settings search")
+    search_settings("privileged engine")
+    tap("Built-in privileged engine")
+    def locate_entry():
+        for label in ("Shizuku compatibility","Get compatibility app"):
+            if ui_has(label): return label
+    try: tap(poll("compatibility entry",locate_entry,seconds=12))
+    except AssertionError:
+        tap("Settings")
+        tap("Shizuku compatibility")
 def start_main():shell("am","start","-W","-n",pkg+"/.MainActivity")
 def logs():return adb("logcat","-d","-s","PorterProbe:I","*:S")
 def launch_probe():
@@ -114,6 +126,12 @@ try:
     print(adb("install","--no-incremental",companion),flush=True)
     shell(starter)
     poll("Engine restart incomplete",lambda:shell("pidof",server,check=False))
+    launch_probe();expect("MODE daemon=false peek=false")
+    poll("Paused app must be denied",lambda:"DENIED" in logs() or "FAILED" in logs())
+    check_no_grant()
+    open_compat()
+    tap("Allow other apps to use EdgeSwitch*")
+    poll("Compatibility switch on",lambda:ui_has("On · apps still require individual approval*"))
     launch_probe();expect("BINDER uid=2000 version=13")
     tap("Deny");expect("DENIED");check_no_grant()
     print("PASS: unchanged Shizuku client connected and explicit denial denied its service.",flush=True)

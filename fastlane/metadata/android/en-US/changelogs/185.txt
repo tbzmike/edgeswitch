@@ -1,0 +1,1 @@
+One Shizuku compatibility switch: enable the bundled component and pause third-party access without stopping EdgeSwitch's own engine.
