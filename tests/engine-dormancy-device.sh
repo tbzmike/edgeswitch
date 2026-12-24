@@ -8,7 +8,7 @@ api=$(a shell getprop ro.build.version.sdk | tr -d '\r')
 mkdir -p diagnostics
 dump(){ a shell uiautomator dump /sdcard/edgeswitch-watchdog.xml >/dev/null && a exec-out cat /sdcard/edgeswitch-watchdog.xml; }
 diag(){ dump >diagnostics/watchdog.xml || true; a shell dumpsys activity services "$pkg" >diagnostics/watchdog-services.txt || true; a shell dumpsys activity exit-info "$pkg" >diagnostics/watchdog-exits.txt || true; a shell logcat -d >diagnostics/watchdog-log.txt || true; }
-trap 'diag' ERR
+trap 'echo "Engine dormancy test failed at line $LINENO" >&2; diag' ERR
 xy(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 needle=sys.argv[1].casefold()
