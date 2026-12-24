@@ -164,6 +164,10 @@ for el in list(ma):
     # native API in :engine; the original sidebar and Shizuku legacy client stay in the default process.
     if el.tag in ("activity","service","receiver","provider"):
         el.set(ANDROID+"process",":engine")
+    # Do not even instantiate the optional process for binder requests or
+    # package updates on installations that have not enabled the engine.
+    if n in (".receiver.BinderRequestReceiver",".receiver.PackageReplacedReceiver",".PorterManagerProvider"):
+        el.set(ANDROID+"enabled","false")
     if n==".MainActivity":
         el.set(ANDROID+"exported","false")
         el.attrib.pop(ANDROID+"banner",None)
@@ -287,6 +291,21 @@ s=s[:start]+initial+'''
         @JvmStatic fun isEnabled(context: Context): Boolean = enabledMarker(context).isFile
         @JvmStatic fun isEngineProcess(context: Context): Boolean = Application.getProcessName() == context.packageName + ":engine"
 
+        @JvmStatic fun setEngineEndpoints(context: Context, enable: Boolean) {
+            val pm = context.packageManager
+            val target = if (enable) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                         else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            for (name in listOf("receiver.BinderRequestReceiver", "receiver.PackageReplacedReceiver", "PorterManagerProvider")) {
+                val component = android.content.ComponentName(context.packageName, "eu.darken.porter.manager." + name)
+                if (pm.getComponentEnabledSetting(component) != target)
+                    pm.setComponentEnabledSetting(component, target, android.content.pm.PackageManager.DONT_KILL_APP)
+            }
+        }
+        @JvmStatic fun markDisabled(context: Context) {
+            val marker = enabledMarker(context)
+            check(!marker.exists() || marker.delete()) { "Could not disable engine" }
+            setEngineEndpoints(context, false)
+        }
         @JvmStatic @Synchronized fun enableEngine(context: Context) {
             check(isEngineProcess(context)) { "Engine manager runs only in its own process" }
             val marker = enabledMarker(context)
@@ -294,6 +313,7 @@ s=s[:start]+initial+'''
                 marker.parentFile?.mkdirs()
                 check(marker.createNewFile() || marker.isFile) { "Could not save engine opt-in" }
             }
+            setEngineEndpoints(context, true)
             if (!engineInitialized) {
                 initializeNative()
                 application.init(context.applicationContext)
@@ -302,7 +322,7 @@ s=s[:start]+initial+'''
         }
 
 '''+s[end:]
-s=s.replace("        init(this)","        if (isEngineProcess(this) && isEnabled(this)) enableEngine(this)")
+s=s.replace("        init(this)","        if (isEnabled(this)) { if (isEngineProcess(this)) enableEngine(this) else setEngineEndpoints(this, true) }")
 appkt.write_text(s)
 # Explicit entry: retain external manager if it is alive. User can stop it, then start built-in.
 (main/"EdgeSwitchEngineEntry.kt").write_text('''package eu.darken.porter.manager
@@ -317,6 +337,10 @@ import za.co.edgeswitch.sidebar.EmbeddedShizukuProvider
 class EdgeSwitchEngineEntry : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.action == "za.co.edgeswitch.sidebar.DISABLE_ENGINE") {
+            disableEngine()
+            return
+        }
         // Normal entry checks an active external binder in the sidebar process before launch.
         // This manager process must never attach a second legacy endpoint.
         if (!PorterApplication.isEnabled(this)) {
@@ -325,6 +349,49 @@ class EdgeSwitchEngineEntry : Activity() {
                 .setPositiveButton("Enable") { _, _ -> openEngine() }
                 .setNegativeButton("Cancel") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
         } else openEngine()
+    }
+    private fun disableEngine() {
+        if (!PorterApplication.isEnabled(this)) { finish(); return }
+        val context = applicationContext
+        val expectedRunning = intent.getBooleanExtra("boundInSidebar", false)
+        // No polling while idle. This bounded wait is only for a user-initiated shutdown.
+        Thread {
+            try {
+                if (expectedRunning) {
+                    repeat(12) {
+                        if (!ServerBinder.isAlive) Thread.sleep(250)
+                    }
+                    check(ServerBinder.isAlive) { "Open the engine dashboard and stop its service first." }
+                }
+                // Stop automatic restart paths before stopping the owned server.
+                PorterSettings.setWatchdog(context, false)
+                PorterSettings.setStartOnBoot(context, false)
+                context.stopService(Intent(context, eu.darken.porter.manager.adb.AdbPairingService::class.java))
+                androidx.work.WorkManager.getInstance(context).cancelAllWork().result.get(15, java.util.concurrent.TimeUnit.SECONDS)
+                val server = ServerBinder.binder.value
+                if (server != null && server.pingBinder()) {
+                    // Only this manager's verified native endpoint, never the external Shizuku binder.
+                    runCatching { eu.darken.porter.manager.authorization.AuthorizationManager.setGlobalAccess(server, false) }
+                    eu.darken.porter.manager.service.ServiceStatusRepository.stop(server)
+                    repeat(20) { if (server.pingBinder()) Thread.sleep(250) }
+                    check(!server.pingBinder()) { "Engine service has not stopped. Try again." }
+                }
+                PorterApplication.markDisabled(context)
+                runOnUiThread {
+                    android.widget.Toast.makeText(context, "Built-in engine disabled", android.widget.Toast.LENGTH_SHORT).show()
+                    finish()
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        android.os.Process.killProcess(android.os.Process.myPid())
+                    }, 300)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    AlertDialog.Builder(this).setTitle("Engine not disabled")
+                        .setMessage(e.message ?: "Open the engine dashboard and try stopping it first.")
+                        .setPositiveButton("OK") { _, _ -> finish() }.show()
+                }
+            }
+        }.start()
     }
     private fun openEngine() {
         PorterApplication.enableEngine(this)

@@ -216,7 +216,12 @@ public final class MainActivity extends Activity {
         Ui.place(this,staging,deviceSetup,8);
         TextView embeddedEngine=Ui.action(this,"Built-in privileged engine",false,colors);
         embeddedEngine.setOnClickListener(v->EmbeddedEngineEntry.open(this));
-        if(EmbeddedEngineEntry.included()) Ui.place(this,staging,embeddedEngine,8);
+        TextView disableEngine=Ui.action(this,"Disable built-in engine",false,colors);
+        disableEngine.setOnClickListener(v->EmbeddedEngineEntry.disable(this));
+        if(EmbeddedEngineEntry.included()){
+            Ui.place(this,staging,embeddedEngine,8);
+            Ui.place(this,staging,disableEngine,8);
+        }
         TextView rescanDevice=Ui.action(this,"Rescan device features",false,colors);
         rescanDevice.setOnClickListener(v->startActivity(DeviceSetupActivity.rescanIntent(this)));
         Ui.place(this,staging,rescanDevice,8);
@@ -529,6 +534,8 @@ public final class MainActivity extends Activity {
             sectionByView.put(embeddedEngine,0);
             finder.add(embeddedEngine,0,"Built-in privileged engine","embedded Shizuku pairing wireless debugging root authorized apps compatibility watchdog",
                     target->embeddedEngine.performClick());
+            sectionByView.put(disableEngine,0);
+            finder.add(disableEngine,0,"Disable built-in engine","stop internal engine free RAM external Shizuku direct root",target->disableEngine.performClick());
         }
         sectionByView.put(rescanDevice,0); finder.add(rescanDevice,0,"Rescan device features",
                 "recheck available support unsupported hardware shizuku permissions scan again",
