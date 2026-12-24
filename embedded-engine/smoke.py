@@ -126,9 +126,23 @@ try:
     print(adb("install","--no-incremental",companion),flush=True)
     shell(starter)
     poll("Engine restart incomplete",lambda:shell("pidof",server,check=False))
-    launch_probe();expect("MODE daemon=false peek=false")
-    poll("Paused app must be denied",lambda:"DENIED" in logs() or "FAILED" in logs())
-    check_no_grant()
+    # The legacy application's bind callback may race its request listener on a
+    # cold launch. Retry only a missing response; any actual grant fails at once.
+    # Require an explicit denial (or a SecurityException), not absence alone.
+    for attempt in range(4):
+        launch_probe();expect("MODE daemon=false peek=false")
+        try:
+            poll("Paused app must be denied",lambda:"DENIED" in logs() or "SecurityException" in logs() or "AUTHORIZED" in logs(),seconds=12)
+        except AssertionError:
+            check_no_grant()
+            assert not shell("pidof",legacy+":porter-probe",check=False)
+            if attempt==3: raise
+            print("Retry cold legacy permission callback without changing engine state",flush=True)
+            continue
+        check_no_grant()
+        assert not shell("pidof",legacy+":porter-probe",check=False)
+        print("PASS: paused legacy app explicitly denied, no privileged host.",flush=True)
+        break
     open_compat()
     tap("Allow other apps to use EdgeSwitch*")
     poll("Compatibility switch on",lambda:ui_has("On · apps still require individual approval*"))

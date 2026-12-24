@@ -157,11 +157,22 @@ class StartTest(boot.Boot):
         self.until("third-party host ended",lambda:not self.pid(legacy+":porter-probe"))
         assert self.pid(server)==pid,"Own engine restarted or stopped"
         assert self.installed(compat),"OFF should not uninstall or download anything"
-        self.shell("am","force-stop",legacy)
-        self.adb("logcat","-c")
-        self.shell("am","start","-W","-n",legacy+"/eu.darken.porter.probe.ProbeActivity")
-        self.until("third-party app was denied while off",lambda:"DENIED" in self.adb("logcat","-d","-s","PorterProbe:I","*:S") or "FAILED" in self.adb("logcat","-d","-s","PorterProbe:I","*:S"))
-        assert not self.pid(legacy+":porter-probe")
+        def denied_log(): return self.adb("logcat","-d","-s","PorterProbe:I","*:S")
+        for attempt in range(4):
+            self.shell("am","force-stop",legacy)
+            self.adb("logcat","-c")
+            self.shell("am","start","-W","-n",legacy+"/eu.darken.porter.probe.ProbeActivity")
+            try:
+                self.until("third-party app was denied while off",lambda: any(t in denied_log() for t in ("DENIED","SecurityException","AUTHORIZED")),timeout=12)
+            except AssertionError:
+                assert "AUTHORIZED" not in denied_log() and "USER_SERVICE uid=" not in denied_log()
+                assert not self.pid(legacy+":porter-probe")
+                if attempt==3: raise
+                print("Retry cold legacy permission callback without changing engine state",flush=True)
+                continue
+            assert "AUTHORIZED" not in denied_log() and "USER_SERVICE uid=" not in denied_log()
+            assert not self.pid(legacy+":porter-probe")
+            break
         self.open_compatibility()
         self.tap("Allow other apps to use EdgeSwitch",prefix=True,scroll=True,screenshot="compatibility-on")
         self.launch_probe(legacy,server_uid=uid)

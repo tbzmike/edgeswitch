@@ -1201,13 +1201,15 @@ public final class DirectTest extends Instrumentation {
             }
             openSmartPanel();
             awaitRadio("Simple persists with bottom search",this::simpleBottomSearch,15000);
-            // Use the existing keyboard toggle in both directions; it remains in the footer.
-            awaitRadio("keyboard control visible",()->description(ui.getRootInActiveWindow(),"Hide keyboard")!=null
-                    ||description(ui.getRootInActiveWindow(),"Show keyboard")!=null,9000);
-            String keyboard=description(ui.getRootInActiveWindow(),"Hide keyboard")!=null?"Hide keyboard":"Show keyboard";
-            require(tapText(keyboard),"Simple keyboard toggle did not accept tap");
-            String opposite="Hide keyboard".equals(keyboard)?"Show keyboard":"Hide keyboard";
-            awaitRadio("Simple keyboard toggle changes state",()->description(ui.getRootInActiveWindow(),opposite)!=null,12000);
+            // Wait for the forced IME request to settle. During the initial
+            // transition the button can change Show -> Hide between UI reads.
+            awaitRadio("Simple initial keyboard shown",()->description(ui.getRootInActiveWindow(),"Hide keyboard")!=null,15000);
+            tapCurrentAccessibleControl("Hide keyboard");
+            awaitRadio("Simple keyboard hidden",()->description(ui.getRootInActiveWindow(),"Show keyboard")!=null,12000);
+            SystemClock.sleep(600);
+            tapCurrentAccessibleControl("Show keyboard");
+            awaitRadio("Simple keyboard shown again",()->description(ui.getRootInActiveWindow(),"Hide keyboard")!=null,12000);
+            status("PASS: Simple keyboard toggle in both directions after actual IME settling");
             verifySimpleUniversalSearch();
             require(tapText("Full mode"),"Mode switch Simple to Full not accessible");
             awaitRadio("Full selected",()->!prefs.getBoolean("simple_panel",false)&&!prefs.getBoolean("compact_panel",false),8000);

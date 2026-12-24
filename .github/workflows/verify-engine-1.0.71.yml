@@ -32,7 +32,7 @@ jobs:
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
-            case "$p" in .github/workflows/verify-engine-1.0.71.yml|release-assets/1.0.71/main-signature.json|README.md|embedded-engine/README.md|embedded-engine/start-methods.py|embedded-engine/release-test.sh|embedded-engine/smoke.py|tests/saved-enable-device.sh|NOTICE) ;; *) echo "Unexpected production change: $p"; exit 1;; esac
+            case "$p" in .github/workflows/verify-engine-1.0.71.yml|release-assets/1.0.71/main-signature.json|README.md|embedded-engine/README.md|embedded-engine/start-methods.py|embedded-engine/release-test.sh|embedded-engine/smoke.py|tests/saved-enable-device.sh|tests/shizuku-runtime/DirectTest.java|NOTICE) ;; *) echo "Unexpected production change: $p"; exit 1;; esac
           done < changed.txt
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51675814136 --jq .head_sha)" == "$prior" ]]
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/159739001464 --jq .conclusion)" == success ]]
