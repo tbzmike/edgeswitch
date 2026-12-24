@@ -6,14 +6,22 @@ mkdir -p diagnostics
 trap 'a shell logcat -d > diagnostics/saved-enable.log; for shot in edgeswitch-before-cards edgeswitch-floating-cards edgeswitch-controls-0 edgeswitch-controls-1 edgeswitch-controls-2 edgeswitch-scroll-failure; do a pull "/sdcard/$shot.png" "diagnostics/$shot.png" || true; done' ERR
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
-for apk in emulator-app emulator-fixture emulator-saved-enable shizuku-next; do
-    a install --no-incremental -r "build/$apk.apk"
-done
 [[ "$(a shell id -u | tr -d '\r')" == 2000 ]]
-a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
-a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/shizuku-start.txt
+if [[ ${TEST_EMBEDDED_ENGINE:-0} == 1 ]]; then
+    for apk in emulator-fixture emulator-saved-enable; do
+        a install --no-incremental -r "build/$apk.apk"
+    done
+    python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only
+else
+    for apk in emulator-app emulator-fixture emulator-saved-enable shizuku-next; do
+        a install --no-incremental -r "build/$apk.apk"
+    done
+    a shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
+    a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so' > diagnostics/shizuku-start.txt
+fi
 a shell pm disable-user --user 0 za.co.edgeswitch.testfixture
 instrument_args=()
+if [[ ${TEST_EMBEDDED_ENGINE:-0} == 1 ]]; then instrument_args+=(-e embeddedEngineTest true); fi
 if [[ ${TEST_FLOATING_CARDS:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
     instrument_args+=(-e floatingCardsTest true)
@@ -184,7 +192,11 @@ if [[ ${TEST_HANDOFF_RULES:-0} == 1 ]]; then
 fi
 
 if [[ ${TEST_BATTERY_OPTIMIZATION:-0} == 1 ]]; then
-    grep -F 'PASS: stock Android permission denial without authorized Shizuku caused no unapproved writes.' diagnostics/saved-enable.txt
+    if [[ ${TEST_EMBEDDED_ENGINE:-0} == 1 ]]; then
+      grep -F 'PASS: EdgeSwitch received its own built-in engine binder after explicit activation, with no external manager.' diagnostics/saved-enable.txt
+    else
+      grep -F 'PASS: stock Android permission denial without authorized Shizuku caused no unapproved writes.' diagnostics/saved-enable.txt
+    fi
     grep -F 'PASS: Battery Undo restored a mixed state' diagnostics/saved-enable.txt
     grep -F 'PASS: both one-tap battery actions reached verified states through non-root Shizuku' diagnostics/saved-enable.txt
 fi

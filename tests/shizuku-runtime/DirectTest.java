@@ -27,7 +27,7 @@ public final class DirectTest extends Instrumentation {
     private UiAutomation ui;
     private SharedPreferences prefs;
     private String shortcutPhase;
-    private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest;
+    private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -35,6 +35,7 @@ public final class DirectTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
+        embeddedEngineTest=args!=null&&"true".equals(args.getString("embeddedEngineTest"));
         threePanelModesTest=args!=null&&"true".equals(args.getString("threePanelModesTest"));
         cardRunningTest=args!=null&&"true".equals(args.getString("cardRunningTest"));
         floatingCardsTest=args!=null&&"true".equals(args.getString("floatingCardsTest"));
@@ -108,7 +109,13 @@ public final class DirectTest extends Instrumentation {
                 finish(Activity.RESULT_OK,out);
                 return;
             }
-            if(batteryOptimizationTest)verifyBatteryWithoutAccess(bridge);
+            if(embeddedEngineTest){
+                Class<?> provider=getTargetContext().getClassLoader().loadClass(EDGE+".EmbeddedShizukuProvider");
+                require(Boolean.TRUE.equals(provider.getMethod("isEmbedded").invoke(null)),"Expected the built-in server, not an external binder");
+                require(!shell("pm list packages").contains("package:"+MANAGER),"External Shizuku or companion is installed in own-only test");
+                require((Integer)bridge.getMethod("checkSelfPermission").invoke(null)==PackageManager.PERMISSION_GRANTED,"Built-in manager was not authorized");
+                status("PASS: EdgeSwitch received its own built-in engine binder after explicit activation, with no external manager.");
+            }else if(batteryOptimizationTest)verifyBatteryWithoutAccess(bridge);
             checkDisabled();
             Activity first=openEnable();
             AtomicBoolean clicked=new AtomicBoolean(false);

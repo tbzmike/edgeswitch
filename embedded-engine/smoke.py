@@ -6,6 +6,7 @@ This first integration gate uses the documented shell starter, not a claim of ve
 import subprocess as sp, sys, time, re, xml.etree.ElementTree as ET
 from pathlib import Path
 manager, companion, probe=map(str,sys.argv[1:4])
+own_only="--own-only" in sys.argv[4:]
 pkg="za.co.edgeswitch.sidebar"
 legacy="eu.darken.porter.probe.legacy"
 permission="moe.shizuku.manager.permission.API_V23"
@@ -55,7 +56,7 @@ try:
     assert shell("id","-u")=="2000"
     assert not shell("pidof",server,check=False)
     shell("input","keyevent","KEYCODE_WAKEUP");shell("wm","dismiss-keyguard")
-    for x in (manager,probe): print(adb("install","--no-incremental",x),flush=True)
+    for x in ((manager,) if own_only else (manager,probe)): print(adb("install","--no-incremental",x),flush=True)
     start_main()
     tap("Skip all tutorials");tap("Skip setup for now");tap("Continue without sidebar")
     poll("Default EdgeSwitch menu missing",lambda:ui_has("Sidebar is off"))
@@ -81,6 +82,11 @@ try:
     poll("Engine service failed to start",lambda:shell("pidof",server,check=False))
     poll("Engine didn't deliver binders",lambda:"sent binders" in adb("logcat","-d","-s","Service:V","*:S"))
     print("PASS: actual service started as ADB shell.",flush=True)
+    if own_only:
+        # The instrumentation suite resumes from this real user-activated state.
+        assert "package:moe.shizuku.privileged.api" not in shell("pm","list","packages").splitlines()
+        print("PASS: own engine started without a separate Shizuku or companion installation.",flush=True)
+        sys.exit(0)
     # No third-party legacy binder before compatibility bridge.
     launch_probe();expect("MODE daemon=false peek=false");time.sleep(3);check_no_grant()
     print("PASS: legacy app not granted automatically.",flush=True)
