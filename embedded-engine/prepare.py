@@ -70,6 +70,8 @@ for p in ENGINE.rglob("*"):
 # Avoid auto-installing or downloading the upstream app. EdgeSwitch's own updater stays unchanged.
 shutil.copyfile(mgr/"src/gplay/java/eu/darken/porter/manager/updater/UpdaterFlavor.kt",
                 mgr/"src/foss/java/eu/darken/porter/manager/updater/UpdaterFlavor.kt")
+shutil.copyfile(mgr/"src/gplay/java/eu/darken/porter/manager/updater/UnsupportedUpdateChecker.kt",
+                mgr/"src/foss/java/eu/darken/porter/manager/updater/UnsupportedUpdateChecker.kt")
 # Main app version and identity stay the normal EdgeSwitch version; server's version info remains pinned upstream.
 build=mgr/"build.gradle.kts"
 replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 184')
