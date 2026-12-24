@@ -159,7 +159,7 @@ try:
     test.unlock()
     print(test.adb("install","--no-incremental",str(manager)),flush=True)
     print(test.adb("install","--no-incremental",str(client)),flush=True)
-    test.shell("sh","-c","'printf %s porter-ci-shell-access > /data/local/tmp/porter-probe.txt; chmod 600 /data/local/tmp/porter-probe.txt'")
+    test.shell("sh","-c","printf %s porter-ci-shell-access > /data/local/tmp/porter-probe.txt; chmod 600 /data/local/tmp/porter-probe.txt")
     test.home_entry(first=True)
     if mode=="wireless":test.pair_start()
     else:test.root_start()
