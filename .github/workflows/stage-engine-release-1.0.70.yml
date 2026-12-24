@@ -23,21 +23,32 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/engine"
           python3 tools/ci/install-sdk.py 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;29.0.14206865' 'cmake;3.31.6' 'platforms;android-36' 'build-tools;36.0.0'
-      - name: Build production unsigned companion
+      - name: Verify final signed companion
+        run: |
+          set -euo pipefail
+          cat release-assets/1.0.70/companion-*.b64 | base64 -d > "$RUNNER_TEMP/engine/signed-compat.apk"
+          cd "$RUNNER_TEMP/engine"
+          echo 'c54570e1cbb0268145125265932d8ff387fa3d132c06a16ac0940d59595b5d41  signed-compat.apk' | sha256sum -c
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs signed-compat.apk | grep -F '1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+      - name: Build production manager with exact signed companion
         run: |
           cd "$RUNNER_TEMP/engine"
-          ./gradlew --no-daemon --stacktrace :compat:assembleRelease -Pporter.unsignedRelease=true
+          ./gradlew --no-daemon --stacktrace :manager:assembleFossRelease :probe:assembleLegacyDebug -Pporter.unsignedRelease=true -Pporter.compatSignatureFrom=signed-compat.apk
           mkdir -p "$GITHUB_WORKSPACE/stage-dist"
-          cp compat/build/outputs/apk/release/*.apk "$GITHUB_WORKSPACE/stage-dist/Compatibility-unsigned.apk"
-      - name: Verify unsigned companion identity and alignment
+          cp manager/build/outputs/apk/foss/release/*.apk "$GITHUB_WORKSPACE/stage-dist/EdgeSwitch-unsigned.apk"
+          cp probe/build/outputs/apk/legacy/debug/*.apk "$GITHUB_WORKSPACE/stage-dist/LegacyClient-debug.apk"
+          cp signed-compat.apk "$GITHUB_WORKSPACE/stage-dist/Compatibility-signed.apk"
+      - name: Verify package, alignment and exact embedded companion
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/37.0.0"
-          "$tools/aapt2" dump badging stage-dist/Compatibility-unsigned.apk | grep -F "name='moe.shizuku.privileged.api'"
-          "$tools/zipalign" -c -P 16 4 stage-dist/Compatibility-unsigned.apk
-          if "$tools/apksigner" verify stage-dist/Compatibility-unsigned.apk; then exit 1; fi
-          sha256sum stage-dist/Compatibility-unsigned.apk
+          "$tools/aapt2" dump badging stage-dist/EdgeSwitch-unsigned.apk > "$RUNNER_TEMP/main-badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='184' versionName='1.0.70'" "$RUNNER_TEMP/main-badging.txt"
+          "$tools/zipalign" -c -P 16 4 stage-dist/EdgeSwitch-unsigned.apk
+          if "$tools/apksigner" verify stage-dist/EdgeSwitch-unsigned.apk; then exit 1; fi
+          unzip -p stage-dist/EdgeSwitch-unsigned.apk assets/compat/porter-compat.apk | cmp - stage-dist/Compatibility-signed.apk
+          sha256sum stage-dist/*.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: unsigned-production-companion
-          path: stage-dist/Compatibility-unsigned.apk
+          name: unsigned-production-manager
+          path: stage-dist

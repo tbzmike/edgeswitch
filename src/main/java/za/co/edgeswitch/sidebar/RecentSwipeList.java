@@ -18,6 +18,52 @@ final class RecentSwipeList extends ListView {
     private View row;
     private float x,y;
     private boolean horizontal,vertical,touching,scrolling;
+    // ListView may retain only an anchor child after a variable-height refresh
+    // during fling. Repair only a genuinely underfilled laid-out viewport.
+    // No polling, no adapter replacement, and never interrupt an active finger.
+    private String repairedFrame;
+    private boolean repairPending;
+    private String incompleteFrame(){
+        if(!isAttachedToWindow()||!isShown()||getHeight()<=getPaddingTop()+getPaddingBottom()
+                ||getCount()==0||isLayoutRequested())return null;
+        int first=getFirstVisiblePosition(),last=getLastVisiblePosition(),n=getChildCount();
+        int top=getPaddingTop(),bottom=getHeight()-getPaddingBottom();
+        int gap=getDividerHeight()+Ui.dp(getContext(),4);
+        View a=getChildAt(0),b=getChildAt(n-1);
+        if(a==null||b==null)return "empty:"+getCount()+":"+bottom;
+        boolean missingAbove=(first>0||last<getCount()-1)&&a.getTop()>top+gap;
+        boolean missingBelow=last<getCount()-1&&b.getBottom()<bottom-gap;
+        if(!missingAbove&&!missingBelow)return null;
+        return first+":"+last+":"+a.getTop()+":"+b.getBottom()+":"+bottom+":"+getCount();
+    }
+    private final Runnable repairViewport=()->{
+        repairPending=false;
+        if(touching)return;
+        String frame=incompleteFrame();
+        if(frame==null){repairedFrame=null;return;}
+        if(frame.equals(repairedFrame))return;
+        repairedFrame=frame;
+        int position=Math.max(0,Math.min(getFirstVisiblePosition(),getCount()-1));
+        View anchor=getChildAt(0);
+        int offset=anchor==null?0:Math.max(1-anchor.getHeight(),
+                Math.min(0,anchor.getTop()-getPaddingTop()));
+        // A broken fling must not retain its stale pixel distances after repair.
+        if(scrolling)smoothScrollBy(0,0);
+        setSelectionFromTop(position,offset);
+    };
+    private void checkViewport(){
+        if(touching||repairPending)return;
+        String frame=incompleteFrame();
+        if(frame==null){if(!isLayoutRequested())repairedFrame=null;return;}
+        if(frame.equals(repairedFrame))return;
+        repairPending=true;
+        postOnAnimation(repairViewport);
+    }
+    private final Runnable checkAfterLayout=this::checkViewport;
+    @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
+        super.onLayout(changed,left,top,right,bottom);
+        removeCallbacks(checkAfterLayout);postOnAnimation(checkAfterLayout);
+    }
     private final java.util.LinkedHashMap<Object,Runnable> deferred=new java.util.LinkedHashMap<>();
     private final Runnable drain=()->{
         if(touching||scrolling||!isAttachedToWindow())return;
@@ -45,9 +91,9 @@ final class RecentSwipeList extends ListView {
         setOnScrollListener(new OnScrollListener(){
             @Override public void onScrollStateChanged(android.widget.AbsListView list,int state){
                 scrolling=state!=SCROLL_STATE_IDLE;
-                if(!scrolling)scheduleDrain();
+                if(!scrolling){scheduleDrain();checkViewport();}
             }
-            @Override public void onScroll(android.widget.AbsListView list,int first,int visible,int total){}
+            @Override public void onScroll(android.widget.AbsListView list,int first,int visible,int total){checkViewport();}
         });
     }
     private void scheduleDrain(){
@@ -66,7 +112,7 @@ final class RecentSwipeList extends ListView {
         if(action==MotionEvent.ACTION_DOWN)touching=true;
         boolean handled=super.dispatchTouchEvent(event);
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
-            touching=false;scheduleDrain();
+            touching=false;scheduleDrain();checkViewport();
         }
         return handled;
     }
@@ -152,7 +198,8 @@ final class RecentSwipeList extends ListView {
         row=null;key=null;horizontal=false;vertical=false;
     }
     @Override protected void onDetachedFromWindow(){
-        discardDeferred();touching=false;scrolling=false;reset();
+        discardDeferred();removeCallbacks(repairViewport);removeCallbacks(checkAfterLayout);repairPending=false;repairedFrame=null;
+        touching=false;scrolling=false;reset();
         cardDirection=PanelEntrance.NONE;cardEntrance=1f;super.onDetachedFromWindow();
     }
 }

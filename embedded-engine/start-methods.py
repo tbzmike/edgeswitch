@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Exercise actual wireless pairing, root startup and the in-app legacy compatibility install.
+
+Only run on a fresh disposable emulator. The pinned upstream smoke harness supplies reliable
+Android notification UI and pairing dialogue handling (Apache-2.0, Porter contributors).
+No pairing key, permission state or production secret is pre-seeded.
+"""
+from pathlib import Path
+from types import SimpleNamespace
+import importlib.util
+import re
+import sys
+import time
+import shutil
+
+pkg="za.co.edgeswitch.sidebar"
+legacy="eu.darken.porter.probe.legacy"
+compat="moe.shizuku.privileged.api"
+server="edgeswitch_engine_server"
+mode=sys.argv[1]
+assert mode in ("wireless","root")
+manager=Path(sys.argv[2]).resolve()
+client=Path(sys.argv[3]).resolve()
+upstream=Path(sys.argv[4]).resolve()
+out=Path("diagnostics").resolve()
+out.mkdir(exist_ok=True)
+# Use unchanged helper methods from the exact pinned test sources; adapt only package, process
+# and branding labels for the integrated manager, never the permission/ADB operation.
+harness=out/"harness";harness.mkdir(exist_ok=True)
+for name in ("emulator-smoke.py","boot-smoke.py"):
+    source=(upstream/name).read_text()
+    if name=="emulator-smoke.py":
+        source=source.replace('MANAGER = "eu.darken.porter"','MANAGER = "za.co.edgeswitch.sidebar"')
+    source=source.replace("porter_server",server)
+    (harness/name).write_text(source)
+spec=importlib.util.spec_from_file_location("engine_boot",harness/"boot-smoke.py")
+boot=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(boot)
+
+class StartTest(boot.Boot):
+    # Android alert buttons may be uppercased by the platform. Never select the typed query.
+    def find(self,nodes,text=None,package=pkg,prefix=False,occurrence=0,desc=None):
+        matches=[]
+        for node in nodes:
+            if node.get("package")!=package or node.get("enabled")!="true":continue
+            if node.get("class")=="android.widget.EditText" and text!="Search EdgeSwitch settings":continue
+            if desc is not None:
+                hit=node.get("content-desc","").casefold()==desc.casefold()
+            else:
+                label=node.get("text","").casefold()
+                hit=label.startswith(text.casefold()) if prefix else label==text.casefold()
+            if hit:
+                bounds=list(map(int,re.findall(r"\d+",node.get("bounds",""))))
+                if len(bounds)==4 and bounds[0]<bounds[2] and bounds[1]<bounds[3]:matches.append(bounds)
+        return matches[occurrence] if len(matches)>occurrence else None
+
+    def home_entry(self,first=False):
+        self.shell("am","start","-W","-f","0x04000000","-n",pkg+"/.MainActivity")
+        if first:
+            self.tap("Skip all tutorials")
+            self.tap("Skip setup for now")
+            self.tap("Continue without sidebar")
+            self.until("existing settings",lambda:self.locate("Sidebar is off"))
+            assert not self.pid(server)
+            assert not self.pid(pkg+":engine")
+        # Clear any previous settings query first. Retain actual user-facing entry point.
+        if self.locate(desc="Clear settings search"):
+            self.tap(desc="Clear settings search")
+        self.tap("Search EdgeSwitch settings")
+        self.shell("input","text","privileged%sengine")
+        time.sleep(0.6)
+        self.shell("input","keyevent","KEYCODE_BACK")
+        self.tap("Built-in privileged engine")
+        if first:self.tap("Enable")
+        # The exact native dashboard is reached through this settings action,
+        # never launched from adb as an unexported component.
+        if first:
+            for _ in range(8):
+                if self.locate("Get started"):
+                    self.tap("Get started")
+                    break
+                if self.locate("Continue"):
+                    self.tap("Continue")
+                    continue
+                break
+        self.until("engine dashboard resumed",lambda:"eu.darken.porter.manager.MainActivity" in self.shell("dumpsys","activity","activities"))
+
+    def notified(self,title):
+        try:return any(title in r for r in self.manager_notifications())
+        except RuntimeError:return False
+
+    def pair_start(self):
+        self.shell("pm","grant",pkg,"android.permission.POST_NOTIFICATIONS",check=False)
+        self.shell("pm","grant",pkg,"android.permission.NEARBY_WIFI_DEVICES",check=False)
+        # Start pairing from the app. Developer-options enablement is the setting normally
+        # toggled by tapping the build number; the actual pairing code is entered via UI.
+        self.tap("Pairing",scroll=True,screenshot="home-pairing")
+        self.until("searching for pairing service notification",lambda:self.notified("Searching for pairing service"),timeout=60)
+        self.shell("settings","put","global","development_settings_enabled","1")
+        self.tap("Developer options",scroll=True)
+        self.turn_on_wireless_debugging()
+        self.tap("Pair device with pairing code",boot.SETTINGS,scroll=True,screenshot="pairing-code")
+        code=self.until("one-time pairing code",lambda:next((n.get("text") for n in self.ui().iter("node") if n.get("package")==boot.SETTINGS and re.fullmatch(r"\d{6}",n.get("text",""))),None))
+        self.until("pairing service found",lambda:self.notified("Pairing service found"),timeout=60)
+        self.tap_notification_action("Pairing service found","Enter pairing code")
+        self.type_into_reply(code)
+        self.shell("input","keyevent","KEYCODE_ENTER")
+        self.until("pairing successful",lambda:self.notified("Pairing successful"),timeout=90)
+        self.tap_notification_action("Pairing successful","Start",screenshot="pairing-start")
+        pid=self.until("server started by paired connection",lambda:self.pid(server),timeout=120)
+        engine_pid=self.until("manager process",lambda:self.pid(pkg+":engine"))
+        self.until("actual in-app ADB client logs",lambda:"AdbClient" in self.adb("logcat","-d","--pid="+engine_pid,"-s","AdbClient:D","*:S"),timeout=60)
+        self.until("server sent binders",lambda:"sent binders" in self.server_log(pid),timeout=60)
+        print("PASS: actual Android Wireless debugging code paired in app notification and app started the non-root service without shell starter.",flush=True)
+
+    def root_start(self):
+        assert self.root_available(),"Root unavailable in this emulator image"
+        # Exercise the root-identity service using the documented starter under emulator su.
+        # This verifies the root engine and its clients, not a physical root-manager grant dialog.
+        self.shell("su","0",self.starter_binary(pkg))
+        pid=self.until("root server started",lambda:self.pid(server),timeout=90)
+        self.until("root server sent binders",lambda:"sent binders" in self.server_log(pid),timeout=90)
+        print("PASS: actual root engine started in disposable emulator.",flush=True)
+
+    def install_and_authorize(self,uid):
+        self.home_entry()
+        # The normal Home has a compatibility card; Settings gives the same screen.
+        if self.locate("Shizuku compatibility"):
+            self.tap("Shizuku compatibility")
+        elif self.locate("Get compatibility app"):
+            self.tap("Get compatibility app")
+        else:
+            self.tap("Settings",desc="Settings")
+            self.tap("Shizuku compatibility",scroll=True)
+        assert not self.installed(compat)
+        self.tap("Install automatically",scroll=True,screenshot="install-ready")
+        self.until("companion installed from embedded app",lambda:self.installed(compat),timeout=90)
+        print("PASS: user-initiated in-app companion installation succeeded.",flush=True)
+        self.launch_probe(legacy,server_uid=uid)
+        self.tap("Allow all the time",pkg)
+        self.authorized(legacy,server_uid=uid)
+        print("PASS: unchanged Shizuku app used real UID "+uid+" service, manager-only operation refused.",flush=True)
+
+    def stop_and_verify(self):
+        self.home_entry()
+        self.tap("EdgeSwitch Engine is running",prefix=True)
+        self.tap("Stop EdgeSwitch Engine")
+        self.tap("Stop EdgeSwitch Engine",occurrence=1,screenshot="manual-stop")
+        self.until("engine exited on manual stop",lambda:not self.pid(server),timeout=60)
+        time.sleep(15)
+        assert not self.pid(server),"Engine restarted without explicit request"
+        print("PASS: manual stop ended the engine and it remained stopped.",flush=True)
+
+test=StartTest(SimpleNamespace(serial="emulator-5554",output=out,release=False))
+try:
+    assert test.shell("getprop","ro.kernel.qemu")=="1","Disposable emulator only"
+    assert test.shell("id","-u")=="2000","Host adb must remain shell"
+    assert not test.installed(pkg) and not test.installed(compat)
+    test.unlock()
+    print(test.adb("install","--no-incremental",str(manager)),flush=True)
+    print(test.adb("install","--no-incremental",str(client)),flush=True)
+    test.shell("sh","-c","printf %s porter-ci-shell-access > /data/local/tmp/porter-probe.txt; chmod 600 /data/local/tmp/porter-probe.txt")
+    test.home_entry(first=True)
+    if mode=="wireless":test.pair_start()
+    else:test.root_start()
+    test.install_and_authorize("2000" if mode=="wireless" else "0")
+    test.stop_and_verify()
+finally:
+    for filename,args in [("logcat.txt",("logcat","-d")),("activity.txt",("shell","dumpsys","activity","activities")),("windows.txt",("shell","dumpsys","window","windows"))]:
+        try:(out/filename).write_text(test.adb(*args,check=False))
+        except Exception:pass
+    try:test.screenshot("final")
+    except Exception:pass

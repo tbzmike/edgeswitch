@@ -1091,14 +1091,16 @@ public final class SidebarService extends Service {
                         float releasedX=e.getRawX()-downX,releasedY=e.getRawY()-downY;
                         boolean scan=active&&HandleSwipe.acceptHeldRelease(armed,swiped,moved,movedWhileLocked,
                                 elapsed,timeout,HandleSwipe.beyondHold(releasedX,releasedY,slop,holdSlop));
-                        boolean held=armed||!swiped&&elapsed>=timeout;
-                        boolean click=active&&!held&&(!swiped?!tapExceededSlop&&options.swipe!=HandleSettings.SWIPE_ONLY
+                        boolean releasedSwipe=HandleSwipe.releasedSwipe(swiped,armed,elapsed,timeout,
+                                releasedX,releasedY,dp(24));
+                        boolean held=armed||!releasedSwipe&&elapsed>=timeout;
+                        boolean click=active&&!held&&(!releasedSwipe?!tapExceededSlop&&options.swipe!=HandleSettings.SWIPE_ONLY
                                 :options.swipe!=HandleSettings.TAP_ONLY
                                 &&Math.max(Math.abs(releasedX),Math.abs(releasedY))>=dp(24));
                         boolean downForRunning=active&&!held&&HandleSwipe.running(options.runningOnSwipeDown,
-                                swiped,releasedX,releasedY,dp(24));
+                                releasedSwipe,releasedX,releasedY,dp(24));
                         boolean upForActions=active&&!held&&HandleSwipe.actions(HandleActionsActivity.config(SidebarService.this)!=0,
-                                swiped||elapsed<timeout,releasedX,releasedY,dp(24));
+                                releasedSwipe,releasedX,releasedY,dp(24));
                         active=armed=false;
                         if(upForActions)openHandleActions();
                         else if(scan)openBarcodeScanner();

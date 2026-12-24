@@ -1569,7 +1569,11 @@ public final class DirectTest extends Instrumentation {
             }
                 }catch(AssertionError failure){invalid.set(failure);}
             });
-            if(invalid.get()!=null)throw invalid.get();
+            if(invalid.get()!=null){
+                try{shell("screencap -p /sdcard/edgeswitch-scroll-failure.png");}catch(Exception ignored){}
+                status("Scroll failure frame: "+currentScrollFrame());
+                throw invalid.get();
+            }
             return checked.get();
         },4000);
         require(checked.get(),"No visible scrolling cards");
@@ -2236,8 +2240,17 @@ public final class DirectTest extends Instrumentation {
         shell("input keyevent KEYCODE_BACK");
         awaitRadio("Back closes the icon strip without opening the main panel",()->!runningStripVisible(),6000);
         shell("input keyevent KEYCODE_HOME");
+        // Wait for Android's HOME transition to finish; a swipe during that
+        // transition can be consumed by the system before reaching the handle.
+        SystemClock.sleep(650);
+        require(!scannerHandle().isEmpty(),"Handle disappeared after HOME");
         swipeHandle(-105,5);
-        awaitRadio("inward swipe still opens the normal panel with the option on",this::smartPanelVisible,10000);
+        try{
+            awaitRadio("inward swipe still opens the normal panel with the option on",this::smartPanelVisible,10000);
+        }catch(AssertionError failure){
+            try{shell("screencap -p /sdcard/edgeswitch-swipe-failure.png");}catch(Exception ignored){}
+            throw failure;
+        }
         require(!runningStripVisible(),"An inward swipe also opened the icon strip");
         leaveSmartPanel();
         prefs.edit().putBoolean("live_recents_enabled",false).commit();

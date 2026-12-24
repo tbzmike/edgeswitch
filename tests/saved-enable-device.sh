@@ -3,7 +3,7 @@ set -Eeuo pipefail
 a(){ timeout 200 "${ADB:-adb}" -s "${EV:-emulator-5554}" "$@"; }
 [[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 mkdir -p diagnostics
-trap 'a shell logcat -d > diagnostics/saved-enable.log; for shot in edgeswitch-before-cards edgeswitch-floating-cards edgeswitch-controls-0 edgeswitch-controls-1 edgeswitch-controls-2 edgeswitch-scroll-failure; do a pull "/sdcard/$shot.png" "diagnostics/$shot.png" || true; done' ERR
+trap 'a shell logcat -d > diagnostics/saved-enable.log; for shot in edgeswitch-before-cards edgeswitch-floating-cards edgeswitch-controls-0 edgeswitch-controls-1 edgeswitch-controls-2 edgeswitch-scroll-failure edgeswitch-swipe-failure; do a pull "/sdcard/$shot.png" "diagnostics/$shot.png" || true; done' ERR
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 [[ "$(a shell id -u | tr -d '\r')" == 2000 ]]

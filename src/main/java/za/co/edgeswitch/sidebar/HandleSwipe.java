@@ -16,6 +16,12 @@ final class HandleSwipe {
             boolean movedWhileLocked,long elapsed,int holdTimeout,boolean beyondHold){
         return !swiped&&!dragged&&!movedWhileLocked&&!beyondHold&&(armed||elapsed>=holdTimeout);
     }
+    // Android may coalesce MOVE events during a fast gesture. The final
+    // displacement still identifies a genuine short swipe, not a held drag.
+    static boolean releasedSwipe(boolean swiped,boolean armed,long elapsed,int timeout,
+            float dx,float dy,int minimum){
+        return swiped||!armed&&elapsed<timeout&&Math.max(Math.abs(dx),Math.abs(dy))>=minimum;
+    }
     static boolean listBackground(int state) {
         return state==RecentTaskState.IN_MEMORY;
     }
