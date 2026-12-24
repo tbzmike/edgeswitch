@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+case "$1" in
+  embedded-cards|external-cards)
+    TEST_THREE_PANEL_MODES=1 TEST_CARD_RUNNING=1 TEST_FLOATING_CARDS=1 bash tests/saved-enable-device.sh ;;
+  embedded-features|external-features)
+    TEST_SWIPE_UP=1 TEST_PINNED_FOLDERS=1 TEST_HANDLE_SWIPE=1 TEST_BARCODE_SCANNER=1 TEST_RULE_CONFLICTS=1 TEST_FREEZE_PAUSE=1 TEST_SMART_FEATURES=1 TEST_BATTERY_OPTIMIZATION=1 TEST_AUTO_SITE=1 TEST_HANDOFF_RULES=1 TEST_DEFAULT_BROWSER_HANDOFF=1 bash tests/saved-enable-device.sh
+    if [[ "$1" == external-features ]]; then
+      bash tests/panel-notifications-device.sh
+      bash tests/handle-hidden-apps-device.sh build/emulator-app.apk build/emulator-fixture.apk
+    fi ;;
+  legacy)
+    python3 embedded-engine/smoke.py dist/EdgeSwitch-1.0.70.apk dist/EdgeSwitch-Compatibility-1.0.70.apk build/LegacyClient-debug.apk ;;
+  wireless|root)
+    python3 embedded-engine/start-methods.py "$1" dist/EdgeSwitch-1.0.70.apk build/LegacyClient-debug.apk build/upstream --release ;;
+  setup)
+    bash tests/getting-started-device.sh build/previous.apk dist/EdgeSwitch-1.0.70.apk build/emulator-app.apk
+    bash tests/sidebar-stop-admin-device.sh
+    bash tests/sidebar-widgets/device.sh ;;
+  recovery)
+    adb install --no-incremental -r build/shizuku-next.apk
+    TEST_GENERIC_WATCHDOG=1 bash tests/honor-recovery-device.sh
+    bash tests/honor-recovery-device.sh
+    bash tests/start-home-device.sh ;;
+  maintenance)
+    bash tests/google-cache-device.sh ;;
+  *) echo "Unexpected test group: $1"; exit 1 ;;
+esac

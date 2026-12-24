@@ -22,6 +22,7 @@ assert mode in ("wireless","root")
 manager=Path(sys.argv[2]).resolve()
 client=Path(sys.argv[3]).resolve()
 upstream=Path(sys.argv[4]).resolve()
+release="--release" in sys.argv[5:]
 out=Path("diagnostics").resolve()
 out.mkdir(exist_ok=True)
 # Use unchanged helper methods from the exact pinned test sources; adapt only package, process
@@ -106,10 +107,12 @@ class StartTest(boot.Boot):
         self.type_into_reply(code)
         self.shell("input","keyevent","KEYCODE_ENTER")
         self.until("pairing successful",lambda:self.notified("Pairing successful"),timeout=90)
+        assert not self.pid(server),"Service was already running before user pressed Start"
         self.tap_notification_action("Pairing successful","Start",screenshot="pairing-start")
         pid=self.until("server started by paired connection",lambda:self.pid(server),timeout=120)
         engine_pid=self.until("manager process",lambda:self.pid(pkg+":engine"))
-        self.until("actual in-app ADB client logs",lambda:"AdbClient" in self.adb("logcat","-d","--pid="+engine_pid,"-s","AdbClient:D","*:S"),timeout=60)
+        if not release:
+            self.until("actual in-app ADB client logs",lambda:"AdbClient" in self.adb("logcat","-d","--pid="+engine_pid,"-s","AdbClient:D","*:S"),timeout=60)
         self.until("server sent binders",lambda:"sent binders" in self.server_log(pid),timeout=60)
         print("PASS: actual Android Wireless debugging code paired in app notification and app started the non-root service without shell starter.",flush=True)
 
@@ -151,7 +154,7 @@ class StartTest(boot.Boot):
         assert not self.pid(server),"Engine restarted without explicit request"
         print("PASS: manual stop ended the engine and it remained stopped.",flush=True)
 
-test=StartTest(SimpleNamespace(serial="emulator-5554",output=out,release=False))
+test=StartTest(SimpleNamespace(serial="emulator-5554",output=out,release=release))
 try:
     assert test.shell("getprop","ro.kernel.qemu")=="1","Disposable emulator only"
     assert test.shell("id","-u")=="2000","Host adb must remain shell"

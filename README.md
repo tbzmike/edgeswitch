@@ -1,5 +1,11 @@
 # EdgeSwitch
 
+## New in 1.0.70
+- Optional built-in EdgeSwitch Engine, using authorized wireless debugging (Android 11+) or root. It replaces neither your existing EdgeSwitch settings nor the external Shizuku option.
+- In EdgeSwitch Settings, search for **Built-in privileged engine**. Enable it explicitly, then start via wireless pairing or root. Other apps are not automatically authorized.
+- For apps that only recognize Shizuku, the engine includes an optional small compatibility app (not a second privileged engine). If another Shizuku is already installed, keep using it or manually stop/uninstall it before switching; EdgeSwitch never uninstalls it automatically. In the engine settings choose **Shizuku compatibility**, then **Install automatically**, and approve each client individually. You can revoke access and stop the engine.
+- Card-list recovery and short handle-swipe handling have been refined across the existing panel modes.
+
 ## New in 1.0.69
 - Choose from 30 swipe-up actions: existing EdgeSwitch tools, media transport and volume, dialer and alarms, flashlight, Home, Android Recents, notifications, Quick settings, screenshot, lock screen and common connectivity/display/battery settings.
 - Native media and volume controls need no root or Shizuku. Some system actions require optional Accessibility access; flashlight requires camera permission and flash hardware. No continuous monitoring. Unsupported controls fail safely.
