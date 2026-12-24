@@ -3,7 +3,7 @@ set -Eeuo pipefail
 a(){ timeout 200 "${ADB:-adb}" -s "${EV:-emulator-5554}" "$@"; }
 [[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 mkdir -p diagnostics
-trap 'a shell logcat -d > diagnostics/saved-enable.log; for shot in edgeswitch-before-cards edgeswitch-floating-cards edgeswitch-controls-0 edgeswitch-controls-1 edgeswitch-controls-2; do a pull "/sdcard/$shot.png" "diagnostics/$shot.png" || true; done' ERR
+trap 'a shell logcat -d > diagnostics/saved-enable.log; for shot in edgeswitch-before-cards edgeswitch-floating-cards edgeswitch-controls-0 edgeswitch-controls-1 edgeswitch-controls-2 edgeswitch-scroll-failure; do a pull "/sdcard/$shot.png" "diagnostics/$shot.png" || true; done' ERR
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 for apk in emulator-app emulator-fixture emulator-saved-enable shizuku-next; do
@@ -89,6 +89,7 @@ if [[ ${TEST_FLOATING_CARDS:-0} == 1 ]]; then
 fi
 if [[ ${TEST_CARD_RUNNING:-0} == 1 ]]; then
     grep -F 'PASS: separated theme-colored cards, green dots, horizontal dismiss and Close all apps in all three modes.' diagnostics/saved-enable.txt
+    for mode in 0 1 2; do grep -F "PASS: actual scrolling and background timestamp refresh with continuous painted cards, mode $mode" diagnostics/saved-enable.txt; done
     for mode in 0 1 2; do
         grep -F "PASS: floating controls have real screen gaps in mode $mode" diagnostics/saved-enable.txt
         a pull "/sdcard/edgeswitch-controls-$mode.png" "diagnostics/edgeswitch-controls-$mode.png"
@@ -100,6 +101,9 @@ if [[ ${TEST_THREE_PANEL_MODES:-0} == 1 ]]; then
 fi
 if [[ ${TEST_SWIPE_UP:-0} == 1 ]]; then
     grep -F 'PASS: swipe up is opt-in, opens Calculator directly or from a selected-actions menu, and preserves inward swipe.' diagnostics/saved-enable.txt
+    grep -F 'PASS: real customizable swipe-up media volume raise/lower/mute/unmute' diagnostics/saved-enable.txt
+    grep -F 'PASS: actual media session received play/pause, next and previous' diagnostics/saved-enable.txt
+    grep -F 'PASS: optional authorized accessibility action opens real notification shade' diagnostics/saved-enable.txt
 fi
 if [[ ${TEST_PINNED_FOLDERS:-0} == 1 ]]; then
     grep -F 'PASS: pinned folder saved without changing ordinary pins and thawed the exact app.' diagnostics/saved-enable.txt

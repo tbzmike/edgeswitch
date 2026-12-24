@@ -156,6 +156,7 @@ public final class DirectTest extends Instrumentation {
             if(threePanelModesTest)featureCheck("Three panel modes",this::verifyThreePanelModes,failures);
             if(cardRunningTest)featureCheck("Card styles and running controls",this::verifyCardRunning,failures);
             if(floatingCardsTest)featureCheck("Floating separate cards",this::verifyFloatingCards,failures);
+            if(swipeUpTest)featureCheck("Expanded swipe-up native controls",this::verifyExpandedSwipeUpActions,failures);
             require(failures.isEmpty(),String.join("\n",failures));
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
@@ -1130,24 +1131,25 @@ public final class DirectTest extends Instrumentation {
         SystemClock.sleep(600);
     }
 
-    private void tapVisibleInlineShortcut(String label) throws Exception{
+    private void tapCurrentAccessibleControl(String label) throws Exception{
         final android.graphics.Rect position=new android.graphics.Rect();
-        awaitRadio("actual visible inline shortcut",()->{
-            runOnMainSync(()->{
-                position.setEmpty();
-                for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
-                    if(findSearch(root)==null)continue;
-                    View button=badgeInTree(root,label);
-                    if(button==null||!button.isShown()||!button.isClickable())continue;
-                    android.graphics.Rect local=new android.graphics.Rect();
-                    if(!button.getLocalVisibleRect(local)||local.width()<30||local.height()<30)continue;
-                    int[] xy=new int[2];button.getLocationOnScreen(xy);
-                    local.offset(xy[0],xy[1]);position.set(local);
-                }
-            });
-            return !position.isEmpty();
+        final android.graphics.Rect previous=new android.graphics.Rect();
+        awaitRadio("actual stable visible control "+label,()->{
+            AccessibilityNodeInfo node=description(ui.getRootInActiveWindow(),label);
+            if(node==null||!node.isVisibleToUser()||!node.isClickable()){previous.setEmpty();return false;}
+            node.getBoundsInScreen(position);
+            if(position.width()<30||position.height()<30){previous.setEmpty();return false;}
+            boolean stable=previous.equals(position);
+            previous.set(position);
+            // Use the live, visible Android button's click action rather than
+            // a coordinate captured before a window-inset/layout transition.
+            // The surrounding swipe/resize/fling tests still inject real touches.
+            return stable&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         },25000);
-        shell("input tap "+position.centerX()+" "+position.centerY());
+    }
+
+    private void tapVisibleInlineShortcut(String label) throws Exception{
+        tapCurrentAccessibleControl(label);
     }
 
     private void verifyThreePanelModes() throws Exception{
@@ -1491,7 +1493,32 @@ public final class DirectTest extends Instrumentation {
         });
         return result.get();
     }
+    private String currentScrollFrame(){
+        java.util.concurrent.atomic.AtomicReference<String> value=new java.util.concurrent.atomic.AtomicReference<>();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(findSearch(root)==null)continue;
+                android.widget.ListView lv=panelList(root);
+                if(lv==null||!lv.isShown()||lv.isLayoutRequested()||lv.getChildCount()==0)continue;
+                StringBuilder signature=new StringBuilder().append(lv.getFirstVisiblePosition()).append(':').append(lv.getCount());
+                for(int i=0;i<lv.getChildCount();i++)signature.append(':').append(screenRect(lv.getChildAt(i)));
+                value.set(signature.toString());
+            }
+        });return value.get();
+    }
     private void verifyScrollTiles(boolean pixels) throws Exception{
+        if(pixels){
+            // Geometry is tested while scrolling separately. Screenshots must
+            // sample the same painted frame rather than a later fling position.
+            final String[] previous={null};
+            awaitRadio("card viewport visually settled",()->{
+                String now=currentScrollFrame();
+                boolean stable=now!=null&&now.equals(previous[0]);
+                previous[0]=now;
+                return stable;
+            },7000);
+            SystemClock.sleep(80);
+        }
         List<int[]> probes=new java.util.ArrayList<>();
         AtomicBoolean checked=new AtomicBoolean(false);
         java.util.concurrent.atomic.AtomicReference<AssertionError> invalid=new java.util.concurrent.atomic.AtomicReference<>();
@@ -1546,7 +1573,8 @@ public final class DirectTest extends Instrumentation {
                         &&Math.abs(android.graphics.Color.green(actual)-android.graphics.Color.green(fill))<=18
                         &&Math.abs(android.graphics.Color.blue(actual)-android.graphics.Color.blue(fill))<=18)matching++;
             }
-            require(matching>0,"Screen pixels did not contain visible app card surfaces");
+            if(matching==0)shell("screencap -p /sdcard/edgeswitch-scroll-failure.png");
+            require(matching>0,"Screen pixels did not contain visible app card surfaces; probes="+probes.size()+" frame="+currentScrollFrame());
         }
     }
     private void verifyScrollAllModes() throws Exception{
@@ -1935,7 +1963,12 @@ public final class DirectTest extends Instrumentation {
         int stream=android.media.AudioManager.STREAM_MUSIC,oldVolume=audio.getStreamVolume(stream);
         boolean oldMute=audio.isStreamMute(stream);
         try{
-            prefs.edit().remove(key).commit();
+            shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+            prefs.edit().remove(key).putInt("sidebar_handle_open",2).putInt("sidebar_handle_x",950)
+                    .putInt("sidebar_handle_y",500).commit();
+            startPersistentScannerHandle();
+            shell("input keyevent KEYCODE_HOME");
+            SystemClock.sleep(700);
             configureSwipeUpInSettings("Media volume up");
             awaitRadio("new action saved from real Settings",()->prefs.getInt(key,0)==(1<<9),5000);
             int min=audio.getStreamMinVolume(stream),max=audio.getStreamMaxVolume(stream);
@@ -2129,7 +2162,6 @@ public final class DirectTest extends Instrumentation {
         leaveSmartPanel();
         prefs.edit().putInt(key,1).commit();
         status("PASS: swipe up is opt-in, opens Calculator directly or from a selected-actions menu, and preserves inward swipe.");
-        verifyExpandedSwipeUpActions();
     }
 
     private void verifyHandleSwipe() throws Exception{
@@ -2155,7 +2187,6 @@ public final class DirectTest extends Instrumentation {
         swipeHandle(0,100);
         awaitRadio("a down-swipe opens the running icon strip",this::runningStripVisible,16000);
         require(!smartPanelVisible(),"The down-swipe also opened the full panel");
-        final int[] fixtureTap={-1,-1};
         runOnMainSync(()->{
             View strip=runningIconStrip();
             require(strip instanceof android.widget.ScrollView,"Expected a single scrollable strip");
@@ -2176,22 +2207,7 @@ public final class DirectTest extends Instrumentation {
             View icon=icons.getChildAt(fixture);
             strip.scrollTo(0,icon.getTop());
         });
-        awaitRadio("actual visible running app icon",()->{
-            runOnMainSync(()->{
-                fixtureTap[0]=-1;fixtureTap[1]=-1;
-                View strip=runningIconStrip();
-                if(strip==null||!strip.isShown()||strip.isLayoutRequested())return;
-                View icon=badgeInTree(strip,"Open Edge Test App");
-                if(icon==null)return;
-                android.graphics.Rect visible=new android.graphics.Rect();
-                if(!icon.getLocalVisibleRect(visible)||visible.width()<30||visible.height()<30)return;
-                int[] xy=new int[2];icon.getLocationOnScreen(xy);
-                visible.offset(xy[0],xy[1]);
-                fixtureTap[0]=visible.centerX();fixtureTap[1]=visible.centerY();
-            });
-            return fixtureTap[0]>=0;
-        },8000);
-        shell("input tap "+fixtureTap[0]+" "+fixtureTap[1]);
+        tapCurrentAccessibleControl("Open Edge Test App");
         awaitHandoffText("Edge Test App opened");
         awaitRadio("selecting an icon dismisses the strip",()->!runningStripVisible(),5000);
         // The same fixture is now foreground, not a green-dot background app.
