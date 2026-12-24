@@ -253,6 +253,10 @@ public final class SidebarService extends Service {
             if(panel!=null)panel.autoLinks.setChecked(RoutePrefs.autoSite(this));
         } else if (PanelPreferences.isAppName(key)) {
             if(panel!=null) { appNames=PanelPreferences.names(p); renderList(); }
+        } else if (HandleActionsPolicy.PREF.equals(key)) {
+            // A changed action mask is not a geometry/style change. Read the
+            // current choices on release and do not destroy an active touch surface.
+            if(handle!=null)handle.setContentDescription(handleDescription(new HandleSettings(prefs)));
         } else if (HandleSettings.isHandleKey(key)) {
             if(running&&!savingHandlePosition&&ManualData.interactive(this)) {
                 main.removeCallbacks(refreshHandle);
@@ -756,6 +760,13 @@ public final class SidebarService extends Service {
         else Log.w("EdgeSwitch","Recovery handle rejected; wait for the next screen wake or foreground change");
     }
 
+    private String handleDescription(HandleSettings options){
+        return (options.swipe==HandleSettings.SWIPE_ONLY
+                ?"Swipe to open EdgeSwitch sidebar. Hold and release to scan."
+                :"Open EdgeSwitch sidebar. Hold and release to scan.")
+                +(options.runningOnSwipeDown?" Swipe down for running apps.":"")
+                +(options.upActions!=0?" Swipe up for quick actions.":"");
+    }
     private boolean addHandle() {
         if(handle!=null)return true;
         if(!Settings.canDrawOverlays(this))return false;
@@ -764,11 +775,7 @@ public final class SidebarService extends Service {
         android.widget.FrameLayout tap=new android.widget.FrameLayout(windowContext);
         HandleSettings.Mark mark=new HandleSettings.Mark(windowContext,options);
         tap.addView(mark,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        tap.setContentDescription((options.swipe==HandleSettings.SWIPE_ONLY
-                ?"Swipe to open EdgeSwitch sidebar. Hold and release to scan."
-                :"Open EdgeSwitch sidebar. Hold and release to scan.")
-                +(options.runningOnSwipeDown?" Swipe down for running apps.":"")
-                +(options.upActions!=0?" Swipe up for quick actions.":""));
+        tap.setContentDescription(handleDescription(options));
         tap.setFocusable(true);
         tap.setOnClickListener(v->{
             KeyguardManager locks=getSystemService(KeyguardManager.class);
@@ -1090,7 +1097,7 @@ public final class SidebarService extends Service {
                                 &&Math.max(Math.abs(releasedX),Math.abs(releasedY))>=dp(24));
                         boolean downForRunning=active&&!held&&HandleSwipe.running(options.runningOnSwipeDown,
                                 swiped,releasedX,releasedY,dp(24));
-                        boolean upForActions=active&&!held&&HandleSwipe.actions(options.upActions!=0,
+                        boolean upForActions=active&&!held&&HandleSwipe.actions(HandleActionsActivity.config(SidebarService.this)!=0,
                                 swiped||elapsed<timeout,releasedX,releasedY,dp(24));
                         active=armed=false;
                         if(upForActions)openHandleActions();
@@ -5519,8 +5526,11 @@ public final class SidebarService extends Service {
             if(getCount()>0){
                 int anchor=-1;
                 if(key!=null)for(int i=0;i<getCount();i++)if(key.equals(getItem(i).key)){anchor=i;break;}
-                if(anchor>=0)list.setSelectionFromTop(anchor,offset-list.getPaddingTop());
-                else if(key!=null)list.setSelectionFromTop(Math.min(position,getCount()-1),offset-list.getPaddingTop());
+                if(anchor>=0){
+                    // ListView's ordinary data-change sync preserves this position
+                    // automatically. Reposition only when the app actually moved.
+                    if(anchor!=position)list.setSelectionFromTop(anchor,offset-list.getPaddingTop());
+                }else if(key!=null)list.setSelectionFromTop(Math.min(position,getCount()-1),offset-list.getPaddingTop());
                 else if(reversed)list.setSelection(scopeSimple&&panel.runningFirst&&!smartSearch.scoped()?0:getCount()-1);
             }
         }

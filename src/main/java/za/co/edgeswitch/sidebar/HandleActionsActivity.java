@@ -207,7 +207,9 @@ public final class HandleActionsActivity extends Activity {
                     audio.dispatchMediaKeyEvent(new KeyEvent(now,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,media,0));
                 }else{
                     if(audio.isVolumeFixed())return fail(c,"Media volume is fixed on this device.");
-                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,volume,AudioManager.FLAG_SHOW_UI);
+                    // The explicit Volume controls action opens Android's panel.
+                    // A direct gesture must not cover the handle with a volume overlay.
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,volume,0);
                 }
                 return true;
             }

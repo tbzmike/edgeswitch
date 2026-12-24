@@ -21,9 +21,16 @@ final class RecentSwipeList extends ListView {
     private final java.util.LinkedHashMap<Object,Runnable> deferred=new java.util.LinkedHashMap<>();
     private final Runnable drain=()->{
         if(touching||scrolling||!isAttachedToWindow())return;
-        java.util.List<Runnable> work=new java.util.ArrayList<>(deferred.values());
-        deferred.clear();
-        for(Runnable change:work)change.run();
+        if(isShown()&&isLayoutRequested()){scheduleDrain();return;}
+        // Apply one queued change per completed layout. Adapter notifications
+        // can request a fresh layout; coalesce the rest until it finishes.
+        java.util.Iterator<java.util.Map.Entry<Object,Runnable>> changes=deferred.entrySet().iterator();
+        if(changes.hasNext()){
+            Runnable change=changes.next().getValue();
+            changes.remove();
+            change.run();
+        }
+        scheduleDrain();
     };
     RecentSwipeList(Context context,Dismiss listener){
         super(context);this.listener=listener;
@@ -45,12 +52,13 @@ final class RecentSwipeList extends ListView {
     }
     private void scheduleDrain(){
         removeCallbacks(drain);
-        if(!touching&&!scrolling&&!deferred.isEmpty())post(drain);
+        if(!touching&&!scrolling&&!deferred.isEmpty())postOnAnimation(drain);
     }
     void whenSettled(Object key,Runnable change){
         deferred.remove(key);
-        if(touching||scrolling)deferred.put(key,change);
-        else change.run();
+        if(touching||scrolling||isAttachedToWindow()&&isShown()&&isLayoutRequested()||!deferred.isEmpty()){
+            deferred.put(key,change);scheduleDrain();
+        }else change.run();
     }
     void discardDeferred(){deferred.clear();removeCallbacks(drain);}
     @Override public boolean dispatchTouchEvent(MotionEvent event){

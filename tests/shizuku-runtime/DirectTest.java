@@ -1491,14 +1491,17 @@ public final class DirectTest extends Instrumentation {
         });
         return result.get();
     }
-    private void verifyScrollTiles(boolean pixels){
+    private void verifyScrollTiles(boolean pixels) throws Exception{
         List<int[]> probes=new java.util.ArrayList<>();
         AtomicBoolean checked=new AtomicBoolean(false);
-        runOnMainSync(()->{
+        java.util.concurrent.atomic.AtomicReference<AssertionError> invalid=new java.util.concurrent.atomic.AtomicReference<>();
+        awaitRadio("scroll viewport has completed pending layout",()->{
+            runOnMainSync(()->{
+                try{
             for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
                 if(findSearch(root)==null)continue;
                 android.widget.ListView lv=panelList(root);
-                if(lv==null||!lv.isShown()||lv.getChildCount()==0)continue;
+                if(lv==null||!lv.isShown()||lv.getChildCount()==0||lv.isLayoutRequested())continue;
                 android.graphics.Rect viewport=screenRect(lv);
                 int top=viewport.top+lv.getPaddingTop(),bottom=viewport.bottom-lv.getPaddingBottom();
                 int gap=lv.getDividerHeight()+simpleDp(4);
@@ -1521,10 +1524,15 @@ public final class DirectTest extends Instrumentation {
                     }
                 }
                 if(lv.getLastVisiblePosition()<lv.getCount()-1)
-                    require(screenRect(previous).bottom>=bottom-gap,"Blank space below scrolled cards");
+                    require(screenRect(previous).bottom>=bottom-gap,"Blank space below scrolled cards: bottom="+screenRect(previous).bottom
+                            +" viewport="+bottom+" gap="+gap+" last="+lv.getLastVisiblePosition()+" count="+lv.getCount()+" layout="+lv.isLayoutRequested());
                 checked.set(true);
             }
-        });
+                }catch(AssertionError failure){invalid.set(failure);}
+            });
+            if(invalid.get()!=null)throw invalid.get();
+            return checked.get();
+        },4000);
         require(checked.get(),"No visible scrolling cards");
         if(pixels){
             require(!probes.isEmpty(),"No actual card pixels to inspect");
@@ -1938,18 +1946,20 @@ public final class DirectTest extends Instrumentation {
             awaitRadio("fixture media volume baseline",()->audio.getStreamVolume(stream)==target,5000);
             swipeHandle(0,-105);
             awaitRadio("single swipe raised real media volume",()->audio.getStreamVolume(stream)>target,8000);
-            SystemClock.sleep(3500);
+            SystemClock.sleep(750);
             prefs.edit().putInt(key,1<<10).commit();
+            SystemClock.sleep(600);
             swipeHandle(0,-105);
             awaitRadio("single swipe lowered real media volume",()->audio.getStreamVolume(stream)==target,8000);
-            SystemClock.sleep(3500);
+            SystemClock.sleep(750);
             prefs.edit().putInt(key,1<<11).commit();
+            SystemClock.sleep(600);
             swipeHandle(0,-105);
             awaitRadio("single swipe mutes media",()->audio.isStreamMute(stream),8000);
-            SystemClock.sleep(3500);
+            SystemClock.sleep(750);
             swipeHandle(0,-105);
             awaitRadio("same swipe unmutes media",()->!audio.isStreamMute(stream),8000);
-            SystemClock.sleep(3500);
+            SystemClock.sleep(750);
             status("PASS: real customizable swipe-up media volume raise/lower/mute/unmute");
             shell("pm enable --user 0 "+FIXTURE);
             shell("am start -W -n "+FIXTURE+"/.FixtureMediaActivity");
@@ -1989,6 +1999,7 @@ public final class DirectTest extends Instrumentation {
                 shell("settings put secure accessibility_enabled 1");
                 SystemClock.sleep(2000);
                 prefs.edit().putInt(key,1<<17).commit();
+                SystemClock.sleep(600);
                 swipeHandle(0,-105);
                 awaitRadio("notification shade opened by system action",()->{
                     try{return shell("dumpsys window windows | grep mCurrentFocus").contains("NotificationShade");}
@@ -2164,10 +2175,22 @@ public final class DirectTest extends Instrumentation {
             require(fixture>=0,"Actually running background fixture wasn't listed");
             View icon=icons.getChildAt(fixture);
             strip.scrollTo(0,icon.getTop());
-            icon.getLocationOnScreen(position);
-            fixtureTap[0]=position[0]+icon.getWidth()/2;
-            fixtureTap[1]=position[1]+icon.getHeight()/2;
         });
+        awaitRadio("actual visible running app icon",()->{
+            runOnMainSync(()->{
+                fixtureTap[0]=-1;fixtureTap[1]=-1;
+                View strip=runningIconStrip();
+                if(strip==null||!strip.isShown()||strip.isLayoutRequested())return;
+                View icon=badgeInTree(strip,"Open Edge Test App");
+                if(icon==null)return;
+                android.graphics.Rect visible=new android.graphics.Rect();
+                if(!icon.getLocalVisibleRect(visible)||visible.width()<30||visible.height()<30)return;
+                int[] xy=new int[2];icon.getLocationOnScreen(xy);
+                visible.offset(xy[0],xy[1]);
+                fixtureTap[0]=visible.centerX();fixtureTap[1]=visible.centerY();
+            });
+            return fixtureTap[0]>=0;
+        },8000);
         shell("input tap "+fixtureTap[0]+" "+fixtureTap[1]);
         awaitHandoffText("Edge Test App opened");
         awaitRadio("selecting an icon dismisses the strip",()->!runningStripVisible(),5000);
