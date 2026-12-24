@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: edgeswitch-release-1069-test-retry-${{ github.ref }}
+  group: edgeswitch-release-1069-card-retry-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [cards, features]
+        group: [cards]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -185,7 +185,8 @@ jobs:
           git diff --name-only "$prior" "$GITHUB_SHA" | sort > changed.txt
           diff -u allowed.txt changed.txt
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51602355479" --jq .head_sha)" == "$prior" ]]
-          for job in 159493981394 159493981781 159493981799; do
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51604806170" --jq .head_sha)" == "488a0c8a51779dd3284c910d629ebded54c109ab" ]]
+          for job in 159493981394 159493981781 159493981799 159502184335; do
             for attempt in {1..90}; do
               state=$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" --jq .status)
               [[ "$state" != completed ]] || break

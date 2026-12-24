@@ -1430,11 +1430,14 @@ public final class DirectTest extends Instrumentation {
             for(String key:new String[]{"panel_portrait_width","panel_portrait_height","panel_portrait_x","panel_portrait_y"})
                 require(java.util.Objects.equals(previous.get(key),prefs.getAll().get(key)),"Simple drag changed Full geometry: "+key);
             leaveSmartPanel();openSmartPanel();settleSearchKeyboard();
-            android.graphics.Rect reopened=simpleFrame();
             int tolerance=simpleDp(4);
-            require(Math.abs(resized.left-reopened.left)<=tolerance&&Math.abs(resized.top-reopened.top)<=tolerance
-                    &&Math.abs(resized.width()-reopened.width())<=tolerance&&Math.abs(resized.height()-reopened.height())<=tolerance,
-                    "Simple geometry not retained: "+resized+" vs "+reopened);
+            // The keyboard button changes before the OS finishes applying IME
+            // insets. Wait for the actual saved, keyboard-free frame to return.
+            awaitRadio("Simple saved geometry restored after IME settles",()->{
+                android.graphics.Rect reopened=simpleFrame();
+                return Math.abs(resized.left-reopened.left)<=tolerance&&Math.abs(resized.top-reopened.top)<=tolerance
+                        &&Math.abs(resized.width()-reopened.width())<=tolerance&&Math.abs(resized.height()-reopened.height())<=tolerance;
+            },12000);
             require(simpleBottomSearch(),"Resized Simple lost bottom search");
             leaveSmartPanel();
             status("PASS: Simple resize, adaptive shortcut columns, and independent persisted frame");
