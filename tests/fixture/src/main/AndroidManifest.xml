@@ -17,6 +17,7 @@
     android:exported="false" android:grantUriPermissions="true"/>
 <activity android:name=".FixtureShareSender" android:exported="true" />
     <activity android:name=".FixtureFileSender" android:exported="true"/>
+<activity android:name=".CacheProbeActivity" android:exported="true" />
 <activity android:name=".ExactShortcutActivity" android:exported="true" />
 <activity android:name=".PrivateShortcutActivity" android:exported="false" />
 <activity android:name=".SecondActivity" android:exported="true" android:taskAffinity="za.co.edgeswitch.testfixture.second" />

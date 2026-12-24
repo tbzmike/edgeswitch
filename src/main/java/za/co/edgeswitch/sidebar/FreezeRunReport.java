@@ -29,6 +29,7 @@ final class FreezeRunReport {
         PROTECTED_SYSTEM("Protected system app or unsupported freezer method."),
         PAUSED("Auto Freeze was paused for this app."),
         SESSION("Protected by an active Use once session."),
+        MAINTENANCE("Google cache maintenance is enabled; this app was not auto-disabled."),
         ALREADY_FROZEN("The app was already frozen."),
         NOT_ELIGIBLE("It was no longer selected or available for Auto Freeze."),
         FROZEN("Auto Freeze confirmed that this app was frozen."),

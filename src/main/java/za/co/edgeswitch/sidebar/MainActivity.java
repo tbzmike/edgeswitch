@@ -604,7 +604,7 @@ public final class MainActivity extends Activity {
                 "Optional root fallback|magisk","Manage user and system apps|choose freezer apps",
                 "Freeze controls|use once end session refreeze undo freeze all green dot explanations report",
                 "Lock Freezer on entry|biometric password","Choose user apps to freeze|select apps",
-                "Screen-off delay|time minutes auto freeze","Charging|skip when charging power",
+                "Screen-off delay|time minutes auto freeze","Google apps cache maintenance (root)|play store play services wallet force stop cache clearing","Charging|skip when charging power",
                 "Apps with notifications|skip notification exceptions","Apps on foreground|skip active apps");
         sub(enableRules,3,EnableRulesActivity.class,"Add enable rule|edit delete helper apps every detected game",
                 "Bluetooth panel profiles|car Mazda paired devices app order");

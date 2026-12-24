@@ -389,7 +389,8 @@ public final class AutoFreeze extends BroadcastReceiver {
         final PendingResult pending=goAsync();
         busy=true;
         new Thread(()->{
-            long deadline=SystemClock.elapsedRealtime()+6_000L;
+            long started=SystemClock.elapsedRealtime(), deadline=started+6_000L;
+            boolean maintenance=GoogleCacheMaintenance.enabled(app);
             FreezeRunReport.Run report=null;
             try (ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"auto"):null) {
                 final Set<String> candidates=scheduled(app);
@@ -403,25 +404,32 @@ public final class AutoFreeze extends BroadcastReceiver {
                         it.remove();
                     }
                 }
+                // Maintenance targets are never auto-disabled by this optional mode;
+                // the user requested cache-only force stop, not package disabling.
+                if(maintenance){
+                    for(String pkg:GoogleCachePolicy.TARGETS)
+                        if(candidates.remove(pkg))report.record(pkg,Decision.MAINTENANCE);
+                }
                 ExceptionSnapshot protections=exceptions(app,candidates,offTime,access,deadline,
                         ()->stillDue(app,token,delay));
                 if(protections.error!=null){
                     if(stillDue(app,token,delay)){
                         report.blockRemaining(protections.reason);
                         status(app,protections.error);
+                        if(maintenance)GoogleCacheMaintenance.record(app,"Skipped: "+protections.error);
                     }
                     return;
                 }
                 if(!stillDue(app,token,delay))return;
                 Set<String> foreground=protections.foreground, notifications=protections.notifications;
                 int count=0, failed=0, keptForeground=0, keptNotifications=0;
-                boolean expired=false;
+                boolean expired=false, unsafeBreak=false;
                 PackageManager pm=app.getPackageManager();
                 for(String pkg:candidates) {
                     if(SystemClock.elapsedRealtime()>=deadline){expired=true;break;}
                     if(!stillDue(app,token,delay))break;
                     Decision unsafe=safetyBlock(app);
-                    if(unsafe!=null){report.blockRemaining(unsafe);break;}
+                    if(unsafe!=null){report.blockRemaining(unsafe);unsafeBreak=true;break;}
                     try {
                         ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
                         if(UseOnceSession.owns(app,pkg)){report.record(pkg,Decision.SESSION);continue;}
@@ -452,7 +460,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                         if(!changed){
                             if(!stillDue(app,token,delay))break;
                             Decision nowUnsafe=safetyBlock(app);
-                            if(nowUnsafe!=null){report.blockRemaining(nowUnsafe);break;}
+                            if(nowUnsafe!=null){report.blockRemaining(nowUnsafe);unsafeBreak=true;break;}
                             if(UseOnceSession.owns(app,pkg)){report.record(pkg,Decision.SESSION);continue;}
                             if(FreezePause.active(app,pkg)){
                                 keptPaused++;report.record(pkg,Decision.PAUSED);continue;
@@ -468,6 +476,13 @@ public final class AutoFreeze extends BroadcastReceiver {
                     } catch(RuntimeException unknown) {
                         report.record(pkg,Decision.STATE_UNKNOWN);
                     }
+                }
+                if(maintenance&&stillDue(app,token,delay)){
+                    String result;
+                    if(expired||unsafeBreak||failed>0||!safeState(app))result="Skipped: Auto Freeze did not finish safely.";
+                    else result=GoogleCacheMaintenance.run(app,offTime,candidates.isEmpty()?null:foreground,
+                            candidates.isEmpty()?null:notifications,started+16_000L,()->stillDue(app,token,delay));
+                    GoogleCacheMaintenance.record(app,result);
                 }
                 if(stillDue(app,token,delay))status(app,"Last run: "+count+" frozen."+ (failed>0?" "+failed+" could not be frozen. Check Freezer access.":"")
                         +(keptPaused>0?" Paused: "+keptPaused+".":"")

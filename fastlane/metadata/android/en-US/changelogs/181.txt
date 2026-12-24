@@ -1,0 +1,1 @@
+Optional root-only Google app cache maintenance after Auto Freeze. Protects live Play Store and Wallet tasks and other configured exceptions. Force-stops and clears cache only; off by default, no polling.

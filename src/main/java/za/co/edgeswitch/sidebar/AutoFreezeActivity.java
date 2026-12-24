@@ -141,6 +141,7 @@ public final class AutoFreezeActivity extends Activity {
         delayText=Ui.action(this,"Screen-off delay: "+label(selected),true,colors);
         delayText.setOnClickListener(v->delay());
         Ui.place(this,body,delayText,8);
+        googleMaintenance(body,colors);
         TextView exceptions=Ui.label(this,"Except for",16,colors.text);
         Ui.emphasize(exceptions);Ui.place(this,body,exceptions,12);
         exception(body,colors,"Charging",AutoFreeze.CHARGE,true);
@@ -153,6 +154,35 @@ public final class AutoFreezeActivity extends Activity {
         Ui.place(this,body,Ui.label(this,"To thaw a frozen app, tap it in EdgeSwitch’s Disabled tab. Turning Auto Freeze off cancels future runs but does not thaw apps already frozen.",14,colors.sub),10);
         TextView back=Ui.action(this,"Back",false,colors);back.setOnClickListener(v->finish());Ui.place(this,body,back,8);
         SettingsFinder.reveal(this,body);
+    }
+    private void googleMaintenance(LinearLayout body,Ui.Palette colors){
+        boolean enabled=GoogleCacheMaintenance.enabled(this);
+        TextView option=Ui.action(this,"Google apps cache maintenance (root): "+(enabled?"On":"Off"),false,colors);
+        option.setOnClickListener(v->{
+            if(busy)return;
+            if(enabled){
+                AutoFreeze.prefs(this).edit().putBoolean(GoogleCacheMaintenance.ENABLED,false).apply();
+                draw();return;
+            }
+            new AlertDialog.Builder(this).setTitle("Enable root Google apps maintenance?")
+                    .setMessage("After the selected screen-off Auto Freeze delay and freeze pass, force-stop Play Store, Wallet and Play Services and clear their caches only. If any has a live task or a configured exception, defer everything to a later Auto Freeze run. Requires root and ROM support for cache-only clearing. Does not change app data, integrity settings or accounts. Force-stopping Google services may interrupt notifications, payments or sign-in until they restart.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Enable",(d,w)->{
+                        busy=true;option.setEnabled(false);
+                        new Thread(()->{
+                            boolean ok=GoogleCacheMaintenance.availableForOptIn();
+                            runOnUiThread(()->{
+                                busy=false;
+                                if(isFinishing()||isDestroyed())return;
+                                if(ok)AutoFreeze.prefs(this).edit().putBoolean(GoogleCacheMaintenance.ENABLED,true).apply();
+                                else toast("Root permission or safe cache-only clearing unavailable. Maintenance stays off.");
+                                draw();
+                            });
+                        },"Google cache maintenance permission").start();
+                    }).show();
+        });
+        Ui.place(this,body,option,8);
+        Ui.place(this,body,Ui.label(this,"After Auto Freeze only. No green dots for Play Store or Wallet; no background polling. Cache only, never app data. Google services may temporarily stop working.",13,colors.sub),4);
+        if(enabled)Ui.place(this,body,Ui.label(this,AutoFreeze.prefs(this).getString(GoogleCacheMaintenance.LAST,"No maintenance run yet."),13,colors.sub),4);
     }
     private void exception(LinearLayout body,Ui.Palette colors,String title,String key,boolean fallback){
         Switch option=new Switch(this);

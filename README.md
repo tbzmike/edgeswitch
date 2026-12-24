@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.67
+- Optional root-only Google app cache maintenance after Auto Freeze. Play Store, Wallet and Play Services must have no live activity or configured exception; only caches are cleared through the verified cache-only command. Off by default, no polling or app-data clearing.
+
 ## New in 1.0.66
 - Separate cards: independent, spaced header controls, compact Auto links pill, gaps between tabs, running controls and Simple-mode title/refresh. The usage access action remains available in a narrower pill when needed. Other styles and all existing functions unchanged.
 

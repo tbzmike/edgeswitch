@@ -164,7 +164,7 @@ public final class SidebarService extends Service {
         lastIdleBlockAt=System.currentTimeMillis();
     }
     private final SharedPreferences.OnSharedPreferenceChangeListener idleFreezePrefs=(p,key)->{
-        if(!AutoFreeze.LAST.equals(key)&&!FreezeRunReport.KEY.equals(key))reevaluateIdle();
+        if(!AutoFreeze.LAST.equals(key)&&!FreezeRunReport.KEY.equals(key)&&!GoogleCacheMaintenance.LAST.equals(key))reevaluateIdle();
     };
     private final Runnable idleCheck=this::checkIdle;
     private final Runnable refreshHandle=this::replaceHandle;
