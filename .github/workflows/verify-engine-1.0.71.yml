@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: es71-signed-${{ github.ref }}
+  group: es71-signed-legacy-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   prepare:
@@ -106,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [embedded-features, embedded-cards, external-features, external-cards, legacy, wireless, root, setup, recovery, maintenance]
+        group: [legacy]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -138,8 +138,48 @@ jobs:
         with:
           name: engine-release-test-${{ matrix.group }}
           path: diagnostics/
+  prior-regressions:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require nine successful emulator suites from identical signed candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior=78dea001dd25063b70bb2f906971a689854d1227
+          git fetch --depth=1 --no-tags origin "$prior"
+          git diff --name-only "$prior" "$GITHUB_SHA" > prior-changes.txt
+          while IFS= read -r p; do
+            case "$p" in .github/workflows/verify-engine-1.0.71.yml|embedded-engine/smoke.py) ;; *) echo "Unexpected production or other-test change: $p"; exit 1;; esac
+          done < prior-changes.txt
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51679208929 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/159750242593 --jq .conclusion)" == success ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17806091801 --jq .digest)" == sha256:81a8bb5b3db3b401b4b84f6a1e6c1bda9645b53f0a3735749e3bc33992e1baa5 ]]
+          # Prior prepare checked exactly the same signed bytes and manifest.
+          # Reused jobs ran the same APK; only legacy navigation changed.
+          for pair in '159751321384 external-cards' '159751321403 external-features' '159751321404 embedded-features' '159751321412 embedded-cards' '159751321450 wireless' '159751321452 recovery' '159751321475 root' '159751321492 setup' '159751321576 maintenance'; do
+            read -r job group <<< "$pair"
+            for attempt in {1..45}; do
+              data="$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job")"
+              [[ "$(jq -r .run_id <<< "$data")" == 51679208929 ]]
+              [[ "$(jq -r .name <<< "$data")" == "regression ($group)" ]]
+              status="$(jq -r .status <<< "$data")"
+              if [[ "$status" == completed ]]; then
+                [[ "$(jq -r .conclusion <<< "$data")" == success ]]
+                echo "Verified prior successful $group on identical signed APK"
+                break
+              fi
+              [[ "$attempt" != 45 ]]
+              sleep 20
+            done
+          done
   publish:
-    needs: [prepare, regression]
+    needs: [prepare, regression, prior-regressions]
     if: github.repository == 'tbzmike/edgeswitch' && github.ref == 'refs/heads/release/publish-1.0.71'
     runs-on: ubuntu-latest
     permissions:

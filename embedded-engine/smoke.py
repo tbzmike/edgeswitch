@@ -40,17 +40,26 @@ def tap(label):
     l,t,r,b=poll("Missing UI: "+label,lambda:find(label));shell("input","tap",str((l+r)//2),str((t+b)//2))
 def ui_has(label):return find(label) is not None
 def open_compat():
-    start_main()
-    if ui_has("Clear settings search"): tap("Clear settings search")
-    search_settings("privileged engine")
-    tap("Built-in privileged engine")
     def locate_entry():
         for label in ("Shizuku compatibility","Get compatibility app"):
             if ui_has(label): return label
-    try: tap(poll("compatibility entry",locate_entry,seconds=12))
+    # Bringing the launcher task forward can restore its engine dashboard
+    # (the actual screen seen on the previous emulator), not the settings page.
+    # Use the dashboard entry directly if present; otherwise reopen the normal
+    # user-visible settings entry, clearing only the activity stack.
+    start_main()
+    try:
+        entry=poll("engine dashboard or app settings",lambda:locate_entry() or ("settings" if ui_has("Search EdgeSwitch settings") else None),seconds=12)
     except AssertionError:
-        tap("Settings")
-        tap("Shizuku compatibility")
+        shell("am","start","-W","-f","0x04000000","-n",pkg+"/.MainActivity")
+        entry=poll("engine dashboard or app settings after restoring launcher",lambda:locate_entry() or ("settings" if ui_has("Search EdgeSwitch settings") else None),seconds=15)
+    if entry=="settings":
+        if ui_has("Clear settings search"): tap("Clear settings search")
+        search_settings("privileged engine")
+        tap("Built-in privileged engine")
+        entry=poll("compatibility entry",locate_entry,seconds=20)
+    tap(entry)
+    poll("actual compatibility switch",lambda:ui_has("Allow other apps to use EdgeSwitch*"))
 def start_main():shell("am","start","-W","-n",pkg+"/.MainActivity")
 def logs():return adb("logcat","-d","-s","PorterProbe:I","*:S")
 def launch_probe():
