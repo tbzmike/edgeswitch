@@ -5594,9 +5594,21 @@ public final class SidebarService extends Service {
         @Override public Entry getItem(int index) { return entries.get(reversed?entries.size()-1-index:index); }
         @Override public long getItemId(int index) { return index; }
         @Override public int getViewTypeCount() { return 2; }
-        @Override public int getItemViewType(int index) {
+        private boolean quickRow(int index){
             return !pickingSplit && (panel==null||!panel.simple) && getItem(index).name!=null
-                    &&(windowFloatingReady||windowSplitReady)?1:0;
+                    &&(windowFloatingReady||windowSplitReady);
+        }
+        @Override public int getItemViewType(int index) {
+            Entry entry=getItem(index);
+            List<SearchAction> actions=!pickingSplit&&entry.name!=null
+                    ?shortcutGroups().get(entry.name.getPackageName()):null;
+            // Shortcut cards change their hierarchy and measured height as
+            // they bind. Keep them out of ListView's detached scrap heap; only
+            // ordinary fixed-structure rows use its fast recycler.
+            if(panelAppearance.floatingCards()||panel!=null&&panel.simple&&!pickingSplit
+                    ||actions!=null&&!actions.isEmpty())
+                return android.widget.Adapter.IGNORE_ITEM_VIEW_TYPE;
+            return quickRow(index)?1:0;
         }
         private Map<String,Integer> notificationBadges=java.util.Collections.emptyMap();
         void readNotificationBadges(){
@@ -5617,7 +5629,7 @@ public final class SidebarService extends Service {
         private final java.util.Map<String,Boolean> shownPackages=new HashMap<>();
         private boolean currentlyDisabled(Entry item){return SidebarService.this.currentlyDisabled(item,shownPackages);}
         @Override public View getView(int index,View recycled,ViewGroup parent) {
-            boolean quick=getItemViewType(index)==1;
+            boolean quick=quickRow(index);
             int iconStep=AppIconSize.step(windowContext);
             PanelRowLayout layout=PanelRowLayout.selected(windowContext);
             boolean simple=panel!=null&&panel.simple&&!pickingSplit;

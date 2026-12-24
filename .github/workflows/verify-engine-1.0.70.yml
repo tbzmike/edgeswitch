@@ -28,23 +28,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prior=95b078740b1075cb1245fd867f6f3e8a0116559d
+          prior=86f48b724b62c7901201b5fb7077dda0ea632e21
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
-            case "$p" in .github/workflows/verify-engine-1.0.70.yml|release-assets/1.0.70/main-signature.json|README.md|embedded-engine/README.md|embedded-engine/start-methods.py|embedded-engine/release-test.sh|NOTICE) ;; *) echo "Unexpected production change: $p"; exit 1;; esac
+            case "$p" in .github/workflows/verify-engine-1.0.70.yml|release-assets/1.0.70/main-signature.json|README.md|embedded-engine/README.md|embedded-engine/start-methods.py|embedded-engine/release-test.sh|embedded-engine/smoke.py|tests/saved-enable-device.sh|NOTICE) ;; *) echo "Unexpected production change: $p"; exit 1;; esac
           done < changed.txt
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51663134134 --jq .head_sha)" == "$prior" ]]
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/159697018198 --jq .conclusion)" == success ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17800292065/zip" > "$RUNNER_TEMP/unsigned.zip"
-          echo '2c3f1bcb934fffb8151c596ee1fefa43a65bf00d62c4a6084f289ef6cc1d6b8d  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51668498261 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/159714752433 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17801577552/zip" > "$RUNNER_TEMP/unsigned.zip"
+          echo '70f5309a75110a171927d358c3bd024b71f8108e025de339a2301e1c4441c31f  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
           mkdir -p dist build
           python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" dist/EdgeSwitch-1.0.70.apk release-assets/1.0.70/main-signature.json
           cp "$RUNNER_TEMP/unsigned/Compatibility-signed.apk" dist/EdgeSwitch-Compatibility-1.0.70.apk
           cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
           echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  dist/EdgeSwitch-Compatibility-1.0.70.apk' | sha256sum -c
-          echo 'd240edd7335e2a24cd547cba506d18d82f865aaa80bcb5855c9792c1d9c8050a  dist/EdgeSwitch-1.0.70.apk' | sha256sum -c
+          echo '5ea5d79d4f642aa9045bd54f7e73655f828ca5d661bb27edcec01c8b7b85a1b1  dist/EdgeSwitch-1.0.70.apk' | sha256sum -c
           unzip -p dist/EdgeSwitch-1.0.70.apk assets/compat/porter-compat.apk | cmp - dist/EdgeSwitch-Compatibility-1.0.70.apk
       - name: Verify release signer, package and create matching archive
         run: |
@@ -71,6 +71,9 @@ jobs:
         run: |
           set -euo pipefail
           bash build.sh
+          # build.sh recreates build/, so copy the original independent probe afterwards.
+          cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
+          test -s build/LegacyClient-debug.apk
           TEST_HANDOFF_RULES=1 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=dist/EdgeSwitch-1.0.70.apk TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
           bash tests/sidebar-widgets/build-fixture.sh
           bash tests/honor-recovery-build.sh
@@ -119,6 +122,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           GROUP: ${{ matrix.group }}
+          TEST_RELEASE_ENGINE: "1"
           TEST_EMBEDDED_ENGINE: ${{ startsWith(matrix.group, 'embedded') && '1' || '0' }}
         with:
           api-level: 36

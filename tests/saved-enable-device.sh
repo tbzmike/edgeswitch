@@ -11,7 +11,9 @@ if [[ ${TEST_EMBEDDED_ENGINE:-0} == 1 ]]; then
     for apk in emulator-fixture emulator-saved-enable; do
         a install --no-incremental -r "build/$apk.apk"
     done
-    python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only
+    engine_smoke_flags=(--own-only)
+    if [[ ${TEST_RELEASE_ENGINE:-0} == 1 ]]; then engine_smoke_flags+=(--release); fi
+    python3 embedded-engine/smoke.py build/emulator-app.apk unused unused "${engine_smoke_flags[@]}"
 else
     for apk in emulator-app emulator-fixture emulator-saved-enable shizuku-next; do
         a install --no-incremental -r "build/$apk.apk"

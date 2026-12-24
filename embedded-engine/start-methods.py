@@ -113,7 +113,8 @@ class StartTest(boot.Boot):
         engine_pid=self.until("manager process",lambda:self.pid(pkg+":engine"))
         if not release:
             self.until("actual in-app ADB client logs",lambda:"AdbClient" in self.adb("logcat","-d","--pid="+engine_pid,"-s","AdbClient:D","*:S"),timeout=60)
-        self.until("server sent binders",lambda:"sent binders" in self.server_log(pid),timeout=60)
+        if release:self.home_entry();self.until("manager reports running",lambda:self.locate("EdgeSwitch Engine is running",prefix=True),timeout=60)
+        else:self.until("server sent binders",lambda:"sent binders" in self.server_log(pid),timeout=60)
         print("PASS: actual Android Wireless debugging code paired in app notification and app started the non-root service without shell starter.",flush=True)
 
     def root_start(self):
@@ -122,7 +123,8 @@ class StartTest(boot.Boot):
         # This verifies the root engine and its clients, not a physical root-manager grant dialog.
         self.shell("su","0",self.starter_binary(pkg))
         pid=self.until("root server started",lambda:self.pid(server),timeout=90)
-        self.until("root server sent binders",lambda:"sent binders" in self.server_log(pid),timeout=90)
+        if release:self.home_entry();self.until("manager reports running",lambda:self.locate("EdgeSwitch Engine is running",prefix=True),timeout=90)
+        else:self.until("root server sent binders",lambda:"sent binders" in self.server_log(pid),timeout=90)
         print("PASS: actual root engine started in disposable emulator.",flush=True)
 
     def install_and_authorize(self,uid):
