@@ -11,6 +11,10 @@ public final class HandleSwipeTest {
         check(!HandleSwipe.running(true,true,80,80,24),"diagonal remains normal");
         check(HandleSwipe.running(true,true,-15,70,24),"natural downward swipe");
         check(HandleSwipe.running(true,true,15,70,24),"natural downward swipe mirrored");
+        check(HandleSwipe.releasedSwipe(false,false,160,500,-100,5,24),"coalesced inward swipe");
+        check(HandleSwipe.releasedSwipe(false,false,160,500,0,100,24),"coalesced down swipe");
+        check(!HandleSwipe.releasedSwipe(false,true,600,500,-100,5,24),"held drag stays held");
+        check(!HandleSwipe.releasedSwipe(false,false,160,500,8,5,24),"short tap stays tap");
         check(!HandleSwipe.actions(false,true,0,-100,24),"up disabled");
         check(!HandleSwipe.actions(true,true,0,100,24),"down remains separate");
         check(!HandleSwipe.actions(true,false,0,-100,24),"drag not up");
