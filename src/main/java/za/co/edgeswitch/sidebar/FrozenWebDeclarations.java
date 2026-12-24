@@ -18,7 +18,7 @@ import java.util.Map;
 final class FrozenWebDeclarations {
     private static final int CAP=160;
     private static final Map<String,Entry> cache=new LinkedHashMap<String,Entry>(32,.75f,true){
-        @Override protected boolean removeEldestEntry(Map.Entry<String,Entry> oldest){return size()>CAP;}
+        @Override protected boolean removeEldestEntry(Map.Entry<String,FrozenWebDeclarations.Entry> oldest){return size()>CAP;}
     };
     private FrozenWebDeclarations(){}
     private static final class Entry{
