@@ -1,0 +1,69 @@
+name: Verify signed engine startup independently
+on:
+  push:
+    branches: [stage/signed-engine-start-1.0.70]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve exact signed candidate and original independent probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/159701025783 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17798774208/zip" > "$RUNNER_TEMP/signed.zip"
+          echo '73d1ba7201ce9773d0b91929a4c29484f3f3c8796633632e216fa28f443ee289  '"$RUNNER_TEMP/signed.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/signed.zip" 'dist/*.apk' 'build/upstream/*.py'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17800292065/zip" > "$RUNNER_TEMP/original.zip"
+          echo '2c3f1bcb934fffb8151c596ee1fefa43a65bf00d62c4a6084f289ef6cc1d6b8d  '"$RUNNER_TEMP/original.zip" | sha256sum -c
+          unzip -p "$RUNNER_TEMP/original.zip" LegacyClient-debug.apk > build/LegacyClient-debug.apk
+          echo '6c8bdf1084b25c48d937f2c7219be00a0f1217b0aab347209a20308d047a7817  build/LegacyClient-debug.apk' | sha256sum -c
+          echo 'd240edd7335e2a24cd547cba506d18d82f865aaa80bcb5855c9792c1d9c8050a  dist/EdgeSwitch-1.0.70.apk' | sha256sum -c
+          echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  dist/EdgeSwitch-Compatibility-1.0.70.apk' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-signed-start
+          path: |
+            dist/*.apk
+            build/LegacyClient-debug.apk
+            build/upstream/*.py
+  start:
+    needs: proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [wireless, root, legacy]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-signed-start
+          path: .
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify actual signed service
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.mode }}
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash embedded-engine/release-test.sh "$GROUP"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-start-${{ matrix.mode }}-diagnostics
+          path: diagnostics
