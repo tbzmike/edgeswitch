@@ -1,0 +1,74 @@
+name: Diagnose exact signed engine identity
+on:
+  push:
+    branches: [stage/signed-engine-diagnostic-1.0.70]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reconstruct exact newly signed diagnostic candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/159705925192 --jq .conclusion)" == success ]]
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17800734931/zip > "$RUNNER_TEMP/unsigned.zip"
+          echo 'f0793b14a85b63432e6e6305c09532ed4308401f5e9d2d73e241c4ac9d197f48  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
+          mkdir -p dist build/upstream
+          python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" dist/EdgeSwitch-1.0.70.apk release-assets/1.0.70/main-signature.json
+          cp "$RUNNER_TEMP/unsigned/Compatibility-signed.apk" dist/EdgeSwitch-Compatibility-1.0.70.apk
+          cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
+          echo 'e0191cbaedfc412e999de39968b8e35b495e8f2fba47df04363b1b3bb706e7aa  dist/EdgeSwitch-1.0.70.apk' | sha256sum -c
+          echo 'f93fb956a0fa52f8358ce0d2182cb638e220fa0c9b1a4c07f832f3cba7a78586  build/LegacyClient-debug.apk' | sha256sum -c
+          for f in boot-smoke.py emulator-smoke.py; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/d4rken-org/porter/a1ded29c392124848c88d9ba0b450603f567dbea/tools/ci/$f" -o "build/upstream/$f"
+          done
+          [[ "$(git hash-object build/upstream/boot-smoke.py)" == cdda8b185ce82d11ee1b7c4b1f77fa195b99ed79 ]]
+          [[ "$(git hash-object build/upstream/emulator-smoke.py)" == edbb65622907db74510187a5927f3ffd4938f804 ]]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-diagnostic-build
+          path: |
+            dist/*.apk
+            build/LegacyClient-debug.apk
+            build/upstream/*.py
+  start:
+    needs: proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [legacy, root, wireless]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-diagnostic-build
+          path: .
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify actual signed service
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.mode }}
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash -c 'mkdir -p diagnostics; if [[ "$GROUP" == legacy ]]; then python3 embedded-engine/smoke.py dist/EdgeSwitch-1.0.70.apk dist/EdgeSwitch-Compatibility-1.0.70.apk build/LegacyClient-debug.apk --release; else python3 embedded-engine/start-methods.py "$GROUP" dist/EdgeSwitch-1.0.70.apk build/LegacyClient-debug.apk build/upstream --release; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-diagnostic-${{ matrix.mode }}
+          path: diagnostics
