@@ -30,6 +30,7 @@ def match(n,label):
     return any((n.get(k,"").casefold().startswith(needle[:-1]) if needle.endswith("*") else n.get(k,"").casefold()==needle) for k in ("text","content-desc"))
 def find(label):
     for n in nodes():
+        if n.get("class")=="android.widget.EditText" and label.casefold()!="search edgeswitch settings":continue
         if match(n,label):
             xy=list(map(int,re.findall(r"-?\d+",n.get("bounds",""))))
             if len(xy)==4 and xy[0]<xy[2] and xy[1]<xy[3]:return xy
@@ -61,7 +62,7 @@ try:
     assert not shell("pidof",server,check=False)
     assert "package:moe.shizuku.privileged.api" not in shell("pm","list","packages").splitlines()
     print("PASS: original launcher and onboarding remain, engine off by default.",flush=True)
-    search_settings("built-in privileged engine")
+    search_settings("privileged engine")
     tap("Built-in privileged engine")
     tap("Enable")
     # Upstream first-run walkthrough must be completed normally (no pre-seeded preferences).
