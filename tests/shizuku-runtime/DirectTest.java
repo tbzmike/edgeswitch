@@ -16,6 +16,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class DirectTest extends Instrumentation {
@@ -1447,6 +1448,143 @@ public final class DirectTest extends Instrumentation {
         }
     }
 
+    private List<String> visibleLaunchKeys(){
+        List<String> keys=new java.util.ArrayList<>();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(findSearch(root)==null)continue;
+                android.widget.ListView lv=panelList(root);
+                if(lv==null||lv.getAdapter()==null)continue;
+                for(int i=0;i<lv.getCount()&&keys.size()<32;i++){
+                    Object entry=lv.getItemAtPosition(i);
+                    try{
+                        java.lang.reflect.Field name=entry.getClass().getDeclaredField("name");
+                        name.setAccessible(true);
+                        java.lang.reflect.Field key=entry.getClass().getDeclaredField("key");
+                        key.setAccessible(true);
+                        if(name.get(entry)!=null)keys.add((String)key.get(entry));
+                    }catch(ReflectiveOperationException fail){throw new AssertionError(fail);}
+                }
+            }
+        });
+        return keys;
+    }
+    private android.graphics.Rect scrollViewport(){
+        android.graphics.Rect bounds=new android.graphics.Rect();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(findSearch(root)==null)continue;
+                android.widget.ListView lv=panelList(root);
+                if(lv!=null&&lv.isShown())bounds.set(screenRect(lv));
+            }
+        });
+        return bounds;
+    }
+    private Object currentPanelAdapter(){
+        java.util.concurrent.atomic.AtomicReference<Object> result=new java.util.concurrent.atomic.AtomicReference<>();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(findSearch(root)==null)continue;
+                android.widget.ListView lv=panelList(root);
+                if(lv!=null)result.set(lv.getAdapter());
+            }
+        });
+        return result.get();
+    }
+    private void verifyScrollTiles(boolean pixels){
+        List<int[]> probes=new java.util.ArrayList<>();
+        AtomicBoolean checked=new AtomicBoolean(false);
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(findSearch(root)==null)continue;
+                android.widget.ListView lv=panelList(root);
+                if(lv==null||!lv.isShown()||lv.getChildCount()==0)continue;
+                android.graphics.Rect viewport=screenRect(lv);
+                int top=viewport.top+lv.getPaddingTop(),bottom=viewport.bottom-lv.getPaddingBottom();
+                int gap=lv.getDividerHeight()+simpleDp(4);
+                View previous=null;
+                for(int i=0;i<lv.getChildCount();i++){
+                    View row=lv.getChildAt(i);
+                    android.graphics.Rect r=screenRect(row);
+                    require(row.getHeight()>0&&row.getVisibility()==View.VISIBLE&&row.getAlpha()==1f,"Invisible recycled card");
+                    require(Math.abs(row.getTranslationX())<1&&Math.abs(row.getTranslationY())<1,"Stale swipe transform on card");
+                    if(previous!=null)require(row.getTop()-previous.getBottom()<=gap,
+                            "Blank space between laid-out cards: "+(row.getTop()-previous.getBottom()));
+                    else if(lv.getFirstVisiblePosition()>0)require(r.top<=top+gap,"Blank space above scrolled cards: "+r.top+" > "+top);
+                    previous=row;
+                    if(pixels&&row.getBackground() instanceof android.graphics.drawable.GradientDrawable){
+                        int y=(Math.max(top,r.top)+Math.min(bottom,r.bottom))/2;
+                        if(y>=r.top+simpleDp(22)&&y<=r.bottom-simpleDp(22)){
+                            int fill=((android.graphics.drawable.GradientDrawable)row.getBackground()).getColor().getDefaultColor();
+                            probes.add(new int[]{r.left+simpleDp(5),y,fill});
+                        }
+                    }
+                }
+                if(lv.getLastVisiblePosition()<lv.getCount()-1)
+                    require(screenRect(previous).bottom>=bottom-gap,"Blank space below scrolled cards");
+                checked.set(true);
+            }
+        });
+        require(checked.get(),"No visible scrolling cards");
+        if(pixels){
+            require(!probes.isEmpty(),"No actual card pixels to inspect");
+            android.graphics.Bitmap shot=ui.takeScreenshot();
+            require(shot!=null,"Could not capture scrolling cards");
+            int matching=0;
+            for(int[] probe:probes){
+                if(probe[0]<0||probe[0]>=shot.getWidth()||probe[1]<0||probe[1]>=shot.getHeight())continue;
+                int actual=shot.getPixel(probe[0],probe[1]),fill=probe[2];
+                if(Math.abs(android.graphics.Color.red(actual)-android.graphics.Color.red(fill))<=18
+                        &&Math.abs(android.graphics.Color.green(actual)-android.graphics.Color.green(fill))<=18
+                        &&Math.abs(android.graphics.Color.blue(actual)-android.graphics.Color.blue(fill))<=18)matching++;
+            }
+            require(matching>0,"Screen pixels did not contain visible app card surfaces");
+        }
+    }
+    private void verifyScrollAllModes() throws Exception{
+        leaveSmartPanel();
+        prefs.edit().putBoolean("simple_panel",true).putBoolean("compact_panel",false).commit();
+        openSmartPanel();setSearch("");settleSearchKeyboard();
+        awaitRadio("multiple installed apps to scroll",()->visibleLaunchKeys().size()>=8,25000);
+        List<String> keys=visibleLaunchKeys();
+        leaveSmartPanel();
+        String timeKey="recent_time:"+keys.get(0);
+        String oldTime=prefs.getString(timeKey,null);
+        try{
+            for(int mode=0;mode<3;mode++){
+                prefs.edit().putBoolean("simple_panel",mode==2).putBoolean("compact_panel",mode==1)
+                        .putString("appearance_v1","2:6:3:#3673AB").putString("pins","")
+                        .putString("recent",String.join("\n",keys)).putInt("tab",1).commit();
+                openSmartPanel();setSearch("");settleSearchKeyboard();
+                awaitRadio("populated scroll list",()->resultNames().size()>=8,20000);
+                Object adapter=currentPanelAdapter();
+                require(adapter!=null,"Scroll list missing");
+                for(int i=0;i<6;i++){
+                    android.graphics.Rect r=scrollViewport();
+                    require(r.height()>simpleDp(100),"Scroll viewport too short");
+                    int x=r.centerX(),y1=r.top+r.height()*4/5,y2=r.top+r.height()/5;
+                    if(i>=3){int t=y1;y1=y2;y2=t;}
+                    shell("input swipe "+x+" "+y1+" "+x+" "+y2+" 150");
+                    // Change the real recent timestamp while the fling is still
+                    // running; the production preference listener refreshes rows.
+                    prefs.edit().putString(timeKey,Long.toString(System.currentTimeMillis()+i))
+                        .putString("pins",i%2==0?keys.get(0):"").commit();
+                    SystemClock.sleep(300);
+                    verifyScrollTiles(false);
+                    SystemClock.sleep(900);
+                    verifyScrollTiles(true);
+                    require(currentPanelAdapter()==adapter,"Same-scope refresh replaced the scrolling adapter");
+                }
+                leaveSmartPanel();
+                status("PASS: actual scrolling and background timestamp refresh with continuous painted cards, mode "+mode);
+            }
+        }finally{
+            SharedPreferences.Editor edit=prefs.edit();
+            if(oldTime==null)edit.remove(timeKey);else edit.putString(timeKey,oldTime);
+            edit.commit();
+        }
+    }
+
     private void verifyCardRunning() throws Exception{
         java.util.Map<String,?> before=prefs.getAll();
         SharedPreferences freeze=getTargetContext().getSharedPreferences("auto_freeze",0);
@@ -1500,6 +1638,7 @@ public final class DirectTest extends Instrumentation {
             require(shell("pm list packages -e").contains("package:"+FIXTURE),"Close all froze app");
             leaveSmartPanel();
             verifySimpleResizeAndSort();
+            verifyScrollAllModes();
         }finally{
             SharedPreferences.Editor e=prefs.edit();
             for(String k:new String[]{"compact_panel","simple_panel","live_recents_enabled","live_recents_shizuku","appearance_v1","recent","pins","tab"}){

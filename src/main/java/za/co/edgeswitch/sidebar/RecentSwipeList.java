@@ -17,11 +17,50 @@ final class RecentSwipeList extends ListView {
     private String key;
     private View row;
     private float x,y;
-    private boolean horizontal,vertical;
+    private boolean horizontal,vertical,touching,scrolling;
+    private final java.util.LinkedHashMap<Object,Runnable> deferred=new java.util.LinkedHashMap<>();
+    private final Runnable drain=()->{
+        if(touching||scrolling||!isAttachedToWindow())return;
+        java.util.List<Runnable> work=new java.util.ArrayList<>(deferred.values());
+        deferred.clear();
+        for(Runnable change:work)change.run();
+    };
     RecentSwipeList(Context context,Dismiss listener){
         super(context);this.listener=listener;
         slop=ViewConfiguration.get(context).getScaledTouchSlop();
         minimum=Ui.dp(context,68);
+        // Variable-height cards must never retain a cached drawing or an old
+        // swipe transform when recycled, especially on translucent overlays.
+        setScrollingCacheEnabled(false);
+        setAnimationCacheEnabled(false);
+        setCacheColorHint(android.graphics.Color.TRANSPARENT);
+        setRecyclerListener(view->{view.setTranslationX(0);view.setTranslationY(0);});
+        setOnScrollListener(new OnScrollListener(){
+            @Override public void onScrollStateChanged(android.widget.AbsListView list,int state){
+                scrolling=state!=SCROLL_STATE_IDLE;
+                if(!scrolling)scheduleDrain();
+            }
+            @Override public void onScroll(android.widget.AbsListView list,int first,int visible,int total){}
+        });
+    }
+    private void scheduleDrain(){
+        removeCallbacks(drain);
+        if(!touching&&!scrolling&&!deferred.isEmpty())post(drain);
+    }
+    void whenSettled(Object key,Runnable change){
+        deferred.remove(key);
+        if(touching||scrolling)deferred.put(key,change);
+        else change.run();
+    }
+    void discardDeferred(){deferred.clear();removeCallbacks(drain);}
+    @Override public boolean dispatchTouchEvent(MotionEvent event){
+        int action=event.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN)touching=true;
+        boolean handled=super.dispatchTouchEvent(event);
+        if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+            touching=false;scheduleDrain();
+        }
+        return handled;
     }
     private int cardDirection=PanelEntrance.NONE;
     private float cardEntrance=1f;
@@ -104,5 +143,8 @@ final class RecentSwipeList extends ListView {
         if(row!=null)row.setTranslationX(0);
         row=null;key=null;horizontal=false;vertical=false;
     }
-    @Override protected void onDetachedFromWindow(){reset();cardDirection=PanelEntrance.NONE;cardEntrance=1f;super.onDetachedFromWindow();}
+    @Override protected void onDetachedFromWindow(){
+        discardDeferred();touching=false;scrolling=false;reset();
+        cardDirection=PanelEntrance.NONE;cardEntrance=1f;super.onDetachedFromWindow();
+    }
 }

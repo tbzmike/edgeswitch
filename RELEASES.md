@@ -280,3 +280,4 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 ## 1.0.68
 - Simple mode running-first sorting, independent draggable four-sided/corner resizing and responsive shortcut columns.
+- Fix disappearing/jumping app cards during scrolling in Full, Compact and Simple, including live recents and asynchronous row refreshes.

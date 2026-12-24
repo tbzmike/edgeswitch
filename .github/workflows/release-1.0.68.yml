@@ -65,7 +65,7 @@ jobs:
           while IFS= read -r path; do
             git show "$GITHUB_SHA:$path" | base64 -d
           done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets/1.0.68 | grep '/apk-') | gzip -d > dist/EdgeSwitch-1.0.68.apk
-          printf '%s  %s\n' 571436ca3a3984973a4154279de58c905f4434d0e050cb084c9804f1e5951d21 dist/EdgeSwitch-1.0.68.apk | sha256sum -c
+          printf '%s  %s\n' 41b5a86aedcdc32a5c6f87bec44f7b9183acbd8f0b9295ff98c4287278b20727 dist/EdgeSwitch-1.0.68.apk | sha256sum -c
           "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.68.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
           "$BUILD_TOOLS/zipalign" -c 4 dist/EdgeSwitch-1.0.68.apk
           "$BUILD_TOOLS/aapt2" dump badging dist/EdgeSwitch-1.0.68.apk > dist/version-info.txt
@@ -187,7 +187,7 @@ jobs:
           (cd dist; sha256sum EdgeSwitch-1.0.68.apk EdgeSwitch-1.0.68-source.zip) >sha256.txt
           gh release create v1.0.68 dist/EdgeSwitch-1.0.68.apk dist/EdgeSwitch-1.0.68-source.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.68' \
-            --notes 'Simple mode now brings running green-dot apps to the top on a count tap, restores normal order on a second tap, supports real dragging of every side and corner, saves its own geometry, and adapts shortcuts between stacked and spaced two-column layouts. Android 16 emulator tests passed; physical phones not tested.'
+            --notes 'Simple mode now brings running green-dot apps to the top on a count tap, restores normal order on a second tap, supports real dragging of every side and corner, saves its own geometry, and adapts shortcuts between stacked and spaced two-column layouts. Shared scroll stability fixes prevent mid-fling card refreshes in all three modes. Android 16 emulator tests passed; physical phones not tested.'
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.68 ]]
           gh release download v1.0.68 --repo "$GITHUB_REPOSITORY" --dir downloaded
           (cd downloaded; sha256sum -c ../sha256.txt)

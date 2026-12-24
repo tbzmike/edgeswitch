@@ -87,7 +87,7 @@ public final class SidebarService extends Service {
     private View handle;
     private Panel panel;
     private Ui.Palette colors;
-    private ListView list;
+    private RecentSwipeList list;
     private FilePanel filesPanel;
     private String pinnedFolderId;
     private AppUsageView usageViewer;
@@ -2371,7 +2371,7 @@ public final class SidebarService extends Service {
             closePanel();
         }:canSort?v->{
             panel.runningFirst=!panel.runningFirst;
-            rows.updateRunningOrder();
+            rows.updateRunningOrderNow();
             list.setSelection(0);
             updateRecentSummary();
         }:null);
@@ -2711,14 +2711,29 @@ public final class SidebarService extends Service {
         }
     }
 
+    private static final Object REPLACE_PANEL_ROWS=new Object();
     private void setPanelRows(Rows rows){
         if(PanelNotifications.enabled(this)){
             PanelNotifications.observe(onPanelNotificationsChanged);
             rows.readNotificationBadges();
         }
-        list.setStackFromBottom(rows.reversed);
-        list.setAdapter(rows);
-        if(rows.reversed&&rows.getCount()>0)list.setSelection(rows.getCount()-1);
+        final RecentSwipeList owner=list;
+        Rows old=owner.getAdapter() instanceof Rows?(Rows)owner.getAdapter():null;
+        if(old!=null&&old.sameScope(rows)){
+            // Background refreshes must not reset a scrolling ListView or
+            // change its variable-height children midway through a fling.
+            owner.whenSettled(REPLACE_PANEL_ROWS,()->{
+                if(list!=owner||owner.getAdapter()!=old)return;
+                old.replaceFrom(rows);
+                updateRecentSummary();
+            });
+            return;
+        }
+        owner.discardDeferred();
+        owner.setStackFromBottom(rows.reversed);
+        owner.setAdapter(rows);
+        if(rows.reversed&&rows.getCount()>0)
+            owner.setSelection(panel.simple&&panel.runningFirst&&!smartSearch.scoped()?0:rows.getCount()-1);
     }
 
     private boolean profileAffectsSelection(){
@@ -5024,8 +5039,10 @@ public final class SidebarService extends Service {
                 list.setCacheColorHint(android.graphics.Color.TRANSPARENT);
             }
             list.setPadding(dp(separated?6:0),dp(separated?4:0),dp(separated?6:0),dp(separated?4:0));
-            list.setClipToPadding(!separated);
-            list.setClipChildren(!separated);
+            // Keep the viewport clipped even for glass/separated cards. Drawing
+            // outside a recycled ListView child can leave gaps on some ROMs.
+            list.setClipToPadding(true);
+            list.setClipChildren(true);
             header.setOrientation(inline?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
             brandBadge.setVisibility(wide||compact?View.GONE:View.VISIBLE);
             brandTitle.setVisibility(wide||compact?View.GONE:View.VISIBLE);
@@ -5469,26 +5486,69 @@ public final class SidebarService extends Service {
         });
     }
     private final class Rows extends BaseAdapter {
-        private final List<Entry> timeline;
+        private List<Entry> timeline;
         private List<Entry> entries;
         private List<String> pins;
-        private final boolean pickingSplit,reversed;
-        private final int profilePrefix;
+        private final boolean pickingSplit,reversed,scopeSimple,scopeCompact;
+        private final int scopeTab;
+        private final String scopeQuery,scopeFolder;
+        private int profilePrefix;
         private final Map<Entry,Integer> runningRows=new HashMap<>();
         Rows(List<Entry> e,List<String> p,boolean split){this(e,p,split,0);}
         Rows(List<Entry> e,List<String> p,boolean split,int prefix) {
             timeline=e; pins=p; pickingSplit=split; reversed=bottomUpSearch();profilePrefix=prefix;
+            scopeSimple=panel.simple;scopeCompact=panel.compact;scopeTab=selected;
+            scopeQuery=searchKey;scopeFolder=pinnedFolderId;
             rebuildRecentOrder();
+        }
+        boolean sameScope(Rows other){
+            return pickingSplit==other.pickingSplit&&reversed==other.reversed
+                    &&scopeSimple==other.scopeSimple&&scopeCompact==other.scopeCompact&&scopeTab==other.scopeTab
+                    &&TextUtils.equals(scopeQuery,other.scopeQuery)&&TextUtils.equals(scopeFolder,other.scopeFolder);
+        }
+        private final Object orderRefresh=new Object(),viewRefresh=new Object();
+        void replaceFrom(Rows next){
+            int position=list.getFirstVisiblePosition();
+            View first=list.getChildAt(0);
+            int offset=first==null?list.getPaddingTop():first.getTop();
+            String key=position>=0&&position<getCount()?getItem(position).key:null;
+            timeline=next.timeline;pins=next.pins;profilePrefix=next.profilePrefix;
+            notificationBadges=next.notificationBadges;
+            rebuildRecentOrder();
+            super.notifyDataSetChanged();
+            if(getCount()>0){
+                int anchor=-1;
+                if(key!=null)for(int i=0;i<getCount();i++)if(key.equals(getItem(i).key)){anchor=i;break;}
+                if(anchor>=0)list.setSelectionFromTop(anchor,offset-list.getPaddingTop());
+                else if(key!=null)list.setSelectionFromTop(Math.min(position,getCount()-1),offset-list.getPaddingTop());
+                else if(reversed)list.setSelection(scopeSimple&&panel.runningFirst&&!smartSearch.scoped()?0:getCount()-1);
+            }
+        }
+        @Override public void notifyDataSetChanged(){
+            RecentSwipeList owner=list;
+            if(owner!=null&&owner.getAdapter()==this){
+                owner.whenSettled(viewRefresh,()->{
+                    if(list==owner&&owner.getAdapter()==this)super.notifyDataSetChanged();
+                });
+            }else super.notifyDataSetChanged();
         }
         void updatePins(List<String> p) { pins=p; notifyDataSetChanged(); }
         int runningCount(){return runningRows.size();}
         int runningAt(int index){return runningRows.getOrDefault(getItem(index),RecentTaskState.NOT_RUNNING);}
         void updateRunningOrder(){
+            RecentSwipeList owner=list;
+            if(owner==null||owner.getAdapter()!=this)return;
+            owner.whenSettled(orderRefresh,()->{
+                if(list==owner&&owner.getAdapter()==this){updateRunningOrderNow();updateRecentSummary();}
+            });
+        }
+        void updateRunningOrderNow(){
             rebuildRecentOrder();
-            notifyDataSetChanged();
+            super.notifyDataSetChanged();
         }
         private void rebuildRecentOrder(){
             entries=timeline;
+            shownPackages.clear();
             runningRows.clear();
             if(pickingSplit||(!recentTaskListVisible()&&!runningSearchVisible())||recentTasks.isEmpty())return;
             java.util.Set<String> marked=new java.util.HashSet<>();
@@ -5557,6 +5617,7 @@ public final class SidebarService extends Service {
                     && ((Row)recycled).iconStep==iconStep && ((Row)recycled).layout==layout&&((Row)recycled).simple==simple
                     && ((Row)recycled).roomy==roomy
                     ? (Row)recycled : new Row(quick,iconStep,layout,simple,roomy);
+            row.setTranslationX(0);row.setTranslationY(0);
             String label=displayName(e);
             row.label.setText(label);
             bindNotificationBadge(row,e);
