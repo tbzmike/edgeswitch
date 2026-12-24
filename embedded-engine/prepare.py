@@ -237,6 +237,11 @@ for module in (mgr,compat):
 cp=main/"compatibility/CompatibilityRepository.kt"
 replace(cp,'val replaceable = status == Status.CONFLICT && running && supported && primaryUser && !otherUsers',
         'val replaceable = false && status == Status.CONFLICT && running && supported && primaryUser && !otherUsers')
+# Keep the strict manager identity check and make lookup failures diagnosable
+# in production (the upstream warning only prints the generic result state).
+replace(server/"PorterServer.kt",
+        'LOGGER.w("manager app is %s in user 0, exiting...", manager.state)',
+        'LOGGER.w("manager app is %s in user 0, exiting...", manager.state)\n                if (manager.cause != null) android.util.Log.e("EdgeSwitchEngine", "Manager identity lookup failed", manager.cause)')
 # Do not force-stop the entire EdgeSwitch app when the engine's manager binder delivery fails.
 replace(server/"PorterServer.kt",'ActivityManagerApis.forceStopPackageNoThrow(MANAGER_APPLICATION_ID, userId)',
         '// EdgeSwitch sidebar must not be force-stopped on a delivery retry.')
