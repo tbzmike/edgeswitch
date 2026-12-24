@@ -23,12 +23,13 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/engine"
           python3 tools/ci/install-sdk.py 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;29.0.14206865' 'cmake;3.31.6' 'platforms;android-36' 'build-tools;36.0.0'
-      - name: Verify final signed companion
+      - name: Reproduce and verify final signed companion
         run: |
           set -euo pipefail
-          cat release-assets/1.0.70/companion-*.b64 | base64 -d > "$RUNNER_TEMP/engine/signed-compat.apk"
           cd "$RUNNER_TEMP/engine"
-          echo 'c54570e1cbb0268145125265932d8ff387fa3d132c06a16ac0940d59595b5d41  signed-compat.apk' | sha256sum -c
+          ./gradlew --no-daemon --stacktrace :compat:assembleRelease -Pporter.unsignedRelease=true
+          python3 "$GITHUB_WORKSPACE/embedded-engine/apk-signature.py" apply compat/build/outputs/apk/release/*.apk signed-compat.apk "$GITHUB_WORKSPACE/release-assets/1.0.70/compat-signature.json"
+          echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  signed-compat.apk' | sha256sum -c
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs signed-compat.apk | grep -F '1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
       - name: Build production manager with exact signed companion
         run: |

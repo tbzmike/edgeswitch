@@ -72,6 +72,18 @@ shutil.copyfile(mgr/"src/gplay/java/eu/darken/porter/manager/updater/UpdaterFlav
                 mgr/"src/foss/java/eu/darken/porter/manager/updater/UpdaterFlavor.kt")
 shutil.copyfile(mgr/"src/gplay/java/eu/darken/porter/manager/updater/UnsupportedUpdateChecker.kt",
                 mgr/"src/foss/java/eu/darken/porter/manager/updater/UnsupportedUpdateChecker.kt")
+# apksigner v2/v3 preserves the original entries and may insert zero padding
+# before its signing block to align to 4 KiB. Accept precisely that standard
+# padding, never changed entries or metadata. Upstream full signature verification remains.
+replace(ENGINE/"buildSrc/src/main/kotlin/eu/darken/porter/release/ReleaseSigning.kt",
+        'require(ApkSigningBlock.strip(published).contentEquals(unsigned)) {',
+        '''val stripped = ApkSigningBlock.strip(published)
+        val cd = ByteBuffer.wrap(unsigned).order(ByteOrder.LITTLE_ENDIAN).getInt(unsigned.size - 6)
+        require(cd >= 0 && cd <= unsigned.size - 22)
+        val pad = (4096 - cd % 4096) % 4096
+        val padded = unsigned.copyOfRange(0, cd) + ByteArray(pad) + unsigned.copyOfRange(cd, unsigned.size)
+        ByteBuffer.wrap(padded).order(ByteOrder.LITTLE_ENDIAN).putInt(padded.size - 6, cd + pad)
+        require(stripped.contentEquals(unsigned) || stripped.contentEquals(padded)) {''')
 # Main app version and identity stay the normal EdgeSwitch version; server's version info remains pinned upstream.
 build=mgr/"build.gradle.kts"
 replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 184')
