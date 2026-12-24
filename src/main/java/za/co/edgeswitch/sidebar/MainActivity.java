@@ -214,6 +214,9 @@ public final class MainActivity extends Activity {
         TextView deviceSetup=Ui.action(this,"Device setup",false,colors);
         deviceSetup.setOnClickListener(v->startActivity(new Intent(this,DeviceSetupActivity.class)));
         Ui.place(this,staging,deviceSetup,8);
+        TextView embeddedEngine=Ui.action(this,"Built-in privileged engine",false,colors);
+        embeddedEngine.setOnClickListener(v->EmbeddedEngineEntry.open(this));
+        if(EmbeddedEngineEntry.included()) Ui.place(this,staging,embeddedEngine,8);
         TextView rescanDevice=Ui.action(this,"Rescan device features",false,colors);
         rescanDevice.setOnClickListener(v->startActivity(DeviceSetupActivity.rescanIntent(this)));
         Ui.place(this,staging,rescanDevice,8);
@@ -522,6 +525,11 @@ public final class MainActivity extends Activity {
         sectionByView.put(deviceSetup,0); finder.add(deviceSetup,0,"Device setup",
                 "first installation scan hardware feature support shizuku next download and setup",
                 target->deviceSetup.performClick());
+        if(EmbeddedEngineEntry.included()){
+            sectionByView.put(embeddedEngine,0);
+            finder.add(embeddedEngine,0,"Built-in privileged engine","embedded Shizuku pairing wireless debugging root authorized apps compatibility watchdog",
+                    target->embeddedEngine.performClick());
+        }
         sectionByView.put(rescanDevice,0); finder.add(rescanDevice,0,"Rescan device features",
                 "recheck available support unsupported hardware shizuku permissions scan again",
                 target->rescanDevice.performClick());

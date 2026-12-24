@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Non-root, real Android 16 smoke using the upstream unmodified Shizuku API client.
+The APKs must be from the same debug build; NEVER run this on a person's phone.
+This first integration gate uses the documented shell starter, not a claim of verifying wireless pairing.
+"""
+import subprocess as sp, sys, time, re, xml.etree.ElementTree as ET
+from pathlib import Path
+manager, companion, probe=map(str,sys.argv[1:4])
+pkg="za.co.edgeswitch.sidebar"
+legacy="eu.darken.porter.probe.legacy"
+permission="moe.shizuku.manager.permission.API_V23"
+server="edgeswitch_engine_server"
+def adb(*args,check=True):
+    return sp.run(["adb","-s","emulator-5554",*args],check=check,stdout=sp.PIPE,stderr=sp.STDOUT,text=True,timeout=90).stdout.strip()
+def shell(*args,check=True): return adb("shell",*args,check=check)
+def poll(desc,pred,seconds=60):
+    end=time.monotonic()+seconds
+    while time.monotonic()<end:
+        try:
+            v=pred()
+            if v:return v
+        except (ET.ParseError,sp.CalledProcessError): pass
+        time.sleep(1)
+    raise AssertionError(desc)
+def nodes():
+    shell("uiautomator","dump","/sdcard/es70-smoke.xml")
+    return list(ET.fromstring(adb("exec-out","cat","/sdcard/es70-smoke.xml")).iter("node"))
+def match(n,label):
+    return any((n.get(k,"").startswith(label[:-1]) if label.endswith("*") else n.get(k,"")==label) for k in ("text","content-desc"))
+def find(label):
+    for n in nodes():
+        if match(n,label):
+            xy=list(map(int,re.findall(r"-?\d+",n.get("bounds",""))))
+            if len(xy)==4 and xy[0]<xy[2] and xy[1]<xy[3]:return xy
+def tap(label):
+    l,t,r,b=poll("Missing UI: "+label,lambda:find(label));shell("input","tap",str((l+r)//2),str((t+b)//2))
+def ui_has(label):return find(label) is not None
+def start_main():shell("am","start","-W","-n",pkg+"/.MainActivity")
+def logs():return adb("logcat","-d","-s","PorterProbe:I","*:S")
+def launch_probe():
+    shell("am","force-stop",legacy); adb("logcat","-c")
+    shell("am","start","-W","-n",legacy+"/eu.darken.porter.probe.ProbeActivity")
+def expect(value):poll("Missing log: "+value,lambda:value in logs())
+def check_no_grant():
+    assert "AUTHORIZED" not in logs(),logs()
+    assert "USER_SERVICE uid=" not in logs(),logs()
+def search_settings(text):
+    tap("Search EdgeSwitch settings")
+    shell("input","text",text.replace(" ","%s"));time.sleep(0.6)
+    shell("input","keyevent","KEYCODE_BACK")
+try:
+    assert shell("getprop","ro.kernel.qemu")=="1"
+    assert shell("id","-u")=="2000"
+    assert not shell("pidof",server,check=False)
+    shell("input","keyevent","KEYCODE_WAKEUP");shell("wm","dismiss-keyguard")
+    for x in (manager,probe): print(adb("install","--no-incremental",x),flush=True)
+    start_main()
+    tap("Skip all tutorials");tap("Skip setup for now");tap("Continue without sidebar")
+    poll("Default EdgeSwitch menu missing",lambda:ui_has("Sidebar is off"))
+    assert not shell("pidof",server,check=False)
+    assert "package:moe.shizuku.privileged.api" not in shell("pm","list","packages").splitlines()
+    print("PASS: original launcher and onboarding remain, engine off by default.",flush=True)
+    search_settings("built-in privileged engine")
+    tap("Built-in privileged engine")
+    tap("Enable")
+    # Upstream first-run walkthrough must be completed normally (no pre-seeded preferences).
+    for i in range(9):
+        if ui_has("Get started"):
+            tap("Get started");break
+        if ui_has("Continue"):tap("Continue");time.sleep(1);continue
+        if not ui_has("Welcome to EdgeSwitch Engine"):break
+        time.sleep(1)
+    # Start with ADB shell for this stage. On-device Wireless debugging pairing is a separate gate.
+    apk=shell("pm","path",pkg).splitlines()[0].removeprefix("package:")
+    abi=shell("getprop","ro.product.cpu.abi")
+    abi={"x86":"x86","x86_64":"x86_64","arm64-v8a":"arm64","armeabi-v7a":"arm"}[abi]
+    starter=str(Path(apk).parent/"lib"/abi/"libporter.so")
+    shell(starter)
+    poll("Engine service failed to start",lambda:shell("pidof",server,check=False))
+    poll("Engine didn't deliver binders",lambda:"sent binders" in adb("logcat","-d","-s","Service:V","*:S"))
+    print("PASS: actual service started as ADB shell.",flush=True)
+    # No third-party legacy binder before compatibility bridge.
+    launch_probe();expect("MODE daemon=false peek=false");time.sleep(3);check_no_grant()
+    print("PASS: legacy app not granted automatically.",flush=True)
+    # Install the small same-signed compatibility APK independently; test user approval, not PM grant.
+    print(adb("install","--no-incremental",companion),flush=True)
+    shell(starter)
+    poll("Engine restart incomplete",lambda:shell("pidof",server,check=False))
+    launch_probe();expect("BINDER uid=2000 version=13")
+    tap("Deny");expect("DENIED");check_no_grant()
+    print("PASS: unchanged Shizuku client connected and explicit denial denied its service.",flush=True)
+    launch_probe();expect("BINDER uid=2000 version=13")
+    # Actual independent user service reads a fixture visible to shell, not normal app UID.
+    shell("sh","-c","'printf %s porter-ci-shell-access > /data/local/tmp/porter-probe.txt; chmod 600 /data/local/tmp/porter-probe.txt'")
+    tap("Allow all the time");expect("AUTHORIZED managerOperationDenied=true")
+    expect("USER_SERVICE uid=2000 file=porter-ci-shell-access")
+    print("PASS: authorized unchanged Shizuku API client uses real shell user service; manager-only operation denied.",flush=True)
+    shell("pm","revoke",legacy,permission)
+    poll("Revoked service still running",lambda:not shell("pidof",legacy+":porter-probe",check=False))
+    launch_probe();expect("BINDER uid=2000 version=13")
+    tap("Deny");expect("DENIED");check_no_grant()
+    print("PASS: grant revocation ended privileged user service; re-access denied.",flush=True)
+finally:
+    Path("diagnostics").mkdir(exist_ok=True)
+    for name,args in [("logcat.txt",("logcat","-d")),("windows.txt",("shell","dumpsys","window","windows")),("activity.txt",("shell","dumpsys","activity","activities"))]:
+        try:Path("diagnostics",name).write_text(adb(*args,check=False))
+        except Exception: pass
+    try:
+        with open("diagnostics/screen.png","wb") as f:sp.run(["adb","-s","emulator-5554","exec-out","screencap","-p"],stdout=f,timeout=10)
+    except Exception:pass

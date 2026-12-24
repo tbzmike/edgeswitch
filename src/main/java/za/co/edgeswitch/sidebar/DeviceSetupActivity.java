@@ -57,7 +57,14 @@ public final class DeviceSetupActivity extends Activity {
         scroll.addView(body);
         TextView title=Ui.label(this,"Set up EdgeSwitch",29,colors.text);
         title.setAccessibilityHeading(true);Ui.emphasize(title);Ui.place(this,body,title,0);
-        Ui.place(this,body,Ui.label(this,"Shizuku first",20,colors.text),10);
+        if(EmbeddedEngineEntry.included()){
+            Ui.place(this,body,Ui.label(this,"Built-in privileged engine",20,colors.text),10);
+            Ui.place(this,body,Ui.label(this,"Pair with Android Wireless debugging or start with root. Other Shizuku apps can use the optional compatibility companion and must approve access individually.",14,colors.sub),6);
+            TextView engine=Ui.action(this,"Open built-in engine",false,colors);
+            engine.setOnClickListener(v->EmbeddedEngineEntry.open(this));
+            Ui.place(this,body,engine,10);
+        }
+        Ui.place(this,body,Ui.label(this,EmbeddedEngineEntry.included()?"External Shizuku":"Shizuku first",20,colors.text),10);
         manager=Ui.label(this,"Checking Shizuku…",15,colors.sub);Ui.place(this,body,manager,6);
         TextView download=Ui.action(this,"Download Shizuku Next on GitHub",true,colors);
         download.setOnClickListener(v->download());Ui.place(this,body,download,10);
@@ -174,6 +181,7 @@ public final class DeviceSetupActivity extends Activity {
         render();
     }
     private String managerName(){
+        if(EmbeddedShizukuProvider.isEmbedded())return "Built-in privileged engine";
         try{
             PackageInfo info=getPackageManager().getPackageInfo(MANAGER,PackageManager.GET_SIGNING_CERTIFICATES);
             Signature[] certificates=info.signingInfo==null?new Signature[0]:info.signingInfo.getApkContentsSigners();

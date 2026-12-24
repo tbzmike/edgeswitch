@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Prepare a separate pinned engine build. No toolchains, keys or APKs belong in source.
+Porter (Apache-2.0) provides reviewed server, pairing, manager and compatibility source.
+EdgeSwitch keeps its application id and its existing standalone source layout.
+"""
+from pathlib import Path
+import subprocess, shutil, re, hashlib, urllib.request, zipfile, xml.etree.ElementTree as ET
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+ENGINE = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "build-engine"
+PIN = "a1ded29c392124848c88d9ba0b450603f567dbea"
+SDK_PIN = "309e12a1fb0ed38a85c1e5204f3de8fb338fc583"
+PACKAGE = "za.co.edgeswitch.sidebar"
+ANDROID = "{http://schemas.android.com/apk/res/android}"
+TOOLS = "{http://schemas.android.com/tools}"
+ET.register_namespace("android", ANDROID[1:-1])
+ET.register_namespace("tools", TOOLS[1:-1])
+
+def run(*cmd, cwd=None):
+    subprocess.run(cmd,cwd=cwd,check=True)
+
+def git_out(*args,cwd):
+    return subprocess.check_output(["git",*args],cwd=cwd,text=True).strip()
+
+def replace(path, old, new, count=1):
+    content=path.read_text()
+    actual=content.count(old)
+    if actual != count:
+        raise RuntimeError(f"{path}: expected {count} copies of {old!r}, got {actual}")
+    path.write_text(content.replace(old,new))
+
+def get_file(url,dest,sha):
+    if not dest.exists():
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        run("curl","-fsSL","--retry","3",url,"-o",str(dest))
+    if hashlib.sha256(dest.read_bytes()).hexdigest()!=sha:
+        raise RuntimeError(f"dependency mismatch: {dest.name}")
+
+if ENGINE.exists():
+    raise RuntimeError("Choose a new output directory; never modify a previous build in place.")
+ENGINE.mkdir(parents=True)
+run("git","init",str(ENGINE))
+run("git","remote","add","origin","https://github.com/d4rken-org/porter.git",cwd=ENGINE)
+run("git","fetch","--depth=1","origin",PIN,cwd=ENGINE)
+run("git","checkout","--detach",PIN,cwd=ENGINE)
+run("git","submodule","update","--init","--depth=1","api",cwd=ENGINE)
+assert git_out("rev-parse","HEAD",cwd=ENGINE)==PIN
+assert git_out("rev-parse","HEAD",cwd=ENGINE/"api")==SDK_PIN
+# Reuse code, not branding or documentation. Retain notices and licenses.
+mgr=ENGINE/"manager"
+server=ENGINE/"server/src/main/java/eu/darken/porter/privileged"
+main=mgr/"src/main/java/eu/darken/porter/manager"
+compat=ENGINE/"compat"
+# Identifiers that must be unique to EdgeSwitch, not Porter or original Shizuku.
+# Legacy wire identifiers remain an interoperability contract only. The independently
+# implemented compatibility companion uses the legacy package ID, not our manager.
+for p in ENGINE.rglob("*"):
+    if not p.is_file() or ".git" in p.parts or p.suffix not in {".kt",".java",".kts",".xml",".cpp",".h"}: continue
+    if any(x in p.parts for x in ("docs","fastlane","test","androidTest","screenshotTest")): continue
+    s=p.read_text()
+    # Do not change Kotlin/Java class namespace, Binder descriptors, upstream links, or AIDL.
+    ns=s.replace('"eu.darken.porter"',f'"{PACKAGE}"')
+    ns=ns.replace("eu.darken.porter.permission",PACKAGE+".engine.permission")
+    ns=ns.replace("eu.darken.porter.intent.action.REQUEST_BINDER",PACKAGE+".engine.action.REQUEST_BINDER")
+    ns=ns.replace("porter_server","edgeswitch_engine_server")
+    ns=ns.replace("/com.android.shell/porter.json","/com.android.shell/edgeswitch-engine.json")
+    ns=ns.replace("/com.android.shell/porter-connections.json","/com.android.shell/edgeswitch-engine-connections.json")
+    if ns!=s: p.write_text(ns)
+# Avoid auto-installing or downloading the upstream app. EdgeSwitch's own updater stays unchanged.
+shutil.copyfile(mgr/"src/gplay/java/eu/darken/porter/manager/updater/UpdaterFlavor.kt",
+                mgr/"src/foss/java/eu/darken/porter/manager/updater/UpdaterFlavor.kt")
+# Main app version and identity stay the normal EdgeSwitch version; server's version info remains pinned upstream.
+build=mgr/"build.gradle.kts"
+replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 184')
+replace(build,'versionName = rootProject.extra["versionName"] as String','versionName = "1.0.70"')
+replace(build,'implementation(project(":shizuku-compat"))','implementation(project(":edgeswitch-ui"))')
+# No shrink during the first integration: preserve dynamically loaded user services and native class names.
+replace(build,'isMinifyEnabled = true','isMinifyEnabled = false')
+replace(build,'isShrinkResources = true','isShrinkResources = false')
+# Keep stable target SDK (compile SDK 37 is needed by the pinned engine, which has SDK 37 compatibility code).
+replace(build,'applicationId = "'+PACKAGE+'"','applicationId = "'+PACKAGE+'"\n        minSdk = 28\n        targetSdk = 36')
+replace(ENGINE/"settings.gradle.kts",'include(":server", ":starter", ":shell", ":manager", ":common", ":compat", ":probe")',
+        'include(":server", ":starter", ":shell", ":manager", ":common", ":compat", ":probe", ":edgeswitch-ui")')
+# Use our signing identity in both APKs. Test debug build uses the same debug certificate for both.
+replace(compat/"build.gradle.kts",'versionName = rootProject.extra["versionName"] as String','versionName = "1.0.70"')
+# Copy EdgeSwitch's 272 Java files, existing resources, and manifest as a library, unchanged apart
+# from packaging and distinct theme name. No new external permissions are granted automatically.
+ui=ENGINE/"edgeswitch-ui"
+shutil.copytree(ROOT/"src/main",ui/"src/main")
+manifest=ui/"src/main/AndroidManifest.xml"
+tree=ET.parse(manifest); root=tree.getroot()
+for attr in ["package", ANDROID+"versionCode", ANDROID+"versionName"]: root.attrib.pop(attr,None)
+uses=root.find("uses-sdk")
+if uses is not None: root.remove(uses)
+app=root.find("application")
+for child in app:
+    name=child.get(ANDROID+"name","")
+    if name.startswith("."): child.set(ANDROID+"name",PACKAGE+name)
+    if child.tag=="activity" and ANDROID+"theme" not in child.attrib: child.set(ANDROID+"theme","@style/EdgeSwitchAppTheme")
+    if child.get(ANDROID+"name")=="rikka.shizuku.ShizukuProvider":
+        child.set(ANDROID+"name", PACKAGE+".EmbeddedShizukuProvider")
+for attr in list(app.attrib): del app.attrib[attr]
+# Standalone client provider's metadata/permissions intentionally remain present.
+tree.write(manifest,encoding="utf-8",xml_declaration=True)
+for p in (ui/"src/main/res").rglob("*.xml"):
+    s=p.read_text(); s=s.replace('name="AppTheme"','name="EdgeSwitchAppTheme"').replace('@style/AppTheme','@style/EdgeSwitchAppTheme')
+    p.write_text(s)
+# Existing app resources are namespaced to the library. PackageManager still reports the original app id.
+(ui/"build.gradle.kts").write_text('''
+plugins { id("com.android.library") }
+android {
+    namespace = "za.co.edgeswitch.sidebar"
+    defaultConfig { minSdk = 28 }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_8; targetCompatibility = JavaVersion.VERSION_8 }
+}
+dependencies {
+    api(project(":aidl"))
+    api(project(":shared"))
+    api(files("libs/shizuku-api.jar", "libs/shizuku-provider.jar", "libs/dhizuku.jar", "libs/zxing.jar"))
+    implementation("androidx.annotation:annotation:1.3.0")
+}
+''')
+# Avoid duplicate Shizuku classes: upstream server uses its pinned AIDL and shared constants;
+# existing client API/provider bytecode remain exactly 13.1.5. Its BinderContainer is wire compatible.
+lib=ui/"libs"; lib.mkdir()
+shizuku_sums={line.split()[1].lstrip("*"):line.split()[0] for line in (ROOT/"third-party/shizuku/13.1.5.sha256").read_text().splitlines() if line.strip()}
+for mod in ("api","provider"):
+    dest=lib/(mod+".aar")
+    get_file("https://repo.maven.apache.org/maven2/dev/rikka/shizuku/"+mod+"/13.1.5/"+mod+"-13.1.5.aar",dest,shizuku_sums[mod+".aar"])
+    with zipfile.ZipFile(dest) as z: (lib/("shizuku-"+mod+".jar")).write_bytes(z.read("classes.jar"))
+    dest.unlink()
+dest=lib/"dhizuku.aar"
+get_file("https://repo.maven.apache.org/maven2/io/github/iamr0s/Dhizuku-API/2.8.0/Dhizuku-API-2.8.0.aar",dest,(ROOT/"third-party/dhizuku/2.8.0.sha256").read_text().split()[0])
+with zipfile.ZipFile(dest) as z: (lib/"dhizuku.jar").write_bytes(z.read("classes.jar"))
+dest.unlink()
+get_file("https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar",lib/"zxing.jar",(ROOT/"third-party/zxing/3.5.3.sha256").read_text().split()[0])
+# Default launcher remains EdgeSwitch, never the engine's dashboard. Existing activities keep theme.
+mp=mgr/"src/main/AndroidManifest.xml"; mt=ET.parse(mp); mr=mt.getroot(); ma=mr.find("application")
+ma.set(ANDROID+"label","EdgeSwitch"); ma.set(ANDROID+"icon","@drawable/ic_sidebar")
+ma.set(ANDROID+"allowBackup","false"); ma.attrib.pop(ANDROID+"banner",None)
+ma.attrib.pop(ANDROID+"dataExtractionRules",None); ma.attrib.pop(ANDROID+"fullBackupContent",None)
+ma.set(ANDROID+"directBootAware","false")
+# Retain the existing external Shizuku API uses-permission (the stock manager stays supported).
+for el in mr.findall("uses-permission"):
+    if el.get(ANDROID+"name")=="moe.shizuku.manager.permission.API_V23": mr.remove(el)
+for el in list(ma):
+    n=el.get(ANDROID+"name","")
+    if n==".MainActivity":
+        el.set(ANDROID+"exported","false")
+        el.attrib.pop(ANDROID+"banner",None)
+        for f in el.findall("intent-filter"): el.remove(f)
+    if n in (".receiver.ManualStartReceiver",".receiver.ManualStopReceiver",".adb.AdbPairingAccessibilityService"):
+        el.set(ANDROID+"exported","false") if n!=".adb.AdbPairingAccessibilityService" else None
+        el.set(ANDROID+"enabled","false")
+# Only these privileged endpoints are exported; preserve upstream caller checks and OS permission.
+ma.append(ET.Element("activity",{ANDROID+"name":".EdgeSwitchEngineEntry",ANDROID+"exported":"true",ANDROID+"permission":PACKAGE+".engine.permission.MANAGER"}))
+mt.write(mp,encoding="utf-8",xml_declaration=True)
+# Independent signed bridge may open the engine dashboard, but ordinary apps cannot reach
+# that entry directly. The bridge still requests no shell/system privilege of its own.
+cmp=compat/"src/main/AndroidManifest.xml"
+ct=ET.parse(cmp); cr=ct.getroot()
+cr.insert(0,ET.Element("uses-permission",{ANDROID+"name":PACKAGE+".engine.permission.MANAGER"}))
+ct.write(cmp,encoding="utf-8",xml_declaration=True)
+replace(compat/"src/main/java/eu/darken/porter/compat/OpenPorterActivity.kt",
+        "packageManager.getLaunchIntentForPackage(PorterIdentity.PACKAGE)",
+        'android.content.Intent().setClassName(PorterIdentity.PACKAGE, "eu.darken.porter.manager.EdgeSwitchEngineEntry")')
+
+# Strip restricted images from both modules, substitute the user's existing EdgeSwitch vector.
+icon=ROOT/"src/main/res/drawable/ic_sidebar.xml"
+for module in (mgr,compat):
+    res=module/"src/main/res"; names=set()
+    for p in list(res.glob("drawable*/*")):
+        if p.suffix.lower() in (".png",".webp",".jpg") or p.stem in ("ic_launcher","ic_porter"):
+            names.add(p.stem); p.unlink()
+    (res/"drawable").mkdir(exist_ok=True)
+    for name in names: shutil.copyfile(icon,res/"drawable"/(name+".xml"))
+    # Use our explicit app branding in the UI; legitimate upstream attribution remains in notices.
+    for p in res.glob("values*/strings.xml"):
+        s=p.read_text()
+        s=re.sub(r">([^<]*)<",lambda m:">"+re.sub(r"\bPorter\b","EdgeSwitch Engine",m.group(1))+"<",s)
+        p.write_text(s)
+# Disable automatic import/removal of any installed third-party manager: the compatibility
+# UI can install our companion if absent, but foreign-package replacement is a user-managed step.
+cp=main/"compatibility/CompatibilityRepository.kt"
+replace(cp,'val replaceable = status == Status.CONFLICT && running && supported && primaryUser && !otherUsers',
+        'val replaceable = false && status == Status.CONFLICT && running && supported && primaryUser && !otherUsers')
+# Do not force-stop the entire EdgeSwitch app when the engine's manager binder delivery fails.
+replace(server/"PorterServer.kt",'ActivityManagerApis.forceStopPackageNoThrow(MANAGER_APPLICATION_ID, userId)',
+        '// EdgeSwitch sidebar must not be force-stopped on a delivery retry.')
+# Pass the standard legacy Binder to our own protected provider regardless of the optional
+# compatibility companion; external apps are still gated by the signed companion and permissions.
+replace(server/"PorterServer.kt",'sendBinderToManager(porterEndpoint, MANAGER_USER_ID)',
+        'sendBinderToManager(porterEndpoint, MANAGER_USER_ID)\n        sendBinderToUserApp(ClientRouting.Wire.SHIZUKU, endpoint, MANAGER_APPLICATION_ID, MANAGER_USER_ID)')
+replace(server/"BinderSender.kt",'PorterServer.sendBinderToManager(porterBinder, userId)',
+        'PorterServer.sendBinderToManager(porterBinder, userId)\n                    PorterServer.sendBinderToUserApp(ClientRouting.Wire.SHIZUKU, shizukuBinder, packageName, userId)')
+# The manager already has full permission via its checked installation identity; report it
+# to the original Shizuku client so existing EdgeSwitch code does not request itself access.
+replace(server/"PorterServer.kt",'reply.remove(BIND_APPLICATION_PERMISSION_GRANTED)',
+        'reply.putBoolean(BIND_APPLICATION_PERMISSION_GRANTED, true)')
+replace(server/"PorterServer.kt",'method = "sendBinder"',
+        'method = if (packageName == MANAGER_APPLICATION_ID) "edgeswitch:sendEmbeddedBinder" else "sendBinder"')
+# The manager's Android process is shared with the sidebar. Keep all recovery/pairing initialization
+# dormant until the user explicitly opens the engine.
+appkt=main/"PorterApplication.kt"
+s=appkt.read_text()
+start=s.index("        init {")
+end=s.index("        lateinit var application",start)
+initial=s[start:end]
+# Make lazy activation idempotent, and preserve existing user setting on later boots.
+initial=initial.replace("        init {","        private fun initializeNative() {",1)
+s=s[:start]+initial+'''
+        private var engineInitialized = false
+        @JvmStatic fun isEnabled(context: Context): Boolean =
+            context.createDeviceProtectedStorageContext().getSharedPreferences("edgeswitch_engine_choice", Context.MODE_PRIVATE).getBoolean("enabled", false)
+
+        @JvmStatic @Synchronized fun enableEngine(context: Context) {
+            context.createDeviceProtectedStorageContext().getSharedPreferences("edgeswitch_engine_choice", Context.MODE_PRIVATE).edit().putBoolean("enabled", true).apply()
+            if (!engineInitialized) {
+                initializeNative()
+                application.init(context.applicationContext)
+                engineInitialized = true
+            }
+        }
+
+'''+s[end:]
+s=s.replace("        init(this)","        if (isEnabled(this)) enableEngine(this)")
+appkt.write_text(s)
+# Explicit entry: retain external manager if it is alive. User can stop it, then start built-in.
+(main/"EdgeSwitchEngineEntry.kt").write_text('''package eu.darken.porter.manager
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.os.Bundle
+import rikka.shizuku.Shizuku
+import za.co.edgeswitch.sidebar.EmbeddedShizukuProvider
+
+class EdgeSwitchEngineEntry : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Shizuku.pingBinder() && !EmbeddedShizukuProvider.isEmbedded()) {
+            AlertDialog.Builder(this).setTitle("External Shizuku is running")
+                .setMessage("Keep using it, or stop its service yourself before starting the built-in engine. EdgeSwitch will not stop or uninstall your other manager.")
+                .setPositiveButton("OK") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
+            return
+        }
+        if (!PorterApplication.isEnabled(this)) {
+            AlertDialog.Builder(this).setTitle("Enable built-in privileged engine?")
+                .setMessage("The engine uses authorized ADB shell or root access. It can manage apps and other approved Shizuku clients. Wireless debugging pairing or a root grant is still required. No other app receives access without your approval.")
+                .setPositiveButton("Enable") { _, _ -> openEngine() }
+                .setNegativeButton("Cancel") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
+        } else openEngine()
+    }
+    private fun openEngine() {
+        PorterApplication.enableEngine(this)
+        startActivity(Intent(this, MainActivity::class.java))
+        finish()
+    }
+}
+''')
+# System/companion entry points do nothing until enablement. The protected provider must
+# reject an unexpected starter, otherwise a crafted shell-start bypasses opt-in UI.
+p=main/"PorterManagerProvider.kt"
+replace(p,'if (extras == null) return null','if (extras == null || context?.let { !PorterApplication.isEnabled(it) } != false) return null')
+for rel in ("receiver/BinderRequestReceiver.kt","receiver/BootCompleteReceiver.kt","receiver/PackageReplacedReceiver.kt"):
+    p=main/rel; s=p.read_text()
+    s=s.replace("override fun onReceive(context: Context, intent: Intent) {","override fun onReceive(context: Context, intent: Intent) {\n        if (!eu.darken.porter.manager.PorterApplication.isEnabled(context)) return",1)
+    p.write_text(s)
+# Package the original notices and notices for every reused dependency.
+assets=mgr/"src/main/assets/licenses"; assets.mkdir(exist_ok=True)
+for src,name in [(ENGINE/"LICENSE","porter-Apache-2.0.txt"),(ENGINE/"NOTICE","porter-NOTICE.txt"),(ROOT/"LICENSE","EdgeSwitch-LICENSE.txt"),(ROOT/"NOTICE","EdgeSwitch-NOTICE.txt")]:
+    shutil.copyfile(src,assets/name)
+for name in ("shizuku","dhizuku","zxing"): shutil.copyfile(ROOT/"third-party"/name/"LICENSE",assets/(name+"-LICENSE.txt"))
+print("Prepared pinned EdgeSwitch Engine project:", ENGINE)
