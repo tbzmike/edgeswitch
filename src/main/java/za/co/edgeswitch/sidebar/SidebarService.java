@@ -2364,7 +2364,7 @@ public final class SidebarService extends Service {
         boolean needsCheck=!allowed||(!recentSnapshotKnown&&!watchingRecentTasks);
         Rows rows=list.getAdapter() instanceof Rows?(Rows)list.getAdapter():null;
         int count=rows==null?0:rows.runningCount();
-        boolean canSort=selected==1&&allowed&&recentSnapshotKnown&&rows!=null&&(count>0||panel.runningFirst);
+        boolean canSort=(selected==1||panel.simple&&!smartSearch.scoped())&&allowed&&recentSnapshotKnown&&rows!=null&&(count>0||panel.runningFirst);
         recentSummary.setOnClickListener(needsCheck?v->{
             Intent intent=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(intent);
@@ -2385,7 +2385,7 @@ public final class SidebarService extends Service {
             recentSummary.setText(watchingRecentTasks?"Checking running apps…":"Running count unavailable · Open settings");
         }else if(rows!=null){
             String summary=count==1?"1 app running":count+" apps running";
-            recentSummary.setText(selected==1&&panel.runningFirst?summary+" · Running first":summary);
+            recentSummary.setText(canSort&&panel.runningFirst?summary+" · Running first":summary);
             if(canSort)recentSummary.setContentDescription(summary+(panel.runningFirst
                     ?", running first. Show normal timeline.":". Show running apps first."));
         }
@@ -4598,16 +4598,24 @@ public final class SidebarService extends Service {
         Point size=safeSize();
         boolean wide=SidebarGeometry.widePanel(size.x,size.y,dp(510));
         if(frame.simple){
-            int w=Math.min(size.x,Math.min(dp(255),Math.max(dp(218),size.x*3/5)));
-            int h=Math.max(1,size.y-dp(24));
-            frame.customSize=false;frame.reflow(false,w);frame.normalHeight=h;
+            String prefix=resizePrefs(size,true);
+            int savedW=prefs.getInt(prefix+"width",0),savedH=prefs.getInt(prefix+"height",0);
+            frame.customSize=savedW>0&&savedH>0;
+            int w=frame.customSize?SidebarResize.bound(dp(savedW),Math.min(size.x,dp(218)),size.x)
+                    :Math.min(size.x,Math.min(dp(255),Math.max(dp(218),size.x*3/5)));
+            int h=frame.customSize?SidebarResize.bound(dp(savedH),Math.min(size.y,dp(300)),size.y)
+                    :Math.max(1,size.y-dp(24));
+            frame.reflow(false,w);frame.normalHeight=h;
             WindowManager.LayoutParams lp=params(w,h,true);
             lp.gravity=Gravity.CENTER_VERTICAL|(new HandleSettings(prefs).left()?Gravity.LEFT:Gravity.RIGHT);
             lp.x=0;
+            if(frame.customSize)setPanelFrame(lp,new SidebarResize.Frame(
+                    SidebarResize.offset(prefs.getInt(prefix+"x",5000),size.x-w),
+                    SidebarResize.offset(prefs.getInt(prefix+"y",5000),size.y-h),w,h));
             if(hasViewer())lp.flags|=WindowManager.LayoutParams.FLAG_SECURE;
             return lp;
         }
-        String prefix=resizePrefs(size);
+        String prefix=resizePrefs(size,false);
         int savedW=prefs.getInt(prefix+"width",0),savedH=prefs.getInt(prefix+"height",0);
         frame.customSize=savedW>0&&savedH>0;
         int w=frame.customSize ? SidebarResize.bound(dp(savedW),Math.min(size.x,dp(296)),size.x)
@@ -4628,8 +4636,8 @@ public final class SidebarService extends Service {
         return lp;
     }
 
-    private String resizePrefs(Point size) {
-        return size.x>size.y?"panel_landscape_":"panel_portrait_";
+    private String resizePrefs(Point size,boolean simple) {
+        return (simple?"simple_panel_":"panel_")+(size.x>size.y?"landscape_":"portrait_");
     }
 
     private int dockedLeft(int dock,int travel) {
@@ -4661,7 +4669,7 @@ public final class SidebarService extends Service {
         base.height=owner.normalHeight;
         SidebarResize.Frame r=panelFrame(base,size);
         float density=windowContext.getResources().getDisplayMetrics().density;
-        String prefix=resizePrefs(size);
+        String prefix=resizePrefs(size,owner.simple);
         prefs.edit().putInt(prefix+"width",Math.round(r.width/density))
                 .putInt(prefix+"height",Math.round(r.height/density))
                 .putInt(prefix+"dock",panelPosition())
@@ -4807,7 +4815,7 @@ public final class SidebarService extends Service {
         private View brandBadge,brandTitle,results,compactGrip;
         private final int buttonSize=PanelButtonSize.selected(windowContext);
         private ActionsScroll actions;
-        private boolean wide, compact, inlineHeader, reflowed, customSize, compactSearchRequested;
+        private boolean wide, compact, inlineHeader, reflowed, customSize, compactSearchRequested, simpleTwoColumns;
         private View[] headerActions;
         private View freezeButton;
         private SidebarResize.Frame resizeStart;
@@ -4988,6 +4996,15 @@ public final class SidebarService extends Service {
         }
 
         void reflow(boolean landscape,int width) {
+            // Width changes naturally resize each weighted button; rebind only when
+            // crossing the comfortable two-column breakpoint, not each drag frame.
+            boolean two=simple&&width>=dp(324);
+            if(simpleTwoColumns!=two){
+                simpleTwoColumns=two;
+                if(panel==this&&list!=null&&list.getAdapter() instanceof Rows)
+                    ((Rows)list.getAdapter()).notifyDataSetChanged();
+            }
+            if(simple)landscape=false;
             boolean desiredCompact=!simple&&prefs.getBoolean(Ui.COMPACT_PANEL,false);
             boolean inline=!searchAtBottom&&((landscape && width>=dp(450)) || (desiredCompact && width>=dp(440)));
             if(reflowed&&wide==landscape&&compact==desiredCompact&&inlineHeader==inline)return;
@@ -4996,7 +5013,7 @@ public final class SidebarService extends Service {
             compact=desiredCompact;
             inlineHeader=inline;
             setClipToOutline(!panelAppearance.floatingCards()&&(compact||simple));
-            setPadding(simple?dp(6):compact?0:dp(12),simple?dp(8):compact?0:dp(12),simple?dp(6):compact?0:dp(12),simple?dp(6):compact?0:dp(12));
+            setPadding(compact?0:dp(12),compact?0:dp(12),compact?0:dp(12),compact?0:dp(12));
             setBackground(Ui.panelSurface(windowContext,colors,panelAppearance,compact||simple));
             boolean separated=panelAppearance.separateCards();
             list.setDivider(new android.graphics.drawable.ColorDrawable(compact&&!separated
@@ -5239,7 +5256,6 @@ public final class SidebarService extends Service {
 
         @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
             super.dispatchDraw(canvas);
-            if(simple)return;
             resizeMarks.setColor(resizing?colors.accent:PanelTones.blend(colors.panel,colors.outline,.68));
             resizeMarks.setStrokeWidth(dp(2));
             resizeMarks.setStrokeCap(android.graphics.Paint.Cap.ROUND);
@@ -5257,7 +5273,7 @@ public final class SidebarService extends Service {
 
         @Override protected void onSizeChanged(int w,int h,int oldW,int oldH) {
             super.onSizeChanged(w,h,oldW,oldH);
-            if(Build.VERSION.SDK_INT>=29&&!simple) {
+            if(Build.VERSION.SDK_INT>=29) {
                 // When stretched flush with a screen edge, reserve only the visible side grips.
                 // Leave the rest of the panel edge available for Android's Back gesture.
                 int depth=Math.min(w/2,dp(11)), reach=Math.min(h/2,dp(23)), mid=h/2;
@@ -5270,7 +5286,7 @@ public final class SidebarService extends Service {
         @Override public boolean onInterceptTouchEvent(MotionEvent e) {
             // Reserve only the padded rim; never take an ongoing list scroll, tab, or text gesture.
             if(e.getActionMasked()==MotionEvent.ACTION_DOWN && panel==this)finishEntrance(true);
-            if(e.getActionMasked()==MotionEvent.ACTION_DOWN && panel==this && !simple && !keyboardVisible()) {
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN && panel==this && !keyboardVisible()) {
                 resizeEdges=SidebarResize.hit(e.getX(),e.getY(),getWidth(),getHeight(),dp(compact?4:11),dp(compact?16:32));
                 if(resizeEdges!=0) {
                     WindowManager.LayoutParams lp=(WindowManager.LayoutParams)getLayoutParams();
@@ -5319,7 +5335,7 @@ public final class SidebarService extends Service {
                 }
                 if(resizing) {
                     SidebarResize.Frame next=SidebarResize.drag(resizeStart,resizeEdges,dx,dy,size.x,size.y,
-                            dp(296),dp(300));
+                            dp(simple?218:296),dp(300));
                     WindowManager.LayoutParams lp=(WindowManager.LayoutParams)getLayoutParams();
                     SidebarResize.Frame current=panelFrame(lp,size);
                     if(next.left!=current.left||next.top!=current.top
@@ -5476,7 +5492,7 @@ public final class SidebarService extends Service {
             runningRows.clear();
             if(pickingSplit||(!recentTaskListVisible()&&!runningSearchVisible())||recentTasks.isEmpty())return;
             java.util.Set<String> marked=new java.util.HashSet<>();
-            List<Entry> first=!smartSearch.scoped()&&selected==1&&panel.runningFirst
+            List<Entry> first=!smartSearch.scoped()&&(selected==1||panel.simple)&&panel.runningFirst
                     ?new ArrayList<>(timeline.subList(0,profilePrefix)):null;
             for(int index=0;index<timeline.size();index++){
                 Entry entry=timeline.get(index);
@@ -5488,9 +5504,18 @@ public final class SidebarService extends Service {
                 if(first!=null&&index>=profilePrefix)first.add(entry);
             }
             if(first!=null&&first.size()>profilePrefix){
-                for(Entry entry:timeline.subList(profilePrefix,timeline.size()))
-                    if(!runningRows.containsKey(entry))first.add(entry);
-                entries=first;
+                // Simple's green-dot group belongs at the visible top, including
+                // bottom-up search layouts whose adapter order is reversed.
+                if(panel.simple&&reversed){
+                    List<Entry> rest=new ArrayList<>();
+                    for(Entry entry:timeline)if(!runningRows.containsKey(entry))rest.add(entry);
+                    rest.addAll(first.subList(profilePrefix,first.size()));
+                    entries=rest;
+                }else{
+                    for(Entry entry:timeline.subList(profilePrefix,timeline.size()))
+                        if(!runningRows.containsKey(entry))first.add(entry);
+                    entries=first;
+                }
             }
         }
         @Override public int getCount() { return entries.size(); }
@@ -5703,7 +5728,7 @@ public final class SidebarService extends Service {
         final LinearLayout launchTimes,commands,shortcuts;
         private List<SearchAction> boundShortcuts;
         private String boundApp,boundQuery;
-        private boolean boundFrozen;
+        private boolean boundFrozen,boundTwo;
         final ImageView icon;
         final View split,floating;
         final boolean quick,simple,roomy;
@@ -5848,9 +5873,10 @@ public final class SidebarService extends Service {
 
         void bindShortcuts(List<SearchAction> actions,Entry app,boolean frozen){
             String query=searchKey;
+            boolean two=!simple||panel!=null&&panel.simpleTwoColumns;
             if(boundShortcuts==actions&&TextUtils.equals(boundApp,app.key)
-                    &&TextUtils.equals(boundQuery,query)&&boundFrozen==frozen)return;
-            boundShortcuts=actions;boundApp=app.key;boundQuery=query;boundFrozen=frozen;
+                    &&TextUtils.equals(boundQuery,query)&&boundFrozen==frozen&&boundTwo==two)return;
+            boundShortcuts=actions;boundApp=app.key;boundQuery=query;boundFrozen=frozen;boundTwo=two;
             shortcuts.removeAllViews();
             shortcuts.setVisibility(actions==null||actions.isEmpty()?View.GONE:View.VISIBLE);
             if(actions==null||actions.isEmpty())return;
@@ -5859,8 +5885,7 @@ public final class SidebarService extends Service {
                     SearchRank.score(query,SearchRank.key(a.label),""),
                     SearchRank.score(query,SearchRank.key(b.label),"")));
             final int limit=Math.min(4,ordered.size());
-            // Slim mode uses stacked buttons; wider grouped cards use two columns.
-            boolean two=!simple;
+            // Narrow Simple mode stacks shortcuts; a wider panel uses two columns.
             LinearLayout line=null;
             for(int i=0;i<limit;i++){
                 if(!two||i%2==0){

@@ -1313,6 +1313,140 @@ public final class DirectTest extends Instrumentation {
         status("PASS: floating controls have real screen gaps in mode "+mode);
     }
 
+    private int simpleDp(int dp){return Math.round(dp*getTargetContext().getResources().getDisplayMetrics().density);}
+    private android.graphics.Rect simpleFrame(){
+        android.graphics.Rect bounds=new android.graphics.Rect();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews())
+                if(findSearch(root)!=null&&panelList(root)!=null)bounds.set(screenRect(root));
+        });
+        return bounds;
+    }
+    private boolean simpleShortcutColumns(int columns){
+        AtomicBoolean match=new AtomicBoolean(false);
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(findSearch(root)==null)continue;
+                View shortcut=badgeInTree(root,"Vaultmarker · Edge Test App shortcut");
+                if(shortcut==null||!shortcut.isShown()||shortcut.getWidth()==0)continue;
+                ViewGroup row=(ViewGroup)shortcut.getParent();
+                require(shortcut.getHeight()>=simpleDp(44),"Resized shortcut has too small a touch target");
+                if(row.getChildCount()!=columns)continue;
+                if(columns==2){
+                    require(row.getChildAt(1).getLeft()-row.getChildAt(0).getRight()>=simpleDp(6),
+                            "Resized shortcut buttons touch");
+                }
+                match.set(true);
+            }
+        });
+        return match.get();
+    }
+    private void tapSimpleRunningCount() throws Exception{
+        android.graphics.Rect target=new android.graphics.Rect();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(findSearch(root)==null||panelList(root)==null)continue;
+                View v=((ViewGroup)panelControl(root,"runningControls")).getChildAt(0);
+                if(v.isShown()&&v.isClickable())target.set(screenRect(v));
+            }
+        });
+        require(!target.isEmpty(),"Simple running count is not clickable");
+        shell("input tap "+target.centerX()+" "+target.centerY());
+    }
+    private void simpleDrag(int horizontal,int vertical,int dx,int dy) throws Exception{
+        android.graphics.Rect before=simpleFrame();
+        require(!before.isEmpty(),"Simple panel missing before resize");
+        int rim=simpleDp(5);
+        int x=horizontal<0?before.left+rim:horizontal>0?before.right-rim:before.centerX();
+        int y=vertical<0?before.top+rim:vertical>0?before.bottom-rim:before.centerY();
+        shell("input swipe "+x+" "+y+" "+(x+simpleDp(dx))+" "+(y+simpleDp(dy))+" 550");
+        awaitRadio("real Simple panel drag",()->{
+            android.graphics.Rect after=simpleFrame();
+            int tolerance=simpleDp(4);
+            return !after.isEmpty()&&(horizontal==0?Math.abs(after.left-before.left)<=tolerance&&Math.abs(after.right-before.right)<=tolerance:
+                    horizontal<0?Math.abs(after.right-before.right)<=tolerance&&Math.abs(after.left-before.left)>tolerance:
+                    Math.abs(after.left-before.left)<=tolerance&&Math.abs(after.right-before.right)>tolerance)
+                    &&(vertical==0?Math.abs(after.top-before.top)<=tolerance&&Math.abs(after.bottom-before.bottom)<=tolerance:
+                    vertical<0?Math.abs(after.bottom-before.bottom)<=tolerance&&Math.abs(after.top-before.top)>tolerance:
+                    Math.abs(after.top-before.top)<=tolerance&&Math.abs(after.bottom-before.bottom)>tolerance);
+        },9000);
+        status("PASS: Simple real edge/corner drag "+horizontal+","+vertical+" from "+before+" to "+simpleFrame());
+    }
+    private void verifySimpleResizeAndSort() throws Exception{
+        final String prefix="simple_panel_portrait_";
+        java.util.Map<String,?> previous=prefs.getAll();
+        try{
+            leaveSmartPanel();
+            prefs.edit().remove(prefix+"width").remove(prefix+"height").remove(prefix+"x").remove(prefix+"y")
+                    .putBoolean("simple_panel",true).putBoolean("compact_panel",false)
+                    .putString("pins",BROWSER+"/"+BROWSER+".Launcher")
+                    .putString("recent",FIXTURE+"/"+FIXTURE+".FixtureActivity").commit();
+            shell("pm enable --user 0 "+BROWSER);
+            shell("am force-stop "+BROWSER);
+            shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
+            shell("input keyevent KEYCODE_HOME");
+            SystemClock.sleep(700);
+            openSmartPanel();setSearch("");settleSearchKeyboard();
+            awaitRadio("normal pinned app before green-dot app",()->{
+                java.util.List<String> a=resultNames();
+                return a.indexOf("Fixture Text Reader")>=0&&a.indexOf("Edge Test App")>a.indexOf("Fixture Text Reader");
+            },25000);
+            awaitRadio("running task snapshot ready",this::closeAllReady,42000);
+            tapSimpleRunningCount();
+            awaitRadio("Simple running first order",()->{
+                java.util.List<String> a=resultNames();
+                return a.indexOf("Edge Test App")>=0&&a.indexOf("Fixture Text Reader")>a.indexOf("Edge Test App");
+            },12000);
+            awaitRadio("green-dot card is now visible",()->!runningCard("Edge Test App",false).isEmpty(),12000);
+            tapSimpleRunningCount();
+            awaitRadio("Simple original order restored",()->{
+                java.util.List<String> a=resultNames();
+                return a.indexOf("Fixture Text Reader")>=0&&a.indexOf("Edge Test App")>a.indexOf("Fixture Text Reader");
+            },12000);
+            status("PASS: Simple running-count tap puts real green-dot app first, second tap restores shelf");
+            setSearch("Edge Test App");
+            awaitRadio("narrow Simple shortcut stack",()->simpleShortcutColumns(1),20000);
+            // Default Simple starts at the handle side; fixture emulator defaults right.
+            android.graphics.Rect narrow=simpleFrame();
+            int display=getTargetContext().getResources().getDisplayMetrics().widthPixels;
+            if(narrow.left>=display-narrow.right){
+                simpleDrag(-1,0,-112,0);
+            }else simpleDrag(1,0,112,0);
+            awaitRadio("wide two-column shortcuts",()->simpleShortcutColumns(2),12000);
+            android.graphics.Rect wide=simpleFrame();
+            // Exercise both side grips and a corner, preserving the opposite anchors.
+            simpleDrag(-1,0,20,0);
+            simpleDrag(1,0,-20,0);
+            simpleDrag(0,-1,0,30);
+            simpleDrag(0,1,0,-30);
+            simpleDrag(-1,-1,12,15);
+            android.graphics.Rect resized=simpleFrame();
+            require(resized.width()<wide.width()&&resized.height()<wide.height(),"Resize dimensions not changed");
+            awaitRadio("narrow shortcuts restack",()->simpleShortcutColumns(1),12000);
+            require(prefs.getInt(prefix+"width",0)>0&&prefs.getInt(prefix+"height",0)>0,"Simple geometry not saved");
+            for(String key:new String[]{"panel_portrait_width","panel_portrait_height","panel_portrait_x","panel_portrait_y"})
+                require(java.util.Objects.equals(previous.get(key),prefs.getAll().get(key)),"Simple drag changed Full geometry: "+key);
+            leaveSmartPanel();openSmartPanel();settleSearchKeyboard();
+            android.graphics.Rect reopened=simpleFrame();
+            int tolerance=simpleDp(4);
+            require(Math.abs(resized.left-reopened.left)<=tolerance&&Math.abs(resized.top-reopened.top)<=tolerance
+                    &&Math.abs(resized.width()-reopened.width())<=tolerance&&Math.abs(resized.height()-reopened.height())<=tolerance,
+                    "Simple geometry not retained: "+resized+" vs "+reopened);
+            require(simpleBottomSearch(),"Resized Simple lost bottom search");
+            leaveSmartPanel();
+            status("PASS: Simple resize, adaptive shortcut columns, and independent persisted frame");
+        }finally{
+            SharedPreferences.Editor edit=prefs.edit();
+            for(String k:new String[]{"pins","recent",prefix+"width",prefix+"height",prefix+"x",prefix+"y",prefix+"dock"}){
+                Object v=previous.get(k);
+                if(v instanceof Integer)edit.putInt(k,(Integer)v);
+                else if(v instanceof String)edit.putString(k,(String)v);
+                else edit.remove(k);
+            }
+            edit.commit();
+        }
+    }
+
     private void verifyCardRunning() throws Exception{
         java.util.Map<String,?> before=prefs.getAll();
         SharedPreferences freeze=getTargetContext().getSharedPreferences("auto_freeze",0);
@@ -1365,6 +1499,7 @@ public final class DirectTest extends Instrumentation {
             awaitRadio("Simple close all removed background app",()->taskGone(FIXTURE),25000);
             require(shell("pm list packages -e").contains("package:"+FIXTURE),"Close all froze app");
             leaveSmartPanel();
+            verifySimpleResizeAndSort();
         }finally{
             SharedPreferences.Editor e=prefs.edit();
             for(String k:new String[]{"compact_panel","simple_panel","live_recents_enabled","live_recents_shizuku","appearance_v1","recent","pins","tab"}){

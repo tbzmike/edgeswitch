@@ -277,3 +277,6 @@ Simple mode now shares universal search with Full and Compact, including Android
 ## 1.0.67
 
 - Optional root-only Google app cache maintenance after the existing screen-off Auto Freeze pass. Defers if Play Store, Wallet or Play Services has a live task or protection exception. Force-stops installed targets and uses the ROM's explicitly supported cache-only command, never clears app data. Off by default; no additional alarms or polling.
+
+## 1.0.68
+- Simple mode running-first sorting, independent draggable four-sided/corner resizing and responsive shortcut columns.

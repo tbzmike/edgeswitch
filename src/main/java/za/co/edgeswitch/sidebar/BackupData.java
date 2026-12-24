@@ -69,6 +69,10 @@ final class BackupData {
                     case "panel_portrait_x": case "panel_portrait_y":
                     case "panel_landscape_width": case "panel_landscape_height": case "panel_landscape_dock":
                     case "panel_landscape_x": case "panel_landscape_y":
+                    case "simple_panel_portrait_width": case "simple_panel_portrait_height": case "simple_panel_portrait_dock":
+                    case "simple_panel_portrait_x": case "simple_panel_portrait_y":
+                    case "simple_panel_landscape_width": case "simple_panel_landscape_height": case "simple_panel_landscape_dock":
+                    case "simple_panel_landscape_x": case "simple_panel_landscape_y":
                         return Kind.INTEGER;
                     case PinnedFolders.PREF: case "pins": case "recent": case SavedShortcuts.PREF: case "icon_pack": case AppearanceSpec.KEY:
                         return Kind.STRING;
@@ -186,7 +190,7 @@ final class BackupData {
                 }
                 if (key.equals("handle_y")) return n>=-1000&&n<=1000;
                 if (key.equals(SidebarPlacement.PREF)) return n>=0&&n<=2;
-                if (group.equals(SIDEBAR)&&(key.startsWith("panel_portrait_")||key.startsWith("panel_landscape_"))) {
+                if (group.equals(SIDEBAR)&&(key.startsWith("panel_portrait_")||key.startsWith("panel_landscape_")||key.startsWith("simple_panel_portrait_")||key.startsWith("simple_panel_landscape_"))) {
                     if(key.endsWith("_dock")) return n>=0&&n<=2;
                     if(key.endsWith("_x")||key.endsWith("_y")) return n>=0&&n<=10000;
                     return n>=1&&n<=65536;

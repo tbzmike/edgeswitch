@@ -1,0 +1,1 @@
+Simple mode now sorts running apps first on tap, supports draggable resizing from every side or corner, remembers its own size, and adapts shortcut layout to the panel width.

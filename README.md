@@ -1,5 +1,10 @@
 # EdgeSwitch
 
+## New in 1.0.68
+- Simple mode: tap the running-app count to bring green-dot apps to the top; tap again to restore the normal shelf.
+- Drag any side or corner with the keyboard hidden. Simple mode remembers its own size and position in portrait and landscape, independently of Full/Compact.
+- Shortcut buttons adapt to the available width, stacking in narrow panels and switching to two spaced columns in wider panels.
+
 ## New in 1.0.67
 - Optional root-only Google app cache maintenance after Auto Freeze. Play Store, Wallet and Play Services must have no live activity or configured exception; only caches are cleared through the verified cache-only command. Off by default, no polling or app-data clearing.
 
