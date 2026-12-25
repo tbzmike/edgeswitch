@@ -1,0 +1,42 @@
+name: Verify public EdgeSwitch 1.0.77 installer
+on:
+  push:
+    branches: [stage/verify-public-install-1.0.77]
+permissions:
+  contents: read
+jobs:
+  public-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact public APKs
+        run: |
+          set -euo pipefail
+          curl -fLSs --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.76/EdgeSwitch-1.0.76.apk -o old.apk
+          curl -fLSs --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.77/EdgeSwitch-1.0.77.apk -o new.apk
+          echo '49e65dc965d6f44a1978fbb3a6809fdca26d83e7eb29c1c5a42b07d3f607de85  old.apk' | sha256sum -c
+          echo '1237eb9433c317f4b6fd0f1f9d32c9f4fc370ea7ff61e68291d19173bcb94727  new.apk' | sha256sum -c
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_amd || true; fi
+          sudo chmod 666 /dev/kvm
+      - name: Upgrade through Android PackageInstaller session from downloaded bytes
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: |
+            bash -eu -o pipefail -c 'adb install --no-streaming old.apk; adb shell dumpsys package za.co.edgeswitch.sidebar | grep "versionCode=190"; adb push new.apk /data/local/tmp/edgeswitch-public.apk; adb shell sha256sum /data/local/tmp/edgeswitch-public.apk | grep -F 1237eb9433c317f4b6fd0f1f9d32c9f4fc370ea7ff61e68291d19173bcb94727; bytes=$(stat -c%s new.apk); create=$(adb shell pm install-create -r -S "$bytes"); echo "$create"; session=$(echo "$create" | sed -n "s/.*\\[\\([0-9]*\\)\\].*/\\1/p"); test -n "$session"; adb shell pm install-write -S "$bytes" "$session" base.apk /data/local/tmp/edgeswitch-public.apk | grep Success; adb shell pm install-commit "$session" | grep Success; adb shell dumpsys package za.co.edgeswitch.sidebar | grep "versionCode=191"; echo "PASS: exact publicly downloaded APK upgraded from 1.0.76 to 1.0.77 through an Android package installation session."'
