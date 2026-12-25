@@ -32,6 +32,7 @@ if [[ ${TEST_FLOATING_CARDS:-0} == 1 ]]; then
 fi
 if [[ ${TEST_CARD_RUNNING:-0} == 1 ]]; then instrument_args+=(-e cardRunningTest true); fi
 if [[ ${TEST_THREE_PANEL_MODES:-0} == 1 ]]; then instrument_args+=(-e threePanelModesTest true); fi
+if [[ ${TEST_PUBLISHER_SHORTCUT:-0} == 1 ]]; then instrument_args+=(-e publisherShortcutTest true); fi
 if [[ ${TEST_SWIPE_UP:-0} == 1 ]]; then instrument_args+=(-e swipeUpTest true); fi
 if [[ ${TEST_PINNED_FOLDERS:-0} == 1 ]]; then instrument_args+=(-e pinnedFoldersTest true); fi
 if [[ ${TEST_HANDLE_SWIPE:-0} == 1 ]]; then instrument_args+=(-e handleSwipeTest true); fi

@@ -18,9 +18,9 @@ public final class InstallTest extends Instrumentation {
         try{
             Context c=getTargetContext();
             if(verify){
-                require(c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode()==192,"Updated version missing");
+                require(c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode()==193,"Updated version missing");
                 require("keep-me".equals(c.getSharedPreferences("update_install_fixture",0).getString("sentinel","")),"App data lost");
-                result.putString("stream","\nPASS: installation completed to version 192 and existing app data survived.\n");
+                result.putString("stream","\nPASS: installation completed to version 193 and existing app data survived.\n");
                 finish(Activity.RESULT_OK,result);return;
             }
             require(c.getPackageManager().canRequestPackageInstalls(),"Fixture Android installation permission missing");
@@ -33,8 +33,8 @@ public final class InstallTest extends Instrumentation {
                 byte[] b=new byte[65536];for(int n;(n=in.read(b))!=-1;){sha.update(b,0,n);out.write(b,0,n);}
             }
             StringBuilder digest=new StringBuilder();for(byte b:sha.digest())digest.append(String.format(Locale.ROOT,"%02x",b&255));
-            c.getSharedPreferences("verified_update",0).edit().clear().putString("tag","v1.0.78")
-                    .putString("name","EdgeSwitch-1.0.78.apk").putLong("size",apk.length())
+            c.getSharedPreferences("verified_update",0).edit().clear().putString("tag","v1.0.79")
+                    .putString("name","EdgeSwitch-1.0.79.apk").putLong("size",apk.length())
                     .putString("sha",digest.toString()).putString("phase","Verified and ready")
                     .putString("token",java.util.UUID.randomUUID().toString()).commit();
             Activity screen=startActivitySync(new Intent().setClassName(c.getPackageName(),c.getPackageName()+".UpdateActivity")

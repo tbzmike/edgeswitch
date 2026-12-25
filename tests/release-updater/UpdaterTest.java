@@ -64,7 +64,7 @@ public final class UpdaterTest extends Instrumentation {
             Object metadata=review.invoke(null,"0.1.17",newer);
             Method downloadable=metadata.getClass().getDeclaredMethod("downloadable");downloadable.setAccessible(true);
             require(!((Boolean)downloadable.invoke(metadata)),"Unverified release offered download");
-            newer.getJSONArray("assets").getJSONObject(0).put("digest","sha256:1237eb9433c317f4b6fd0f1f9d32c9f4fc370ea7ff61e68291d19173bcb94727");
+            newer.getJSONArray("assets").getJSONObject(0).put("digest","sha256:dbffcc6a0c8d4c9b46935e494b6b84fdb61141aba5513005ab06b4f760ebddaf");
             require((Boolean)downloadable.invoke(review.invoke(null,"0.1.17",newer)),"Checksum-backed release not offered");
             report("PASS: release fixtures (trusted URL, newer only, stable only, signed APK name filter)");
 
@@ -114,7 +114,7 @@ public final class UpdaterTest extends Instrumentation {
         File directory=new File(c.getFilesDir(),"verified-update");directory.mkdirs();
         File part=new File(directory,"download.part.apk"),ready=new File(directory,"verified.apk");
         File publicApk=new File("/sdcard/Download/edgeswitch-updater-fixture.apk");
-        require(publicApk.length()==88479373L,"Real public APK fixture missing");
+        require(publicApk.length()==88503949L,"Real public APK fixture missing");
         Activity screen=startActivitySync(new Intent().setClassName(c.getPackageName(),c.getPackageName()+".UpdateActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         // Create the explicit paused state as if a previous process had downloaded a prefix.
         seed(p,part,publicApk,false);
@@ -124,7 +124,7 @@ public final class UpdaterTest extends Instrumentation {
         Notification.Action pause=awaitAction(c,"Pause",15000);
         pause.actionIntent.send();
         awaitPhase(p,"Paused",20000);
-        require(part.length()>=1048576L&&part.length()<=88479373L,"Pause lost existing partial bytes");
+        require(part.length()>=1048576L&&part.length()<=88503949L,"Pause lost existing partial bytes");
         Notification.Action resume=awaitAction(c,"Resume",20000);
         resume.actionIntent.send();
         awaitPhase(p,"Downloading",20000);
@@ -169,9 +169,9 @@ public final class UpdaterTest extends Instrumentation {
             if(damage)prefix[512]^=1;out.write(prefix);
             if(damage){byte[] buf=new byte[65536];for(int n;(n=in.read(buf))!=-1;)out.write(buf,0,n);}
         }
-        p.edit().clear().putString("tag","v1.0.77").putString("name","EdgeSwitch-1.0.77.apk")
-                .putString("sha","1237eb9433c317f4b6fd0f1f9d32c9f4fc370ea7ff61e68291d19173bcb94727")
-                .putLong("size",88479373L).putString("phase","Paused")
+        p.edit().clear().putString("tag","v1.0.78").putString("name","EdgeSwitch-1.0.78.apk")
+                .putString("sha","dbffcc6a0c8d4c9b46935e494b6b84fdb61141aba5513005ab06b4f760ebddaf")
+                .putLong("size",88503949L).putString("phase","Paused")
                 .putString("token",java.util.UUID.randomUUID().toString()).commit();
     }
     private Notification.Action awaitAction(Context c,String label,long timeout)throws Exception{

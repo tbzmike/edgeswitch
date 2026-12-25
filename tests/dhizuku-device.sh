@@ -201,3 +201,51 @@ done
 [[ "$opened" == true ]]
 a shell dumpsys package "$fixture" | grep -E 'User 0:.*hidden=false'
 echo 'PASS: waking kept the app frozen, and opening it from EdgeSwitch defrosted and launched it.'
+
+# Actual offline boot: connected Dhizuku device owner is a separate Android
+# provider, not a claim that a rootless ADB/Shizuku process survives reboot.
+boot_before=$(a shell settings get global boot_count | tr -d '\r')
+a shell svc wifi disable
+a shell svc data disable
+a shell settings put global adb_wifi_enabled 0
+a reboot
+sleep 5
+booted=false
+for _ in {1..65};do
+ if [[ $(a shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]];then
+   after=$(a shell settings get global boot_count | tr -d '\r')
+   if [[ "$after" != "$boot_before" ]];then booted=true;break;fi
+ fi
+ sleep 2
+done
+[[ "$booted" == true ]]
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+sleep 2
+[[ $(a shell settings get global wifi_on | tr -d '\r') == 0 ]]
+[[ $(a shell settings get global mobile_data | tr -d '\r') == 0 ]]
+[[ $(a shell settings get global adb_wifi_enabled | tr -d '\r') == 0 ]]
+a shell dumpsys device_policy | grep -F 'com.rosan.dhizuku/.server.DhizukuDAReceiver'
+# No host restart of provider; only foreground user action after boot.
+settings
+tap 'Search EdgeSwitch settings'
+a shell input text dhizuku%sfreezer
+tap 'Dhizuku freezer'
+tap 'Find a user app'
+a shell input text "$fixture"
+a shell input keyevent KEYCODE_BACK
+tap 'Edge Test App'
+tap Freeze
+waitxy 'Edge Test App · Frozen' >/dev/null
+a shell dumpsys package "$fixture" | grep -E 'User 0:.*hidden=true'
+tap 'Edge Test App · Frozen'
+tap 'Defrost and open'
+offline_open=false
+for _ in {1..20};do
+ a shell dumpsys activity activities > diagnostics/offline-reboot-open.txt
+ if grep -E '(mResumedActivity|topResumedActivity)' diagnostics/offline-reboot-open.txt | grep -Fq "$fixture";then offline_open=true;break;fi
+ sleep .6
+done
+[[ "$offline_open" == true ]]
+a shell dumpsys package "$fixture" | grep -E 'User 0:.*hidden=false'
+echo 'PASS: device-owner Dhizuku freeze and defrost after actual offline reboot, Wi-Fi/mobile data/wireless debugging disabled.'

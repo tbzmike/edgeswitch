@@ -28,6 +28,7 @@ public final class DirectTest extends Instrumentation {
     private SharedPreferences prefs;
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
+    private boolean keyboardLaunchTest,publisherShortcutTest;
     private boolean freezerManyAppsTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
@@ -36,6 +37,8 @@ public final class DirectTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
+        keyboardLaunchTest=args!=null&&"true".equals(args.getString("keyboardLaunchTest"));
+        publisherShortcutTest=args!=null&&"true".equals(args.getString("publisherShortcutTest"));
         embeddedEngineTest=args!=null&&"true".equals(args.getString("embeddedEngineTest"));
         rootEngineTest=args!=null&&"true".equals(args.getString("rootEngineTest"));
         threePanelModesTest=args!=null&&"true".equals(args.getString("threePanelModesTest"));
@@ -71,6 +74,13 @@ public final class DirectTest extends Instrumentation {
         Bundle out = new Bundle();
         try {
             ui=rulesTest?getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES):getUiAutomation();
+            if(keyboardLaunchTest){
+                prefs=getTargetContext().getSharedPreferences("sidebar",0);
+                verifyKeyboardOnLaunch();
+                out.putString("stream","\nPASS: actual handle keyboard launch across Full, Compact and Simple.\n");
+                finish(Activity.RESULT_OK,out);
+                return;
+            }
             if(searchPriorityTest){
                 verifySearchPriority();
                 out.putString("stream","\nPASS: first-letter history and normal fuzzy search in the panel.\n");
@@ -168,6 +178,7 @@ public final class DirectTest extends Instrumentation {
             if(freezeReliabilityTest)featureCheck("Real manual and bulk Freezer",this::verifyFreezeReliability,failures);
             if(handleSwipeTest)featureCheck("Handle swipe",this::verifyHandleSwipe,failures);
             if(pinnedFoldersTest)featureCheck("Pinned folders",this::verifyPinnedFolders,failures);
+            if(publisherShortcutTest)featureCheck("Actual publisher shortcuts",this::verifyPublisherShortcuts,failures);
             if(threePanelModesTest)featureCheck("Three panel modes",this::verifyThreePanelModes,failures);
             if(cardRunningTest)featureCheck("Card styles and running controls",this::verifyCardRunning,failures);
             if(floatingCardsTest)featureCheck("Floating separate cards",this::verifyFloatingCards,failures);
@@ -490,6 +501,52 @@ public final class DirectTest extends Instrumentation {
 
         context.getPackageManager().setComponentEnabledSetting(new ComponentName(EDGE,EDGE+".ShortcutCaptureHome"),
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,PackageManager.DONT_KILL_APP);
+    }
+
+    // No Home role, no synthetic pin, and no permission exception treated as
+    // success: the real private dynamic target must open for both app states.
+    private void verifyPublisherShortcuts()throws Exception{
+        android.content.pm.LauncherApps launcher=getTargetContext().getSystemService(android.content.pm.LauncherApps.class);
+        require(!launcher.hasShortcutHostPermission(),"Test needs the user's usual launcher");
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("pm enable --user 0 "+FIXTURE);
+        shell("am start -W -a "+FIXTURE+".PUBLISH_SHORTCUT -n "+FIXTURE+"/.FixtureActivity");
+        awaitHandoffText("Edge Test App opened");
+        shell("input keyevent KEYCODE_HOME");
+        prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false)
+                .putBoolean("keyboard_on_launch",false).remove("panel_subtab").commit();
+        openSmartPanel();
+        settleSearchKeyboard();
+        if(rootEngineTest){
+            // Simulate a previously indexed publisher record, not a fake or
+            // captured pin: the real released fixture publishes the ID above.
+            require(shell("dumpsys shortcut").contains("fixture-feed"),"Publisher did not actually publish its dynamic shortcut");
+            org.json.JSONArray cached=new org.json.JSONArray(prefs.getString("user_captured_shortcuts","[]"));
+            cached.put(new org.json.JSONObject().put("pkg",FIXTURE).put("id","fixture-feed")
+                    .put("label","Feedmarker").put("type","shortcut"));
+            prefs.edit().putString("user_captured_shortcuts",cached.toString()).commit();
+        }
+        tapCurrentAccessibleControl("Refresh EdgeSwitch data");
+        awaitRadio("actual private publisher shortcut discovered or retained without Home access",
+                ()->prefs.getString("user_captured_shortcuts","").contains("fixture-feed"),25000);
+        require(!prefs.getString("pins","").contains("fixture-feed"),"Publisher shortcut accidentally pinned");
+        leaveSmartPanel();
+        for(int i=0;i<3;i++){
+            prefs.edit().putBoolean("compact_panel",i==1).putBoolean("simple_panel",i==2).commit();
+            if(i>0){
+                require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"Publisher not frozen");
+                require(shell("pm list packages -d").contains("package:"+FIXTURE),"Frozen state missing");
+            }
+            long start=SystemClock.elapsedRealtime();
+            tapShortcutSearch("Feedmarker","Feedmarker");
+            awaitShortcut("dynamic-private",".PrivateShortcutActivity");
+            require(!launcher.hasShortcutHostPermission(),"Home role changed without approval");
+            require(!prefs.getString("pins","").contains("fixture-feed"),"Publisher shortcut became a pin");
+            status("PASS: unpinned published private shortcut opened exact target, mode "+i
+                    +" frozen="+(i>0)+" elapsed including panel/search="+(SystemClock.elapsedRealtime()-start)+"ms");
+            leaveSmartPanel();
+        }
+        status("PASS: publisher-owned shortcuts open exact private target without Home switching or reconnect, enabled and frozen.");
     }
 
     private void captureDynamicShortcut() throws Exception {
@@ -1135,6 +1192,70 @@ public final class DirectTest extends Instrumentation {
         shell("input keyevent KEYCODE_HOME");
         awaitRadio("search panel dismissed",()->!smartPanelVisible(),12000);
         SystemClock.sleep(500);
+    }
+
+    private boolean keyboardActuallyVisible(){
+        AtomicBoolean match=new AtomicBoolean(false);
+        runOnMainSync(()->{
+            android.widget.EditText edit=searchField();
+            if(edit==null||!edit.isAttachedToWindow()||!edit.isShown()||!edit.hasFocus())return;
+            android.view.WindowInsets insets=edit.getRootWindowInsets();
+            match.set(insets!=null&&insets.isVisible(android.view.WindowInsets.Type.ime()));
+        });
+        return match.get();
+    }
+
+    private void tapNormalHandle()throws Exception{
+        awaitRadio("persistent handle available",()->!scannerHandle().isEmpty(),15000);
+        android.graphics.Rect handle=scannerHandle();
+        shell("input tap "+handle.centerX()+" "+handle.centerY());
+        awaitRadio("normal handle opened panel, not forced Search",this::smartPanelVisible,12000);
+    }
+
+    private void verifyKeyboardOnLaunch()throws Exception{
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("settings put secure show_ime_with_hard_keyboard 1");
+        prefs.edit().putBoolean("sidebar_handle_lock",false).putInt("sidebar_handle_open",0)
+                .putInt("sidebar_handle_x",950).putInt("sidebar_handle_y",500).commit();
+        startPersistentScannerHandle();
+        for(int mode=0;mode<3;mode++){
+            leaveSmartPanel();
+            prefs.edit().putBoolean("compact_panel",mode==1).putBoolean("simple_panel",mode==2)
+                    .putBoolean("keyboard_on_launch",false).remove("panel_subtab").putInt("tab",2)
+                    .putBoolean("reduce_motion",false).putInt("panel_entrance",mode==0?5:1)
+                    .putInt("panel_entrance_speed",2).commit();
+            SystemClock.sleep(500);
+            tapNormalHandle();
+            awaitRadio("manual keyboard control available",()->description(ui.getRootInActiveWindow(),"Show keyboard")!=null,10000);
+            SystemClock.sleep(1800);
+            require(!keyboardActuallyVisible(),"Keyboard automatically opened with setting OFF in mode "+mode);
+            tapCurrentAccessibleControl("Show keyboard");
+            awaitRadio("manual keyboard truly visible",this::keyboardActuallyVisible,15000);
+            tapCurrentAccessibleControl("Hide keyboard");
+            awaitRadio("manual keyboard truly hidden",()->!keyboardActuallyVisible(),15000);
+            leaveSmartPanel();
+
+            SharedPreferences.Editor e=prefs.edit().putBoolean("keyboard_on_launch",true);
+            if(mode==0)e.putInt("panel_subtab",6); // old saved Pairs tab must not silently suppress search.
+            e.commit();SystemClock.sleep(500);
+            tapNormalHandle();
+            awaitRadio("automatic IME visible and actual focused editor",this::keyboardActuallyVisible,15000);
+            shell("input text keyboardlaunch");
+            awaitRadio("keyboard input reaches focused search",()->{
+                AtomicBoolean typed=new AtomicBoolean(false);
+                runOnMainSync(()->{android.widget.EditText edit=searchField();typed.set(edit!=null&&"keyboardlaunch".contentEquals(edit.getText()));});
+                return typed.get();
+            },8000);
+            tapCurrentAccessibleControl("Hide keyboard");
+            awaitRadio("manual dismissal of auto keyboard",()->!keyboardActuallyVisible(),15000);
+            SystemClock.sleep(3200);
+            require(!keyboardActuallyVisible(),"Keyboard reopened after manual dismissal in mode "+mode);
+            leaveSmartPanel();
+            tapNormalHandle();
+            awaitRadio("keyboard opens again on next normal launch",this::keyboardActuallyVisible,15000);
+            leaveSmartPanel();
+            status("PASS: real handle, keyboard-on-launch OFF/ON, manual hide/reopen, input and repeated opening in mode "+mode);
+        }
     }
 
     private boolean simpleBottomSearch(){
