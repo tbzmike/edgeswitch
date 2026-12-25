@@ -1,8 +1,18 @@
-# EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
+# EdgeSwitch — Universal Android semantic search, HNSW and built-in Shizuku
 
-EdgeSwitch is an Android multitasking sidebar, app freezer, universal phone search and link router with its own **built-in Shizuku-compatible engine**. On Android 11 and newer, you can use its privileged features through Wireless debugging without root or a separate Shizuku download. The optional bundled compatibility component lets other compatible Shizuku apps use the EdgeSwitch Engine too, with your approval.
+EdgeSwitch brings **universal phone search with real, offline semantic search and HNSW (Hierarchical Navigable Small World) vector indexing** to compatible Android phones. Search by meaning, not just exact words, across installed apps (including frozen apps), app descriptions, Android settings and phone features, and your saved tags. EdgeSwitch is also an Android multitasking sidebar, app freezer and smart link router with its own **built-in Shizuku-compatible engine**. On Android 11 and newer, compatible devices can use privileged features through Wireless debugging without root or a separate Shizuku download. The optional bundled compatibility component lets other compatible Shizuku apps use the EdgeSwitch Engine too, with your approval.
 
-[Download the latest release (APK and source ZIP)](https://github.com/tbzmike/edgeswitch/releases/latest) · [Version 1.0.72 release notes](https://github.com/tbzmike/edgeswitch/releases/tag/v1.0.72) · [Current source and documentation](https://github.com/tbzmike/edgeswitch/tree/v1.0.72)
+[Download the latest release (APK and source ZIP)](https://github.com/tbzmike/edgeswitch/releases/latest) · [Current release notes and source](https://github.com/tbzmike/edgeswitch/releases/tag/v1.0.76) · [Current source tree and documentation](https://github.com/tbzmike/edgeswitch/tree/v1.0.76)
+
+## Universal semantic search and HNSW for Android
+
+- **True semantic search:** optional on-device English MiniLM embeddings find apps and supported phone features by meaning, not merely matching names. For example, “make a document from a photo” can find a document scanner, and “wireless connection” can find relevant phone settings.
+- **Fast HNSW vector search:** choose HNSW for approximate nearest-neighbor search, Exact for exhaustive semantic matching, or Auto to select an appropriate method for the index size.
+- **Independent controls:** enable semantic app-description search, phone features/settings search and saved-tag search individually. Build each chosen index explicitly; normal text, shortcut and tag search remains available with semantic search off.
+- **Works offline after setup:** the optional model is downloaded once and the indexes are built locally. Search runs on the device, including frozen apps; it does not require an online AI service. Ordinary search results appear immediately and semantic matches arrive asynchronously.
+- **Lightweight by design:** the optional model is unloaded after idle or panel dismissal; disabled semantic features do not run or index in the background. Supported across Full, Compact and Simple panels.
+
+**Enable it:** open EdgeSwitch Settings → App descriptions → Smart semantic search. Download the model, build the indexes you need, and turn on the corresponding switches. EdgeSwitch requires Android 9 or later; semantic model support, phone-feature availability and speed depend on the device. Its semantic search covers the supported indexed categories, not every file, message or screen in every app.
 
 ## Built-in Shizuku alternative
 
@@ -22,7 +32,7 @@ EdgeSwitch is an Android multitasking sidebar, app freezer, universal phone sear
 ## Main features
 
 - Full, Compact and Simple floating panels, customizable appearance and edge gestures.
-- Universal search for installed apps, supported shortcuts, settings, tags and more.
+- Universal phone search, optional offline semantic search and HNSW vector indexing for installed apps, descriptions, phone features/settings and tags.
 - Freeze and automatically re-enable chosen apps when opening links or shortcuts; optional Auto Freeze and helper rules.
 - Smart web and email routing, including support for frozen apps.
 - Live Recents, green-dot running-app controls, and optional background recovery.
@@ -33,6 +43,6 @@ EdgeSwitch does not replace your home launcher. Some advanced functions depend o
 
 ## Source and release documentation
 
-The actively published APK and matching source ZIP are available on [GitHub Releases](https://github.com/tbzmike/edgeswitch/releases/latest). For the exact code, build instructions, changelog and license information of version 1.0.72, see its [tagged source tree](https://github.com/tbzmike/edgeswitch/tree/v1.0.72). This repository's default branch contains older development history.
+The actively published APK and matching source ZIP are available on [GitHub Releases](https://github.com/tbzmike/edgeswitch/releases/latest). For the exact code, build instructions, changelog and license information of version 1.0.76, see its [tagged source tree](https://github.com/tbzmike/edgeswitch/tree/v1.0.76). This repository's default branch contains older development history.
 
 For historical setup instructions, see the [0.1.63 README](https://github.com/tbzmike/edgeswitch/blob/v0.1.63/README.md). Those instructions predate the built-in engine.
