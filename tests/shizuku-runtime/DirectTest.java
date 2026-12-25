@@ -503,8 +503,7 @@ public final class DirectTest extends Instrumentation {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,PackageManager.DONT_KILL_APP);
     }
 
-    // No Home role, no synthetic pin, and no permission exception treated as
-    // success: the real private dynamic target must open for both app states.
+    // Select the actual indexed result, not its identical search-field text.
     private void tapPublishedResult(String label,String exactKey)throws Exception{
         openSmartPanel();setSearch(label);
         awaitRadio("actual result key "+exactKey,()->{
@@ -587,15 +586,29 @@ public final class DirectTest extends Instrumentation {
                 require(shell("pm list packages -d").contains("package:"+FIXTURE),"Frozen state missing");
             }
             long start=SystemClock.elapsedRealtime();
-            tapPublishedResult("Feedmarker","shortcut:"+FIXTURE+":fixture-feed");
-            awaitShortcut("dynamic-private",".PrivateShortcutActivity");
+            tapPublishedResult("Vaultmarker","shortcut:"+FIXTURE+":fixture-vault");
+            awaitShortcut("static-exact",".ExactShortcutActivity");
             require(!launcher.hasShortcutHostPermission(),"Home role changed without approval");
-            require(!prefs.getString("pins","").contains("fixture-feed"),"Publisher shortcut became a pin");
-            status("PASS: unpinned published private shortcut opened exact target, mode "+i
+            require(!prefs.getString("pins","").contains("fixture-vault"),"Publisher shortcut became a pin");
+            status("PASS: unpinned published exact exported shortcut, mode "+i
                     +" frozen="+(i>0)+" elapsed including panel/search="+(SystemClock.elapsedRealtime()-start)+"ms");
             leaveSmartPanel();
         }
-        status("PASS: publisher-owned shortcuts open exact private target without Home switching or reconnect, enabled and frozen.");
+        // A private dynamic shortcut with no authorized launcher must never
+        // report a successful open or alter Home. Thawing still occurs.
+        require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"Private publisher not frozen");
+        tapPublishedResult("Feedmarker","shortcut:"+FIXTURE+":fixture-feed");
+        awaitRadio("private shortcut thaw without unauthorized launcher change",()->{
+            try{
+                return shell("pm list packages -e").contains("package:"+FIXTURE)
+                    &&lookup(ui.getRootInActiveWindow(),EDGE,"App shortcut unavailable",false)!=null
+                    &&lookup(ui.getRootInActiveWindow(),EDGE,"Feedmarker · Edge Test App",false)!=null;
+            }catch(Exception unavailable){return false;}
+        },35000);
+        require(!launcher.hasShortcutHostPermission(),"Home role changed without approval");
+        require(!prefs.getString("pins","").contains("fixture-feed"),"Private shortcut became a pin");
+        status("PASS: private publisher thawed, reported the exact unavailable shortcut and preserved the user's Home.");
+        status("PASS: public publisher shortcuts open exact activity in all modes; Android private shortcut permission remains enforced.");
     }
 
     private void captureDynamicShortcut() throws Exception {
@@ -617,6 +630,11 @@ public final class DirectTest extends Instrumentation {
         startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SavedShortcutLaunchActivity"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("saved_shortcut_key","shortcut:"+FIXTURE+":fixture-feed"));
         awaitShortcut("dynamic-private",".PrivateShortcutActivity");
+        require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"Private shortcut publisher was not frozen");
+        startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SavedShortcutLaunchActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("saved_shortcut_key","shortcut:"+FIXTURE+":fixture-feed"));
+        awaitShortcut("dynamic-private",".PrivateShortcutActivity");
+        status("PASS: authorized Home opened the exact private shortcut after verified thaw.");
         status("PASS: Android Home access opened the exact private dynamic shortcut.");
     }
 
@@ -684,7 +702,7 @@ public final class DirectTest extends Instrumentation {
                 return;
             }
             AccessibilityNodeInfo root=ui.getRootInActiveWindow();
-            if(enabled&&lookup(root,EDGE,"Reconnect saved shortcut",false)!=null
+            if(enabled&&(lookup(root,EDGE,"Reconnect saved shortcut",false)!=null||lookup(root,EDGE,"App shortcut unavailable",false)!=null)
                     &&lookup(root,EDGE,"Feedmarker · Edge Test App",false)!=null
                     &&prefs.getString("user_captured_shortcuts","").contains("fixture-feed")){
                 require(java.util.Arrays.stream(top.split("\\R")).noneMatch(line->line.contains("topResumedActivity=")&&line.contains(FIXTURE+"/.FixtureActivity")),

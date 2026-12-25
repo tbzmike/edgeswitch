@@ -304,5 +304,5 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 - Fixed automatic search keyboard opening on normal sidebar launch in Full, Compact and Simple modes, including animated entrances and a previously saved subpage. Manual dismissal remains respected.
 
-- Launch exact app-published shortcut IDs using normal Android routing, then previously authorized Shizuku/root where needed. Distinguish publisher records from captured pins.
-- Reduce ordinary frozen-app launch latency by checking actual enabled state immediately instead of waiting for a missed package-change broadcast.
+- Launch exact app-published shortcuts after their package is enabled and ready. Public actions and Android-authorized launcher bindings are supported; private actions without launcher access are reported explicitly instead of falsely reporting success. Distinguish publisher records from captured pins.
+- Wait for the enabled package and launcher readiness before opening a frozen app or shortcut; already-enabled apps still open directly.

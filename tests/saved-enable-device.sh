@@ -181,6 +181,7 @@ if [[ ${TEST_APP_SHORTCUTS:-0} == 1 ]]; then
     a shell cmd role add-role-holder --user 0 android.app.role.HOME za.co.edgeswitch.sidebar
     a shell am instrument -w -r -e shortcutPhase capture za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/shortcut-capture.txt
     grep -F "PASS: Android Home access opened the exact private dynamic shortcut." diagnostics/shortcut-capture.txt
+    grep -F "PASS: authorized Home opened the exact private shortcut after verified thaw." diagnostics/shortcut-capture.txt
     grep -F "PASS: capture phase completed." diagnostics/shortcut-capture.txt
     a shell cmd role add-role-holder --user 0 android.app.role.HOME "$home"
     a shell am force-stop za.co.edgeswitch.sidebar

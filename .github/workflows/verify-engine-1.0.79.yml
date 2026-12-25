@@ -28,23 +28,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prior=dac4ed1a387f46b65633b3ea188e11246a5085f5
+          prior=e2ab90f7d47bb2e33608286abdd85455c15fe392
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
             case "$p" in .github/workflows/verify-engine-1.0.79.yml|release-assets/1.0.79/main-signature.json|README.md|embedded-engine/README.md|embedded-engine/start-methods.py|embedded-engine/release-test.sh|embedded-engine/smoke.py|tests/saved-enable-device.sh|tests/watchdog-compat-device.sh|tests/engine-dormancy-device.sh|tests/honor-recovery-device.sh|tests/semantic-search-device.sh|tests/shizuku-runtime/DirectTest.java|tests/build-test-apks.sh|tests/google-cache-device.sh|tests/dhizuku-device.sh|tests/freezer-undo/FreezeUndoInstrumentation.java|tests/freezer-undo-device.sh|tests/picker-description/SemanticDescriptionInstrumentation.java|tests/release-updater/InstallTest.java|tests/release-updater/InstallManifest.xml|tests/update-install-fixture.sh|tests/update-install-device.sh|tests/update-from-76-device.sh|tests/update-from-78-device.sh|tests/keyboard-launch-device.sh|tests/release-updater/UpdaterTest.java|tests/update-download-device.sh|RELEASES.md|NOTICE) ;; *) echo "Unexpected production change: $p"; exit 1;; esac
           done < changed.txt
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51838108293 --jq .head_sha)" == "$prior" ]]
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160262305881 --jq .conclusion)" == success ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17869710219/zip" > "$RUNNER_TEMP/unsigned.zip"
-          echo '0e89deb5495eb13cc1834f7a78d1765479762e92d642f97899f113833e4de37b  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51841350539 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160272636062 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/STAGE_ARTIFACT_ID/zip" > "$RUNNER_TEMP/unsigned.zip"
+          echo 'STAGE_ARTIFACT_SHA256  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
           mkdir -p dist build
           python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" dist/EdgeSwitch-1.0.79.apk release-assets/1.0.79/main-signature.json
           cp "$RUNNER_TEMP/unsigned/Compatibility-signed.apk" dist/EdgeSwitch-Compatibility-1.0.79.apk
           cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
           echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  dist/EdgeSwitch-Compatibility-1.0.79.apk' | sha256sum -c
-          echo '893a2ef08faa701b4f9a83e0413c58288becfc4f3b7c894b28d10ca5c33443a9  dist/EdgeSwitch-1.0.79.apk' | sha256sum -c
+          echo 'NEW_SIGNED_SHA256  dist/EdgeSwitch-1.0.79.apk' | sha256sum -c
           unzip -p dist/EdgeSwitch-1.0.79.apk assets/compat/porter-compat.apk | cmp - dist/EdgeSwitch-Compatibility-1.0.79.apk
       - name: Verify release signer, package and create matching archive
         run: |
@@ -252,7 +252,7 @@ jobs:
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.78 ]]
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/publish-1.0.79" --jq .object.sha)" == "$GITHUB_SHA" ]]
           (cd dist; sha256sum -c SHA256SUMS.txt)
-          gh release create v1.0.79 dist/EdgeSwitch-1.0.79.apk dist/EdgeSwitch-1.0.79-source.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.79' --notes 'Fix keyboard-on-launch, app-published shortcut routing without changing Home, and ordinary frozen-app enable latency. Built-in engine, updater and previous features retained.'
+          gh release create v1.0.79 dist/EdgeSwitch-1.0.79.apk dist/EdgeSwitch-1.0.79-source.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.79' --notes 'Fix keyboard-on-launch and package thaw readiness before opening exact published shortcuts. Public and Android-authorized launcher routes are supported; private shortcuts require launcher permission. Built-in engine, updater and previous features retained.'
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.79 ]]
           gh release download v1.0.79 --repo "$GITHUB_REPOSITORY" --dir downloaded
           (cd downloaded; sha256sum -c ../dist/SHA256SUMS.txt)

@@ -171,7 +171,7 @@ public final class ShortcutCaptureActivity extends Activity {
         addText(item.label+" · "+owner,18);
         addText(repairMessage!=null?repairMessage:
                 item.captured?"EdgeSwitch kept this pin. Android can drop the connection when its app is frozen."
-                :"Android did not return this exact published shortcut. It may need refreshing in its original app, or launcher access may be unavailable.",15);
+                :"Android could not open this exact published shortcut. Private shortcuts require access granted by Android to a launcher. You can choose EdgeSwitch temporarily or refresh the shortcut in its original app. Your Home app will not change automatically.",15);
         if(reconnecting) {
             addText("Checking this shortcut…",15);
             return;
