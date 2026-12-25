@@ -62,6 +62,21 @@ if [[ "${TEST_WINDOW_ENGINE:-0}" == 1 ]]; then
         tests/window-engine/WindowEngineInstrumentation.java
 fi
 
+if [[ "${TEST_FREEZER_MANY_APPS:-0}" == 1 ]]; then
+    mkdir -p build/freezer-fixtures
+    for n in $(seq -w 1 132); do
+        cat > "$temp/freezer-manifest.xml" <<EOF
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.largefixture.app$n">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+  <application android:label="Large freezer $n" android:hasCode="false"/>
+</manifest>
+EOF
+        "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$temp/freezer-manifest.xml" -o "$temp/large.apk"
+        "$BUILD_TOOLS/zipalign" -f 4 "$temp/large.apk" "$temp/large-aligned.apk"
+        sign "$temp/large-aligned.apk" "build/freezer-fixtures/app$n.apk"
+    done
+fi
+
 if [[ "${TEST_BLUETOOTH_MANY_APPS:-0}" == 1 ]]; then
     for n in {1..11}; do
         cat > "$temp/bluetooth-manifest.xml" <<EOF

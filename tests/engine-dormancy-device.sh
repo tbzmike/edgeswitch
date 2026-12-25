@@ -36,7 +36,7 @@ wait_handle(){ for _ in {1..45}; do handle && return; sleep .5; done; return 1; 
 wait_armed(){ for _ in {1..50}; do if a shell logcat -d -s EdgeHonorWatchdog:I | grep -F 'Armed' >/dev/null;then return;fi; sleep 1;done;echo "Watchdog did not arm";return 1; }
 start_engine(){ local path abi; path=$(a shell pm path "$pkg"|head -1|tr -d '\r');path=${path#package:};abi=$(a shell getprop ro.product.cpu.abi|tr -d '\r'); [[ "$abi" == x86_64 || "$abi" == x86 ]]; a shell "${path%/*}/lib/$abi/libporter.so"; }
 
-python3 embedded-engine/smoke.py "dist/EdgeSwitch-1.0.75.apk" unused unused --release --own-only
+python3 embedded-engine/smoke.py "dist/EdgeSwitch-1.0.76.apk" unused unused --release --own-only
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 settings
 clear_search

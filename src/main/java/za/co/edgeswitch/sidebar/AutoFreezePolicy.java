@@ -19,6 +19,16 @@ final class AutoFreezePolicy {
     static boolean selectedForType(String pkg,boolean system,Set<String> user,Set<String> preinstalled) {
         return (system?preinstalled:user).contains(pkg);
     }
+    /** A finite operation budget per app, rather than a small constant for an entire batch. */
+    static long manualBudgetMs(int count){return 45_000L+5_000L*Math.max(0,count);}
+    static final class PassProgress {
+        private final Set<String> completed=new java.util.HashSet<>();
+        Set<String> remaining(Set<String> selected){
+            Set<String> pending=new TreeSet<>(selected);pending.removeAll(completed);return pending;
+        }
+        void complete(String pkg){completed.add(pkg);}
+        int size(){return completed.size();}
+    }
     enum ExceptionRule { NONE, FOREGROUND, NOTIFICATIONS }
     static ExceptionRule exceptionFor(String pkg, Set<String> foreground, Set<String> notifications) {
         if(foreground.contains(pkg))return ExceptionRule.FOREGROUND;

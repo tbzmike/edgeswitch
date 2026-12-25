@@ -129,8 +129,7 @@ public final class FreezerQuickActivity extends Activity {
         }
         final Context app=getApplicationContext();
         Set<String> selected=action.freeze?AutoFreeze.scheduled(app):AutoFreeze.selected(app);
-        int limit=action.freeze?2*AutoFreeze.LIMIT:AutoFreeze.LIMIT;
-        if(selected.isEmpty() || selected.size()>limit) {
+        if(selected.isEmpty()) {
             message(app,"Select apps in Freezer first.");finish();return;
         }
         KeyguardManager lock=getSystemService(KeyguardManager.class);
@@ -192,7 +191,7 @@ public final class FreezerQuickActivity extends Activity {
         }
         int done=0,failed=0,skipped=0;
         boolean available=false;
-        long end=SystemClock.elapsedRealtime()+45_000L;
+        long end=SystemClock.elapsedRealtime()+AutoFreezePolicy.manualBudgetMs(selected.size());
         try(ShizukuRecents access=ShizukuRecents.forFreezer(app,"bulk")) {
             available=AutoFreeze.provider(app)==AutoFreeze.Provider.SHIZUKU
                     ?(access!=null&&access.connected(35_000))||AutoFreeze.rootFallback(app)

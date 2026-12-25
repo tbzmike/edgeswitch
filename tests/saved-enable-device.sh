@@ -48,6 +48,12 @@ if [[ ${TEST_FREEZE_PAUSE:-0} == 1 ]]; then
     instrument_args+=(-e freezePauseTest true)
 fi
 
+if [[ ${TEST_FREEZER_MANY_APPS:-0} == 1 ]]; then
+    [[ $(find build/freezer-fixtures -name '*.apk' | wc -l) == 132 ]]
+    # Test APKs contain no code and no data. They are installed only on a disposable emulator.
+    for apk in build/freezer-fixtures/*.apk; do a install --no-incremental -r "$apk"; done
+    instrument_args+=(-e freezerManyAppsTest true)
+fi
 if [[ ${TEST_FREEZE_RELIABILITY:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
     instrument_args+=(-e freezeReliabilityTest true)
@@ -101,6 +107,9 @@ if [[ ${TEST_ROOT_ENGINE:-0} == 1 ]]; then
   grep -F 'PASS: root engine enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
 else
   grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
+fi
+if [[ ${TEST_FREEZER_MANY_APPS:-0} == 1 ]]; then
+    grep -F "PASS: 132 actual installed apps selected, frozen, defrosted, and auto-frozen across continuations." diagnostics/saved-enable.txt
 fi
 if [[ ${TEST_FREEZE_RELIABILITY:-0} == 1 ]]; then
     grep -F 'PASS: real Freezer UI manual freeze/defrost cycles and Freeze All/Unfreeze All confirmed exact package states.' diagnostics/saved-enable.txt

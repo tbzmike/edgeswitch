@@ -53,6 +53,25 @@ public final class PolicyTest {
         check(AutoFreezePolicy.blocksIdle(true,both,empty,empty));
         check(!AutoFreezePolicy.blocksIdle(false,both,Collections.singleton(other),empty));
         check(!AutoFreezePolicy.blocksIdle(false,both,empty,empty));
+        Set<String> manyUsers=new java.util.TreeSet<>(), manySystem=new java.util.TreeSet<>();
+        for(int n=0;n<1500;n++){manyUsers.add("test.user.app"+n);manySystem.add("test.system.app"+n);}
+        Set<String> large=AutoFreezePolicy.scheduled(manyUsers,manySystem);
+        check(large.size()==3000);
+        AutoFreezePolicy.PassProgress progress=new AutoFreezePolicy.PassProgress();
+        int count=0,passes=0;
+        while(!progress.remaining(large).isEmpty()){
+            passes++;
+            for(String pkg:progress.remaining(large)){
+                progress.complete(pkg);count++;
+                if(count%47==0)break;
+            }
+        }
+        check(count==3000&&passes>3&&progress.size()==3000);
+        check(progress.remaining(Collections.singleton("test.new.app")).contains("test.new.app"));
+        check(new AutoFreezePolicy.PassProgress().remaining(large).equals(large));
+        check(AutoFreezePolicy.manualBudgetMs(1500)>AutoFreezePolicy.manualBudgetMs(128));
+        check(AutoFreezePolicy.manualBudgetMs(Integer.MAX_VALUE)>0);
+        System.out.println("PASS: 3,000 selected apps processed across resumable finite passes without count truncation.");
         System.out.println("PASS: scheduled selections, system-only schedules, and per-app exceptions for both categories.");
         System.out.println("Auto Freeze delay, safety gates, current-user command and package validation passed.");
     }

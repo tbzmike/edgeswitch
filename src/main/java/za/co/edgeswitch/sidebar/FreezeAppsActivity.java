@@ -270,7 +270,7 @@ public final class FreezeAppsActivity extends Activity {
         rows.notifyDataSetChanged();
     }
     private final class FreezeList extends ListView {
-        private boolean tracking, painting, add, reachedLimit;
+        private boolean tracking, painting, add;
         private final int slop=ViewConfiguration.get(FreezeAppsActivity.this).getScaledTouchSlop();
         private int pointer=-1, previous=-1, anchor=-1;
         private long lastHaptic;
@@ -317,7 +317,6 @@ public final class FreezeAppsActivity extends Activity {
                         clearPressed();
                         batch=new HashSet<>(selected);
                         add=!batch.contains(anchorPackage);
-                        reachedLimit=false;
                         lastHaptic=0;
                         visited.clear();
                         mark(anchor);
@@ -385,10 +384,7 @@ public final class FreezeAppsActivity extends Activity {
             if(!visited.add(pkg)||!canUse(row)||!selectable(row))return;
             boolean changed=false;
             if(!add)changed=batch.remove(pkg);
-            else if(!batch.contains(pkg)){
-                if(batch.size()>=AutoFreeze.LIMIT)reachedLimit=true;
-                else changed=batch.add(pkg);
-            }
+            else changed=batch.add(pkg);
             long now=android.os.SystemClock.uptimeMillis();
             if(changed && (lastHaptic==0||now-lastHaptic>=45)){
                 selectionHaptic(this,add);
@@ -414,7 +410,6 @@ public final class FreezeAppsActivity extends Activity {
             removeCallbacks(edge);
             if(didPaint&&commit){
                 if(!system||mayUseSystem(tabEpoch))AutoFreeze.save(FreezeAppsActivity.this,batch,system);
-                if(reachedLimit)toast("You reached the "+AutoFreeze.LIMIT+"-app selection limit.");
             }
             batch=null;
             anchorPackage=null;
@@ -473,8 +468,8 @@ public final class FreezeAppsActivity extends Activity {
         Set<String> next=new HashSet<>(selected);
         boolean changed=add?next.add(row.app.packageName):next.remove(row.app.packageName);
         if(changed){
-            if(AutoFreeze.save(this,next,system))selectionHaptic(feedback,add);
-            else toast("Choose up to "+AutoFreeze.LIMIT+" apps.");
+            AutoFreeze.save(this,next,system);
+            selectionHaptic(feedback,add);
         }
         render();
     }
@@ -645,7 +640,7 @@ public final class FreezeAppsActivity extends Activity {
         bulkThread=new Thread(()->{
             boolean allowed=false;
             int done=0,failed=0;
-            long end=android.os.SystemClock.elapsedRealtime()+45000L;
+            long end=android.os.SystemClock.elapsedRealtime()+AutoFreezePolicy.manualBudgetMs(targets.size());
             FreezeBatchUndo.Result freezeReport=null;
             java.util.function.IntConsumer tick=checked->runOnUiThread(()->{
                 if(alive()&&progress.isShowing()&&progress.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled())
@@ -670,7 +665,7 @@ public final class FreezeAppsActivity extends Activity {
                                 ||android.os.SystemClock.elapsedRealtime()>=end||!authorized.getAsBoolean())break;
                         String pkg=target.app.packageName;
                         boolean systemApp=AutoFreeze.system(target.app);
-                        if(!AutoFreeze.selected(app,systemApp).contains(pkg))continue;
+                        if(!AutoFreeze.isSelected(app,pkg,systemApp))continue;
                         if(AutoFreeze.manual(app,pkg,false,systemApp,access,authorized))done++;
                         else failed++;
                         tick.accept(done+failed);

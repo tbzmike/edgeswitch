@@ -28,6 +28,7 @@ public final class DirectTest extends Instrumentation {
     private SharedPreferences prefs;
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
+    private boolean freezerManyAppsTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -46,6 +47,7 @@ public final class DirectTest extends Instrumentation {
         barcodeScannerTest=args!=null&&"true".equals(args.getString("barcodeScannerTest"));
         ruleConflictsTest=args!=null&&"true".equals(args.getString("ruleConflictsTest"));
         freezePauseTest=args!=null&&"true".equals(args.getString("freezePauseTest"));
+        freezerManyAppsTest=args!=null&&"true".equals(args.getString("freezerManyAppsTest"));
         freezeReliabilityTest=args!=null&&"true".equals(args.getString("freezeReliabilityTest"));
         smartFeaturesTest=args!=null&&"true".equals(args.getString("smartFeaturesTest"));
         batteryOptimizationTest=args!=null&&"true".equals(args.getString("batteryOptimizationTest"));
@@ -162,6 +164,7 @@ public final class DirectTest extends Instrumentation {
             if(barcodeScannerTest)featureCheck("Handle scanner",this::verifyBarcodeScanner,failures);
             if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
             if(freezePauseTest)featureCheck("Instant app freeze",this::verifyInstantFreeze,failures);
+            if(freezerManyAppsTest)featureCheck("Large freezer list",this::verifyLargeFreezer,failures);
             if(freezeReliabilityTest)featureCheck("Real manual and bulk Freezer",this::verifyFreezeReliability,failures);
             if(handleSwipeTest)featureCheck("Handle swipe",this::verifyHandleSwipe,failures);
             if(pinnedFoldersTest)featureCheck("Pinned folders",this::verifyPinnedFolders,failures);
@@ -2988,6 +2991,113 @@ public final class DirectTest extends Instrumentation {
         try{return shell("pm list packages -d").contains("package:"+pkg);}
         catch(Exception ignored){return false;}
     }
+    private java.util.Set<String> disabledPackages() throws Exception {
+        java.util.Set<String> result=new java.util.HashSet<>();
+        for(String line:shell("pm list packages -d").split("\n"))
+            if(line.trim().startsWith("package:"))result.add(line.trim().substring(8));
+        return result;
+    }
+    private void verifyLargeFreezer() throws Exception {
+        android.content.Context c=getTargetContext();
+        SharedPreferences freeze=c.getSharedPreferences("auto_freeze",0);
+        java.util.Set<String> all=new java.util.TreeSet<>(), initial=new java.util.TreeSet<>();
+        for(int n=1;n<=132;n++){
+            String pkg=String.format(java.util.Locale.ROOT,"za.co.edgeswitch.largefixture.app%03d",n);
+            require(c.getPackageManager().getApplicationInfo(pkg,0)!=null,"Missing installed fixture "+pkg);
+            all.add(pkg);if(n<=128)initial.add(pkg);
+        }
+        Class<?> auto=c.getClassLoader().loadClass(EDGE+".AutoFreeze");
+        java.lang.reflect.Method save=auto.getDeclaredMethod("save",android.content.Context.class,java.util.Set.class,boolean.class);
+        save.setAccessible(true);
+        java.util.Set<String> systems=new java.util.HashSet<>();
+        for(int n=0;n<300;n++)systems.add("test.synthetic.system"+n);
+        save.invoke(null,c,systems,true);
+        require(freeze.getStringSet("manual_system_selection",java.util.Collections.emptySet()).equals(systems),"System selection storage truncated.");
+        save.invoke(null,c,java.util.Collections.emptySet(),true);
+        prefs.edit().putBoolean("freeze_controls_reasons",true).commit();
+        Class<?> journal=c.getClassLoader().loadClass(EDGE+".FreezeRunReport$Run");
+        java.lang.reflect.Constructor<?> construct=journal.getDeclaredConstructor(android.content.Context.class,Iterable.class);
+        construct.setAccessible(true);
+        Object sample=construct.newInstance(c,systems);
+        java.lang.reflect.Method saveJournal=journal.getDeclaredMethod("save",android.content.Context.class);
+        saveJournal.setAccessible(true);saveJournal.invoke(sample,c);
+        require(new org.json.JSONObject(freeze.getString("last_freeze_decisions","{}")).getJSONObject("apps").length()==300,
+                "Decision report truncated above the old 256-app cap");
+        freeze.edit().remove("last_freeze_decisions").commit();
+        save.invoke(null,c,initial,false);
+        freeze.edit().putString("freeze_provider","SHIZUKU").putBoolean("freezer_root_fallback",false)
+                .putBoolean("skip_charging",false).putBoolean("skip_foreground_apps",false)
+                .putBoolean("skip_active_notifications",false).putInt("delay",0).commit();
+        prefs.edit().putBoolean("freeze_controls_reasons",true).commit();
+        Activity freezer=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".FreezeAppsActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        java.lang.reflect.Field search=freezer.getClass().getDeclaredField("search");
+        search.setAccessible(true);
+        try{
+            for(int n=129;n<=132;n++){
+                String label=String.format(java.util.Locale.ROOT,"Large freezer %03d",n);
+                runOnMainSync(()->{try{((android.widget.EditText)search.get(freezer)).setText(label);}
+                    catch(Exception fail){throw new AssertionError(fail);}});
+                awaitRadio("Fixture visible "+label,()->containsHandoffText(ui.getRootInActiveWindow(),label,0),15000);
+                require(tapText("Auto Freeze "+label),"Could not check "+label);
+                int number=n;
+                awaitRadio("Selection saved "+n,()->freeze.getStringSet("apps",java.util.Collections.emptySet()).size()==number,10000);
+            }
+            require(freeze.getStringSet("apps",java.util.Collections.emptySet()).equals(all),"Selection lost beyond old cap");
+            runOnMainSync(()->{try{((android.widget.EditText)search.get(freezer)).setText("");}
+                catch(Exception fail){throw new AssertionError(fail);}});
+            require(tapText("Bulk actions")&&tapText("Freeze all checked apps")&&tapText("Freeze 132"),"132-app bulk freeze not offered");
+            awaitRadio("Every real package frozen",()->{try{return disabledPackages().containsAll(all);}catch(Exception e){return false;}},240000);
+            awaitRadio("132 verified frozen in report",()->containsHandoffText(ui.getRootInActiveWindow(),"Frozen: 132",0),30000);
+            require(new org.json.JSONObject(c.getSharedPreferences("freeze_batch_undo",0).getString("records","{}")).length()==132,
+                    "Manual batch did not retain all Undo records");
+            require(tapText("Done"),"Missing freeze report Done");
+            require(tapText("Bulk actions")&&tapText("Unfreeze all checked apps")&&tapText("Unfreeze 132"),"132-app bulk defrost not offered");
+            awaitRadio("Every real package defrosted",()->{try{return java.util.Collections.disjoint(disabledPackages(),all);}catch(Exception e){return false;}},240000);
+            awaitRadio("132 verified defrosts in report",()->containsHandoffText(ui.getRootInActiveWindow(),"Unfrozen: 132",0),30000);
+            require(tapText("Done"),"Missing unfreeze report Done");
+            require(freeze.getStringSet("apps",java.util.Collections.emptySet()).equals(all),"Manual batch changed selection");
+            runOnMainSync(freezer::finish);
+            freeze.edit().putInt("delay",1).remove("last_freeze_decisions").commit();
+            android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
+            java.lang.reflect.Field token=auto.getDeclaredField("ARMED"),busy=auto.getDeclaredField("busy"),
+                    running=c.getClassLoader().loadClass(EDGE+".SidebarService").getDeclaredField("running");
+            token.setAccessible(true);busy.setAccessible(true);running.setAccessible(true);
+            java.util.concurrent.atomic.AtomicLong armed=(java.util.concurrent.atomic.AtomicLong)token.get(null);
+            boolean before=running.getBoolean(null);
+            try{
+                armed.set(-1);shell("input keyevent KEYCODE_SLEEP");
+                awaitRadio("Screen off",()->!power.isInteractive(),5000);
+                if(before)awaitRadio("Sidebar armed",()->armed.get()>=0,8000);
+                running.setBoolean(null,true);
+                long now=SystemClock.elapsedRealtime();
+                require(now>61_000,"Emulator uptime too short");
+                armed.set(now-61_000);
+                int passes=0;
+                while(armed.get()>=0){
+                    ++passes;require(passes<=120,"Too many continuation passes");
+                    int prior=disabledPackages().size();
+                    c.sendBroadcast(new Intent(EDGE+".AUTO_FREEZE").setComponent(new ComponentName(c,auto)));
+                    awaitRadio("Auto Freeze report and chunk completion",()->{
+                        try{return !busy.getBoolean(null)&&(armed.get()<0||disabledPackages().size()>prior);}
+                        catch(Exception e){return false;}
+                    },20000);
+                }
+                require(passes>1,"Expected the background batch to use multiple finite passes");
+                require(disabledPackages().containsAll(all),"Auto Freeze lost real selected apps after continuation");
+                org.json.JSONObject report=new org.json.JSONObject(freeze.getString("last_freeze_decisions","{}")).getJSONObject("apps");
+                require(report.length()==132,"Incomplete decision report "+report.length());
+                for(String pkg:all)require("FROZEN".equals(report.optString(pkg)),"Wrong Auto Freeze result "+pkg+": "+report.optString(pkg));
+                status("PASS: 132 actual installed apps selected, frozen, defrosted, and auto-frozen across continuations.");
+            }finally{
+                armed.set(-1);running.setBoolean(null,before);shell("input keyevent KEYCODE_WAKEUP");shell("wm dismiss-keyguard");
+            }
+        }finally{
+            runOnMainSync(freezer::finish);
+            freeze.edit().remove("apps").remove("manual_system_selection").putInt("delay",0).commit();
+        }
+    }
+
     private void verifyFreezeReliability() throws Exception {
         android.content.Context c=getTargetContext();
         SharedPreferences freeze=c.getSharedPreferences("auto_freeze",0);
@@ -3801,7 +3911,7 @@ public final class DirectTest extends Instrumentation {
         while(SystemClock.elapsedRealtime()<until){
             AccessibilityNodeInfo root=ui.getRootInActiveWindow();
             AccessibilityNodeInfo node=lookup(root,EDGE,label,false);
-            if(node==null&&label.matches("(Freeze|Defrost|Done|Freeze 2|Unfreeze 2)"))
+            if(node==null&&label.matches("(Freeze|Defrost|Done|Freeze [0-9]+|Unfreeze [0-9]+)"))
                 node=lookup(root,EDGE,label.toUpperCase(java.util.Locale.ROOT),false);
             if(node==null)for(int j=0;root!=null&&j<root.getChildCount();j++){
                 node=description(root.getChild(j),label);

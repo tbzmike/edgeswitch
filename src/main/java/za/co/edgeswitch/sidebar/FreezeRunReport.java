@@ -9,10 +9,9 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** One bounded last-run record. No task queries, notification text or package reads. */
+/** One last-run record. No task queries, notification text or package reads. */
 final class FreezeRunReport {
     static final String KEY="last_freeze_decisions";
-    private static final int LIMIT=2*AutoFreeze.LIMIT;
 
     enum Decision {
         NOT_CHECKED("Auto Freeze stopped before checking this app."),
@@ -49,9 +48,13 @@ final class FreezeRunReport {
             clearToken=Ui.prefs(c).getLong(FreezeControls.CLEAR_REASONS,0);
             if(!FreezeControls.reasonsEnabled(c))return;
             for(String pkg:packages){
-                if(choices.size()>=LIMIT)break;
                 choices.put(pkg,Decision.NOT_CHECKED);
             }
+        }
+
+        void pending(Iterable<String> packages){
+            if(choices.isEmpty())return;
+            for(String pkg:packages)choices.put(pkg,Decision.NOT_CHECKED);
         }
 
         void record(String pkg,Decision result){

@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 case "$1" in
+  embedded-large-freezer)
+    TEST_FREEZER_MANY_APPS=1 bash tests/saved-enable-device.sh ;;
   embedded-freezer14|external-freezer14|embedded-freezer16)
     TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh
     if [[ "$1" == embedded-freezer16 ]]; then bash tests/freezer-undo-device.sh; fi ;;
   embedded-root-freezer)
     TEST_ROOT_ENGINE=1 TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh ;;
   dhizuku)
-    bash tests/dhizuku-device.sh dist/EdgeSwitch-1.0.75.apk build/previous.apk ;;
+    bash tests/dhizuku-device.sh dist/EdgeSwitch-1.0.76.apk build/previous.apk ;;
   embedded-cards|external-cards)
     TEST_THREE_PANEL_MODES=1 TEST_CARD_RUNNING=1 TEST_FLOATING_CARDS=1 bash tests/saved-enable-device.sh ;;
   embedded-features|external-features)
@@ -17,13 +19,13 @@ case "$1" in
       bash tests/handle-hidden-apps-device.sh build/emulator-app.apk build/emulator-fixture.apk
     fi ;;
   legacy)
-    python3 embedded-engine/smoke.py dist/EdgeSwitch-1.0.75.apk dist/EdgeSwitch-Compatibility-1.0.75.apk build/LegacyClient-debug.apk --release ;;
+    python3 embedded-engine/smoke.py dist/EdgeSwitch-1.0.76.apk dist/EdgeSwitch-Compatibility-1.0.76.apk build/LegacyClient-debug.apk --release ;;
   service-upgrade)
-    python3 embedded-engine/start-methods.py upgrade dist/EdgeSwitch-1.0.75.apk build/LegacyClient-debug.apk build/upstream --release ;;
+    python3 embedded-engine/start-methods.py upgrade dist/EdgeSwitch-1.0.76.apk build/LegacyClient-debug.apk build/upstream --release ;;
   wireless|root)
-    python3 embedded-engine/start-methods.py "$1" dist/EdgeSwitch-1.0.75.apk build/LegacyClient-debug.apk build/upstream --release ;;
+    python3 embedded-engine/start-methods.py "$1" dist/EdgeSwitch-1.0.76.apk build/LegacyClient-debug.apk build/upstream --release ;;
   setup)
-    bash tests/getting-started-device.sh build/previous.apk dist/EdgeSwitch-1.0.75.apk build/emulator-app.apk
+    bash tests/getting-started-device.sh build/previous.apk dist/EdgeSwitch-1.0.76.apk build/emulator-app.apk
     bash tests/sidebar-stop-admin-device.sh
     bash tests/sidebar-widgets/device.sh ;;
   recovery)

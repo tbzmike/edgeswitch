@@ -22,7 +22,6 @@ import org.json.JSONObject;
 final class FreezeBatchUndo {
     private static final String RECORDS="records", REPORT="report", SYSTEM="report_has_system", BATCH="batch";
     private static final AtomicBoolean ACTIVE=new AtomicBoolean();
-    private static final long BUDGET_MS=45_000;
     private FreezeBatchUndo(){}
 
     static boolean acquire(){return ACTIVE.compareAndSet(false,true);}
@@ -173,7 +172,7 @@ final class FreezeBatchUndo {
         final StringBuilder details=new StringBuilder();
         boolean system;
         void reason(String display,String reason){
-            if(details.length()<45_000)details.append('\n').append(display).append(": ").append(reason);
+            details.append('\n').append(display).append(": ").append(reason);
         }
         String freezeSummary(){
             return "Frozen: "+frozen+"\nAlready frozen: "+already+"\nCould not freeze: "+failed
@@ -191,7 +190,7 @@ final class FreezeBatchUndo {
                          BooleanSupplier authorized,boolean combined,
                          java.util.function.IntConsumer progress){
         Result result=new Result();
-        long deadline=SystemClock.elapsedRealtime()+BUDGET_MS;
+        long deadline=SystemClock.elapsedRealtime()+AutoFreezePolicy.manualBudgetMs(targets.size());
         boolean started=false;
         try{
             boolean ready=ready(c,access);
@@ -212,7 +211,7 @@ final class FreezeBatchUndo {
                     started=true;
                     if(before==null&&DhizukuFreezer.owns(c,pkg))result.already++;
                     else if(before==null){result.skipped++;reason="App no longer installed or visible.";}
-                    else if(!AutoFreeze.selected(c,before.system).contains(pkg)){
+                    else if(!AutoFreeze.isSelected(c,pkg,before.system)){
                         result.skipped++;reason="No longer checked.";
                     }else if(before.frozen())result.already++;
                     else if(EnableCommand.providerProtected(pkg)){result.skipped++;reason="Protected privilege provider.";}
@@ -254,7 +253,7 @@ final class FreezeBatchUndo {
             return result;
         }
         BooleanSupplier enabled=()->FreezeControls.undoEnabled(c)&&current(c,review)&&authorized.getAsBoolean();
-        long deadline=SystemClock.elapsedRealtime()+BUDGET_MS;
+        long deadline=SystemClock.elapsedRealtime()+AutoFreezePolicy.manualBudgetMs(review.rows.size());
         try(ShizukuRecents access=ShizukuRecents.forFreezer(c,"undo-freeze")){
             Boolean ready=null;
             for(Candidate picked:review.rows){

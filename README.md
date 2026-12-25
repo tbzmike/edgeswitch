@@ -1,5 +1,10 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
+## New in 1.0.76
+
+- Freezer and Auto Freeze selections no longer have a fixed app-count cap. Select any number of eligible installed user or system apps; existing authorization and protected-package rules remain.
+- Large manual batches use an app-count-scaled operation budget and retain their verified Undo records. Screen-off Auto Freeze continues in bounded passes, remembering completed targets, checking safety on each pass and stopping when the screen wakes. Reports retain all decisions.
+
 ## New in 1.0.75
 - The built-in service reports the exact EdgeSwitch release version, fixing false service-update prompts and repeat restart attempts.
 - Built-in engine package changes use its existing authorized connection, avoiding cold helper startup for freeze and defrost. Confirm the actual Android package state for each change.
