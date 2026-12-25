@@ -1,11 +1,11 @@
-# EdgeSwitch Engine (1.0.72)
+# EdgeSwitch Engine (1.0.73)
 
 This optional service is integrated from the open-source Porter project, not a repackaged Shizuku APK. The legacy compatibility companion uses the Shizuku client package and permission names for API interoperability, while keeping its independent implementation, explicit app approvals and EdgeSwitch branding.
 
 ## Use on a phone
 1. In EdgeSwitch Settings search **Built-in privileged engine** and tap Enable.
 2. Use the engine's wireless debugging pairing on Android 11+ or start with root if your phone has it. Follow Android's prompts. The engine requires the user's explicit authorization; it is not a way to root a phone or bypass Android permissions.
-3. EdgeSwitch itself can now use its internal engine directly. The optional compatibility app is only for third-party apps that require the original Shizuku API/package. Open the engine settings → **Shizuku compatibility** and turn on **Allow other apps to use EdgeSwitch**, then confirm **Install and enable**. If external Shizuku/Next is already installed, stop it and keep it if you prefer; the compatibility app cannot share its package ID. To switch, manually remove it and then install the compatibility app. No automatic replacement/import of previous approvals. The switch pauses or resumes third-party access without stopping the internal engine. Existing individual approvals are preserved. The unchanged signed 1.0.70 compatibility APK is bundled in the 1.0.72 main APK.
+3. EdgeSwitch itself can now use its internal engine directly. The optional compatibility app is only for third-party apps that require the original Shizuku API/package. Open the engine settings → **Shizuku compatibility** and turn on **Allow other apps to use EdgeSwitch**, then confirm **Install and enable**. If external Shizuku/Next is already installed, stop it and keep it if you prefer; the compatibility app cannot share its package ID. To switch, manually remove it and then install the compatibility app. No automatic replacement/import of previous approvals. The switch pauses or resumes third-party access without stopping the internal engine. Existing individual approvals are preserved. The unchanged signed 1.0.70 compatibility APK is bundled in the 1.0.73 main APK.
 4. Approve each client in the engine, and revoke access whenever needed. Manual Stop is respected. Watchdog/boot/service-update options are off by default. Existing external Shizuku, root and other EdgeSwitch modes remain available. Wireless debugging and root availability vary by device.
 
 ## Build from the source archive
