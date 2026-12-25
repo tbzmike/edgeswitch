@@ -211,16 +211,28 @@ a shell settings put global adb_wifi_enabled 0
 a reboot
 sleep 5
 booted=false
-for _ in {1..65};do
+# ADB may report a completed boot before WindowManager is published on
+# slow emulators. Wait for the real new boot AND the required system services.
+for _ in {1..90};do
  if [[ $(a shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]];then
-   after=$(a shell settings get global boot_count | tr -d '\r')
-   if [[ "$after" != "$boot_before" ]];then booted=true;break;fi
+   after=$(a shell settings get global boot_count 2>/dev/null | tr -d '\r' || true)
+   if [[ "$after" =~ ^[0-9]+$ && "$boot_before" =~ ^[0-9]+$ && "$after" -gt "$boot_before" ]] &&
+      a shell service check window 2>/dev/null | grep -Eq 'window: found' &&
+      a shell service check activity 2>/dev/null | grep -Eq 'activity: found';then
+      booted=true;break
+   fi
  fi
  sleep 2
 done
 [[ "$booted" == true ]]
 a shell input keyevent KEYCODE_WAKEUP
-a shell wm dismiss-keyguard
+# A real keyguard dismissal is required before the same UI assertions.
+dismissed=false
+for _ in {1..30};do
+ if a shell wm dismiss-keyguard 2>/dev/null;then dismissed=true;break;fi
+ sleep 2
+done
+[[ "$dismissed" == true ]]
 sleep 2
 [[ $(a shell settings get global wifi_on | tr -d '\r') == 0 ]]
 [[ $(a shell settings get global mobile_data | tr -d '\r') == 0 ]]
