@@ -12,35 +12,10 @@ final class ShortcutMenuRequest {
     interface Reply {void received(int code,Bundle data);}
     private ShortcutMenuRequest() {}
     static void openOrRepair(android.app.Activity screen,SearchAction shortcut) {
-        // Published shortcuts are not user pins. Use Android's normal shortcut
-        // API via already-authorized shell access before offering any repair UI.
-        if(shortcut.key.startsWith("shortcut:")&&PlatformPublisherShortcuts.valid(shortcut.packageName,shortcut.shortcutId())
-                &&android.os.Process.myUid()/100000==0
-                &&(ShizukuEnable.allowed()||Ui.prefs(screen).getBoolean(AppLaunch.ROOT_OPT_IN,false))){
-            Context app=screen.getApplicationContext();
-            java.util.function.BooleanSupplier active=()->!screen.isFinishing()&&!screen.isDestroyed()
-                    &&ManualData.interactive(app);
-            new Thread(()->{
-                boolean opened=false;
-                try{
-                    if(active.getAsBoolean()&&ShizukuEnable.allowed()){
-                        try(ShizukuRecents access=new ShizukuRecents(app,"publisher_launch")){
-                            opened=access.openPublisherShortcut(shortcut.packageName,shortcut.shortcutId(),4500,active);
-                        }
-                    }
-                    if(!opened&&active.getAsBoolean())
-                        opened=PlatformPublisherShortcuts.openWithRoot(app,shortcut.packageName,shortcut.shortcutId(),false);
-                }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
-                catch(RuntimeException unavailable){}
-                boolean ok=opened;
-                screen.runOnUiThread(()->{
-                    if(screen.isFinishing()||screen.isDestroyed())return;
-                    if(ok){AppLaunch.remember(screen,shortcut.key,shortcut.packageName);screen.finish();}
-                    else openViaBridgeOrRepair(screen,shortcut);
-                });
-            },"EdgeSwitch exact publisher shortcut").start();
-            return;
-        }
+        // Android may authorize shell shortcut metadata but deny a shell
+        // activity launch under its background-activity rules. A returned
+        // startShortcut call is therefore not proof of a foreground launch.
+        // Use only the existing authorized launcher bridge or explicit repair.
         openViaBridgeOrRepair(screen,shortcut);
     }
 

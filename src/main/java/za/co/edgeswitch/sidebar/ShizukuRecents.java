@@ -29,7 +29,7 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
         String identity=scope+"_"+Long.toHexString(android.os.SystemClock.elapsedRealtimeNanos());
         args=new Shizuku.UserServiceArgs(new ComponentName(c,ShizukuRecentsService.class))
                 .tag("edgeswitch_recents_"+identity).processNameSuffix("shizuku_recents_"+identity)
-                .version(7).daemon(false);
+                .version(8).daemon(false);
         // The built-in server can read a fixed, bounded task snapshot directly.
         // Only create its separate UserService if a caller needs other operations
         // or the direct snapshot is unavailable. External Shizuku stays unchanged.
@@ -109,19 +109,6 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
             android.util.Log.w("EdgeRecents","Freezer Shizuku error: "+failure.getClass().getSimpleName());
             return false;
         }
-    }
-    boolean openPublisherShortcut(String pkg,String id,long ms,java.util.function.BooleanSupplier active)throws InterruptedException{
-        IBinder service=await(ms);
-        if(service==null||!active.getAsBoolean())return false;
-        long until=android.os.SystemClock.elapsedRealtime()+3500;
-        do{
-            if(Thread.currentThread().isInterrupted()||!active.getAsBoolean())return false;
-            try{if(ShizukuRecentsService.openPublisherShortcut(service,pkg,id))return true;}
-            catch(android.os.RemoteException|RuntimeException unavailable){return false;}
-            if(android.os.SystemClock.elapsedRealtime()>=until)return false;
-            Thread.sleep(120);
-        }while(!closed);
-        return false;
     }
     String[] listPublisherShortcuts(String pkg,long ms)throws InterruptedException{
         IBinder service=await(ms);
