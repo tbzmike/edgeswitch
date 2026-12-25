@@ -35,7 +35,7 @@ final class SemanticCache {
     static void save(File file,Map<String,Row> rows) throws IOException,InterruptedException{
         if(rows.size()>MAX)throw new IOException("Index limit");
         SemanticVectorIndex graph=index(rows);graph.build();
-        File tmp=new File(file.getParentFile(),"index-new.bin");
+        File tmp=new File(file.getParentFile(),file.getName()+".new");
         try{
             try(FileOutputStream stream=new FileOutputStream(tmp);
                 DataOutputStream out=new DataOutputStream(new BufferedOutputStream(stream))){

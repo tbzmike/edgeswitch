@@ -296,6 +296,7 @@ public final class SidebarService extends Service {
             ManualData.clearContacts();
             if(panel!=null) {updateContactSearch();renderList();}
         } else if(AppDescriptions.MAIN_SEARCH.equals(key)||SemanticModels.ENABLE.equals(key)
+                ||SemanticModels.FEATURES.equals(key)||SemanticModels.TAGS.equals(key)
                 ||SemanticModels.MODE.equals(key)||SemanticModels.CHANGED.equals(key)) {
             clearDescriptionIndex();
             if(panel!=null)renderList();
@@ -2789,6 +2790,7 @@ public final class SidebarService extends Service {
     }
 
     private void renderSimple(){
+        clearSemanticSearch();
         panel.panelProfile.setVisibility(View.GONE);
         panel.pinnedTools.setVisibility(View.GONE);
         panel.updateCompactVisibility();
@@ -2876,15 +2878,22 @@ public final class SidebarService extends Service {
         List<String> pins = AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible = new ArrayList<>();
         semanticOnly=java.util.Collections.emptySet();
-        boolean semanticEligible=filesPanel==null&&!hasViewer()&&!inSplitPicker()&&!smartSearch.scoped()
-                &&searchKey.length()>=3&&!searchKey.startsWith("tag ")
-                &&prefs.getBoolean(SemanticModels.ENABLE,false)&&new SemanticModels(this).usable(this);
+        SemanticModels semanticFiles=new SemanticModels(this);
+        String semanticTerm=smartSearch.term;
+        boolean semanticTagOnly=semanticTerm.startsWith("tag ");
+        if(semanticTagOnly)semanticTerm=semanticTerm.substring(4);
+        boolean semanticApps=!smartSearch.scoped()&&!semanticTagOnly&&semanticFiles.usable(this);
+        boolean semanticFeatures=(!smartSearch.scoped()||smartSearch.mode==SmartSearchScope.Mode.SETTINGS)
+                &&!semanticTagOnly&&semanticFiles.featuresUsable(this);
+        boolean semanticTags=(!smartSearch.scoped()||smartSearch.mode==SmartSearchScope.Mode.SETTINGS)
+                &&semanticFiles.tagsUsable(this);
+        boolean semanticEligible=semanticTerm.length()>=3&&(semanticApps||semanticFeatures||semanticTags);
         if(!semanticEligible){if(semanticSession!=null)clearSemanticSearch();}
         else if(!searchKey.equals(semanticQuery)){
             if(semanticSession==null)semanticSession=new SemanticSearchSession(this,main);
             semanticQuery=searchKey;semanticResults=java.util.Collections.emptyList();
             final String expected=semanticQuery;final Panel owner=panel;
-            semanticSession.request(expected,results->{
+            semanticSession.requestPanel(expected,semanticTerm,semanticApps,semanticFeatures,semanticTags,results->{
                 if(panel!=owner||!searchKey.equals(expected)||!semanticQuery.equals(expected)
                         ||!ManualData.interactive(this))return;
                 semanticResults=results;renderList();
@@ -2969,12 +2978,34 @@ public final class SidebarService extends Service {
                 visible.addAll(descriptionMatches);
                 if(semanticEligible&&semanticQuery.equals(searchKey)&&catalog!=null&&!semanticResults.isEmpty()){
                     java.util.Set<String> seen=new java.util.HashSet<>(),only=new java.util.HashSet<>();
-                    for(Entry app:visible)if(app.name!=null)seen.add(app.name.getPackageName());
-                    java.util.Map<String,Entry> candidates=new java.util.HashMap<>();
-                    for(Entry app:catalog)if(app.name!=null)candidates.putIfAbsent(app.name.getPackageName(),app);
-                    for(String pkg:semanticResults){
-                        Entry match=candidates.get(pkg);
-                        if(match!=null&&seen.add(pkg)){visible.add(match);only.add(match.key);}
+                    java.util.Set<String> seenPackages=new java.util.HashSet<>();
+                    for(Entry app:visible){seen.add(app.key);if(app.name!=null)seenPackages.add(app.name.getPackageName());}
+                    java.util.Map<String,Entry> appsByPackage=new java.util.HashMap<>(),byKey=new java.util.HashMap<>();
+                    for(Entry app:catalog){
+                        if(smartSearch.mode==SmartSearchScope.Mode.SETTINGS&&app.page==null&&app.appPage==null)continue;
+                        if(!showUndo&&app.action!=null&&app.action.bulkAction()==FreezerBulkAction.UNDO)continue;
+                        if(app.name!=null)appsByPackage.putIfAbsent(app.name.getPackageName(),app);
+                        byKey.putIfAbsent(app.key,app);
+                    }
+                    int count=0;
+                    for(String result:semanticResults){
+                        if(result.startsWith(SemanticPhoneCorpus.APP)&&semanticApps){
+                            String pkg=result.substring(SemanticPhoneCorpus.APP.length());Entry match=appsByPackage.get(pkg);
+                            if(match!=null&&seenPackages.add(pkg)&&seen.add(match.key)){visible.add(match);only.add(match.key);}
+                        }else if(result.startsWith(SemanticPhoneCorpus.FEATURE)&&semanticFeatures){
+                            Entry match=byKey.get(result.substring(SemanticPhoneCorpus.FEATURE.length()));
+                            if(match!=null&&(match.page!=null||match.action!=null&&!match.action.contact&&match.action.bulkAction()==null)&&seen.add(match.key)){
+                                visible.add(match);only.add(match.key);
+                            }
+                        }else if(result.startsWith(SemanticPhoneCorpus.TAG)&&semanticTags&&count<12){
+                            String tag=result.substring(SemanticPhoneCorpus.TAG.length());
+                            for(Entry match:catalog){
+                                if(count>=12)break;
+                                if(byKey.containsKey(match.key)&&SemanticPhoneCorpus.hasTag(tagSnapshot.get(match.key),tag)&&seen.add(match.key)){
+                                    visible.add(match);only.add(match.key);count++;
+                                }
+                            }
+                        }
                     }
                     semanticOnly=only;
                 }

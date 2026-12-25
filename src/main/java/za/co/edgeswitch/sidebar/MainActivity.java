@@ -548,7 +548,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(linkRouting,3); finder.add(linkRouting,3,"Web and email link routing","intent default browser mailto",target->linkRouting.performClick());
         sectionByView.put(declaredLinks,3); finder.add(declaredLinks,3,"Supported links","app links domains installed frozen",target->declaredLinks.performClick());
         sectionByView.put(clearFileChoices,3); finder.add(clearFileChoices,3,"Clear Open and Share defaults","remembered file viewer share targets");
-        sectionByView.put(descriptions,2); finder.add(descriptions,2,"App descriptions","app stores metadata keywords summaries semantic search HNSW meaning embeddings",target->descriptions.performClick());
+        sectionByView.put(descriptions,2); finder.add(descriptions,2,"App descriptions","app stores metadata keywords summaries semantic search HNSW meaning embeddings phone features settings tags",target->descriptions.performClick());
         sectionByView.put(enableRules,3); finder.add(enableRules,3,"Enable rules","helper apps games automatically enable",target->enableRules.performClick());
         sectionByView.put(autoFreeze,3); finder.add(autoFreeze,3,"Auto Freeze","defrost freezer frozen exclude screen off",target->autoFreeze.performClick());
         sectionByView.put(batteryOptimization,3); finder.add(batteryOptimization,3,"Battery optimization",

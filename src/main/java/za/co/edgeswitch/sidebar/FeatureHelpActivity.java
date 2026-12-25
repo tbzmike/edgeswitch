@@ -23,14 +23,14 @@ public final class FeatureHelpActivity extends Activity {
             +"If the handle is missing in an Android system screen, return to Home before checking it. Some system screens hide overlays."},
         {"Search phone","apps shortcuts tags search settings fuzzy",
             "1. Open the sidebar and type an app, shortcut, tag or Android setting in Search phone.\n"
-            +"2. Tap a result to open it. Hold an app for its available actions.\n"
+            +"2. Tap a result to open it. Hold an app for its available actions. Search settings: followed by a term for settings-only results, frozen: for disabled apps, and running: for live apps. Search tag followed by a tag name for tag-only matching.\n"
             +"3. For EdgeSwitch’s own controls, use the search box in EdgeSwitch Settings."},
         {"Recents and running apps","green dots usage access duration history live recents",
             "Recents shows recent items. Optional Android Usage Access provides app activity and durations.\n\n"
-            +"Turn on Live Recents and connect a supported backend such as Shizuku to see green dots. The Running tab shows only when background apps are detected.\n\n"
+            +"Turn on Live Recents and connect the built-in engine, external Shizuku or root to see green dots. The Running tab shows only when background apps are detected.\n\n"
             +"If you prefer a shortcut, turn on Swipe down for running apps in Settings → Sidebar handle."},
         {"Frozen apps and Enable rules","freezer disabled thaw unfreeze shizuku dhizuku helpers",
-            "1. Open Settings → Device setup to connect Shizuku, or choose a supported enable method in Settings.\n"
+            "1. Open Settings → Device setup or Built-in privileged engine, or select a supported Frozen app launch method.\n"
             +"2. In the panel, choose a frozen app to enable and open it. You can also manage selected apps under Auto Freeze.\n"
             +"3. If one app needs another, open Settings → Enable rules, choose the trigger and its helper, then use Test rule to check the result."},
         {"Web links and default apps","browser auto links clear defaults mailto takealot",
@@ -52,13 +52,57 @@ public final class FeatureHelpActivity extends Activity {
             +"Tap a badge beside an app in Compact or Full mode, or hold the app and choose View notifications. This does not save notifications or turn on the archive. Dismissed notifications disappear."},
         {"Appearance and panel layout","theme light dark colors compact text handle",
             "Open Settings → Appearance for light and dark modes, colors, and panel styles.\n\n"
-            +"Use Compact panel for a simpler view. Use Panel arrangement to change list direction and where the search bar or action buttons appear."},
+            +"Choose Panel mode: Full, Compact or Simple. All three can search the same phone catalog. Simple shows a narrow app shelf and shortcut buttons. Drag the panel edges or corners with the keyboard hidden to resize supported modes. Use Panel arrangement to move the search bar, change list direction and action buttons."},
         {"Pinned folders and widgets","groups favorites pins calendar widget",
             "In the full floating panel, tap Pinned → Pinned folders to create a group. Hold an app or shortcut and choose Add to pinned folder.\n\n"
             +"Tap Widgets on the same tab, or use Settings → Sidebar widgets. Android may ask you to approve the widget. Android widgets normally require their provider app to stay enabled."},
         {"Bluetooth rules","car connect disconnect device automation",
             "Open Settings → Enable rules and select the Bluetooth rule option. Pick a paired device, then choose what happens when it connects and disconnects.\n\n"
-            +"Choose only apps you want the rule to change. EdgeSwitch needs Bluetooth permission and an enable method for frozen apps."}
+            +"Choose only apps you want the rule to change. EdgeSwitch needs Bluetooth permission and an enable method for frozen apps."},
+        {"First installation and permission guide","onboarding overlay accessibility skip tutorial permissions device setup",
+            "Open Getting started. Allow Display over other apps to show the handle, then Start sidebar. Usage Access, notifications, contacts, camera and Accessibility are optional for their own features. You can skip setup with a warning and return anytime. Skip all tutorials turns off inline tips, not this help page. No permission is granted automatically."},
+        {"Built-in EdgeSwitch Engine and Shizuku compatibility","engine built in shizuku wireless debugging pairing root authorization companion external shizuku",
+            "Search Settings for Built-in privileged engine. Start with Wireless debugging (Android 11 or later) or root if you choose. Follow the pairing prompt and verify that the engine says Running. Use Shizuku compatibility to install the bundled small component with Android confirmation; approve each requesting app individually. EdgeSwitch never removes your external Shizuku app. If you prefer external Shizuku or direct root, search for Disable built-in engine to stop its owned server and free resources."},
+        {"Missing handle and Shizuku watchdog","honor magicos recovery background battery launch watchdog stop crash reboot",
+            "If the handle disappears, open EdgeSwitch; Start EdgeSwitch appears if it stopped. In Android settings allow background launch and exempt EdgeSwitch from battery optimization if needed. On HONOR check HONOR background protection. Search EdgeSwitch Settings for Shizuku watchdog; it is optional, uses an authorized non-root backend on Android 11 or later and attempts recovery after unexpected termination. Manual Stop and Android Force stop remain effective. Recovery depends on firmware. Do not disable system power-management packages."},
+        {"Start, stop and Device Admin","home screen widget shortcut boot administrator uninstall stop sidebar",
+            "Search Home-screen Start controls to add a Start widget or a pinned shortcut. Start sidebar after restart is optional. Search Stop EdgeSwitch to stop the sidebar. Search Device Admin to activate, manage or deactivate its optional accidental-stop protection; Android still controls force-stop behavior. You can always revoke Device Admin through Android settings."},
+        {"Smart semantic search and HNSW","meaning app descriptions embeddings vectors miniLM exact ANN semantic tags phone features settings offline",
+            "1. Open Settings → App descriptions → Smart semantic search. Download app descriptions first only if you want app-description search. Tap Download model / build index and enable semantic app search.\n2. To search phone features, supported Android settings and tags by meaning, refresh the phone catalog, tap Build phone features / tags index, then enable either or both independent switches. No app descriptions are needed for these two options.\n3. Vector search: Auto uses exact search for smaller indexes and HNSW for larger ones; choose Exact or HNSW manually if desired. Literal results remain first and meaning matches arrive asynchronously. Try a natural phrase such as reduce glare at night.\n4. Add tags through Manage tags or an app’s Tags control. Rebuild the phone/tag index after editing tags or refreshing the catalog. Removed tags no longer match. The English model is about 23 MB and runs locally. Turn switches off anytime or delete the model and indexes; saved descriptions remain."},
+        {"App descriptions and chooser filtering","download app store descriptions keyword google play fdroid apkpure semantic offline",
+            "Open App descriptions in Settings and download available public listing descriptions. Enable description search to match stored text beneath ordinary name, shortcut and tag matches. Supported app pickers can filter matching candidates by description but cannot create compatibility. Refresh descriptions and rebuild semantic indexes manually as needed. Clear saved descriptions removes the app-description index, not the phone-feature/tag indexes."},
+        {"Tags, app names and saved shortcuts","rename label app tags launcher home shortcut add remove",
+            "Hold an app or a result, choose Tags or Rename when available. Manage tags in Settings. Tag matches and the original app name stay searchable. Choose Add or manage saved shortcuts to save shortcuts that Android exposes. Tap a saved shortcut to open its actual action; a frozen publisher is enabled first when a supported backend is available. Some apps no longer expose a shortcut after freezing; EdgeSwitch does not invent actions."},
+        {"Panel styles, resizing and placement","glass cards separate cards floating transparent animation size buttons icon pack panel dock",
+            "Open Appearance → Panel style to choose Standard, Glass cards, Separate cards or other available styles. Separate cards have individual outlines and transparent gaps; their staggered entrance follows your animation settings. Use Panel position, entrance and speed, App icon size, Panel button size, Icon pack and Panel row layout to customize. Hide the keyboard and drag the panel edges/corners where resize handles are shown. Reduce motion keeps transitions gentle."},
+        {"Running apps, task dismissal and close all","green dot swipe dismiss close all running app task freeze",
+            "Enable Live Recents and its supported backend. A green dot indicates a live task, not every background process. Tap the running count to bring running apps to the top where supported. Swipe a background task sideways to dismiss it without freezing. Close all apps is shown when supported; protected/focused tasks and exceptions are skipped. For a true freeze, hold the app and choose Freeze app instead."},
+        {"Auto Freeze, exceptions and Use once","auto freeze delay timers screen off freezer force stop exclusions undo batch use once why awake",
+            "Open Auto Freeze, select apps and a delay, then configure exceptions. Test with a non-essential app first. Frozen apps can be reopened from the panel. Freeze controls offers Use once, Undo Freeze All and explanations. Use once can refreeze an app after the chosen session; review exceptions before confirming. Undo restores the last supported manual batch, not scheduled freezes. Hold a green dot or app menu to inspect the last recorded freeze decision."},
+        {"Battery optimization and maintenance","battery optimize do not optimize undo cache root play services wallet",
+            "Open Battery optimization to manage installed user apps in bulk. Check the reported succeeded/failed counts; Android vendor restrictions may require a supported privileged backend. Undo is available for the last supported change. Under Auto Freeze, optional root-only Google apps cache maintenance is off by default. It clears cache only when the configured inactive-app safeguards pass, not app data or integrity verdicts. It may temporarily interrupt notifications or payments."},
+        {"Idle sleep and connectivity","sleep screen off ram wifi mobile data bluetooth exceptions timers",
+            "Choose Sidebar → Idle sleep after your preferred inactivity time, or No sleep. Connectivity during idle sleep is optional; configure the radio actions and check device support. Auto Freeze exceptions and active work can keep EdgeSwitch awake. Android restricts some connectivity actions and may not allow them on every device. Use the status/explanation controls if sleep is held."},
+        {"App permissions and window support","floating window split screen live miniature bubble resize recover device rescan",
+            "Open Window support or Rescan device features to see supported controls. Hold an app or use its Split screen / Floating window button, where shown; select a second app if required. The target is enabled first if frozen. Window support depends on firmware, so unsupported routes may be hidden. Use Recover floating windows if a miniature is lost. Keep live windows running with screen off is optional; the app and Android still decide playback."},
+        {"Web search, search history and contacts","google bing browser history archive contact phone email maps keyboard private search",
+            "Search phone supports saved apps, settings and shortcuts before optional web fallback. Configure Web search for your preferred engine and account-session choice. Search history can save submitted phone and web searches locally; each history can be cleared separately. Turn on Search contacts and grant contacts access only if wanted. Contact shortcuts then appear when supported by installed apps. The keyboard button opens or hides the keyboard."},
+        {"Files, Open and Share handoffs","files tab file viewer open with share frozen handler default archive",
+            "Use the Files tab and grant access only as Android requests. Choose a compatible viewer or Share target, including frozen apps EdgeSwitch can enable. Remember a supported handler to avoid repeated selection; Settings → Clear Open and Share defaults removes saved choices. If a chosen app cannot open the exact file, select another handler. EdgeSwitch cannot invent file support."},
+        {"Link testing and exact delivery","supported links auto links browser default gmail email mailto chooser test last handoff",
+            "Open Web and email link routing. Set EdgeSwitch as the supported default browser/role when Android permits. Supported links lists known domains. Test a web link previews the route without opening anything. Enable Auto links to directly use verified compatible apps; otherwise choose and optionally remember one. If a frozen app is selected it is enabled before forwarding the original URL. Search the chooser when necessary and clear defaults to start again. Apps that consume links internally are outside Android’s external resolver."},
+        {"Bluetooth profiles and app helper suggestions","paired car profile automation enable rules triggers conflicts bluetooth suggestion",
+            "In Enable rules, review helper rules, test the intended trigger and inspect conflicts. Suggestions are optional and should be reviewed before applying a rule. Bluetooth panel profiles reorder selected apps while the paired device is connected; they do not launch or unfreeze apps by themselves. A rule can separately enable a helper app if supported. Reconnect a device if EdgeSwitch began after it connected."},
+        {"Notifications and usage archive","notification import read live capture badges duration screen time archive",
+            "Use Notification import & archive to manage the local archive; Live notification capture records future notifications only if enabled and access granted. Panel notification previews can show current notifications without saving them. App usage shows Android usage data if permitted; green dots are separate from usage history. Disable capture and clear archives whenever desired."},
+        {"Saved app pairs and live miniatures","app pairs split screen multi window miniature bubbles",
+            "In Full mode open Pairs where supported. Choose two installed apps through the split-screen picker and save the pair; tap the saved pair to launch both. Frozen apps are enabled through the chosen backend. Long-press an app for Floating window or Live miniature where device support is verified. Tap a miniature to restore its existing task, hold and drag to move it, and use the window controls to minimize, maximize, resize or close. Recover floating windows returns managed tasks to the phone display."},
+        {"Dhizuku and alternative freeze methods","dhizuku device owner freeze user apps manual enable external shizuku",
+            "Use Device setup or Frozen app launch method to select an available backend. Dhizuku freezer is separate and relies on an already configured Dhizuku service with user consent. It does not grant device-owner privileges by itself. If no supported method is available, use the manual Android app settings route and return after enabling. Do not grant root merely to use the ordinary sidebar."},
+        {"Search and keyboard shortcuts","enter go keyboard show hide pixel swipe bridge refresh",
+            "Type in Search phone or use the keyboard control to show or hide the keyboard. Enter/Go opens the top result when appropriate. Refresh updates the available apps and phone features. Open keyboard on launch is optional. Swipe up to search in EdgeSwitch is a separate Pixel Launcher bridge where supported. Back returns to the previous panel page if that option is enabled; Close dismisses the panel without stopping the sidebar."},
+        {"Backups, rollback and updates","backup restore export app list settings undo github update install signing",
+            "Use Backup and restore to export a local backup before a major change. Restore only a backup you trust; review the options before applying. Undo last settings change restores a supported preference without rolling back permissions, app states or histories. Export app list saves installed package information. Check for updates opens the release route; install verified APK updates signed by the same developer. Keep a backup before uninstalling."}
     };
     private Ui.Palette colors;
     private LinearLayout results;
@@ -109,7 +153,7 @@ public final class FeatureHelpActivity extends Activity {
         results.removeAllViews();
         String[] terms=query.trim().toLowerCase(Locale.ROOT).split("\\s+");
         for(String[] topic:TOPICS){
-            String searchable=(topic[0]+" "+topic[1]).toLowerCase(Locale.ROOT);
+            String searchable=(topic[0]+" "+topic[1]+" "+topic[2]).toLowerCase(Locale.ROOT);
             boolean match=true;
             for(String term:terms)if(!searchable.contains(term)){match=false;break;}
             if(!match)continue;
@@ -131,6 +175,6 @@ public final class FeatureHelpActivity extends Activity {
             Ui.place(this,results,button,8);
             Ui.place(this,results,text,1);
         }
-        if(results.getChildCount()==0)Ui.place(this,results,Ui.label(this,"No tutorial found. Try sidebar, scanner or Bluetooth.",14,colors.sub),8);
+        if(results.getChildCount()==0)Ui.place(this,results,Ui.label(this,"No tutorial found. Try semantic search, watchdog, freeze, scanner or Bluetooth.",14,colors.sub),8);
     }
 }

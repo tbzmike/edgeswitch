@@ -1,5 +1,9 @@
 # EdgeSwitch
 
+## New in 1.0.74
+- Optional independent semantic search for phone features/settings and saved tags, using the same offline model and Auto/Exact/HNSW selection. Build the phone/tag indexes explicitly; app-description search remains independent. Existing exact matches and supported route checks stay intact.
+- Expanded searchable in-app Help & tutorials covering current panel, engine, watchdog, search, freezer, links, gestures, tools, and backup features.
+
 ## New in 1.0.73
 - Optional offline Smart semantic search for app descriptions, including frozen apps. Download the pinned English MiniLM model and build the local index in Settings → App descriptions → Smart semantic search. Ordinary search stays instant; meaning matches arrive asynchronously and never change link/file compatibility. Exact, HNSW and Auto modes. The optional model closes after idle or panel dismissal; rebuild changed descriptions explicitly.
 

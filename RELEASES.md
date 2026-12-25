@@ -1,3 +1,6 @@
+## 1.0.74
+- Independent offline meaning search for phone features/settings and saved tags; expanded feature tutorials.
+
 ## 1.0.73
 - Optional offline semantic app description search using quantized MiniLM and persisted HNSW, with explicit local model/index setup, exact search fallback and no changes to app compatibility.
 

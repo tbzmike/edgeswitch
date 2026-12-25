@@ -86,8 +86,8 @@ replace(ENGINE/"buildSrc/src/main/kotlin/eu/darken/porter/release/ReleaseSigning
         require(stripped.contentEquals(unsigned) || stripped.contentEquals(padded)) {''')
 # Main app version and identity stay the normal EdgeSwitch version; server's version info remains pinned upstream.
 build=mgr/"build.gradle.kts"
-replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 187')
-replace(build,'versionName = rootProject.extra["versionName"] as String','versionName = "1.0.73"')
+replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 188')
+replace(build,'versionName = rootProject.extra["versionName"] as String','versionName = "1.0.74"')
 replace(build,'implementation(project(":shizuku-compat"))','implementation(project(":edgeswitch-ui"))')
 # No shrink during the first integration: preserve dynamically loaded user services and native class names.
 replace(build,'isMinifyEnabled = true','isMinifyEnabled = false')

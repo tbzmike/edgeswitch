@@ -28,6 +28,40 @@ public final class SemanticSearchTest {
                 System.out.printf(Locale.ROOT,"%s -> %s (%.3f), query embedding %.1f ms%n",natural[i],labels[best.row],best.score,embed);
                 if(best.row!=i||best.score<.25f)throw new AssertionError("wrong semantic match: "+natural[i]);
             }
+            String[] keys={"settings:bluetooth","settings:night","settings:storage","settings:hotspot"};
+            String[] texts={"Bluetooth. pair headphones. Bluetooth devices. pair Bluetooth",
+                    "Night Light. blue light filter. eye comfort",
+                    "Storage. internal storage. space. disk",
+                    "Hotspot and tethering. Network and internet. mobile hotspot. usb tethering. wifi hotspot"};
+            Map<String,SemanticCache.Row> phone=new LinkedHashMap<>();
+            for(int i=0;i<keys.length;i++)phone.put(keys[i],new SemanticCache.Row(keys[i],new byte[32],SemanticCache.encodeDescription(encoder,texts[i])));
+            File dir=java.nio.file.Files.createTempDirectory("es74-host").toFile();
+            try {
+                File f=new File(dir,"features.bin");SemanticCache.save(f,phone);
+                SemanticVectorIndex features=SemanticCache.load(f).index;
+                String[] phrases={"connect wireless earbuds","reduce glare before bed","free up space on my phone","share my internet connection"};
+                for(int i=0;i<keys.length;i++){
+                    float[] q=encoder.encode(phrases[i]);
+                    for(boolean graph:new boolean[]{false,true}){
+                        SemanticVectorIndex.Hit hit=features.query(q,3,graph).get(0);
+                        System.out.printf(Locale.ROOT,"Phone %s -> %s %.3f (%s)%n",phrases[i],features.packages[hit.row],hit.score,graph?"HNSW":"Exact");
+                        if(!keys[i].equals(features.packages[hit.row])||hit.score<.25f)throw new AssertionError("wrong phone feature meaning");
+                    }
+                }
+                Map<String,SemanticCache.Row> tags=new LinkedHashMap<>();
+                for(String tag:new String[]{"automobile repair and maintenance","financial planning","music and entertainment"})
+                    tags.put(tag,new SemanticCache.Row(tag,new byte[32],encoder.encode(tag)));
+                File tagFile=new File(dir,"tags.bin");SemanticCache.save(tagFile,tags);
+                SemanticVectorIndex tagIndex=SemanticCache.load(tagFile).index;
+                for(boolean graph:new boolean[]{false,true}){
+                    SemanticVectorIndex.Hit hit=tagIndex.query(encoder.encode("fix my car"),3,graph).get(0);
+                    System.out.printf(Locale.ROOT,"Tag fix my car -> %s %.3f%n",tagIndex.packages[hit.row],hit.score);
+                    if(!"automobile repair and maintenance".equals(tagIndex.packages[hit.row])||hit.score<.25f)throw new AssertionError("wrong tag meaning");
+                }
+                SemanticCache.save(tagFile,Collections.emptyMap());
+                if(SemanticCache.load(tagFile).index.vectors.length!=0)throw new AssertionError("empty tag index");
+                if(SemanticCache.load(f).index.vectors.length!=4)throw new AssertionError("independent feature index changed");
+            }finally{for(File file:dir.listFiles())file.delete();dir.delete();}
         }
         int n=1500,dim=384;Random rand=new Random(812);String[] names=new String[n];float[][] v=new float[n][dim];
         for(int i=0;i<n;i++){names[i]="p"+i;for(int j=0;j<dim;j++)v[i][j]=(float)rand.nextGaussian();SemanticVectorIndex.normalize(v[i]);}

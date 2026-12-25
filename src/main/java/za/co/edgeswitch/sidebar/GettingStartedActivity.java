@@ -74,7 +74,7 @@ public final class GettingStartedActivity extends Activity {
         }
         info("To capture new notifications, open Live notification capture and choose whether to grant Notification Access. It can include message previews.");
         button("Live notification capture settings",false,()->startActivity(new Intent(this,LiveArchiveSettingsActivity.class)));
-        info("Shizuku is optional for the basic sidebar. Set it up for features such as opening frozen apps and Live Recents.");
+        info("The built-in EdgeSwitch Engine, external Shizuku and root are optional. Use Device setup for frozen apps and Live Recents. Semantic search needs none of these.");
         button("Shizuku and device features",false,()->startActivity(new Intent(this,DeviceSetupActivity.class)));
         setContentView(scroll);
         scroll.requestApplyInsets();

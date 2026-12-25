@@ -22,7 +22,7 @@ a push build/semantic/model.onnx /data/local/tmp/es-semantic-model.onnx
 a push build/semantic/vocab.txt /data/local/tmp/es-semantic-vocab.txt
 a shell chmod 644 /data/local/tmp/es-semantic-model.onnx /data/local/tmp/es-semantic-vocab.txt
 # Gives the native Android encoder time to index through real Activity controls.
-timeout 180 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w "$instrument" | tee diagnostics/semantic-setup.txt
+timeout 360 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w "$instrument" | tee diagnostics/semantic-setup.txt
 grep -F 'PASS: Android ONNX model verifies' diagnostics/semantic-setup.txt
 a shell pm disable-user --user 0 "$reader"
 coords(){
@@ -45,6 +45,20 @@ for mode in full compact simple; do
   waittext 'Fixture Text Reader'
   if [[ $mode == full || $mode == simple ]]; then waittext 'Meaning match'; fi
   echo "PASS: $mode finds frozen app by meaning, not literal words"
+  a shell am force-stop "$pkg"
+  a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
+  tap_search 'Search phone'
+  a shell input text 'settings:%sconnect%swireless%searbuds'
+  waittext 'Bluetooth'
+  if [[ $mode == full || $mode == simple ]]; then waittext 'Meaning match'; fi
+  echo "PASS: $mode finds supported phone settings by meaning with HNSW"
+  a shell am force-stop "$pkg"
+  a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
+  tap_search 'Search phone'
+  a shell input text 'tag%sfix%smy%scar'
+  waittext 'Fixture Text Reader'
+  if [[ $mode == full || $mode == simple ]]; then waittext 'Meaning match'; fi
+  echo "PASS: $mode finds frozen item through a meaning-matched tag with HNSW"
 done
 a shell am force-stop "$pkg"
 # Share/intent chooser remains bounded to declared compatibility candidates.

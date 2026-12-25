@@ -12,12 +12,16 @@ final class SemanticModels {
     private static final String BASE="https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/";
     private static final String MODEL_SHA="4278337fd0ff3c68bfb6291042cad8ab363e1d9fbc43dcb499fe91c871902474";
     private static final String VOCAB_SHA="07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3";
-    static final String ENABLE="semantic_app_search", MODE="semantic_index_mode", CHANGED="semantic_index_revision";
+    static final String ENABLE="semantic_app_search", FEATURES="semantic_phone_features", TAGS="semantic_tags", MODE="semantic_index_mode", CHANGED="semantic_index_revision";
     static final int MODEL_BYTES=23026053,VOCAB_BYTES=231508;
     private final File dir;
     SemanticModels(Context context){dir=new File(context.getFilesDir(),"semantic-miniLM-v1");}
     File model(){return new File(dir,"model.onnx");} File vocabulary(){return new File(dir,"vocab.txt");}
     File index(){return new File(dir,"index-v1.bin");}
+    File features(){return new File(dir,"phone-features-v1.bin");}
+    File tags(){return new File(dir,"tags-v1.bin");}
+    boolean featuresUsable(Context c){return Ui.prefs(c).getBoolean(FEATURES,false)&&ready()&&features().isFile();}
+    boolean tagsUsable(Context c){return Ui.prefs(c).getBoolean(TAGS,false)&&ready()&&tags().isFile();}
     boolean ready(){return model().length()==MODEL_BYTES&&vocabulary().length()==VOCAB_BYTES;}
     boolean indexed(){return index().isFile();}
     boolean usable(Context c){return Ui.prefs(c).getBoolean(ENABLE,false)&&ready()&&indexed();}
