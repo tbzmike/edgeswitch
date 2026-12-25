@@ -38,6 +38,7 @@ final class UpdateInstaller {
         new Thread(()->{
             PackageInstaller installer=c.getPackageManager().getPackageInstaller();
             int id=-1;
+            boolean committed=false;
             try{
                 SharedPreferences p=UpdateDownloadService.prefs(c);
                 File apk=UpdateDownloadService.verified(c);
@@ -50,25 +51,31 @@ final class UpdateInstaller {
                 if(Build.VERSION.SDK_INT>=31)params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
                 id=installer.createSession(params);
                 p.edit().putInt("session",id).commit();
-                try(PackageInstaller.Session session=installer.openSession(id);
-                    InputStream in=new BufferedInputStream(new FileInputStream(apk));
-                    OutputStream out=session.openWrite("base.apk",0,size)){
-                    MessageDigest digest=MessageDigest.getInstance("SHA-256");
-                    byte[] buffer=new byte[65536];long written=0;
-                    for(int n;(n=in.read(buffer))!=-1;){
-                        written+=n;if(written>size)throw new IOException("APK changed during installation");
-                        digest.update(buffer,0,n);out.write(buffer,0,n);
+                try(PackageInstaller.Session session=installer.openSession(id)){
+                    // FileBridgeOutputStream.close() is not idempotent. Close once,
+                    // before committing the session; never close it again after commit.
+                    try(InputStream in=new BufferedInputStream(new FileInputStream(apk));
+                        OutputStream out=session.openWrite("base.apk",0,size)){
+                        MessageDigest digest=MessageDigest.getInstance("SHA-256");
+                        byte[] buffer=new byte[65536];long written=0;
+                        for(int n;(n=in.read(buffer))!=-1;){
+                            written+=n;if(written>size)throw new IOException("APK changed during installation");
+                            digest.update(buffer,0,n);out.write(buffer,0,n);
+                        }
+                        if(written!=size||!sha.equals(UpdateTransferPolicy.hex(digest.digest())))throw new IOException("APK SHA-256 mismatch during installation");
+                        session.fsync(out);
                     }
-                    if(written!=size||!sha.equals(UpdateTransferPolicy.hex(digest.digest())))throw new IOException("APK SHA-256 mismatch during installation");
-                    session.fsync(out);out.close();
                     Intent status=new Intent(c,UpdateInstallReceiver.class).setAction("edgeswitch.update.INSTALL_STATUS")
                             .setData(Uri.parse("edgeswitch-install:"+id)).putExtra("local_session",id);
                     // PackageInstaller must supply the status extras. Explicit receiver is private.
                     PendingIntent callback=PendingIntent.getBroadcast(c,id,status,PendingIntent.FLAG_UPDATE_CURRENT|
                             (Build.VERSION.SDK_INT>=31?PendingIntent.FLAG_MUTABLE:0));
                     session.commit(callback.getIntentSender());
+                    committed=true;
                 }
             }catch(Exception failure){
+                android.util.Log.w("EdgeSwitchUpdate","Installation preparation failed",failure);
+                if(committed)return; // Android already owns the committed installation session.
                 if(id>=0)try{installer.abandonSession(id);}catch(Exception ignored){}
                 final String msg=failure.getMessage()==null?"Android could not prepare this update.":failure.getMessage();
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
