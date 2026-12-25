@@ -1,0 +1,76 @@
+package za.co.edgeswitch.updatertest;
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import android.view.*;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.TextView;
+import java.io.*;
+import java.security.MessageDigest;
+import java.util.Locale;
+
+/** Test-only installer baseline uses an ephemeral fixture certificate and older version. */
+public final class InstallTest extends Instrumentation {
+    private boolean verify;
+    @Override public void onCreate(Bundle b){super.onCreate(b);verify=b!=null&&"yes".equals(b.getString("verify"));start();}
+    @Override public void onStart(){
+        Bundle result=new Bundle();
+        try{
+            Context c=getTargetContext();
+            if(verify){
+                require(c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode()==192,"Updated version missing");
+                require("keep-me".equals(c.getSharedPreferences("update_install_fixture",0).getString("sentinel","")),"App data lost");
+                result.putString("stream","\nPASS: installation completed to version 192 and existing app data survived.\n");
+                finish(Activity.RESULT_OK,result);return;
+            }
+            require(c.getPackageManager().canRequestPackageInstalls(),"Fixture Android installation permission missing");
+            c.getSharedPreferences("update_install_fixture",0).edit().putString("sentinel","keep-me").commit();
+            File source=new File("/sdcard/Download/edgeswitch-install-target.apk");
+            File directory=new File(c.getFilesDir(),"verified-update");directory.mkdirs();
+            File apk=new File(directory,"verified.apk");
+            MessageDigest sha=MessageDigest.getInstance("SHA-256");
+            try(InputStream in=new FileInputStream(source);OutputStream out=new FileOutputStream(apk)){
+                byte[] b=new byte[65536];for(int n;(n=in.read(b))!=-1;){sha.update(b,0,n);out.write(b,0,n);}
+            }
+            StringBuilder digest=new StringBuilder();for(byte b:sha.digest())digest.append(String.format(Locale.ROOT,"%02x",b&255));
+            c.getSharedPreferences("verified_update",0).edit().clear().putString("tag","v1.0.78")
+                    .putString("name","EdgeSwitch-1.0.78.apk").putLong("size",apk.length())
+                    .putString("sha",digest.toString()).putString("phase","Verified and ready")
+                    .putString("token",java.util.UUID.randomUUID().toString()).commit();
+            Activity screen=startActivitySync(new Intent().setClassName(c.getPackageName(),c.getPackageName()+".UpdateActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            runOnMainSync(()->{View button=search(screen.getWindow().getDecorView(),"Install update");
+                require(button!=null&&button.getVisibility()==View.VISIBLE&&button.performClick(),"Install button missing");});
+            long until=SystemClock.elapsedRealtime()+45000;
+            do{
+                AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+                AccessibilityNodeInfo button=findConfirm(root,c.getPackageName());
+                if(button!=null){
+                    Bundle status=new Bundle();status.putString("stream","\nPASS: Android displayed installation confirmation after verified in-app installer.\n");sendStatus(1,status);
+                    require(button.performAction(AccessibilityNodeInfo.ACTION_CLICK),"Android confirmation not accepted");
+                    // Updating the target kills this instrumentation. The shell checks installed version afterwards.
+                    SystemClock.sleep(10000);
+                    result.putString("stream","\nInstall confirmation tapped.\n");finish(Activity.RESULT_OK,result);return;
+                }
+                SystemClock.sleep(150);
+            }while(SystemClock.elapsedRealtime()<until);
+            throw new AssertionError("Android confirmation not shown: "+c.getSharedPreferences("verified_update",0).getString("message",""));
+        }catch(Throwable e){result.putString("stream","\nFAIL: "+android.util.Log.getStackTraceString(e));finish(Activity.RESULT_CANCELED,result);}
+    }
+    private static AccessibilityNodeInfo findConfirm(AccessibilityNodeInfo n,String pkg){
+        if(n==null)return null;
+        String host=String.valueOf(n.getPackageName()),label=String.valueOf(n.getText());
+        if(!pkg.equals(host)&&(host.contains("packageinstaller")||host.contains("permissioncontroller"))
+                &&n.isClickable()&&n.isEnabled()&&("Install".equalsIgnoreCase(label)||"Update".equalsIgnoreCase(label)))return n;
+        for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo found=findConfirm(n.getChild(i),pkg);if(found!=null)return found;}
+        return null;
+    }
+    private static View search(View v,String label){
+        if(v instanceof TextView&&label.contentEquals(((TextView)v).getText()))return v;
+        if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){
+            View found=search(((ViewGroup)v).getChildAt(i),label);if(found!=null)return found;
+        }
+        return null;
+    }
+    private static void require(boolean b,String message){if(!b)throw new AssertionError(message);}
+}
