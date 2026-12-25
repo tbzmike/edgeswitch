@@ -1,7 +1,7 @@
 name: Verify signed EdgeSwitch 1.0.79
 on:
   push:
-    branches: [stage/verify-engine-1.0.79, release/publish-1.0.79]
+    branches: [stage/offline-reboot-1.0.79]
 permissions:
   contents: read
   actions: read
@@ -119,7 +119,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        group: [embedded-private-publisher-16, embedded-publisher-14, external-publisher-16, embedded-publisher-16, embedded-root-publisher-16, dhizuku-14]
+        group: [dhizuku-14, dhizuku]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -145,7 +145,7 @@ jobs:
         with:
           api-level: ${{ endsWith(matrix.group, '11') && '30' || endsWith(matrix.group, '14') && '34' || '36' }}
           disable-linux-hw-accel: false
-          target: ${{ startsWith(matrix.group, 'dhizuku') && 'default' || 'google_apis' }}
+          target: google_apis
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none

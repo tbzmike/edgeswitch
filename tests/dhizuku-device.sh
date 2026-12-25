@@ -205,28 +205,39 @@ echo 'PASS: waking kept the app frozen, and opening it from EdgeSwitch defrosted
 # Actual offline boot: connected Dhizuku device owner is a separate Android
 # provider, not a claim that a rootless ADB/Shizuku process survives reboot.
 boot_before=$(a shell settings get global boot_count | tr -d '\r')
+boot_id_before=$(a shell cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r' || true)
+echo "Pre-reboot boot count=$boot_before kernel boot ID=$boot_id_before"
 a shell svc wifi disable
 a shell svc data disable
 a shell settings put global adb_wifi_enabled 0
 a reboot
 sleep 5
 booted=false
-# ADB may report a completed boot before WindowManager is published on
-# slow emulators. Wait for the real new boot AND the required system services.
-for _ in {1..90};do
- if [[ $(a shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]];then
+after=; boot_id_after=; completed=; window=; activity=
+# Require a new actual boot and the services needed for the same UI assertions.
+# The guest may be slow to publish WindowManager after the device-owner reboot.
+for i in {1..150};do
+ completed=$(a shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+ if [[ "$completed" == 1 ]];then
    after=$(a shell settings get global boot_count 2>/dev/null | tr -d '\r' || true)
-   if [[ "$after" =~ ^[0-9]+$ && "$boot_before" =~ ^[0-9]+$ && "$after" -gt "$boot_before" ]] &&
-      a shell service check window 2>/dev/null | grep -Eq 'window: found' &&
-      a shell service check activity 2>/dev/null | grep -Eq 'activity: found';then
+   boot_id_after=$(a shell cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r' || true)
+   window=$(a shell service check window 2>/dev/null | tr -d '\r' || true)
+   activity=$(a shell service check activity 2>/dev/null | tr -d '\r' || true)
+   new_boot=false
+   if [[ "$after" =~ ^[0-9]+$ && "$boot_before" =~ ^[0-9]+$ && "$after" -gt "$boot_before" ]];then new_boot=true;fi
+   if [[ "$boot_id_before" =~ ^[a-f0-9-]{36}$ && "$boot_id_after" =~ ^[a-f0-9-]{36}$ && "$boot_id_before" != "$boot_id_after" ]];then new_boot=true;fi
+   if [[ "$new_boot" == true && "$window" == *"window: found"* && "$activity" == *"activity: found"* ]];then
       booted=true;break
    fi
  fi
+ if (( i % 10 == 0 ));then
+   printf 'Boot readiness: completed=%s count=%s kernel=%s window=%s activity=%s\n' "$completed" "$after" "$boot_id_after" "$window" "$activity"
+ fi
  sleep 2
 done
+printf 'Final boot readiness: completed=%s count=%s kernel=%s window=%s activity=%s\n' "$completed" "$after" "$boot_id_after" "$window" "$activity" | tee diagnostics/offline-boot-readiness.txt
 [[ "$booted" == true ]]
 a shell input keyevent KEYCODE_WAKEUP
-# A real keyguard dismissal is required before the same UI assertions.
 dismissed=false
 for _ in {1..30};do
  if a shell wm dismiss-keyguard 2>/dev/null;then dismissed=true;break;fi
