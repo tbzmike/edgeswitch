@@ -4996,8 +4996,7 @@ public final class SidebarService extends Service {
         private void tryLaunchKeyboard() {
             EditText editor=pendingEditor;
             if(editor==null)return;
-            if(panel!=this||!isAttachedToWindow()||!editor.isAttachedToWindow()
-                    ||(search!=editor&&tagEditor!=editor)
+            if(panel!=this||(search!=editor&&tagEditor!=editor)
                     ||(editor==search&&(filesPanel!=null||hasViewer()))) {
                 cancelKeyboardRequest();return;
             }
@@ -5008,26 +5007,28 @@ public final class SidebarService extends Service {
                 }
                 return;
             }
-            if(hasWindowFocus()&&editor.isShown()&&(editor.isFocused()||editor.requestFocus())){
+            // WindowManager.addView can return before attach, especially
+            // without an entrance animation. Keep the requested keyboard
+            // pending through attach/focus; never discard it at that boundary.
+            if(isAttachedToWindow()&&editor.isAttachedToWindow()&&hasWindowFocus()
+                    &&editor.isShown()&&(editor.isFocused()||editor.requestFocus())){
                 if(keyboardVisible()){cancelKeyboardRequest();return;}
-                if(Build.VERSION.SDK_INT>=30){
+                if(Build.VERSION.SDK_INT>=30&&keyboardAttempts%2==0){
                     WindowInsetsController controller=editor.getWindowInsetsController();
                     if(controller!=null)controller.show(WindowInsets.Type.ime());
+                }else{
+                    InputMethodManager ime=windowContext.getSystemService(InputMethodManager.class);
+                    if(ime!=null)ime.showSoftInput(editor,InputMethodManager.SHOW_IMPLICIT);
                 }
-                // The IME may be attached after the insets request on an
-                // overlay. Retry through the normal InputMethodManager too.
-                InputMethodManager ime=windowContext.getSystemService(InputMethodManager.class);
-                if(ime!=null&&(Build.VERSION.SDK_INT<30||keyboardAttempts>0))
-                    ime.showSoftInput(editor,InputMethodManager.SHOW_IMPLICIT);
                 keyboardAttempts++;
             }
-            removeCallbacks(showLaunchKeyboard);
-            postDelayed(showLaunchKeyboard,140);
+            main.removeCallbacks(showLaunchKeyboard);
+            main.postDelayed(showLaunchKeyboard,260);
         }
 
         void cancelKeyboardRequest(){
             pendingEditor=null;finishKeyboard=null;
-            removeCallbacks(showLaunchKeyboard);
+            main.removeCallbacks(showLaunchKeyboard);
         }
 
         LinearLayout hiddenPanel;
@@ -5270,12 +5271,12 @@ public final class SidebarService extends Service {
                 compactSearchRequested=true;
                 updateCompactVisibility();
             }
-            if(panel!=this||!editor.isAttachedToWindow())return;
+            if(panel!=this||editor==null)return;
             pendingEditor=editor;
-            keyboardDeadline=android.os.SystemClock.uptimeMillis()+3000;
+            keyboardDeadline=android.os.SystemClock.uptimeMillis()+5000;
             keyboardAttempts=0;
-            removeCallbacks(showLaunchKeyboard);
-            post(showLaunchKeyboard);
+            main.removeCallbacks(showLaunchKeyboard);
+            main.post(showLaunchKeyboard);
         }
 
         void toggleKeyboard() {
@@ -5341,6 +5342,7 @@ public final class SidebarService extends Service {
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
+            if(pendingEditor!=null){main.removeCallbacks(showLaunchKeyboard);main.post(showLaunchKeyboard);}
             if(Build.VERSION.SDK_INT>=33) {
                 backDispatcher=findOnBackInvokedDispatcher();
                 if(backDispatcher!=null) {
@@ -5365,7 +5367,7 @@ public final class SidebarService extends Service {
 
         @Override public void onWindowFocusChanged(boolean focused) {
             super.onWindowFocusChanged(focused);
-            if(focused&&pendingEditor!=null){removeCallbacks(showLaunchKeyboard);post(showLaunchKeyboard);}
+            if(focused&&pendingEditor!=null){main.removeCallbacks(showLaunchKeyboard);main.post(showLaunchKeyboard);}
             if(focused && !refreshedForKeyboard && keyboardVisible()) onKeyboardVisibility(true);
             if(panel==this&&webPane!=null&&webPane.getVisibility()==View.VISIBLE) syncWebFallback(list==null?0:list.getCount());
         }
