@@ -145,7 +145,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
           script: |
             mkdir -p diagnostics
-            if [[ "$GROUP" == semantic ]]; then bash tests/semantic-search-device.sh; else bash embedded-engine/release-test.sh "$GROUP"; fi
+            if [ "$GROUP" = semantic ]; then bash tests/semantic-search-device.sh; else bash embedded-engine/release-test.sh "$GROUP"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
