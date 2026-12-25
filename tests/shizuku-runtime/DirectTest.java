@@ -327,12 +327,26 @@ public final class DirectTest extends Instrumentation {
         return null;
     }
     private void setSearch(String query){
-        runOnMainSync(()->{
-            android.widget.EditText edit=searchField();
-            require(edit!=null,"Panel search field missing");
-            edit.setText(query);
-            edit.setSelection(query.length());
-        });
+        // A launcher transition can dismiss the just-observed old panel before
+        // this UI thread action. Reopen the genuine panel once, and require
+        // the new view to actually receive the full query.
+        for(int attempt=0;attempt<2;attempt++){
+            AtomicBoolean applied=new AtomicBoolean(false);
+            long deadline=SystemClock.elapsedRealtime()+5000;
+            do{
+                runOnMainSync(()->{
+                    android.widget.EditText edit=searchField();
+                    if(edit==null||!edit.isAttachedToWindow())return;
+                    edit.setText(query);
+                    edit.setSelection(query.length());
+                    applied.set(query.contentEquals(edit.getText()));
+                });
+                if(applied.get())return;
+                SystemClock.sleep(150);
+            }while(SystemClock.elapsedRealtime()<deadline);
+            if(attempt==0)try{openSmartPanel();}catch(Exception e){throw new AssertionError("Search panel could not reopen",e);}
+        }
+        require(false,"Panel search field missing after real reopen");
     }
     private java.util.List<String> resultNames(){
         java.util.List<String> labels=new java.util.ArrayList<>();
