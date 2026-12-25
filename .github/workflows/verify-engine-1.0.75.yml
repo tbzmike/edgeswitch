@@ -10,7 +10,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   prepare:
-    if: ${{ false }} # Hold release until corrected service identity is rebuilt and signed.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -29,23 +28,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prior=ffc2d00f99c6d3db10c663c7540ac322448057db
+          prior=9a170c37b7054cd14ee8c1edb907a0fa67ec39bd
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
             case "$p" in .github/workflows/verify-engine-1.0.75.yml|release-assets/1.0.75/main-signature.json|README.md|embedded-engine/README.md|embedded-engine/start-methods.py|embedded-engine/release-test.sh|embedded-engine/smoke.py|tests/saved-enable-device.sh|tests/watchdog-compat-device.sh|tests/engine-dormancy-device.sh|tests/honor-recovery-device.sh|tests/semantic-search-device.sh|tests/shizuku-runtime/DirectTest.java|tests/google-cache-device.sh|tests/dhizuku-device.sh|tests/freezer-undo/FreezeUndoInstrumentation.java|tests/freezer-undo-device.sh|tests/picker-description/SemanticDescriptionInstrumentation.java|RELEASES.md|NOTICE) ;; *) echo "Unexpected production change: $p"; exit 1;; esac
           done < changed.txt
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51771635738 --jq .head_sha)" == "$prior" ]]
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160050131648 --jq .conclusion)" == success ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17843506400/zip" > "$RUNNER_TEMP/unsigned.zip"
-          echo 'ae8a21ae1d7189aa0707d0ee75252add55eebc6e0cf5d29768f7dd7bda02d230  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51773078316 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160054884384 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17844560649/zip" > "$RUNNER_TEMP/unsigned.zip"
+          echo '3239e2e6fd3cc2087dd04ebac684455637e2b3a9570e65af38a306f0c0de5391  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
           mkdir -p dist build
           python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" dist/EdgeSwitch-1.0.75.apk release-assets/1.0.75/main-signature.json
           cp "$RUNNER_TEMP/unsigned/Compatibility-signed.apk" dist/EdgeSwitch-Compatibility-1.0.75.apk
           cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
           echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  dist/EdgeSwitch-Compatibility-1.0.75.apk' | sha256sum -c
-          echo '936424e82fb9054b981b33ee00c0c4180e7e026e79f6332ef308a4571ff2feb7  dist/EdgeSwitch-1.0.75.apk' | sha256sum -c
+          echo 'de37cff96e4e24980e1958308218a9586f734227244538bb35254a946422028c  dist/EdgeSwitch-1.0.75.apk' | sha256sum -c
           unzip -p dist/EdgeSwitch-1.0.75.apk assets/compat/porter-compat.apk | cmp - dist/EdgeSwitch-Compatibility-1.0.75.apk
       - name: Verify release signer, package and create matching archive
         run: |
@@ -116,7 +115,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        group: [embedded-features, embedded-cards, external-features, external-cards, legacy, wireless, root, setup, recovery, maintenance, semantic, embedded-freezer14, external-freezer14, embedded-freezer16, embedded-root-freezer, dhizuku]
+        group: [embedded-features, embedded-cards, external-features, external-cards, legacy, wireless, root, setup, recovery, maintenance, semantic, embedded-freezer14, external-freezer14, embedded-freezer16, embedded-root-freezer, dhizuku, service-upgrade]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -249,7 +248,7 @@ jobs:
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.74 ]]
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/publish-1.0.75" --jq .object.sha)" == "$GITHUB_SHA" ]]
           (cd dist; sha256sum -c SHA256SUMS.txt)
-          gh release create v1.0.75 dist/EdgeSwitch-1.0.75.apk dist/EdgeSwitch-1.0.75-source.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.75' --notes 'Faster verified freeze and defrost using the built-in engine connection; safer external helper identities; bounded Auto Freeze retry and provider protection. Optional built-in engine recovery setup enables the engine watchdog and start on boot, preserving wireless debugging when Android permits it. Idle sleep does not cut Wi-Fi when using the built-in shell engine. Manual Stop and permission controls remain effective. Android emulator test matrix, real paired recovery and signed upgrade passed; physical-device behavior remains to be tested.'
+          gh release create v1.0.75 dist/EdgeSwitch-1.0.75.apk dist/EdgeSwitch-1.0.75-source.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.75' --notes 'Corrected installed/running service release identity to prevent false update failures. Faster verified freeze and defrost using the built-in engine connection; safer external helper identities; bounded Auto Freeze retry and provider protection. Optional built-in engine recovery setup enables the engine watchdog and start on boot, preserving wireless debugging when Android permits it. Idle sleep does not cut Wi-Fi when using the built-in shell engine. Manual Stop and permission controls remain effective. Android emulator test matrix, real paired recovery and signed upgrade passed; physical-device behavior remains to be tested.'
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.75 ]]
           gh release download v1.0.75 --repo "$GITHUB_REPOSITORY" --dir downloaded
           (cd downloaded; sha256sum -c ../dist/SHA256SUMS.txt)

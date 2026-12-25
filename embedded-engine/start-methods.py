@@ -18,7 +18,7 @@ legacy="eu.darken.porter.probe.legacy"
 compat="moe.shizuku.privileged.api"
 server="edgeswitch_engine_server"
 mode=sys.argv[1]
-assert mode in ("wireless","root")
+assert mode in ("wireless","root","upgrade")
 manager=Path(sys.argv[2]).resolve()
 client=Path(sys.argv[3]).resolve()
 upstream=Path(sys.argv[4]).resolve()
@@ -230,6 +230,41 @@ class StartTest(boot.Boot):
         self.verify_current_service_build()
         print("PASS: in-app recovery settings, real paired non-root engine crash recovery, wireless debugging retained and real boot recovery.",flush=True)
 
+    def verify_service_upgrade(self):
+        # Reproduce the exact reported previous manager/server version mismatch,
+        # then install the signed updated APK with its running paired ADB service.
+        self.home_entry()
+        self.tap("EdgeSwitch Engine is running",prefix=True)
+        def service_text():
+            text="\n".join((n.get("text") or "")+" "+(n.get("content-desc") or "") for n in self.ui().iter("node"))
+            return re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", text)
+        self.until("previous mismatched service version is visible",
+                   lambda:"Version: 1.0.74 (188)" in service_text() and "Version: 0.8.2-rc0 (802000)" in service_text(),timeout=60)
+        old=self.pid(server)
+        assert old,"Previous engine must be running prior to upgrade"
+        self.shell("input","keyevent","KEYCODE_BACK")
+        print(self.adb("install","--no-incremental","-r",str(manager)),flush=True)
+        self.home_entry()
+        self.until("existing or replacement service connected after APK update",lambda:self.locate("EdgeSwitch Engine is running",prefix=True),timeout=90)
+        self.tap("EdgeSwitch Engine is running",prefix=True)
+        action=self.until("current service or update action",
+            lambda:"current" if service_text().count("Version: 1.0.75 (189)")>=2
+            else "Retry update" if self.locate("Retry update")
+            else "Update service" if self.locate("Update service") else None,timeout=60)
+        if action!="current":
+            self.tap(action)
+            # The dialog title and confirmation have identical text; click the
+            # visible enabled action inside the dialog, not the underlying card.
+            self.tap(action,occurrence=1,screenshot="confirm-service-upgrade")
+            self.until("replacement engine process connected",lambda:self.pid(server) and self.pid(server)!=old,timeout=100)
+            self.until("current installed and running service",lambda:service_text().count("Version: 1.0.75 (189)")>=2,timeout=90)
+        assert self.pid(server)!=old,"The prior process was never replaced"
+        assert "UID: 2000" in service_text(),service_text()
+        assert "Could not update EdgeSwitch Engine service" not in service_text(),service_text()
+        assert "Service update available" not in service_text(),service_text()
+        self.shell("input","keyevent","KEYCODE_BACK")
+        print("PASS: signed 1.0.74 upgraded the running paired ADB engine to matching 1.0.75 without root or re-pairing.",flush=True)
+
     def stop_and_verify(self):
         self.home_entry()
         self.tap("EdgeSwitch Engine is running",prefix=True)
@@ -246,15 +281,20 @@ try:
     assert test.shell("id","-u")=="2000","Host adb must remain shell"
     assert not test.installed(pkg) and not test.installed(compat)
     test.unlock()
-    print(test.adb("install","--no-incremental",str(manager)),flush=True)
+    initial=Path("build/previous.apk").resolve() if mode=="upgrade" else manager
+    print(test.adb("install","--no-incremental",str(initial)),flush=True)
     print(test.adb("install","--no-incremental",str(client)),flush=True)
     test.shell("sh","-c","printf %s porter-ci-shell-access > /data/local/tmp/porter-probe.txt; chmod 600 /data/local/tmp/porter-probe.txt")
     test.home_entry(first=True)
-    if mode=="wireless":test.pair_start()
+    if mode in ("wireless","upgrade"):test.pair_start()
     else:test.root_start()
-    test.verify_current_service_build()
-    test.install_and_authorize("2000" if mode=="wireless" else "0")
-    if mode=="wireless":test.recovery_after_pairing()
+    if mode=="upgrade":
+        test.verify_service_upgrade()
+        test.verify_current_service_build()
+    else:
+        test.verify_current_service_build()
+        test.install_and_authorize("2000" if mode=="wireless" else "0")
+        if mode=="wireless":test.recovery_after_pairing()
     test.stop_and_verify()
 finally:
     for filename,args in [("logcat.txt",("logcat","-d")),("activity.txt",("shell","dumpsys","activity","activities")),("windows.txt",("shell","dumpsys","window","windows"))]:

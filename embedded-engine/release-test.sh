@@ -18,6 +18,8 @@ case "$1" in
     fi ;;
   legacy)
     python3 embedded-engine/smoke.py dist/EdgeSwitch-1.0.75.apk dist/EdgeSwitch-Compatibility-1.0.75.apk build/LegacyClient-debug.apk --release ;;
+  service-upgrade)
+    python3 embedded-engine/start-methods.py upgrade dist/EdgeSwitch-1.0.75.apk build/LegacyClient-debug.apk build/upstream --release ;;
   wireless|root)
     python3 embedded-engine/start-methods.py "$1" dist/EdgeSwitch-1.0.75.apk build/LegacyClient-debug.apk build/upstream --release ;;
   setup)
