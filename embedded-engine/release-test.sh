@@ -3,10 +3,18 @@ set -Eeuo pipefail
 case "$1" in
   embedded-publisher-14|embedded-publisher-16|external-publisher-16)
     TEST_PUBLISHER_SHORTCUT=1 bash tests/saved-enable-device.sh
-    grep -F 'PASS: publisher-owned shortcuts open exact private target without Home switching or reconnect, enabled and frozen.' diagnostics/saved-enable.txt ;;
+    grep -F 'PASS: unpinned published exact exported shortcut, mode 0 frozen=false' diagnostics/saved-enable.txt
+    grep -F 'PASS: unpinned published exact exported shortcut, mode 1 frozen=true' diagnostics/saved-enable.txt
+    grep -F 'PASS: unpinned published exact exported shortcut, mode 2 frozen=true' diagnostics/saved-enable.txt
+    grep -F "PASS: private publisher thawed, reported the exact unavailable shortcut and preserved the user's Home." diagnostics/saved-enable.txt
+    grep -F 'PASS: public publisher shortcuts open exact activity in all modes; Android private shortcut permission remains enforced.' diagnostics/saved-enable.txt ;;
   embedded-root-publisher-16)
     TEST_ROOT_ENGINE=1 TEST_PUBLISHER_SHORTCUT=1 bash tests/saved-enable-device.sh
-    grep -F 'PASS: publisher-owned shortcuts open exact private target without Home switching or reconnect, enabled and frozen.' diagnostics/saved-enable.txt ;;
+    grep -F 'PASS: unpinned published exact exported shortcut, mode 0 frozen=false' diagnostics/saved-enable.txt
+    grep -F 'PASS: unpinned published exact exported shortcut, mode 1 frozen=true' diagnostics/saved-enable.txt
+    grep -F 'PASS: unpinned published exact exported shortcut, mode 2 frozen=true' diagnostics/saved-enable.txt
+    grep -F "PASS: private publisher thawed, reported the exact unavailable shortcut and preserved the user's Home." diagnostics/saved-enable.txt
+    grep -F 'PASS: public publisher shortcuts open exact activity in all modes; Android private shortcut permission remains enforced.' diagnostics/saved-enable.txt ;;
   embedded-large-freezer)
     TEST_FREEZER_MANY_APPS=1 bash tests/saved-enable-device.sh ;;
   embedded-freezer14|external-freezer14|embedded-freezer16)
