@@ -46,6 +46,10 @@ if [[ ${TEST_FREEZE_PAUSE:-0} == 1 ]]; then
     instrument_args+=(-e freezePauseTest true)
 fi
 
+if [[ ${TEST_FREEZE_RELIABILITY:-0} == 1 ]]; then
+    a install --no-incremental -r build/emulator-file-handler.apk
+    instrument_args+=(-e freezeReliabilityTest true)
+fi
 if [[ ${TEST_SMART_FEATURES:-0} == 1 ]]; then instrument_args+=(-e smartFeaturesTest true); fi
 if [[ ${TEST_BATTERY_OPTIMIZATION:-0} == 1 ]]; then instrument_args+=(-e batteryOptimizationTest true); fi
 if [[ ${TEST_SLEEP_RADIOS:-0} == 1 ]]; then
@@ -92,6 +96,13 @@ if [[ ${TEST_DEFAULT_BROWSER_HANDOFF:-0} == 1 ]]; then
 fi
 timeout 720 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
 grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
+if [[ ${TEST_FREEZE_RELIABILITY:-0} == 1 ]]; then
+    grep -F 'PASS: real Freezer UI manual freeze/defrost cycles and Freeze All/Unfreeze All confirmed exact package states.' diagnostics/saved-enable.txt
+    if [[ ${TEST_EMBEDDED_ENGINE:-0} == 1 ]]; then
+      a shell logcat -d -s EdgeRecents:I | grep -F 'Built-in package change verified in'
+      grep -F 'PASS: built-in shell idle sleep does not queue a Wi-Fi cut or turn Wi-Fi off.' diagnostics/saved-enable.txt
+    fi
+fi
 if [[ ${TEST_FLOATING_CARDS:-0} == 1 ]]; then
     grep -F 'PASS: transparent floating card gap shows actual launcher pixels, tile borders remain opaque and shortcuts have full-size separated bounds.' diagnostics/saved-enable.txt
     for style in 0 1 2 3; do grep -F "PASS: full-size spaced shortcut buttons in appearance style $style" diagnostics/saved-enable.txt; done

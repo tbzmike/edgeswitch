@@ -86,8 +86,8 @@ replace(ENGINE/"buildSrc/src/main/kotlin/eu/darken/porter/release/ReleaseSigning
         require(stripped.contentEquals(unsigned) || stripped.contentEquals(padded)) {''')
 # Main app version and identity stay the normal EdgeSwitch version; server's version info remains pinned upstream.
 build=mgr/"build.gradle.kts"
-replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 188')
-replace(build,'versionName = rootProject.extra["versionName"] as String','versionName = "1.0.74"')
+replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 189')
+replace(build,'versionName = rootProject.extra["versionName"] as String','versionName = "1.0.75"')
 replace(build,'implementation(project(":shizuku-compat"))','implementation(project(":edgeswitch-ui"))')
 # No shrink during the first integration: preserve dynamically loaded user services and native class names.
 replace(build,'isMinifyEnabled = true','isMinifyEnabled = false')
@@ -355,6 +355,10 @@ class EdgeSwitchEngineEntry : Activity() {
             disableEngine()
             return
         }
+        if (intent.action == "za.co.edgeswitch.sidebar.ENGINE_RECOVERY" && PorterApplication.isEnabled(this)) {
+            configureRecovery()
+            return
+        }
         // Normal entry checks an active external binder in the sidebar process before launch.
         // This manager process must never attach a second legacy endpoint.
         if (!PorterApplication.isEnabled(this)) {
@@ -363,6 +367,53 @@ class EdgeSwitchEngineEntry : Activity() {
                 .setPositiveButton("Enable") { _, _ -> openEngine() }
                 .setNegativeButton("Cancel") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
         } else openEngine()
+    }
+    private fun configureRecovery() {
+        val context = applicationContext
+        val active = PorterSettings.watchdog && PorterSettings.isStartOnBoot(context)
+                && !PorterSettings.wirelessDebuggingOff && !PorterSettings.stopAfterBootStart
+        AlertDialog.Builder(this).setTitle("Built-in engine recovery")
+            .setMessage((if (active) "Recovery is configured. " else "") +
+                "Keep the built-in engine available using its watchdog and start on boot. " +
+                "This keeps the existing wireless debugging connection available when Android permits it. " +
+                "Android may require you to unlock, connect to a trusted Wi-Fi network or approve debugging again. " +
+                "Manual Stop, disabling recovery, and revoking Android debugging remain under your control.")
+            .setPositiveButton("Enable recovery") { _, _ ->
+                Thread {
+                    try {
+                        repeat(12) {
+                            if (!ServerBinder.isAlive) Thread.sleep(250)
+                        }
+                        check(ServerBinder.isAlive) { "Start the built-in engine once, then enable recovery." }
+                        val mode = PorterSettings.lastLaunchMode
+                        check(mode != PorterSettings.LaunchMethod.UNKNOWN) { "The start method is not recorded yet; try again." }
+                        if (mode == PorterSettings.LaunchMethod.ADB) {
+                            check(context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+                                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                "Start the paired engine again so Android can grant the boot recovery permission."
+                            }
+                        }
+                        PorterSettings.setWirelessDebuggingOff(false)
+                        PorterSettings.setStopAfterBootStart(false)
+                        PorterSettings.setStartOnBoot(context, true)
+                        PorterSettings.setWatchdog(context, true)
+                        runOnUiThread {
+                            android.widget.Toast.makeText(context, "Engine watchdog and boot recovery enabled", android.widget.Toast.LENGTH_LONG).show()
+                            finish()
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            AlertDialog.Builder(this).setTitle("Recovery needs setup")
+                                .setMessage(e.message ?: "Start the paired engine and try again.")
+                                .setPositiveButton("Open engine") { _, _ -> openEngine() }
+                                .setNegativeButton("Cancel") { _, _ -> finish() }
+                                .show()
+                        }
+                    }
+                }.start()
+            }
+            .setNeutralButton("Engine settings") { _, _ -> openEngine() }
+            .setNegativeButton("Cancel") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
     }
     private fun disableEngine() {
         if (!PorterApplication.isEnabled(this)) { finish(); return }

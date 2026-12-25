@@ -44,8 +44,7 @@ public final class FreezerQuickActivity extends Activity {
 
     private static ApplicationInfo singleSafeTarget(Context c,String pkg) {
         // The freezer provider must remain reachable to thaw the user's apps.
-        if(!RecentDismissPolicy.validPackage(pkg)||DhizukuFreezer.MANAGER.equals(pkg)
-                ||"moe.shizuku.privileged.api".equals(pkg))return null;
+        if(!RecentDismissPolicy.validPackage(pkg)||EnableCommand.providerProtected(pkg))return null;
         try {
             PackageInfo p=c.getPackageManager().getPackageInfo(pkg,AppLaunch.MATCH_INACTIVE);
             ApplicationInfo a=p.applicationInfo;
@@ -82,7 +81,7 @@ public final class FreezerQuickActivity extends Activity {
             new Thread(()->{
                 boolean success=false;
                 try(ShizukuRecents access=AutoFreeze.provider(app)==AutoFreeze.Provider.SHIZUKU
-                        &&ShizukuEnable.allowed()?new ShizukuRecents(app,"singlefreeze"):null){
+                        ?ShizukuRecents.forFreezer(app,"singlefreeze"):null){
                     if(access!=null)access.connected(35000);
                     if(allowed.getAsBoolean())
                         success=AutoFreeze.manualQuickFreeze(app,pkg,systemAuthorized,access,allowed);
@@ -176,21 +175,25 @@ public final class FreezerQuickActivity extends Activity {
             return;
         }
         if(action.freeze){
-            final FreezeBatchUndo.Result report;
+            FreezeBatchUndo.Result report;
             java.util.LinkedHashMap<String,String> targets=new java.util.LinkedHashMap<>();
             for(String pkg:selected)targets.put(pkg,pkg);
-            try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"bulk"):null){
+            try(ShizukuRecents access=ShizukuRecents.forFreezer(app,"bulk")){
                 report=FreezeBatchUndo.freeze(app,targets,access,()->canProceed(app,lock),true,checked->{});
+            } catch(InterruptedException cancelled){
+                Thread.currentThread().interrupt();
+                report=new FreezeBatchUndo.Result();report.skipped=targets.size();
             } finally { FreezeBatchUndo.release(); ACTIVE.set(false); }
-            new Handler(Looper.getMainLooper()).post(()->message(app,"Frozen: "+report.frozen
-                    +(report.failed+report.skipped>0?" · Review the last Freeze All report in Freezer.":"")
-                    +(report.frozen>0&&FreezeControls.showUndoAfterBatch(app)?" · Search Undo Freeze All to restore.":"")));
+            final FreezeBatchUndo.Result result=report;
+            new Handler(Looper.getMainLooper()).post(()->message(app,"Frozen: "+result.frozen
+                    +(result.failed+result.skipped>0?" · Review the last Freeze All report in Freezer.":"")
+                    +(result.frozen>0&&FreezeControls.showUndoAfterBatch(app)?" · Search Undo Freeze All to restore.":"")));
             return;
         }
         int done=0,failed=0,skipped=0;
         boolean available=false;
         long end=SystemClock.elapsedRealtime()+45_000L;
-        try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"bulk"):null) {
+        try(ShizukuRecents access=ShizukuRecents.forFreezer(app,"bulk")) {
             available=AutoFreeze.provider(app)==AutoFreeze.Provider.SHIZUKU
                     ?(access!=null&&access.connected(35_000))||AutoFreeze.rootFallback(app)
                     :AutoFreeze.available(app);

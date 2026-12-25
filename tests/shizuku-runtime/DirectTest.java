@@ -28,7 +28,7 @@ public final class DirectTest extends Instrumentation {
     private SharedPreferences prefs;
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
-    private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest;
+    private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
@@ -45,6 +45,7 @@ public final class DirectTest extends Instrumentation {
         barcodeScannerTest=args!=null&&"true".equals(args.getString("barcodeScannerTest"));
         ruleConflictsTest=args!=null&&"true".equals(args.getString("ruleConflictsTest"));
         freezePauseTest=args!=null&&"true".equals(args.getString("freezePauseTest"));
+        freezeReliabilityTest=args!=null&&"true".equals(args.getString("freezeReliabilityTest"));
         smartFeaturesTest=args!=null&&"true".equals(args.getString("smartFeaturesTest"));
         batteryOptimizationTest=args!=null&&"true".equals(args.getString("batteryOptimizationTest"));
         defaultBrowserHandoff=args!=null&&"true".equals(args.getString("defaultBrowserHandoff"));
@@ -160,6 +161,7 @@ public final class DirectTest extends Instrumentation {
             if(barcodeScannerTest)featureCheck("Handle scanner",this::verifyBarcodeScanner,failures);
             if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
             if(freezePauseTest)featureCheck("Instant app freeze",this::verifyInstantFreeze,failures);
+            if(freezeReliabilityTest)featureCheck("Real manual and bulk Freezer",this::verifyFreezeReliability,failures);
             if(handleSwipeTest)featureCheck("Handle swipe",this::verifyHandleSwipe,failures);
             if(pinnedFoldersTest)featureCheck("Pinned folders",this::verifyPinnedFolders,failures);
             if(threePanelModesTest)featureCheck("Three panel modes",this::verifyThreePanelModes,failures);
@@ -2968,6 +2970,108 @@ public final class DirectTest extends Instrumentation {
             shell("input keyevent KEYCODE_WAKEUP");
             shell("pm enable --user 0 "+FIXTURE);
             shell("pm enable --user 0 "+BROWSER);
+        }
+    }
+
+    private boolean packageDisabled(String pkg) {
+        try{return shell("pm list packages -d").contains("package:"+pkg);}
+        catch(Exception ignored){return false;}
+    }
+    private void verifyFreezeReliability() throws Exception {
+        android.content.Context c=getTargetContext();
+        SharedPreferences freeze=c.getSharedPreferences("auto_freeze",0);
+        java.util.Set<String> selected=new java.util.HashSet<>(java.util.Arrays.asList(FIXTURE,BROWSER));
+        freeze.edit().putStringSet("apps",selected).putString("freeze_provider","SHIZUKU")
+                .putBoolean("freezer_root_fallback",false).putInt("delay",0).commit();
+        shell("pm enable --user 0 "+FIXTURE);
+        shell("pm enable --user 0 "+BROWSER);
+        shell("wm dismiss-keyguard");
+        Activity freezer=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".FreezeAppsActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try{
+            java.lang.reflect.Field search=freezer.getClass().getDeclaredField("search");
+            search.setAccessible(true);
+            runOnMainSync(()->{
+                try{((android.widget.EditText)search.get(freezer)).setText("Edge Test App");}
+                catch(Exception error){throw new AssertionError(error);}
+            });
+            awaitRadio("Freezer list loaded",()->containsHandoffText(ui.getRootInActiveWindow(),"Edge Test App",0),15000);
+            // Real row/menu and confirmation; no shell command changes the fixture in these cycles.
+            for(int i=0;i<3;i++){
+                require(tapText("Edge Test App")&&tapText("Freeze"),"Manual Freeze action missing");
+                long start=SystemClock.elapsedRealtime();
+                require(tapText("Freeze"),"Manual Freeze confirmation missing");
+                awaitRadio("manual frozen package state",()->packageDisabled(FIXTURE),35000);
+                long ms=SystemClock.elapsedRealtime()-start;
+                if(embeddedEngineTest)require(ms<7000,"Built-in manual freeze slow: "+ms+" ms");
+                status("PASS: real manual freeze cycle "+i+" confirmed in "+ms+" ms.");
+                awaitRadio("Freezer reload after manual freeze",()->containsHandoffText(ui.getRootInActiveWindow(),"Frozen",0),8000);
+                require(tapText("Edge Test App")&&tapText("Defrost"),"Manual Defrost action missing");
+                start=SystemClock.elapsedRealtime();
+                require(tapText("Defrost"),"Manual Defrost confirmation missing");
+                awaitRadio("manual defrost verified",()->!packageDisabled(FIXTURE),35000);
+                ms=SystemClock.elapsedRealtime()-start;
+                if(embeddedEngineTest)require(ms<7000,"Built-in manual defrost slow: "+ms+" ms");
+                status("PASS: real manual defrost cycle "+i+" confirmed in "+ms+" ms.");
+                awaitRadio("Freezer fixture reloaded",()->containsHandoffText(ui.getRootInActiveWindow(),"Edge Test App",0)
+                        &&!containsHandoffText(ui.getRootInActiveWindow(),FIXTURE+"  ·  Frozen",0),8000);
+            }
+            runOnMainSync(()->{
+                try{((android.widget.EditText)search.get(freezer)).setText("");}
+                catch(Exception error){throw new AssertionError(error);}
+            });
+            require(tapText("Bulk actions")&&tapText("Freeze all checked apps"),"Bulk Freeze picker missing");
+            long start=SystemClock.elapsedRealtime();
+            require(tapText("Freeze 2"),"Two-app Freeze confirmation missing");
+            awaitRadio("bulk both package states frozen",()->packageDisabled(FIXTURE)&&packageDisabled(BROWSER),45000);
+            if(embeddedEngineTest)require(SystemClock.elapsedRealtime()-start<10000,"Built-in bulk freeze slow");
+            awaitRadio("bulk report shows two confirmed changes",()->containsHandoffText(ui.getRootInActiveWindow(),"Frozen: 2",0),15000);
+            require(tapText("Done"),"Bulk report Done missing");
+            require(tapText("Bulk actions")&&tapText("Unfreeze all checked apps"),"Bulk Unfreeze picker missing");
+            start=SystemClock.elapsedRealtime();
+            require(tapText("Unfreeze 2"),"Two-app Unfreeze confirmation missing");
+            awaitRadio("bulk both package states defrosted",()->!packageDisabled(FIXTURE)&&!packageDisabled(BROWSER),45000);
+            if(embeddedEngineTest)require(SystemClock.elapsedRealtime()-start<10000,"Built-in bulk defrost slow");
+            awaitRadio("bulk report shows two confirmed defrosts",()->containsHandoffText(ui.getRootInActiveWindow(),"Unfrozen: 2",0),15000);
+            require(tapText("Done"),"Bulk unfreeze report Done missing");
+            require(freeze.getStringSet("apps",java.util.Collections.emptySet()).equals(selected),"Bulk changed selection");
+            status("PASS: real Freezer UI manual freeze/defrost cycles and Freeze All/Unfreeze All confirmed exact package states.");
+            if(embeddedEngineTest)verifyBuiltInWifiProtection();
+        }finally{
+            runOnMainSync(freezer::finish);
+            freeze.edit().remove("apps").putInt("delay",0).commit();
+            shell("pm enable --user 0 "+FIXTURE);
+            shell("pm enable --user 0 "+BROWSER);
+        }
+    }
+
+    private void verifyBuiltInWifiProtection() throws Exception {
+        android.content.Context c=getTargetContext();
+        android.net.wifi.WifiManager wifi=c.getSystemService(android.net.wifi.WifiManager.class);
+        android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
+        shell("svc wifi enable");
+        awaitRadio("Wi-Fi enabled before idle",wifi::isWifiEnabled,15000);
+        Class<?> radios=c.getClassLoader().loadClass(EDGE+".SleepRadios");
+        java.lang.reflect.Method get=radios.getDeclaredMethod("get",android.content.Context.class);
+        java.lang.reflect.Method changed=radios.getDeclaredMethod("screenOrSleepChanged",boolean.class);
+        java.lang.reflect.Field mask=radios.getDeclaredField("disableMask");
+        get.setAccessible(true);changed.setAccessible(true);mask.setAccessible(true);
+        Object live=get.invoke(null,c);
+        prefs.edit().putInt("idle_sleep_radios",2).commit();
+        try{
+            shell("input keyevent KEYCODE_SLEEP");
+            awaitRadio("screen off",()->!power.isInteractive(),5000);
+            runOnMainSync(()->{
+                try{changed.invoke(live,true);require(mask.getInt(live)==0,"Built-in Wi-Fi cut was queued");}
+                catch(Exception fail){throw new AssertionError(fail);}
+            });
+            SystemClock.sleep(3000);
+            require(wifi.isWifiEnabled(),"EdgeSwitch disabled Wi-Fi during built-in shell engine idle");
+            status("PASS: built-in shell idle sleep does not queue a Wi-Fi cut or turn Wi-Fi off.");
+        }finally{
+            prefs.edit().remove("idle_sleep_radios").commit();
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("wm dismiss-keyguard");
         }
     }
 

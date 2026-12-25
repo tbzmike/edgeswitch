@@ -68,7 +68,7 @@ final class DhizukuFreezer {
         return editor.commit();
     }
     static boolean eligible(Context c,ApplicationInfo a,Set<String> protectedApps){
-        return !MANAGER.equals(a.packageName)&&!c.getPackageName().equals(a.packageName)
+        return !EnableCommand.providerProtected(a.packageName)&&!c.getPackageName().equals(a.packageName)
                 && a.uid>=android.os.Process.FIRST_APPLICATION_UID
                 && !AutoFreeze.system(a)&&AutoFreeze.manageable(c,a)
                 && !FreezerSystemTargets.protectedPackage(a,false,protectedApps);
@@ -83,7 +83,7 @@ final class DhizukuFreezer {
     static synchronized boolean change(Context c,String pkg,String label,boolean freeze,
                                        java.util.function.BooleanSupplier allowed,boolean allowSystem){
         if(pkg==null||!RecentDismissPolicy.validPackage(pkg)||MANAGER.equals(pkg)
-                ||!allowed.getAsBoolean()||!ready(c))return false;
+                ||freeze&&EnableCommand.providerProtected(pkg)||!allowed.getAsBoolean()||!ready(c))return false;
         DevicePolicyManager policy=c.getSystemService(DevicePolicyManager.class);
         boolean ours=owns(c,pkg);
         try {

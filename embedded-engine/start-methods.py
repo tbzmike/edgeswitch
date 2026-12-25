@@ -180,6 +180,42 @@ class StartTest(boot.Boot):
         assert self.pid(server)==pid
         print("PASS: OFF terminated third-party service, denied new access, kept engine running; ON restored approved access.",flush=True)
 
+    def recovery_after_pairing(self):
+        self.shell("am","start","-W","-f","0x04000000","-n",pkg+"/.MainActivity")
+        if self.locate(desc="Clear settings search"):
+            self.tap(desc="Clear settings search")
+        self.tap("Search EdgeSwitch settings")
+        self.shell("input","text","built-in%sengine%srecovery")
+        self.shell("input","keyevent","KEYCODE_BACK")
+        self.tap("Built-in engine recovery")
+        self.tap("Enable recovery")
+        def enabled():
+            output=self.shell("dumpsys","package",pkg)
+            lines=output.splitlines()
+            for index,line in enumerate(lines):
+                if line.strip()=="enabledComponents:":
+                    indent=len(line)-len(line.lstrip())
+                    for value in lines[index+1:]:
+                        if len(value)-len(value.lstrip())<=indent:break
+                        if "BootCompleteReceiver" in value:return True
+            return False
+        self.until("start on boot is enabled by recovery setup",enabled,timeout=45)
+        self.until("built-in watchdog foreground service",lambda:"WatchdogService" in self.shell("dumpsys","activity","services",pkg),timeout=45)
+        assert self.shell("settings","get","global","adb_wifi_enabled")=="1","Wireless debugging was switched off during setup"
+        before=self.pid(server)
+        self.shell("kill","-9",before)
+        self.until("watchdog restarted the paired non-root service",lambda: self.pid(server) and self.pid(server)!=before,timeout=180)
+        self.until("wireless debugging retained",lambda:self.shell("settings","get","global","adb_wifi_enabled")=="1",timeout=60)
+        boot_before=self.shell("settings","get","global","boot_count")
+        self.reboot()
+        self.unlock()
+        assert self.shell("settings","get","global","boot_count")!=boot_before,"Device did not really reboot"
+        self.until("paired engine resumed after real reboot without host starter",lambda:self.pid(server),timeout=240)
+        self.home_entry()
+        self.until("manager reports paired service running after reboot",lambda:self.locate("EdgeSwitch Engine is running",prefix=True),timeout=60)
+        assert self.shell("settings","get","global","adb_wifi_enabled")=="1"
+        print("PASS: in-app recovery settings, real paired non-root engine crash recovery, wireless debugging retained and real boot recovery.",flush=True)
+
     def stop_and_verify(self):
         self.home_entry()
         self.tap("EdgeSwitch Engine is running",prefix=True)
@@ -203,6 +239,7 @@ try:
     if mode=="wireless":test.pair_start()
     else:test.root_start()
     test.install_and_authorize("2000" if mode=="wireless" else "0")
+    if mode=="wireless":test.recovery_after_pairing()
     test.stop_and_verify()
 finally:
     for filename,args in [("logcat.txt",("logcat","-d")),("activity.txt",("shell","dumpsys","activity","activities")),("windows.txt",("shell","dumpsys","window","windows"))]:

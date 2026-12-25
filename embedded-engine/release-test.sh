@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 case "$1" in
+  embedded-freezer14|external-freezer14|embedded-freezer16)
+    TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh ;;
   embedded-cards|external-cards)
     TEST_THREE_PANEL_MODES=1 TEST_CARD_RUNNING=1 TEST_FLOATING_CARDS=1 bash tests/saved-enable-device.sh ;;
   embedded-features|external-features)
@@ -10,11 +12,11 @@ case "$1" in
       bash tests/handle-hidden-apps-device.sh build/emulator-app.apk build/emulator-fixture.apk
     fi ;;
   legacy)
-    python3 embedded-engine/smoke.py dist/EdgeSwitch-1.0.74.apk dist/EdgeSwitch-Compatibility-1.0.74.apk build/LegacyClient-debug.apk --release ;;
+    python3 embedded-engine/smoke.py dist/EdgeSwitch-1.0.75.apk dist/EdgeSwitch-Compatibility-1.0.75.apk build/LegacyClient-debug.apk --release ;;
   wireless|root)
-    python3 embedded-engine/start-methods.py "$1" dist/EdgeSwitch-1.0.74.apk build/LegacyClient-debug.apk build/upstream --release ;;
+    python3 embedded-engine/start-methods.py "$1" dist/EdgeSwitch-1.0.75.apk build/LegacyClient-debug.apk build/upstream --release ;;
   setup)
-    bash tests/getting-started-device.sh build/previous.apk dist/EdgeSwitch-1.0.74.apk build/emulator-app.apk
+    bash tests/getting-started-device.sh build/previous.apk dist/EdgeSwitch-1.0.75.apk build/emulator-app.apk
     bash tests/sidebar-stop-admin-device.sh
     bash tests/sidebar-widgets/device.sh ;;
   recovery)

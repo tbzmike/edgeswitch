@@ -226,7 +226,7 @@ public final class FreezeAppsActivity extends Activity {
                         String name=app.loadLabel(pm).toString().replaceAll("[\\p{Cntrl}\\u202a-\\u202e\\u2066-\\u2069]"," ").trim();
                         if(name.isEmpty())name=app.packageName;
                         if(name.length()>100)name=name.substring(0,100);
-                        loaded.add(new RowData(app,name,launchers.get(app.packageName),AppLaunch.isDisabled(pm,app),pkg.lastUpdateTime,AutoFreeze.system(app)
+                        loaded.add(new RowData(app,name,launchers.get(app.packageName),AppLaunch.isDisabled(pm,app),pkg.lastUpdateTime,EnableCommand.providerProtected(app.packageName)||AutoFreeze.system(app)
                                 &&FreezerSystemTargets.protectedPackage(app,FreezerSystemTargets.apex(pkg),activeSystem)));
                     }catch(RuntimeException gone){}
                 }
@@ -651,7 +651,7 @@ public final class FreezeAppsActivity extends Activity {
                 if(alive()&&progress.isShowing()&&progress.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled())
                     progress.setMessage(checked+" of "+targets.size()+" checked");
             });
-            try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"bulk"):null){
+            try(ShizukuRecents access=ShizukuRecents.forFreezer(app,"bulk")){
                 if(freeze){
                     LinkedHashMap<String,String> batch=new LinkedHashMap<>();
                     for(RowData target:targets)batch.put(target.app.packageName,target.label);
@@ -749,7 +749,7 @@ public final class FreezeAppsActivity extends Activity {
                     new Thread(()->{
                         android.content.Context app=getApplicationContext();
                         boolean changed=false;
-                        try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"manual"):null){
+                        try(ShizukuRecents access=ShizukuRecents.forFreezer(app,"manual")){
                             if(access!=null)access.connected(35000);
                             changed=AutoFreeze.manual(app,row.app.packageName,freeze,allowSystem,access,
                                     ()->!allowSystem||mayUseSystem(epoch));

@@ -216,10 +216,13 @@ public final class MainActivity extends Activity {
         Ui.place(this,staging,deviceSetup,8);
         TextView embeddedEngine=Ui.action(this,"Built-in privileged engine",false,colors);
         embeddedEngine.setOnClickListener(v->EmbeddedEngineEntry.open(this));
+        TextView engineRecovery=Ui.action(this,"Built-in engine recovery",false,colors);
+        engineRecovery.setOnClickListener(v->EmbeddedEngineEntry.recovery(this));
         TextView disableEngine=Ui.action(this,"Disable built-in engine",false,colors);
         disableEngine.setOnClickListener(v->EmbeddedEngineEntry.disable(this));
         if(EmbeddedEngineEntry.included()){
             Ui.place(this,staging,embeddedEngine,8);
+            Ui.place(this,staging,engineRecovery,8);
             Ui.place(this,staging,disableEngine,8);
         }
         TextView rescanDevice=Ui.action(this,"Rescan device features",false,colors);
@@ -534,6 +537,9 @@ public final class MainActivity extends Activity {
             sectionByView.put(embeddedEngine,0);
             finder.add(embeddedEngine,0,"Built-in privileged engine","embedded Shizuku pairing wireless debugging root authorized apps compatibility watchdog",
                     target->embeddedEngine.performClick());
+            sectionByView.put(engineRecovery,0);
+            finder.add(engineRecovery,0,"Built-in engine recovery","watchdog restart reboot wireless debugging recovery freeze shizuku reconnect",
+                    target->engineRecovery.performClick());
             sectionByView.put(disableEngine,0);
             finder.add(disableEngine,0,"Disable built-in engine","stop internal engine free RAM external Shizuku direct root",target->disableEngine.performClick());
         }

@@ -104,6 +104,12 @@ public final class AutoFreezeActivity extends Activity {
         TextView shizuku=Ui.action(this,ShizukuEnable.allowed()?"Shizuku access granted":"Set up Shizuku for Freezer",false,colors);
         shizuku.setOnClickListener(v->requestShizuku());
         Ui.place(this,body,shizuku,8);
+        if(EmbeddedEngineEntry.included()){
+            TextView recovery=Ui.action(this,"Built-in engine recovery",false,colors);
+            recovery.setOnClickListener(v->EmbeddedEngineEntry.recovery(this));
+            Ui.place(this,body,recovery,8);
+            Ui.place(this,body,Ui.label(this,"Enable watchdog and resume after reboot for the built-in engine. Wireless debugging may still need Android network authorization. Freezer will not disable Shizuku or its Wi-Fi connection.",13,colors.sub),6);
+        }
         TextView provider=Ui.action(this,"Freeze provider: "+providerLabel(AutoFreeze.provider(this)),false,colors);
         provider.setOnClickListener(v->chooseProvider());
         Ui.place(this,body,provider,8);

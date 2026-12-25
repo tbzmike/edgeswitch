@@ -1,4 +1,9 @@
-# EdgeSwitch
+# EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
+
+## New in 1.0.75
+- Built-in engine package changes use its existing authorized connection, avoiding cold helper startup for freeze and defrost. Confirm the actual Android package state for each change.
+- Settings → Built-in engine recovery offers watchdog and start-on-boot setup after the first successful engine start. Keeps the optional turn-off-wireless-debugging-after-start option off. Android may require Wi-Fi authorization or pairing again. Explicit stop and permission revocation remain respected.
+- Auto Freeze retries bounded interrupted batches while the same screen-off period remains active; privilege providers are protected from freezing. Idle sleep preserves Wi-Fi when using the built-in ADB-shell engine.
 
 ## New in 1.0.74
 - Optional independent semantic search for phone features/settings and saved tags, using the same offline model and Auto/Exact/HNSW selection. Build the phone/tag indexes explicitly; app-description search remains independent. Existing exact matches and supported route checks stay intact.

@@ -215,6 +215,7 @@ final class FreezeBatchUndo {
                     else if(!AutoFreeze.selected(c,before.system).contains(pkg)){
                         result.skipped++;reason="No longer checked.";
                     }else if(before.frozen())result.already++;
+                    else if(EnableCommand.providerProtected(pkg)){result.skipped++;reason="Protected privilege provider.";}
                     else if(before.system&&!FreezerSystemTargets.canChange(c,pkg,true)){
                         result.skipped++;reason="Protected system app or phone authorization unavailable.";
                     }else{
@@ -254,7 +255,7 @@ final class FreezeBatchUndo {
         }
         BooleanSupplier enabled=()->FreezeControls.undoEnabled(c)&&current(c,review)&&authorized.getAsBoolean();
         long deadline=SystemClock.elapsedRealtime()+BUDGET_MS;
-        try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(c,"undo-freeze"):null){
+        try(ShizukuRecents access=ShizukuRecents.forFreezer(c,"undo-freeze")){
             Boolean ready=null;
             for(Candidate picked:review.rows){
                 String pkg=picked.pkg,name=picked.display;

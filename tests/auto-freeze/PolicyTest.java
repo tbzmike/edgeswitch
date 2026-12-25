@@ -23,9 +23,14 @@ public final class PolicyTest {
         check(EnableCommand.freezePackage("android",0)[2].endsWith("disable-user --user 0 android"));
         String[] cmd=EnableCommand.freezePackage("test.example.game",1000001);
         check(cmd.length==3&&cmd[2].equals("/system/bin/cmd package disable-user --user 10 test.example.game"));
-        for(String pkg:new String[]{"za.co.edgeswitch.sidebar","x.y;id","",null}){
+        for(String pkg:new String[]{"za.co.edgeswitch.sidebar","moe.shizuku.privileged.api","eu.darken.porter","com.rosan.dhizuku","x.y;id","",null}){
             try{EnableCommand.freezePackage(pkg,0);throw new AssertionError();}catch(IllegalArgumentException expected){}
         }
+        check(EnableCommand.providerProtected("moe.shizuku.privileged.api"));
+        check(EnableCommand.providerProtected("eu.darken.porter"));
+        check(EnableCommand.providerProtected("com.rosan.dhizuku"));
+        check(!EnableCommand.providerProtected("test.example.game"));
+        check(EnableCommand.forPackage("moe.shizuku.privileged.api",0)[2].endsWith("enable --user 0 moe.shizuku.privileged.api"));
         String user="test.user", system="test.preinstalled", other="test.other";
         Set<String> users=Collections.singleton(user), systems=Collections.singleton(system), empty=Collections.emptySet();
         check(AutoFreezePolicy.scheduled(users,systems).size()==2);

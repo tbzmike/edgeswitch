@@ -42,6 +42,8 @@ public final class AutoFreeze extends BroadcastReceiver {
     private static final java.util.concurrent.atomic.AtomicLong ARMED=new java.util.concurrent.atomic.AtomicLong(-1);
     private static volatile long screenOffWall;
     private static volatile boolean busy;
+    private static int retries;
+    private static final int MAX_RETRIES=3;
     private static final Set<String> RECHECK = java.util.concurrent.ConcurrentHashMap.newKeySet();
     static Set<String> recheck(){return new HashSet<>(RECHECK);}
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("auto_freeze",Context.MODE_PRIVATE);}
@@ -66,8 +68,9 @@ public final class AutoFreeze extends BroadcastReceiver {
         prefs(c).edit().putStringSet(system?SYSTEM_SELECTION:APPS,new HashSet<>(apps)).apply();
         return true;
     }
-    static void arm(Context c) {
+    static synchronized void arm(Context c) {
         cancel(c);
+        retries=0;
         int delay=prefs(c).getInt(DELAY,0);
         if(!AutoFreezePolicy.validDelay(delay)||scheduled(c).isEmpty()||!SidebarService.running
                 ||ManualData.interactive(c))return;
@@ -79,10 +82,23 @@ public final class AutoFreeze extends BroadcastReceiver {
         try { alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,now+delay*60_000L,alarm(c)); }
         catch(RuntimeException unavailable){ARMED.compareAndSet(now,-1);}
     }
-    static void cancel(Context c) {
+    static synchronized void cancel(Context c) {
         if(ARMED.getAndSet(-1)<0)return;
         AlarmManager alarms=c.getSystemService(AlarmManager.class);
         if(alarms!=null)alarms.cancel(alarm(c));
+    }
+    /** A few delayed attempts for a temporarily missing provider or time-limited batch.
+     * Same screen-off token, cancelled on wake. Never wakes an engine by itself. */
+    private static synchronized boolean retry(Context c,long token,int delay){
+        if(!stillDue(c,token,delay)||retries>=MAX_RETRIES)return false;
+        AlarmManager alarms=c.getSystemService(AlarmManager.class);
+        if(alarms==null)return false;
+        try{
+            alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime()+30_000L,alarm(c));
+            retries++;
+            return true;
+        }catch(RuntimeException denied){return false;}
     }
     private static PendingIntent alarm(Context c) {
         return PendingIntent.getBroadcast(c,481,new Intent(c,AutoFreeze.class).setAction(ACTION),
@@ -214,7 +230,7 @@ public final class AutoFreeze extends BroadcastReceiver {
         if(!current.getAsBoolean())return blocked(Decision.NOT_CHECKED);
         Set<String> notifications=Collections.emptySet();
         if(settings.getBoolean(KEEP_NOTIFICATIONS,false)){
-            notifications=access==null?null:access.notificationPackages(0);
+            notifications=access==null?null:access.notificationPackages(Math.max(0,Math.min(2500,deadline-SystemClock.elapsedRealtime())));
             if(notifications==null)notifications=LiveNotificationArchive.activePackages(c);
             if(notifications==null&&rootFallback(c))notifications=activeNotifications(
                     new String[]{"su","-c","exec /system/bin/cmd notification list"},
@@ -277,6 +293,7 @@ public final class AutoFreeze extends BroadcastReceiver {
     private static boolean change(Context c,ShizukuRecents session,String pkg,boolean freeze,
                                   java.util.function.BooleanSupplier stillAllowed,boolean allowDhizukuSystem)
             throws InterruptedException {
+        if(freeze&&EnableCommand.providerProtected(pkg))return false;
         if(!stillAllowed.getAsBoolean()){android.util.Log.w("EdgeRecents","Freezer operation canceled before access check");return false;}
         if(!freeze&&DhizukuFreezer.owns(c,pkg))
             return DhizukuFreezer.change(c,pkg,null,false,stillAllowed);
@@ -288,7 +305,8 @@ public final class AutoFreeze extends BroadcastReceiver {
                 return DhizukuFreezer.change(c,pkg,info.loadLabel(pm).toString(),freeze,stillAllowed,allowDhizukuSystem);
             }catch(PackageManager.NameNotFoundException missing){return false;}
         }
-        if(provider==Provider.SHIZUKU&&session!=null&&session.setFrozen(pkg,freeze,0))return true;
+        if(provider==Provider.SHIZUKU&&session!=null&&session.connected(1000)
+                &&stillAllowed.getAsBoolean()&&session.setFrozen(pkg,freeze,0))return true;
         if(!rootFallback(c)||Thread.currentThread().isInterrupted()||!stillAllowed.getAsBoolean())return false;
         int uid=android.os.Process.myUid();
         return runCommand(freeze?EnableCommand.freezePackage(pkg,uid):EnableCommand.forPackage(pkg,uid),false);
@@ -329,7 +347,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                     && !Thread.currentThread().isInterrupted() && authorized.getAsBoolean()
                     && (!requireSelected || stillSelected(c,info))
                     && (!systemTarget || (allowSystem && FreezerSystemTargets.canChange(c,pkg,freeze)));
-            if(!manageable(c,info)||!stillAllowed.getAsBoolean())return false;
+            if(!manageable(c,info)||freeze&&EnableCommand.providerProtected(pkg)||!stillAllowed.getAsBoolean())return false;
             if(SearchAction.frozen(c,pkg)==freeze)return true;
             if(freeze) {
                 try {ShortcutSearch.beforeManualFreeze(c,pkg);}
@@ -392,9 +410,19 @@ public final class AutoFreeze extends BroadcastReceiver {
             long started=SystemClock.elapsedRealtime(), deadline=started+6_000L;
             boolean maintenance=GoogleCacheMaintenance.enabled(app);
             FreezeRunReport.Run report=null;
+            boolean rescheduled=false;
             try (ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(app,"auto"):null) {
                 final Set<String> candidates=scheduled(app);
                 report=new FreezeRunReport.Run(app,candidates);
+                if(!candidates.isEmpty()&&!available(app)){
+                    report.blockRemaining(Decision.ACCESS_UNAVAILABLE);
+                    // Permission denial is not a transient disconnect; never retry against it.
+                    if(provider(app)==Provider.SHIZUKU&&!ShizukuEnable.available()
+                            &&EmbeddedEngineEntry.enabled(app))rescheduled=retry(app,token,delay);
+                    status(app,"Skipped: selected Freeze provider unavailable."
+                            +(rescheduled?" Will retry while screen remains off.":" Check Freezer access."));
+                    return;
+                }
                 int keptPaused=0;
                 for(Iterator<String> it=candidates.iterator();it.hasNext();) {
                     String pkg=it.next();
@@ -415,7 +443,9 @@ public final class AutoFreeze extends BroadcastReceiver {
                 if(protections.error!=null){
                     if(stillDue(app,token,delay)){
                         report.blockRemaining(protections.reason);
-                        status(app,protections.error);
+                        if(provider(app)==Provider.SHIZUKU&&!ShizukuEnable.available()
+                                &&EmbeddedEngineEntry.enabled(app))rescheduled=retry(app,token,delay);
+                        status(app,protections.error+(rescheduled?" Will retry while screen remains off.":""));
                         if(maintenance)GoogleCacheMaintenance.record(app,"Skipped: "+protections.error);
                     }
                     return;
@@ -436,6 +466,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                         if(AppLaunch.isDisabled(pm,info)||DhizukuFreezer.owns(app,pkg)){
                             report.record(pkg,Decision.ALREADY_FROZEN);continue;
                         }
+                        if(EnableCommand.providerProtected(pkg)){report.record(pkg,Decision.PROTECTED_PROVIDER);continue;}
                         if(!manageable(app,info)||!stillSelected(app,info)){
                             report.record(pkg,Decision.NOT_ELIGIBLE);continue;
                         }
@@ -484,16 +515,20 @@ public final class AutoFreeze extends BroadcastReceiver {
                             candidates.isEmpty()?null:notifications,started+16_000L,()->stillDue(app,token,delay));
                     GoogleCacheMaintenance.record(app,result);
                 }
+                if(stillDue(app,token,delay)&&(expired||provider(app)==Provider.SHIZUKU
+                        &&failed>0&&!ShizukuEnable.available()&&EmbeddedEngineEntry.enabled(app)))
+                    rescheduled=retry(app,token,delay);
                 if(stillDue(app,token,delay))status(app,"Last run: "+count+" frozen."+ (failed>0?" "+failed+" could not be frozen. Check Freezer access.":"")
                         +(keptPaused>0?" Paused: "+keptPaused+".":"")
                         +(keptForeground>0?" Foreground kept: "+keptForeground+".":"")
                         +(keptNotifications>0?" With notifications kept: "+keptNotifications+".":"")
-                        +(expired?" Stopped at the time limit.":""));
+                        +(expired?" Stopped at the time limit.":"")
+                        +(rescheduled?" Will retry remaining apps while screen remains off.":""));
             } catch(InterruptedException stopped){Thread.currentThread().interrupt();}
             catch(RuntimeException ex){if(report!=null)report.blockRemaining(Decision.STATE_UNKNOWN);status(app,"Auto Freeze could not finish.");}
             finally{
                 try {if(report!=null)report.save(app);}
-                finally {ARMED.compareAndSet(token,-1);busy=false;pending.finish();}
+                finally {if(!rescheduled)ARMED.compareAndSet(token,-1);busy=false;pending.finish();}
             }
         },"EdgeSwitch auto freeze").start();
     }

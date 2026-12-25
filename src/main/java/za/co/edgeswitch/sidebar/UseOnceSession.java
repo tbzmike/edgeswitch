@@ -425,7 +425,7 @@ final class UseOnceSession {
 
     private static boolean change(Context c,ShizukuRecents access,String pkg,boolean freeze,boolean hidden,
                                   BooleanSupplier current) throws InterruptedException{
-        if(!current.getAsBoolean())return false;
+        if(!current.getAsBoolean()||freeze&&EnableCommand.providerProtected(pkg))return false;
         if(hidden)return DhizukuFreezer.change(c,pkg,pkg,freeze,current);
         boolean root=AutoFreeze.rootFallback(c)||Ui.prefs(c).getBoolean(AppLaunch.ROOT_OPT_IN,false);
         if(AutoFreeze.provider(c)!=AutoFreeze.Provider.ROOT&&access!=null

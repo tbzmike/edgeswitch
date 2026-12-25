@@ -11,6 +11,21 @@ final class EmbeddedEngineEntry {
         try { Class.forName(DASHBOARD,false,EmbeddedEngineEntry.class.getClassLoader());return true; }
         catch(ClassNotFoundException | LinkageError ex){return false;}
     }
+    static boolean enabled(android.content.Context context){
+        return included()&&new java.io.File(context.createDeviceProtectedStorageContext().getFilesDir(),
+                "edgeswitch_engine_enabled").isFile();
+    }
+    static void recovery(Activity activity){
+        if(!enabled(activity)){open(activity);return;}
+        if(rikka.shizuku.Shizuku.pingBinder()&&!EmbeddedShizukuProvider.isEmbedded()){
+            new android.app.AlertDialog.Builder(activity).setTitle("External Shizuku is running")
+                    .setMessage("Configure recovery in your external Shizuku manager. EdgeSwitch will not replace it.")
+                    .setPositiveButton("OK",null).show();
+            return;
+        }
+        activity.startActivity(new Intent().setClassName(activity.getPackageName(),DASHBOARD)
+                .setAction("za.co.edgeswitch.sidebar.ENGINE_RECOVERY"));
+    }
     static void disable(Activity activity){
         if(!included())return;
         java.io.File marker=new java.io.File(activity.createDeviceProtectedStorageContext().getFilesDir(),"edgeswitch_engine_enabled");

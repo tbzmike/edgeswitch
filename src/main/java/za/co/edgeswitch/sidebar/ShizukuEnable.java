@@ -13,6 +13,7 @@ final class ShizukuEnable implements ServiceConnection {
     static final String OPT_IN = "enable_shizuku";
     interface Result { void completed(boolean enabled); }
     private final Shizuku.UserServiceArgs args;
+    private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Result result;
     private final java.util.List<String> packages;
@@ -30,10 +31,12 @@ final class ShizukuEnable implements ServiceConnection {
 
     ShizukuEnable(Context app, java.util.List<String> packages, Result result) {
         if(packages.isEmpty()) throw new IllegalArgumentException("At least one app required");
+        context=app.getApplicationContext();
         this.packages = new java.util.ArrayList<>(packages);
         this.result = result;
+        String identity="shizuku_enable_"+Long.toHexString(android.os.SystemClock.elapsedRealtimeNanos());
         args = new Shizuku.UserServiceArgs(new ComponentName(app, ShizukuEnableService.class))
-                .processNameSuffix("shizuku_enable").version(16).daemon(false);
+                .tag(identity).processNameSuffix(identity).version(16).daemon(false);
     }
 
     static boolean available() {
@@ -61,6 +64,23 @@ final class ShizukuEnable implements ServiceConnection {
     }
 
     void start() {
+        if(EmbeddedPackageAccess.ready()){
+            started=true;
+            main.postDelayed(timeout,Math.min(90_000L,4000L*packages.size()+1000));
+            worker=new Thread(()->{
+                boolean success=true;
+                try{
+                    for(String pkg:packages){
+                        if(Thread.currentThread().isInterrupted())return;
+                        if(!EmbeddedPackageAccess.change(context,pkg,false))success=false;
+                    }
+                }catch(InterruptedException cancelled){Thread.currentThread().interrupt();return;}
+                final boolean enabled=success;
+                main.post(()->finish(enabled));
+            },"EdgeSwitch built-in enable");
+            worker.start();
+            return;
+        }
         try {
             bound = true;
             main.postDelayed(timeout, BIND_TIMEOUT_MS);

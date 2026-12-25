@@ -305,7 +305,7 @@ public final class EnableActivity extends Activity {
     }
 
     private void waitForSavedShizuku() {
-        long until=android.os.SystemClock.uptimeMillis()+2500;
+        long until=android.os.SystemClock.uptimeMillis()+(EmbeddedEngineEntry.enabled(this)?5000:2500);
         main.post(new Runnable(){
             @Override public void run(){
                 if(isFinishing()||isDestroyed()||finished||working)return;

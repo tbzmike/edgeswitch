@@ -26,6 +26,8 @@ final class FreezeRunReport {
         RECENTS_UNKNOWN("Could not verify Live Recents. Check its access settings."),
         NOTIFICATION_UNKNOWN("Could not check active notifications. Check Freezer access."),
         STATE_UNKNOWN("Could not verify the phone’s current state."),
+        PROTECTED_PROVIDER("Protected privilege provider; Freezer will not disable it."),
+        ACCESS_UNAVAILABLE("Freeze provider disconnected or was not ready."),
         PROTECTED_SYSTEM("Protected system app or unsupported freezer method."),
         PAUSED("Auto Freeze was paused for this app."),
         SESSION("Protected by an active Use once session."),

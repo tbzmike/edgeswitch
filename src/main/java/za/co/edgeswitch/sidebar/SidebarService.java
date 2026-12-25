@@ -587,6 +587,7 @@ public final class SidebarService extends Service {
                 ForegroundEnableService.observeHandle(this::updateHandleVisibility);
                 SleepRadios.get(this).recoverOnScreen();
                 idleScreenOffAt=ManualData.interactive(this)?0:System.currentTimeMillis();
+                if(!ManualData.interactive(this))AutoFreeze.arm(this);
                 noteSidebarUse();
             }
             if (searchOnly) {

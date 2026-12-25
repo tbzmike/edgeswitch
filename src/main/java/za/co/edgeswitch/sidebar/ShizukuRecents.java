@@ -16,19 +16,38 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final CountDownLatch ready=new CountDownLatch(1);
     private final Shizuku.UserServiceArgs args;
+    private final Context context;
     private volatile IBinder remote;
     private volatile boolean closed;
     private boolean bound;
     private final java.util.concurrent.atomic.AtomicBoolean bindingStarted=new java.util.concurrent.atomic.AtomicBoolean();
 
     ShizukuRecents(Context c,String scope){
+        context=c.getApplicationContext();
+        // A previous service can die after unbind. Never give its server record
+        // the same identity as the next request (including across process restarts).
+        String identity=scope+"_"+Long.toHexString(android.os.SystemClock.elapsedRealtimeNanos());
         args=new Shizuku.UserServiceArgs(new ComponentName(c,ShizukuRecentsService.class))
-                .tag("edgeswitch_recents_"+scope).processNameSuffix("shizuku_recents_"+scope)
+                .tag("edgeswitch_recents_"+identity).processNameSuffix("shizuku_recents_"+identity)
                 .version(6).daemon(false);
         // The built-in server can read a fixed, bounded task snapshot directly.
         // Only create its separate UserService if a caller needs other operations
         // or the direct snapshot is unavailable. External Shizuku stays unchanged.
         if(!EmbeddedShizukuProvider.isEmbedded())ensureBinding();
+    }
+    // Wait only for an already-enabled engine to deliver its authorized binder.
+    // No restart, pairing or permission request runs behind the user's back.
+    static ShizukuRecents forFreezer(Context c,String scope) throws InterruptedException {
+        if(AutoFreeze.provider(c)!=AutoFreeze.Provider.SHIZUKU)return null;
+        if(!ShizukuEnable.allowed()&&EmbeddedEngineEntry.enabled(c)&&!ShizukuEnable.available()){
+            CountDownLatch arrived=new CountDownLatch(1);
+            Shizuku.OnBinderReceivedListener listener=arrived::countDown;
+            Shizuku.addBinderReceivedListener(listener);
+            try{
+                if(!ShizukuEnable.allowed())arrived.await(3500,TimeUnit.MILLISECONDS);
+            }finally{Shizuku.removeBinderReceivedListener(listener);}
+        }
+        return ShizukuEnable.allowed()?new ShizukuRecents(c,scope):null;
     }
     private void ensureBinding(){
         if(!bindingStarted.compareAndSet(false,true))return;
@@ -72,8 +91,11 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
         ensureBinding();
         return ready.await(bindMs,TimeUnit.MILLISECONDS)&&!closed&&ShizukuEnable.allowed()?remote:null;
     }
-    boolean connected(long ms) throws InterruptedException {return await(ms)!=null;}
+    boolean connected(long ms) throws InterruptedException {
+        return !closed&&(EmbeddedPackageAccess.ready()||await(ms)!=null);
+    }
     boolean setFrozen(String pkg,boolean freeze,long ms) throws InterruptedException {
+        if(!closed&&EmbeddedPackageAccess.ready())return EmbeddedPackageAccess.change(context,pkg,freeze);
         IBinder service=await(ms);
         if(service==null||Thread.currentThread().isInterrupted()){
             android.util.Log.w("EdgeRecents","Freezer Shizuku connection missing");
