@@ -31,8 +31,8 @@ compile "$src/RecentTaskState.java" tests/RecentTaskStateTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.RecentTaskStateTest
 compile "$src"/{RecentTaskState,GoogleCachePolicy}.java tests/auto-freeze/GoogleCachePolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.GoogleCachePolicyTest
-compile "$src"/{RemovalUndo,AppOrder,RecentLimit,EnableCommand,SearchRank,SettingsSearch,ExpressiveMotion,HandlePosition,SearchSubmit,ContactSearchPolicy,TagRules,SidebarImePolicy,ReleasePolicy,SidebarGeometry}.java tests/{RemovalUndoTest,AppOrderTest,RecentLimitTest,EnableCommandTest,SearchRankTest,SettingsSearchTest,ExpressiveMotionTest,HandlePositionTest,SearchSubmitTest,ExtendedSearchTest,SidebarImeTest,ReleasePolicyTest}.java tests/landscape/SidebarGeometryTest.java
-for t in RemovalUndo AppOrder RecentLimit EnableCommand SearchRank SettingsSearch ExpressiveMotion HandlePosition SearchSubmit ExtendedSearch SidebarIme ReleasePolicy SidebarGeometry; do java -cp "$out" "za.co.edgeswitch.sidebar.${t}Test"; done
+compile "$src"/{RemovalUndo,AppOrder,RecentLimit,EnableCommand,SearchRank,SettingsSearch,ExpressiveMotion,HandlePosition,SearchSubmit,ContactSearchPolicy,TagRules,SidebarImePolicy,ReleasePolicy,UpdateTransferPolicy,SidebarGeometry}.java tests/{RemovalUndoTest,AppOrderTest,RecentLimitTest,EnableCommandTest,SearchRankTest,SettingsSearchTest,ExpressiveMotionTest,HandlePositionTest,SearchSubmitTest,ExtendedSearchTest,SidebarImeTest,ReleasePolicyTest,UpdateTransferPolicyTest}.java tests/landscape/SidebarGeometryTest.java
+for t in RemovalUndo AppOrder RecentLimit EnableCommand SearchRank SettingsSearch ExpressiveMotion HandlePosition SearchSubmit ExtendedSearch SidebarIme ReleasePolicy UpdateTransferPolicy SidebarGeometry; do java -cp "$out" "za.co.edgeswitch.sidebar.${t}Test"; done
 compile $(find tests/router-host -name '*.java') "$src/SearchRank.java" "$src/SettingsSearch.java" "$src/SystemPages.java" tests/SettingsResolverTest.java tests/CatalogActions.java
 java -cp "$out" za.co.edgeswitch.sidebar.SettingsResolverTest
 java -cp "$out" za.co.edgeswitch.sidebar.CatalogActions verify

@@ -2,6 +2,12 @@ package za.co.edgeswitch.updatertest;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.service.notification.StatusBarNotification;
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.io.*;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Bundle;
@@ -19,11 +25,12 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
 public final class UpdaterTest extends Instrumentation {
-    private boolean fixturesOnly;
+    private boolean fixturesOnly, transfer;
     private String expectedPublic;
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         fixturesOnly = arguments != null && "yes".equals(arguments.getString("fixturesOnly"));
+        transfer = arguments != null && "yes".equals(arguments.getString("transfer"));
         expectedPublic = arguments == null ? null : arguments.getString("expectedPublic");
         start();
     }
@@ -53,6 +60,12 @@ public final class UpdaterTest extends Instrumentation {
                     require(expected.getCause() instanceof java.io.IOException, "Expected stable-only rejection");
                 }
             }
+            require(page(review.invoke(null,"0.1.17",release("v0.1.18","EdgeSwitch-Compatibility-0.1.18.apk")))==null,"Compatibility companion offered as main APK");
+            Object metadata=review.invoke(null,"0.1.17",newer);
+            Method downloadable=metadata.getClass().getDeclaredMethod("downloadable");downloadable.setAccessible(true);
+            require(!((Boolean)downloadable.invoke(metadata)),"Unverified release offered download");
+            newer.getJSONArray("assets").getJSONObject(0).put("digest","sha256:1237eb9433c317f4b6fd0f1f9d32c9f4fc370ea7ff61e68291d19173bcb94727");
+            require((Boolean)downloadable.invoke(review.invoke(null,"0.1.17",newer)),"Checksum-backed release not offered");
             report("PASS: release fixtures (trusted URL, newer only, stable only, signed APK name filter)");
 
             if (!fixturesOnly) {
@@ -84,12 +97,92 @@ public final class UpdaterTest extends Instrumentation {
                 } while (SystemClock.elapsedRealtime() < end);
                 require(seen.contains("Latest public release:"), "Live update check failed: " + seen);
             }
+            if(transfer)verifyTransfer();
             out.putString("stream", "\nEdgeSwitch updater checks passed.\n");
             finish(Activity.RESULT_OK, out);
         } catch (Throwable error) {
             out.putString("stream", "\nFAIL: " + android.util.Log.getStackTraceString(error));
             finish(Activity.RESULT_CANCELED, out);
         }
+    }
+
+    // The production service talks to the real public GitHub release. A disposable
+    // older APK is deliberately used so the identity gate must reject an attempted downgrade.
+    private void verifyTransfer()throws Exception{
+        final Context c=getTargetContext();
+        SharedPreferences p=c.getSharedPreferences("verified_update",Context.MODE_PRIVATE);
+        File directory=new File(c.getFilesDir(),"verified-update");directory.mkdirs();
+        File part=new File(directory,"download.part.apk"),ready=new File(directory,"verified.apk");
+        File publicApk=new File("/sdcard/Download/edgeswitch-updater-fixture.apk");
+        require(publicApk.length()==88479373L,"Real public APK fixture missing");
+        Activity screen=startActivitySync(new Intent().setClassName(c.getPackageName(),c.getPackageName()+".UpdateActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        // Create the explicit paused state as if a previous process had downloaded a prefix.
+        seed(p,part,publicApk,false);
+        Method refresh=screen.getClass().getDeclaredMethod("refresh");refresh.setAccessible(true);
+        runOnMainSync(()->{try{refresh.invoke(screen);}catch(Exception e){throw new AssertionError(e);}});
+        runOnMainSync(()->{View v=search(screen.getWindow().getDecorView(),"Resume");require(v!=null&&v.performClick(),"In-app Resume missing");});
+        Notification.Action pause=awaitAction(c,"Pause",15000);
+        pause.actionIntent.send();
+        awaitPhase(p,"Paused",20000);
+        require(part.length()>=1048576L&&part.length()<=88479373L,"Pause lost existing partial bytes");
+        Notification.Action resume=awaitAction(c,"Resume",20000);
+        resume.actionIntent.send();
+        awaitPhase(p,"Downloading",20000);
+        awaitAction(c,"Pause",15000).actionIntent.send();
+        awaitPhase(p,"Paused",20000);
+        // Ensure Stop works directly from the notification after the paused worker exits.
+        Notification.Action stop=awaitAction(c,"Stop",10000);
+        stop.actionIntent.send();
+        long until=SystemClock.elapsedRealtime()+20000;
+        while(p.contains("tag")&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(100);
+        require(!p.contains("tag")&&!part.exists()&&!ready.exists(),"Stop did not erase pending file");
+        report("PASS: true notification Pause, Resume and Stop controls; partial retained while paused and deleted on Stop.");
+        // Complete but damaged download must be rejected before PackageInstaller.
+        SystemClock.sleep(600);
+        seed(p,part,publicApk,true);
+        runOnMainSync(()->{try{refresh.invoke(screen);}catch(Exception e){throw new AssertionError(e);}});
+        runOnMainSync(()->{View v=search(screen.getWindow().getDecorView(),"Resume");require(v!=null&&v.performClick(),"Resume after Stop missing");});
+        awaitPhase(p,"Download failed",150000);
+        require(p.getString("message","").contains("SHA-256 mismatch"),"Damaged APK was not rejected: "+p.getString("message",""));
+        require(!part.exists()&&!ready.exists(),"Damaged APK kept for installation");
+        report("PASS: damaged downloaded APK failed SHA-256 and was deleted.");
+        // Repeat with a byte-exact prefix. SHA must succeed, and version downgrade must be refused.
+        SystemClock.sleep(600);
+        seed(p,part,publicApk,false);
+        runOnMainSync(()->{try{refresh.invoke(screen);}catch(Exception e){throw new AssertionError(e);}});
+        runOnMainSync(()->{View v=search(screen.getWindow().getDecorView(),"Resume");require(v!=null&&v.performClick(),"Verified resume missing");});
+        awaitPhase(p,"Download failed",150000);
+        require(p.getString("message","").contains("newer version"),"Complete real APK did not pass checksum then version gate: "+p.getString("message",""));
+        require(!ready.exists(),"Downgrade APK was incorrectly offered");
+        report("PASS: byte-exact resumed public APK passed SHA-256 but refused downgrade; no install offered.");
+    }
+    private void seed(SharedPreferences p,File part,File source,boolean damage)throws Exception{
+        try(InputStream in=new FileInputStream(source);OutputStream out=new FileOutputStream(part)){
+            byte[] prefix=new byte[1048576];new DataInputStream(in).readFully(prefix);
+            if(damage)prefix[512]^=1;out.write(prefix);
+            if(damage){byte[] buf=new byte[65536];for(int n;(n=in.read(buf))!=-1;)out.write(buf,0,n);}
+        }
+        p.edit().clear().putString("tag","v1.0.77").putString("name","EdgeSwitch-1.0.77.apk")
+                .putString("sha","1237eb9433c317f4b6fd0f1f9d32c9f4fc370ea7ff61e68291d19173bcb94727")
+                .putLong("size",88479373L).putString("phase","Paused")
+                .putString("token",java.util.UUID.randomUUID().toString()).commit();
+    }
+    private Notification.Action awaitAction(Context c,String label,long timeout)throws Exception{
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        long until=SystemClock.elapsedRealtime()+timeout;
+        do{
+            for(StatusBarNotification sbn:nm.getActiveNotifications()){
+                if(sbn.getId()!=87||sbn.getNotification().actions==null)continue;
+                for(Notification.Action a:sbn.getNotification().actions)if(label.contentEquals(a.title))return a;
+            }
+            SystemClock.sleep(20);
+        }while(SystemClock.elapsedRealtime()<until);
+        throw new AssertionError("Notification action missing: "+label);
+    }
+    private static void awaitPhase(SharedPreferences p,String phase,long timeout){
+        long until=SystemClock.elapsedRealtime()+timeout;
+        do{if(phase.equals(p.getString("phase","")))return;SystemClock.sleep(100);}while(SystemClock.elapsedRealtime()<until);
+        throw new AssertionError("Expected "+phase+", got "+p.getString("phase","")+" / "+p.getString("message",""));
     }
 
     private static JSONObject release(String tag, String name) throws Exception {

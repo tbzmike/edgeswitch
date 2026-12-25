@@ -1,3 +1,7 @@
+## 1.0.78
+
+- Built-in verified release download and package installation, pause/resume/stop controls in app and notification, byte-range resume and SHA-256/certificate checks.
+
 ## 1.0.74
 - Independent offline meaning search for phone features/settings and saved tags; expanded feature tutorials.
 

@@ -23,59 +23,17 @@ final class ReleaseUpdater {
 
     private ReleaseUpdater() {}
 
-    /** Tap-driven only. The download and Android installation remain explicit in the browser. */
+    /** Tap-driven, private download and Android installation with explicit confirmation. */
     static void check(Activity screen) {
-        final String current;
-        try {
-            current = screen.getPackageManager().getPackageInfo(screen.getPackageName(), 0).versionName;
-            ReleasePolicy.displayVersion(current);
-        } catch (Exception failure) {
-            Toast.makeText(screen, "Couldn't read your installed EdgeSwitch version.", Toast.LENGTH_LONG).show();
-            return;
-        }
-
-        AlertDialog status = new AlertDialog.Builder(screen)
-                .setTitle("EdgeSwitch updates")
-                .setMessage("Checking GitHub for the latest public release…")
-                .setNegativeButton("Cancel", null)
-                .show();
-
-        new Thread(() -> {
-            final Result result;
-            try {
-                result = fetch(current);
-            } catch (Exception failure) {
-                screen.runOnUiThread(() -> finish(screen, status,
-                        new Result("Couldn't check GitHub. Check your connection or try again later.", null)));
-                return;
-            }
-            screen.runOnUiThread(() -> finish(screen, status, result));
-        }, "EdgeSwitchReleaseCheck").start();
+        screen.startActivity(new Intent(screen,UpdateActivity.class));
     }
 
-    private static void finish(Activity screen, AlertDialog status, Result result) {
-        if (screen.isFinishing() || screen.isDestroyed() || !status.isShowing()) return;
-        status.dismiss();
-        AlertDialog.Builder answer = new AlertDialog.Builder(screen)
-                .setTitle("EdgeSwitch updates").setMessage(result.message)
-                .setNegativeButton("Close", null);
-        if(result.page!=null) {
-            answer.setNeutralButton("Release notes",(dialog,which)->browse(screen,result.page));
-            answer.setPositiveButton("Download APK",(dialog,which)->browse(screen,result.download));
-        }
-        answer.show();
+    static String installed(Activity screen) throws Exception {
+        String current=screen.getPackageManager().getPackageInfo(screen.getPackageName(),0).versionName;
+        ReleasePolicy.displayVersion(current);return current;
     }
 
-    private static void browse(Activity screen,String url) {
-        try {
-            Intent intent=new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE);
-            screen.startActivity(intent);
-        } catch(RuntimeException unavailable) {
-            Toast.makeText(screen,"No browser could open the GitHub release.",Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private static Result fetch(String current) throws Exception {
+    static Result fetch(String current) throws Exception {
         HttpsURLConnection connection = (HttpsURLConnection) new URL(ReleasePolicy.API).openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(TIMEOUT_MS);
@@ -119,27 +77,33 @@ final class ReleaseUpdater {
         if (ReleasePolicy.compare(tag, current) <= 0) {
             return new Result(versions + "No newer public update is available.", null);
         }
-        JSONArray assets = release.getJSONArray("assets");
-        for (int i = 0; i < assets.length(); i++) {
-            JSONObject asset = assets.optJSONObject(i);
-            if (asset != null && "uploaded".equals(asset.optString("state"))
-                    && asset.optLong("size", 0) > 0 && ReleasePolicy.apkName(asset.optString("name"))) {
-                return new Result(versions+"Download the APK from GitHub, then open it to install. Android asks before "
-                        +"installing and checks the APK against the EdgeSwitch version already installed.",
-                        ReleasePolicy.releasePage(tag),ReleasePolicy.downloadPage(tag,asset.getString("name")));
-            }
+        JSONArray assets=release.getJSONArray("assets");
+        JSONObject chosen=null; boolean sums=false;
+        for(int i=0;i<assets.length();i++){
+            JSONObject asset=assets.optJSONObject(i);
+            if(asset==null||!"uploaded".equals(asset.optString("state")))continue;
+            String name=asset.optString("name");
+            if("SHA256SUMS.txt".equals(name)&&asset.optLong("size",0)>0&&asset.optLong("size",0)<=65536)sums=true;
+            if(UpdateTransferPolicy.exactAsset(tag,name)&&UpdateTransferPolicy.validSize(asset.optLong("size",0)))chosen=asset;
+        }
+        if(chosen!=null){
+            String name=chosen.getString("name");
+            String digest=UpdateTransferPolicy.sha(chosen.optString("digest"));
+            return new Result(versions+"Download securely inside EdgeSwitch. Android will confirm the verified installation.",
+                    ReleasePolicy.releasePage(tag),ReleasePolicy.downloadPage(tag,name),tag,name,chosen.getLong("size"),digest,sums);
         }
         return new Result(versions + "This release doesn't have an installable EdgeSwitch APK listed.", null);
     }
 
     static final class Result {
-        final String message;
-        final String page,download;
-        Result(String message,String page) { this(message,page,null); }
-        Result(String message,String page,String download) {
-            this.message=message;
-            this.page=page;
-            this.download=download;
+        final String message,page,download,tag,name,digest;
+        final long size;
+        final boolean checksumFile;
+        Result(String message,String page){this(message,page,null,null,null,0,"",false);}
+        Result(String message,String page,String download,String tag,String name,long size,String digest,boolean checksumFile){
+            this.message=message;this.page=page;this.download=download;this.tag=tag;this.name=name;
+            this.size=size;this.digest=digest;this.checksumFile=checksumFile;
         }
+        boolean downloadable(){return page!=null&&(!digest.isEmpty()||checksumFile);}
     }
 }
