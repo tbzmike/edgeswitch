@@ -299,3 +299,7 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 ## 1.0.69
 - Expand swipe-up actions from six to 30 configurable phone, media, volume and system controls. Existing masks and gestures preserved. Permission-gated flashlight and system accessibility actions; native settings panels with older Android fallback.
+
+## 1.0.79
+
+- Fixed automatic search keyboard opening on normal sidebar launch in Full, Compact and Simple modes, including animated entrances and a previously saved subpage. Manual dismissal remains respected.
