@@ -82,10 +82,69 @@ public final class SemanticDescriptionInstrumentation extends Instrumentation {
             java.lang.reflect.Field toggle=SemanticSetupActivity.class.getDeclaredField("enabled");toggle.setAccessible(true);
             runOnMainSync(()->{try{((Switch)toggle.get(setup)).setChecked(true);}catch(Exception ex){throw new AssertionError(ex);}});
             if(!Ui.prefs(app).getBoolean(SemanticModels.ENABLE,false))throw new AssertionError("Toggle didn't enable semantic search");
-            result.putString("stream","PASS: Android ONNX model verifies, index is built through Settings, saved vectors ready, toggle enabled\nPASS: independent phone features and tags built without descriptions; HNSW selected; updated Help searchable\n");
+            // Real worker lifecycle: disable every scope, verify no model or HNSW resources load;
+            // then enable phone search, execute an actual query, and verify idle release.
+            verifyLifecycle(app);
+            result.putString("stream","PASS: lifecycle: off scopes never load resources; exact graph stays unloaded; HNSW resources release on idle and close\nPASS: Android ONNX model verifies, index is built through Settings, saved vectors ready, toggle enabled\nPASS: independent phone features and tags built without descriptions; HNSW selected; updated Help searchable\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){result.putString("stream",failure.toString());finish(Activity.RESULT_CANCELED,result);}
         finally{if(activity!=null){final Activity a=activity;runOnMainSync(a::finish);}}
+    }
+    private void verifyLifecycle(Context app)throws Exception{
+        android.content.SharedPreferences prefs=Ui.prefs(app);
+        android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
+        prefs.edit().putBoolean(SemanticModels.ENABLE,false).putBoolean(SemanticModels.FEATURES,false).putBoolean(SemanticModels.TAGS,false).commit();
+        SemanticSearchSession session=new SemanticSearchSession(app,main);
+        try{
+            awaitQuery(session,"disabled","connect wireless earbuds",true,true,true);
+            if(resource(session,"encoder")!=null||resource(session,"index")!=null||resource(session,"features")!=null||resource(session,"tags")!=null)
+                throw new AssertionError("Disabled semantics loaded resources");
+            prefs.edit().putBoolean(SemanticModels.FEATURES,true).putString(SemanticModels.MODE,"Exact").commit();
+            awaitQuery(session,"exact","connect wireless earbuds",false,true,false);
+            SemanticVectorIndex features=(SemanticVectorIndex)resource(session,"features");
+            if(features==null||features.graphLoaded()||resource(session,"index")!=null||resource(session,"tags")!=null)
+                throw new AssertionError("Exact or inactive scope loaded HNSW/other index");
+        }finally{session.close();}
+        awaitReleased(session,true);
+        prefs.edit().putString(SemanticModels.MODE,"HNSW").putBoolean(SemanticModels.TAGS,true).commit();
+        SemanticSearchSession graph=new SemanticSearchSession(app,main);
+        try{
+            awaitQuery(graph,"graph","connect wireless earbuds",false,true,true);
+            SemanticVectorIndex features=(SemanticVectorIndex)resource(graph,"features");
+            if(features==null||!features.graphLoaded()||resource(graph,"encoder")==null||resource(graph,"index")!=null)
+                throw new AssertionError("HNSW scope not correctly loaded");
+            awaitReleased(graph,false);
+        }finally{graph.close();}
+        awaitReleased(graph,true);
+        prefs.edit().putBoolean(SemanticModels.ENABLE,true).putBoolean(SemanticModels.FEATURES,true).putBoolean(SemanticModels.TAGS,true).putString(SemanticModels.MODE,"HNSW").commit();
+    }
+    private List<String> awaitQuery(SemanticSearchSession session,String id,String query,boolean app,boolean phone,boolean tags)throws Exception{
+        java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<List<String>> found=new java.util.concurrent.atomic.AtomicReference<>();
+        runOnMainSync(()->session.requestPanel(id,query,app,phone,tags,results->{found.set(results);done.countDown();}));
+        if(!done.await(30,java.util.concurrent.TimeUnit.SECONDS))throw new AssertionError("Semantic query timed out");
+        List<String> results=found.get();
+        if("disabled".equals(id)&&!results.isEmpty())throw new AssertionError("Disabled scopes returned semantic hits");
+        if(!"disabled".equals(id)&&!results.contains(SemanticPhoneCorpus.FEATURE+"settings:bluetooth"))throw new AssertionError("Phone meaning query unavailable "+results);
+        return results;
+    }
+    private static Object resource(SemanticSearchSession s,String field)throws Exception{
+        java.lang.reflect.Field f=SemanticSearchSession.class.getDeclaredField(field);f.setAccessible(true);return f.get(s);
+    }
+    private static void awaitReleased(SemanticSearchSession s,boolean terminated)throws Exception{
+        java.util.concurrent.ScheduledThreadPoolExecutor worker=(java.util.concurrent.ScheduledThreadPoolExecutor)resource(s,"worker");
+        long end=android.os.SystemClock.elapsedRealtime()+25000;
+        while(android.os.SystemClock.elapsedRealtime()<end){
+            // Inspect on the same worker for memory visibility when it is not terminated.
+            if(terminated&&worker.isTerminated()){
+                if(resource(s,"encoder")==null&&resource(s,"index")==null&&resource(s,"features")==null&&resource(s,"tags")==null)return;
+            }else if(!terminated){
+                boolean clean=worker.submit(()->resource(s,"encoder")==null&&resource(s,"index")==null&&resource(s,"features")==null&&resource(s,"tags")==null).get(3,java.util.concurrent.TimeUnit.SECONDS);
+                if(clean&&worker.getQueue().isEmpty())return;
+            }
+            Thread.sleep(400);
+        }
+        throw new AssertionError("Semantic resources not released");
     }
     private static EditText findEdit(android.view.View v){
         if(v instanceof EditText)return (EditText)v;

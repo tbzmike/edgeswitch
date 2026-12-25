@@ -40,22 +40,24 @@ final class SemanticSearchSession implements AutoCloseable {
             List<String> matches=new ArrayList<>();
             try{
                 if(closed||epoch!=generation)return;
+                boolean useApps=apps&&files.usable(context),usePhone=phone&&files.featuresUsable(context),useTags=tagScope&&files.tagsUsable(context);
+                if(!useApps&&!usePhone&&!useTags){release();return;}
                 if(encoder==null)encoder=new SemanticEncoder(files.model(),files.vocabulary());
                 float[] q=encoder.encode(query);
                 if(closed||epoch!=generation||Thread.currentThread().isInterrupted())return;
                 String mode=Ui.prefs(context).getString(SemanticModels.MODE,"Auto");
-                if(apps){
-                    try{if(index==null)index=SemanticCache.load(files.index()).index;
+                if(useApps){
+                    try{if(index==null)index=SemanticCache.load(files.index(),candidates==null?mode:"Exact").index;
                         addHits(index,q,mode,candidates,typed?SemanticPhoneCorpus.APP:"",matches);}
                     catch(Exception failure){android.util.Log.w("EdgeSwitch","App semantic index unavailable",failure);}
                 }
-                if(phone&&epoch==generation&&!Thread.currentThread().isInterrupted()){
-                    try{if(features==null)features=SemanticCache.load(files.features()).index;
+                if(usePhone&&epoch==generation&&!Thread.currentThread().isInterrupted()){
+                    try{if(features==null)features=SemanticCache.load(files.features(),mode).index;
                         addHits(features,q,mode,null,SemanticPhoneCorpus.FEATURE,matches);}
                     catch(Exception failure){android.util.Log.w("EdgeSwitch","Phone feature semantic index unavailable",failure);}
                 }
-                if(tagScope&&epoch==generation&&!Thread.currentThread().isInterrupted()){
-                    try{if(tags==null)tags=SemanticCache.load(files.tags()).index;
+                if(useTags&&epoch==generation&&!Thread.currentThread().isInterrupted()){
+                    try{if(tags==null)tags=SemanticCache.load(files.tags(),mode).index;
                         addHits(tags,q,mode,null,SemanticPhoneCorpus.TAG,matches);}
                     catch(Exception failure){android.util.Log.w("EdgeSwitch","Tag semantic index unavailable",failure);}
                 }
@@ -64,7 +66,8 @@ final class SemanticSearchSession implements AutoCloseable {
                 if(!closed&&epoch==generation){
                     final List<String> result=matches;
                     main.post(()->{if(!closed&&epoch==generation)callback.accept(result);});
-                    try{idleTask=worker.schedule(()->{if(epoch==generation){release();}},15,TimeUnit.SECONDS);}
+                    try{if(encoder!=null||index!=null||features!=null||tags!=null)
+                        idleTask=worker.schedule(()->{if(epoch==generation){release();}},15,TimeUnit.SECONDS);}
                     catch(RejectedExecutionException ignored){}
                 }
             }

@@ -18,6 +18,7 @@ final class SemanticVectorIndex {
         if(packages.length!=vectors.length)throw new IllegalArgumentException();
         this.packages=packages;this.vectors=vectors;
     }
+    boolean graphLoaded(){return entry>=0&&!levels.isEmpty();}
     static void normalize(float[] v){
         double s=0;for(float x:v){if(!Float.isFinite(x))throw new IllegalArgumentException("Invalid vector");s+=(double)x*x;}
         if(s<=0)throw new IllegalArgumentException("Empty vector");float inv=(float)(1/Math.sqrt(s));for(int i=0;i<v.length;i++)v[i]*=inv;

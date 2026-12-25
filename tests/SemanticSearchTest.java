@@ -39,6 +39,11 @@ public final class SemanticSearchTest {
             try {
                 File f=new File(dir,"features.bin");SemanticCache.save(f,phone);
                 SemanticVectorIndex features=SemanticCache.load(f).index;
+                SemanticVectorIndex exactOnly=SemanticCache.load(f,"Exact").index;
+                SemanticVectorIndex smallAuto=SemanticCache.load(f,"Auto").index;
+                if(!features.graphLoaded()||exactOnly.graphLoaded()||smallAuto.graphLoaded())throw new AssertionError("Unneeded HNSW graph loaded");
+                if(exactOnly.query(encoder.encode("connect wireless earbuds"),1,false).get(0).row!=0||exactOnly.graphLoaded())throw new AssertionError("Exact search unexpectedly builds graph");
+                System.out.println("PASS: Exact and small Auto do not allocate HNSW graph");
                 String[] phrases={"connect wireless earbuds","reduce glare before bed","free up space on my phone","share my internet connection"};
                 for(int i=0;i<keys.length;i++){
                     float[] q=encoder.encode(phrases[i]);

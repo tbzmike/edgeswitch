@@ -14,8 +14,9 @@ final class SemanticCache {
         final Map<String,Row> rows;final SemanticVectorIndex index;
         Loaded(Map<String,Row> rows,SemanticVectorIndex index){this.rows=rows;this.index=index;}
     }
-    static Map<String,Row> read(File file) throws IOException{return load(file).rows;}
-    static Loaded load(File file) throws IOException{
+    static Map<String,Row> read(File file) throws IOException{return load(file,"Exact").rows;}
+    static Loaded load(File file) throws IOException{return load(file,"HNSW");}
+    static Loaded load(File file,String mode) throws IOException{
         Map<String,Row> rows=new LinkedHashMap<>();
         if(!file.exists())return new Loaded(rows,index(rows));
         if(file.length()>16L*1024*1024)throw new IOException("Index too large");
@@ -27,8 +28,11 @@ final class SemanticCache {
                 float[] vector=new float[SemanticEncoder.DIM];for(int j=0;j<vector.length;j++)vector[j]=in.readFloat();
                 SemanticVectorIndex.normalize(vector);rows.put(pkg,new Row(pkg,digest,vector));
             }
-            SemanticVectorIndex index=index(rows);index.readGraph(in);
-            if(in.read()!=-1)throw new IOException("Unexpected index data");
+            SemanticVectorIndex index=index(rows);
+            // Exact search (and Auto for small indexes) does not allocate or traverse the graph.
+            // The optional graph remains on disk for a future explicit HNSW selection.
+            boolean useGraph="HNSW".equals(mode)||("Auto".equals(mode)&&count>=SemanticVectorIndex.AUTO_GRAPH_AT);
+            if(useGraph){index.readGraph(in);if(in.read()!=-1)throw new IOException("Unexpected index data");}
             return new Loaded(rows,index);
         }
     }
