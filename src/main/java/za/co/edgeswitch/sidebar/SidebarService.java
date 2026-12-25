@@ -489,7 +489,7 @@ public final class SidebarService extends Service {
     }
 
     private int sidebarRestartMode() {
-        return SidebarRecoveryPolicy.sticky(HonorSidebarRecovery.supported(),running,
+        return SidebarRecoveryPolicy.sticky(HonorSidebarRecovery.systemRecoveryEnabled(this),running,
                 HonorSidebarRecovery.wanted(this)) ? START_STICKY : START_NOT_STICKY;
     }
 
@@ -499,7 +499,7 @@ public final class SidebarService extends Service {
         if(watchdogRecovery&&!running&&!HonorSidebarRecovery.watchdogRecoveryAllowed(this)){
             stopSelf(startId);return START_NOT_STICKY;
         }
-        boolean recovering = watchdogRecovery || (intent == null && HonorSidebarRecovery.supported());
+        boolean recovering = watchdogRecovery || intent == null;
         // The OS, not an independent watchdog, may recreate a previously started sidebar.
         if(recovering && !HonorSidebarRecovery.canRecover(this)){
             stopSelf(startId);
@@ -595,6 +595,7 @@ public final class SidebarService extends Service {
             else {
                 HonorSidebarRecovery.ready(this,recovering);
                 if(watchdogRecovery)HonorSidebarRecovery.watchdogRecovered(this);
+                else if(recovering)Log.i("EdgeHonorWatchdog","System restored sidebar");
                 HonorWatchdog.sync(this);
                 if(initialHandleRejected)handleRejected();
                 announce();

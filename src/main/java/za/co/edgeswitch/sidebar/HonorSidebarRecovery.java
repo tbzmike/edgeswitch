@@ -32,6 +32,19 @@ final class HonorSidebarRecovery {
         return state(c).getBoolean(WANTED,false);
     }
     static boolean recoveryEnabled(Context c){return supported() || watchdogEnabled(c);}
+    // Android 15+ can refuse a foreground-service PendingIntent recovery
+    // once the process and overlay are gone. Request system-managed service
+    // restart as the primary path; the authorized helper remains a backup.
+    static boolean systemRecoveryEnabled(Context c){
+        return supported() || (Build.VERSION.SDK_INT>=35 && watchdogEnabled(c));
+    }
+    private static void refreshRestartPolicy(Context c){
+        if(!SidebarService.running)return;
+        try{c.startService(new Intent(c,SidebarService.class));}
+        catch(RuntimeException unavailable){
+            android.util.Log.w("EdgeHonorWatchdog","Could not refresh system recovery policy",unavailable);
+        }
+    }
     static boolean watchdogEnabled(Context c){return HonorWatchdog.supported()&&state(c).getBoolean(WATCHDOG,false);}
     static boolean watchdogRecoveryAllowed(Context c){
         long last=state(c).getLong(WATCHDOG_LAST,0);
@@ -83,13 +96,13 @@ final class HonorSidebarRecovery {
         }
         boolean on=watchdogEnabled(a);
         String detail="Status: "+HonorWatchdog.status(a)+"\n\nOptional backup recovery using an authorized non-root Shizuku service. "
-                +"It waits for an unexpected process death, checks Android's exit reason and tries once if Android has not already recovered. "
+                +"It waits for an unexpected process death, checks Android's exit reason and tries once if Android has not already recovered. On Android 15 and newer the system-managed sidebar restart is used first. "
                 +"Manual stop, force-stop and ambiguous exit reasons are respected. No polling or wake locks. "
                 +"Keep Shizuku running. If permission is denied, authorize EdgeSwitch in Shizuku and reopen this setting. If Android kills both processes, recovery may not work.";
         new AlertDialog.Builder(a).setTitle("Shizuku watchdog").setMessage(detail)
                 .setNeutralButton("Battery settings",(d,w)->open(a,new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)))
                 .setPositiveButton(on?"Turn off":"Turn on",(d,w)->{
-                    state(a).edit().putBoolean(WATCHDOG,!on).commit();HonorWatchdog.sync(a);
+                    state(a).edit().putBoolean(WATCHDOG,!on).commit();HonorWatchdog.sync(a);refreshRestartPolicy(a);
                     if(!on&&!ShizukuEnable.allowed()&&a instanceof MainActivity)((MainActivity)a).requestWatchdogPermission();
                     else watchdogOptions(a);
                 }).setNegativeButton("Close",null).show();
