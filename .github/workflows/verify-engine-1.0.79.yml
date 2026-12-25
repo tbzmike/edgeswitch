@@ -1,7 +1,7 @@
 name: Verify signed EdgeSwitch 1.0.79
 on:
   push:
-    branches: [stage/cold-reboot-1.0.79]
+    branches: [release/publish-1.0.79]
 permissions:
   contents: read
   actions: read
@@ -63,99 +63,63 @@ jobs:
           git archive --format=zip --prefix=EdgeSwitch-1.0.79/ -o dist/EdgeSwitch-1.0.79-source.zip HEAD "${source[@]}"
           unzip -tq dist/EdgeSwitch-1.0.79-source.zip
           (cd dist; sha256sum EdgeSwitch-1.0.79.apk EdgeSwitch-1.0.79-source.zip > SHA256SUMS.txt)
-      - name: Host regressions
-        run: |
-          for f in battery-optimization-host battery-undo-host smart-search-host helper-suggestions-host freeze-pause-host rule-conflicts-host barcode-scanner-host calculator-host handle-swipe-host pinned-folders-host host-checks file-opener-host foreground-enable-host enable-rules-host share-with-host route-host link-manifest-host signed-site-associations-host bluetooth-panel-profile-host use-once-host sidebar-resize-host; do bash "tests/$f.sh"; done
-          bash tests/backup/host-check.sh
-      - name: Prepare identical re-signed instrumentation fixture and recovery controls
+      - name: Require every completed verification group for the exact signed candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          bash build.sh
-          # build.sh recreates build/, so copy the original independent probe afterwards.
-          cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
-          test -s build/LegacyClient-debug.apk
-          TEST_UPDATER=1 TEST_FREEZER_MANY_APPS=1 TEST_FREEZE_UNDO=1 TEST_PICKER_DESCRIPTION=1 TEST_HANDOFF_RULES=1 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=dist/EdgeSwitch-1.0.79.apk TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
-          bash tests/update-install-fixture.sh dist/EdgeSwitch-1.0.79.apk
-          bash tests/sidebar-widgets/build-fixture.sh
-          bash tests/honor-recovery-build.sh
-          mapfile -t dex < <(unzip -Z1 dist/EdgeSwitch-1.0.79.apk | grep -E '^classes[0-9]*\.dex$')
-          [[ ${#dex[@]} -ge 1 ]]
-          for entry in "${dex[@]}" AndroidManifest.xml resources.arsc; do
-            cmp <(unzip -p dist/EdgeSwitch-1.0.79.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
+          [[ "$(git hash-object release-assets/1.0.79/main-signature.json)" == ad3fe3edb1cd31a1adb0b90d0095406a5dcea493 ]]
+          for prior in 9580b0c0740294cc58c90813633deda095518779 61e89d4def3c1602db10ffc884a2131198825b37 d4793e8904f67d38ef5b60f61c41bdedbb54e620; do
+            git fetch --depth=1 --no-tags origin "$prior"
+            git diff --name-only "$prior" "$GITHUB_SHA" > "$RUNNER_TEMP/test-only.diff"
+            while IFS= read -r p; do
+              case "$p" in .github/workflows/verify-engine-1.0.79.yml|embedded-engine/release-test.sh|tests/dhizuku-device.sh) ;; *) echo "Unexpected source difference: $p"; exit 1;; esac
+            done < "$RUNNER_TEMP/test-only.diff"
           done
-          curl -fsSL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.78/EdgeSwitch-1.0.78.apk -o build/previous.apk
-          echo 'dbffcc6a0c8d4c9b46935e494b6b84fdb61141aba5513005ab06b4f760ebddaf  build/previous.apk' | sha256sum -c
-          curl -fsSL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.76/EdgeSwitch-1.0.76.apk -o build/previous76.apk
-          echo '49e65dc965d6f44a1978fbb3a6809fdca26d83e7eb29c1c5a42b07d3f607de85  build/previous76.apk' | sha256sum -c
-          curl -fsSL --retry 3 https://github.com/rushiranpise/Shizuku-Next/releases/download/v14.0.43-next/shizuku-next.apk -o build/shizuku-next.apk
-          echo '9b4745bfebc16714c14a30b2aac6639a87948a9eb8c6ac03d3afa777b512520b  build/shizuku-next.apk' | sha256sum -c
-          curl -fsSL --retry 3 https://github.com/iamr0s/Dhizuku/releases/download/v2.13.1/Dhizuku_v2.13.1.apk -o build/dhizuku-test.apk
-          echo 'e7195be62a1ff3de26ed61acf448c7ab62c9718da2f9c6a065294ad2537cc3eb  build/dhizuku-test.apk' | sha256sum -c
-          mkdir -p build/semantic
-          base=https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41
-          curl -fsSL --retry 3 "$base/onnx/model_qint8_arm64.onnx" -o build/semantic/model.onnx
-          curl -fsSL --retry 3 "$base/vocab.txt" -o build/semantic/vocab.txt
-          (cd build/semantic; echo '4278337fd0ff3c68bfb6291042cad8ab363e1d9fbc43dcb499fe91c871902474  model.onnx' | sha256sum -c; echo '07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3  vocab.txt' | sha256sum -c)
-          mkdir -p build/upstream
-          for f in boot-smoke.py emulator-smoke.py; do
-            curl -fsSL --retry 3 "https://raw.githubusercontent.com/d4rken-org/porter/a1ded29c392124848c88d9ba0b450603f567dbea/tools/ci/$f" -o "build/upstream/$f"
-          done
-          [[ "$(git hash-object build/upstream/boot-smoke.py)" == cdda8b185ce82d11ee1b7c4b1f77fa195b99ed79 ]]
-          [[ "$(git hash-object build/upstream/emulator-smoke.py)" == edbb65622907db74510187a5927f3ffd4938f804 ]]
+          python3 - <<'PY'
+          import json, os, subprocess
+          runs = [{"id":51842752721,"sha":"9580b0c0740294cc58c90813633deda095518779","names":["prepare","engine-dormancy","watchdog-compat (30)","watchdog-compat (31)","watchdog-compat (32)","watchdog-compat (33)","watchdog-compat (34)","watchdog-compat (36)","regression (keyboard-launch-16)","regression (keyboard-launch-14)","regression (keyboard-launch-11)","regression (upgrade-from-78-16)","regression (updater-install)","regression (updater)","regression (upgrade-from-76-16)","regression (upgrade-from-76-14)","regression (upgrade-from-76-11)","regression (embedded-features)","regression (embedded-cards)","regression (external-features)","regression (external-cards)","regression (legacy)","regression (wireless)","regression (root)","regression (setup)","regression (recovery)","regression (maintenance)","regression (semantic)","regression (embedded-freezer14)","regression (external-freezer14)","regression (embedded-freezer16)","regression (embedded-large-freezer)","regression (embedded-root-freezer)","regression (service-upgrade)"]},{"id":51845186860,"sha":"61e89d4def3c1602db10ffc884a2131198825b37","names":["prepare","watchdog-compat (35)","regression (embedded-publisher-14)","regression (external-publisher-16)","regression (embedded-publisher-16)","regression (embedded-root-publisher-16)","regression (dhizuku-14)","regression (embedded-private-publisher-16)"]},{"id":51849141118,"sha":"d4793e8904f67d38ef5b60f61c41bdedbb54e620","names":["prepare","regression (dhizuku)"]}]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          verified = set()
+          for run in runs:
+              base = f"repos/{repo}/actions/runs/{run['id']}"
+              meta = json.loads(subprocess.check_output(["gh","api",base]))
+              assert meta["head_sha"] == run["sha"] and meta["status"] == "completed", meta
+              result = json.loads(subprocess.check_output(["gh","api",base+"/jobs?per_page=100"]))
+              assert result["total_count"] <= 100
+              jobs = {j["name"]:j for j in result["jobs"]}
+              for name in run["names"]:
+                  j = jobs.get(name)
+                  assert j and j["status"]=="completed" and j["conclusion"]=="success", (run["id"],name,j)
+                  verified.add(name)
+                  print(f"Verified {name}: run {run['id']} job {j['id']}")
+          assert len(verified)==42, verified
+          print("All 41 original groups plus the Android-authorized private shortcut test verified on the same signed candidate.")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: verified-signed-candidate
-          path: |
-            dist/
-            build/*.apk
-            build/freezer-fixtures/*.apk
-            build/upstream/*.py
-            build/semantic/*
-  regression:
-    needs: prepare
+          path: dist/
+  publish:
+    needs: [prepare]
+    if: github.repository == 'tbzmike/edgeswitch' && github.ref == 'refs/heads/release/publish-1.0.79'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      max-parallel: 6
-      matrix:
-        group: [dhizuku]
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: verified-signed-candidate
-          path: .
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          sudo udevadm settle
-          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || true; sudo modprobe kvm_amd || true; fi
-          test -c /dev/kvm || { echo "Runner lacks KVM; retry this job on a hardware-accelerated runner."; exit 1; }
-          sudo chmod 666 /dev/kvm
-          test -r /dev/kvm && test -w /dev/kvm
-      - name: Exercise exact signed candidate and matching instrumentation
-        uses: reactivecircus/android-emulator-runner@v2
+          path: dist
+      - name: Publish verified stable release and verify downloads
         env:
-          GROUP: ${{ matrix.group }}
-          TEST_RELEASE_ENGINE: "1"
-          TEST_COLD_REBOOT: "1"
-          TEST_EMBEDDED_ENGINE: ${{ startsWith(matrix.group, 'embedded') && '1' || '0' }}
-        with:
-          api-level: ${{ endsWith(matrix.group, '11') && '30' || endsWith(matrix.group, '14') && '34' || '36' }}
-          disable-linux-hw-accel: false
-          target: default
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
-          script: |
-            mkdir -p diagnostics
-            case "$GROUP" in keyboard-launch-*) bash tests/keyboard-launch-device.sh ;; upgrade-from-78-*) bash tests/update-from-78-device.sh ;; semantic) bash tests/semantic-search-device.sh ;; updater-install) bash tests/update-install-device.sh ;; upgrade-from-76-*) bash tests/update-from-76-device.sh ;; *) bash embedded-engine/release-test.sh "$GROUP" ;; esac
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: engine-release-test-${{ matrix.group }}
-          path: diagnostics/
-          overwrite: true
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.78 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/publish-1.0.79" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          (cd dist; sha256sum -c SHA256SUMS.txt)
+          gh release create v1.0.79 dist/EdgeSwitch-1.0.79.apk dist/EdgeSwitch-1.0.79-source.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.79' --notes 'Fix keyboard-on-launch and package thaw readiness before opening exact published shortcuts. Public and Android-authorized launcher routes are supported; private shortcuts require launcher permission. Built-in engine, updater and previous features retained.'
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.79 ]]
+          gh release download v1.0.79 --repo "$GITHUB_REPOSITORY" --dir downloaded
+          (cd downloaded; sha256sum -c ../dist/SHA256SUMS.txt)
