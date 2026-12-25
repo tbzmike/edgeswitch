@@ -130,6 +130,13 @@ public final class UpdaterTest extends Instrumentation {
         awaitPhase(p,"Downloading",20000);
         awaitAction(c,"Pause",15000).actionIntent.send();
         awaitPhase(p,"Paused",20000);
+        // Verify Resume again after the foreground worker/service has detached.
+        SystemClock.sleep(1500);
+        awaitAction(c,"Resume",20000).actionIntent.send();
+        awaitPhase(p,"Downloading",20000);
+        awaitAction(c,"Pause",15000).actionIntent.send();
+        awaitPhase(p,"Paused",20000);
+        SystemClock.sleep(1500);
         // Ensure Stop works directly from the notification after the paused worker exits.
         Notification.Action stop=awaitAction(c,"Stop",10000);
         stop.actionIntent.send();
@@ -177,7 +184,13 @@ public final class UpdaterTest extends Instrumentation {
             }
             SystemClock.sleep(20);
         }while(SystemClock.elapsedRealtime()<until);
-        throw new AssertionError("Notification action missing: "+label);
+        StringBuilder detail=new StringBuilder();
+        for(StatusBarNotification sbn:nm.getActiveNotifications()){
+            if(sbn.getId()!=87)continue;
+            detail.append(" title=").append(sbn.getNotification().extras.getString(Notification.EXTRA_TITLE));
+            if(sbn.getNotification().actions!=null)for(Notification.Action a:sbn.getNotification().actions)detail.append(" action=").append(a.title);
+        }
+        throw new AssertionError("Notification action missing: "+label+" / "+detail+" / "+c.getSharedPreferences("verified_update",0).getAll());
     }
     private static void awaitPhase(SharedPreferences p,String phase,long timeout){
         long until=SystemClock.elapsedRealtime()+timeout;

@@ -27,7 +27,27 @@ for n in E.parse(sys.stdin).iter("node"):
 else:sys.exit(1)
 ' "$1" 2>/dev/null
 }
-waitxy(){ for _ in {1..6};do if xy "$1";then return;fi; sleep .45;done;echo "Missing: $1" >&2;return 1; }
+waitxy(){
+ for _ in {1..12};do
+    if xy "$1";then return;fi
+    # The emulator may show a platform ANR after device owner provisioning.
+    # This is not EdgeSwitch's own UI. Wait for Android, then test the same
+    # real setting; never bypass any app permission or freeze assertion.
+    if dump | grep -Eq "Quickstep isn't responding|System UI isn't responding";then
+       local pos
+       if pos=$(xy Wait);then
+          echo "Waiting for emulator System UI to recover" >&2
+          a shell input tap $pos
+          sleep 3
+          if [[ "$1" == 'Search EdgeSwitch settings' ]];then
+             a shell am start -W -n "$pkg/.MainActivity" >/dev/null
+          fi
+       fi
+    fi
+    sleep .6
+ done
+ echo "Missing: $1" >&2;return 1
+}
 tap(){ local p;p=$(waitxy "$1");a shell input tap $p; }
 scroll(){
  local dims w h dims2
@@ -47,7 +67,7 @@ settings(){
  a shell am start -W -n "$pkg/.MainActivity" >/dev/null
  # The disposable emulator's launcher sometimes displays a system ANR
  # after boot; wait for it rather than confusing the dialog with our UI.
- if dump | grep -F "Quickstep isn't responding" >/dev/null;then
+ if dump | grep -Eq "Quickstep isn't responding|System UI isn't responding";then
     tap Wait
     sleep 3
     a shell am start -W -n "$pkg/.MainActivity" >/dev/null

@@ -28,23 +28,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prior=e95afaec82e765f60420fdc711e2b74cc64430e5
+          prior=537145820fbda67ece9559ea746a0ec8420349db
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
             case "$p" in .github/workflows/verify-engine-1.0.78.yml|release-assets/1.0.78/main-signature.json|README.md|embedded-engine/README.md|embedded-engine/start-methods.py|embedded-engine/release-test.sh|embedded-engine/smoke.py|tests/saved-enable-device.sh|tests/watchdog-compat-device.sh|tests/engine-dormancy-device.sh|tests/honor-recovery-device.sh|tests/semantic-search-device.sh|tests/shizuku-runtime/DirectTest.java|tests/build-test-apks.sh|tests/google-cache-device.sh|tests/dhizuku-device.sh|tests/freezer-undo/FreezeUndoInstrumentation.java|tests/freezer-undo-device.sh|tests/picker-description/SemanticDescriptionInstrumentation.java|tests/release-updater/InstallTest.java|tests/release-updater/InstallManifest.xml|tests/update-install-fixture.sh|tests/update-install-device.sh|tests/update-from-76-device.sh|tests/release-updater/UpdaterTest.java|tests/update-download-device.sh|RELEASES.md|NOTICE) ;; *) echo "Unexpected production change: $p"; exit 1;; esac
           done < changed.txt
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51820040352 --jq .head_sha)" == "$prior" ]]
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160204620807 --jq .conclusion)" == success ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17862760774/zip" > "$RUNNER_TEMP/unsigned.zip"
-          echo 'f2e31fad76fde5f09bf9cc2574e14384c9318c60d9d922324f4ae37070769e47  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51826565336 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160225403827 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17864189576/zip" > "$RUNNER_TEMP/unsigned.zip"
+          echo '3be3706720a8edb131c4c4acf70ff25e90053756fde6ebba022a81b2d23f643a  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
           mkdir -p dist build
           python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" dist/EdgeSwitch-1.0.78.apk release-assets/1.0.78/main-signature.json
           cp "$RUNNER_TEMP/unsigned/Compatibility-signed.apk" dist/EdgeSwitch-Compatibility-1.0.78.apk
           cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
           echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  dist/EdgeSwitch-Compatibility-1.0.78.apk' | sha256sum -c
-          echo '69792b9ec16cdaa67c674b06b29688dbf7731f4be6bec25750c69f421528d9af  dist/EdgeSwitch-1.0.78.apk' | sha256sum -c
+          echo 'dbffcc6a0c8d4c9b46935e494b6b84fdb61141aba5513005ab06b4f760ebddaf  dist/EdgeSwitch-1.0.78.apk' | sha256sum -c
           unzip -p dist/EdgeSwitch-1.0.78.apk assets/compat/porter-compat.apk | cmp - dist/EdgeSwitch-Compatibility-1.0.78.apk
       - name: Verify release signer, package and create matching archive
         run: |

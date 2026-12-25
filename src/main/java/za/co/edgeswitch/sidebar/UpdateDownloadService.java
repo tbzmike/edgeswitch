@@ -28,6 +28,9 @@ public final class UpdateDownloadService extends Service {
     private Thread worker;
     private String token;
     private long lastNotice;
+    private int latestStartId;
+    private Runnable pendingShutdown;
+    private static final long IDLE_STOP_DELAY_MS=750L;
     private NotificationManager notifications;
 
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("verified_update",MODE_PRIVATE);}
@@ -88,6 +91,10 @@ public final class UpdateDownloadService extends Service {
         SharedPreferences p=prefs(this);
         String expected=p.getString("token","");
         if(i==null||expected.isEmpty()||!expected.equals(i.getStringExtra("token"))){if(worker==null)stopSelf(id);return START_NOT_STICKY;}
+        // A queued Resume must never be destroyed by a previous Pause's stopSelf().
+        // START/RESUME may arrive while the old foreground lifetime is ending.
+        latestStartId=id;
+        if(pendingShutdown!=null){main.removeCallbacks(pendingShutdown);pendingShutdown=null;}
         token=expected;
         String action=i.getAction(),phase=p.getString("phase",PAUSED);
         // Resume and Stop may originate from a notification after the process died.
@@ -96,7 +103,7 @@ public final class UpdateDownloadService extends Service {
             if(Build.VERSION.SDK_INT>=29)startForeground(NOTICE,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
             else startForeground(NOTICE,n);
         }catch(RuntimeException e){state(this,FAILED,"Android could not start the update transfer.");stopSelf();return START_NOT_STICKY;}
-        if(INSTALLING.equals(phase)){stopForeground(STOP_FOREGROUND_DETACH);stopSelf();return START_NOT_STICKY;}
+        if(INSTALLING.equals(phase)){stopForeground(STOP_FOREGROUND_DETACH);stopSelfResult(id);return START_NOT_STICKY;}
         if(STOP.equals(action)){
             cancelled=true;paused=false;resumeRequested=false;disconnect();state(this,STOPPING,"Stopping and deleting the partial download.");
             if(worker==null)finishStopped();
@@ -106,9 +113,9 @@ public final class UpdateDownloadService extends Service {
         }else if(START.equals(action)||RESUME.equals(action)){
             if(worker!=null&&paused&&!cancelled)resumeRequested=true;
             else if(worker==null&&!READY.equals(phase)&&!INSTALLING.equals(phase))startWorker();
-            else if(worker==null){stopForeground(STOP_FOREGROUND_DETACH);stopSelf();}
+            else if(worker==null){finishTransfer(true);}
         }else if(worker==null){
-            stopForeground(STOP_FOREGROUND_DETACH);stopSelf();
+            finishTransfer(true);
         }
         return START_NOT_STICKY;
     }
@@ -225,10 +232,25 @@ public final class UpdateDownloadService extends Service {
         finishTransfer(false);
     }
     private void finishTransfer(boolean retain){
-        if(retain)notifyLatest();
+        if(pendingShutdown!=null){main.removeCallbacks(pendingShutdown);pendingShutdown=null;}
+        final int finishedStartId=latestStartId;
         stopForeground(retain?STOP_FOREGROUND_DETACH:STOP_FOREGROUND_REMOVE);
-        if(!retain&&notifications!=null)notifications.cancel(NOTICE);
-        stopSelf();
+        if(retain){
+            // Post an ordinary paused/ready notification after detaching.
+            // Android may defer a foreground notification that was just started.
+            notifyLatest();
+            // Debounce service destruction: an immediate Resume can be queued
+            // between the worker's completion and Android's onDestroy.
+            pendingShutdown=()->{
+                pendingShutdown=null;
+                if(!destroyed&&worker==null&&latestStartId==finishedStartId)
+                    stopSelfResult(finishedStartId);
+            };
+            main.postDelayed(pendingShutdown,IDLE_STOP_DELAY_MS);
+        }else{
+            if(notifications!=null)notifications.cancel(NOTICE);
+            stopSelfResult(finishedStartId);
+        }
     }
     private Notification notice(String phase){
         SharedPreferences p=prefs(this);
@@ -240,6 +262,7 @@ public final class UpdateDownloadService extends Service {
                 .setContentTitle("EdgeSwitch update · "+phase).setContentText(p.getString("message",phase))
                 .setSubText(progress+"%").setContentIntent(view).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setProgress(100,progress,VERIFYING.equals(phase)).setOngoing(DOWNLOADING.equals(phase)||VERIFYING.equals(phase)||STOPPING.equals(phase));
+        if(Build.VERSION.SDK_INT>=31)b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         if(DOWNLOADING.equals(phase))b.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,"Pause",control(PAUSE,1)).build());
         else if(PAUSED.equals(phase)||FAILED.equals(phase))b.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_play,"Resume",control(RESUME,2)).build());
         if(!STOPPING.equals(phase)&&!INSTALLING.equals(phase))b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Stop",control(STOP,3)).build());
@@ -251,11 +274,21 @@ public final class UpdateDownloadService extends Service {
                 PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
     }
     private void notifyLatest(){if(notifications!=null)notifications.notify(NOTICE,notice(prefs(this).getString("phase",PAUSED)));}
-    @Override public void onTimeout(int startId,int type){paused=true;disconnect();state(this,PAUSED,"Android paused this long-running download. Tap Resume.");finishTransfer(true);}
+    @Override public void onTimeout(int startId,int type){
+        paused=true;resumeRequested=false;disconnect();
+        state(this,PAUSED,"Android paused this long-running download. Tap Resume.");
+        if(pendingShutdown!=null){main.removeCallbacks(pendingShutdown);pendingShutdown=null;}
+        stopForeground(STOP_FOREGROUND_DETACH);notifyLatest();stopSelfResult(startId);
+    }
     @Override public void onDestroy(){
-        destroyed=true;paused=true;disconnect();if(live==this)live=null;
-        if(DOWNLOADING.equals(prefs(this).getString("phase",""))||VERIFYING.equals(prefs(this).getString("phase","")))
-            state(this,PAUSED,"Interrupted. Tap Resume to continue.");
+        destroyed=true;paused=true;disconnect();
+        if(pendingShutdown!=null){main.removeCallbacks(pendingShutdown);pendingShutdown=null;}
+        if(live==this){
+            live=null;
+            if(DOWNLOADING.equals(prefs(this).getString("phase",""))||VERIFYING.equals(prefs(this).getString("phase",""))){
+                state(this,PAUSED,"Interrupted. Tap Resume to continue.");notifyLatest();
+            }
+        }
         super.onDestroy();
     }
 }
