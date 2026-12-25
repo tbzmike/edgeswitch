@@ -1,0 +1,49 @@
+name: Investigate offline reboot - unchanged 1.0.75
+on:
+  push:
+    branches: [test/offline-reboot-1.0.75]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  offline-device-owner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-signed-candidate
+          path: .
+          github-token: ${{ github.token }}
+          run-id: 51777489213
+      - name: Verify exact published signed binary and fixture
+        run: |
+          echo 'de37cff96e4e24980e1958308218a9586f734227244538bb35254a946422028c  dist/EdgeSwitch-1.0.75.apk' | sha256sum -c
+          echo 'f1a8c4e1b059cfe3ead4fff62caa9950b0c2f47e8534331f234d766d081dc253  build/previous.apk' | sha256sum -c
+          echo 'e7195be62a1ff3de26ed61acf448c7ab62c9718da2f9c6a065294ad2537cc3eb  build/dhizuku-test.apk' | sha256sum -c
+      - name: Enable hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/offline-dhizuku-reboot.sh dist/EdgeSwitch-1.0.75.apk build/previous.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-dhizuku-api-${{ matrix.api }}
+          path: diagnostics/

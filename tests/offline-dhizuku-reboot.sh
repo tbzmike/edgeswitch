@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# Dedicated Android emulator: exercise an in-place upgrade and the real settings/overlay.
+set -Eeuo pipefail
+cd "$(dirname "$0")/.."
+ADB=${ADB:-adb}
+a(){ timeout 25 "$ADB" -s "${EV:-emulator-5554}" "$@"; }
+[[ $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ||
+   $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
+pkg=za.co.edgeswitch.sidebar
+mkdir -p diagnostics
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+dump(){
+ a shell uiautomator dump /sdcard/providers.xml >/dev/null &&
+ a exec-out cat /sdcard/providers.xml
+}
+trap 'dump >diagnostics/providers.xml || true; a shell logcat -d -s AndroidRuntime:E EdgeSwitch:V >diagnostics/providers-crash.txt || true; a shell dumpsys window windows >diagnostics/providers-windows.txt || true' ERR
+xy(){
+ dump | python3 -c '
+import re,sys,xml.etree.ElementTree as E
+for n in E.parse(sys.stdin).iter("node"):
+ if "EditText" in n.get("class","") and sys.argv[1] not in ("Find a user app","Search EdgeSwitch settings"): continue
+ if (n.get("text") or "").casefold() in (sys.argv[1].casefold(), ("✓ "+sys.argv[1]).casefold()) or n.get("content-desc")==sys.argv[1] or (n.get("text") or "").partition("\n")[0]==sys.argv[1]:
+  l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+  if l<r and t<b:
+   print((l+r)//2,(t+b)//2);break
+else:sys.exit(1)
+' "$1" 2>/dev/null
+}
+waitxy(){ for _ in {1..6};do if xy "$1";then return;fi; sleep .45;done;echo "Missing: $1" >&2;return 1; }
+tap(){ local p;p=$(waitxy "$1");a shell input tap $p; }
+scroll(){
+ local dims w h dims2
+ dims=$(a shell wm size | tr -d '\r' | tail -1 | grep -oE '[0-9]+x[0-9]+')
+ w=${dims%x*};h=${dims#*x}
+ a shell input swipe "$((w/2))" "$((h*4/5))" "$((w/2))" "$((h/3))" 420
+}
+scrolltap(){
+ local p
+ for _ in {1..5};do
+   if p=$(xy "$1"); then a shell input tap $p; return; fi
+   scroll
+ done
+ echo "Missing after scrolling: $1" >&2;return 1
+}
+settings(){
+ a shell am start -W -n "$pkg/.MainActivity" >/dev/null
+}
+a install --no-incremental -r "$2"
+a shell pm clear "$pkg"
+a install --no-incremental -r "$1"
+a install --no-incremental -r build/emulator-fixture.apk
+a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+a shell svc power stayon true
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+a shell wm size 1080x2400
+settings
+# The latest app has skippable first-install setup. Leave all optional setup off
+# so this test grants only the device-owner provider it exercises.
+if xy 'Skip all tutorials' >/dev/null;then tap 'Skip all tutorials';fi
+if xy 'Skip setup for now' >/dev/null;then tap 'Skip setup for now';fi
+if xy 'Continue without sidebar' >/dev/null;then tap 'Continue without sidebar';fi
+a install --no-incremental build/dhizuku-test.apk
+a shell dpm set-device-owner --user 0 com.rosan.dhizuku/.server.DhizukuDAReceiver
+a shell dumpsys device_policy > diagnostics/device-policy.txt
+grep -F 'com.rosan.dhizuku/.server.DhizukuDAReceiver' diagnostics/device-policy.txt
+settings
+tap 'Search EdgeSwitch settings'
+a shell input text dhizuku%sfreezer
+tap 'Dhizuku freezer'
+tap 'Connect Dhizuku'
+tap Connect
+done_grant=false
+for _ in {1..22};do
+ if dump | grep -q 'Dhizuku connected';then done_grant=true;break;fi
+ for ok in 'Allow' 'Grant' 'Grant permission' 'Always allow' 'Allow all the time';do
+    if pos=$(xy "$ok");then a shell input tap $pos;break;fi
+ done
+ sleep .5
+done
+[[ "$done_grant" == true ]]
+if [[ ${TEST_FREEZE_ALL_COMBINED:-0} == 1 ]]; then
+    source tests/freeze-all-combined.sh
+    exit 0
+fi
+fixture=za.co.edgeswitch.testfixture
+tap 'Find a user app'
+a shell input text "$fixture"
+a shell input keyevent KEYCODE_BACK
+tap 'Edge Test App'
+tap Freeze
+waitxy 'Edge Test App · Frozen' >/dev/null
+a shell dumpsys package "$fixture" > diagnostics/fixture-hidden.txt
+grep -E 'User 0:.*hidden=true' diagnostics/fixture-hidden.txt
+echo 'PASS: real Dhizuku set application hidden and EdgeSwitch kept the frozen app discoverable.'
+# Offline reboot verification, disposable emulator only. No shell engine is started.
+a shell svc wifi disable
+a shell svc data disable
+a shell settings put global adb_wifi_enabled 0
+before=$(a shell settings get global boot_count | tr -d '\r')
+a reboot
+timeout 180 "$ADB" -s "${EV:-emulator-5554}" wait-for-device
+booted=false
+for _ in {1..60};do
+ if [[ $(a shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]] &&
+    [[ $(a shell settings get global boot_count 2>/dev/null | tr -d '\r') != "$before" ]]; then booted=true; break; fi
+ sleep 3
+done
+[[ "$booted" == true ]]
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+a shell input keyevent KEYCODE_HOME
+sleep 3
+[[ $(a shell settings get global wifi_on | tr -d '\r') == 0 ]]
+[[ $(a shell settings get global adb_wifi_enabled | tr -d '\r') == 0 ]]
+[[ $(a shell settings get global mobile_data | tr -d '\r') == 0 ]]
+a shell dumpsys device_policy > diagnostics/offline-device-policy.txt
+grep -F 'com.rosan.dhizuku/.server.DhizukuDAReceiver' diagnostics/offline-device-policy.txt
+a shell dumpsys package "$fixture" | grep -E 'User 0:.*hidden=true'
+echo 'PASS: actual offline reboot, Wifi and wireless debugging off, mobile data off, owner and hidden package persisted.'
+settings
+tap 'Search EdgeSwitch settings'
+a shell input text dhizuku%sfreezer
+tap 'Dhizuku freezer'
+waitxy 'Edge Test App · Frozen' >/dev/null
+tap 'Edge Test App · Frozen'
+tap 'Defrost and open'
+for _ in {1..12};do
+ a shell dumpsys activity activities > diagnostics/fixture-current-activity.txt
+ if grep -E '(mResumedActivity|topResumedActivity)' diagnostics/fixture-current-activity.txt|grep -F "$fixture";then break;fi
+ sleep .5
+done
+grep -E '(mResumedActivity|topResumedActivity)' diagnostics/fixture-current-activity.txt|grep -F "$fixture"
+a shell dumpsys package "$fixture" > diagnostics/fixture-visible.txt
+grep -E 'User 0:.*hidden=false' diagnostics/fixture-visible.txt
+echo 'PASS: after actual offline reboot, Dhizuku defrosted and opened the exact fixture without root or wireless debugging.'
+
+
+# Use the existing Auto Freeze configuration and actual screen-off alarm.
+a shell dumpsys battery unplug
+a shell dumpsys deviceidle disable
+a shell am force-stop "$fixture"
+a shell am start -W -f 0x10008000 -n "$pkg/.MainActivity" >/dev/null
+tap 'Start EdgeSwitch'
+tap 'Search EdgeSwitch settings'
+a shell input text auto%sfreeze
+tap 'Auto Freeze'
+scrolltap 'Freeze provider: Shizuku'
+tap 'Dhizuku (user apps)'
+scrolltap 'Choose user apps to freeze (0)'
+tap 'Edge Test App'
+tap Save
+a shell appops set "$pkg" GET_USAGE_STATS allow
+a shell am start -W -f 0x10008000 -n "$pkg/.MainActivity" >/dev/null
+tap 'Search EdgeSwitch settings'
+a shell input text auto%sfreeze
+tap 'Auto Freeze'
+scrolltap 'Screen-off delay: Off'
+tap '1 minute'
+tap Allow
+echo "Auto Freeze configured for the one minute screen-off delay."
+a shell input keyevent KEYCODE_HOME
+a shell input keyevent KEYCODE_SLEEP
+frozen=false
+for _ in {1..42};do
+ a shell dumpsys package "$fixture" > diagnostics/auto-freeze-hidden.txt
+ if grep -Eq 'User 0:.*hidden=true' diagnostics/auto-freeze-hidden.txt;then frozen=true;break;fi
+ sleep 3
+done
+[[ "$frozen" == true ]]
+echo 'PASS: the screen-off Auto Freeze timer hid the configured app through Dhizuku.'
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+a shell dumpsys package "$fixture" | grep -E 'User 0:.*hidden=true'
+handle=$(a shell dumpsys window windows | python3 -c '
+import re,sys
+for entry in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
+ if "EdgeSwitch handle}" not in entry.splitlines()[0]: continue
+ match=re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",entry)
+ if match:
+  left,top,right,bottom=map(int,match.groups())
+  print((left+right)//2,(top+bottom)//2)
+  break
+else:sys.exit("EdgeSwitch handle missing")
+')
+sleep 1
+a shell input tap $handle
+tap 'Show keyboard'
+a shell input text Edge%sTest%sApp
+tap 'Edge Test App'
+opened=false
+for _ in {1..16};do
+ a shell dumpsys activity activities > diagnostics/auto-freeze-opened.txt
+ if grep -E '(mResumedActivity|topResumedActivity)' diagnostics/auto-freeze-opened.txt | grep -Fq "$fixture";then opened=true;break;fi
+ sleep 1
+done
+[[ "$opened" == true ]]
+a shell dumpsys package "$fixture" | grep -E 'User 0:.*hidden=false'
+echo 'PASS: waking kept the app frozen, and opening it from EdgeSwitch defrosted and launched it.'
