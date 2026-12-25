@@ -10,6 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   prepare:
+    if: ${{ false }} # Hold release until corrected service identity is rebuilt and signed.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

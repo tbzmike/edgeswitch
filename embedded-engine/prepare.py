@@ -12,6 +12,13 @@ ENGINE = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "build-eng
 PIN = "a1ded29c392124848c88d9ba0b450603f567dbea"
 SDK_PIN = "309e12a1fb0ed38a85c1e5204f3de8fb338fc583"
 PACKAGE = "za.co.edgeswitch.sidebar"
+# The integrated app and its bundled service must advertise the identical EdgeSwitch
+# release version. A mismatch previously made the updater replace a current service.
+edge_manifest = ET.parse(ROOT/"src/main/AndroidManifest.xml").getroot()
+EDGE_VERSION_NAME = edge_manifest.get("{http://schemas.android.com/apk/res/android}versionName")
+EDGE_VERSION_CODE = int(edge_manifest.get("{http://schemas.android.com/apk/res/android}versionCode"))
+assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",EDGE_VERSION_NAME)
+
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 TOOLS = "{http://schemas.android.com/tools}"
 ET.register_namespace("android", ANDROID[1:-1])
@@ -84,11 +91,15 @@ replace(ENGINE/"buildSrc/src/main/kotlin/eu/darken/porter/release/ReleaseSigning
         val padded = unsigned.copyOfRange(0, cd) + ByteArray(pad) + unsigned.copyOfRange(cd, unsigned.size)
         ByteBuffer.wrap(padded).order(ByteOrder.LITTLE_ENDIAN).putInt(padded.size - 6, cd + pad)
         require(stripped.contentEquals(unsigned) || stripped.contentEquals(padded)) {''')
-# Main app version and identity stay the normal EdgeSwitch version; server's version info remains pinned upstream.
+# Keep app/service release identity identical; API protocol and companion contract stay pinned.
 build=mgr/"build.gradle.kts"
-replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 189')
-replace(build,'versionName = rootProject.extra["versionName"] as String','versionName = "1.0.75"')
+replace(build,'versionCode = rootProject.extra["versionCode"] as Int',f'versionCode = {EDGE_VERSION_CODE}')
+replace(build,'versionName = rootProject.extra["versionName"] as String',f'versionName = "{EDGE_VERSION_NAME}"')
 replace(build,'implementation(project(":shizuku-compat"))','implementation(project(":edgeswitch-ui"))')
+server_build=ENGINE/"server/build.gradle.kts"
+replace(server_build,'${rootProject.extra["versionName"]}',EDGE_VERSION_NAME)
+replace(server_build,'${rootProject.extra["versionCode"]}',str(EDGE_VERSION_CODE))
+
 # No shrink during the first integration: preserve dynamically loaded user services and native class names.
 replace(build,'isMinifyEnabled = true','isMinifyEnabled = false')
 replace(build,'isShrinkResources = true','isShrinkResources = false')

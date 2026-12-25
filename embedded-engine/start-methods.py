@@ -127,6 +127,19 @@ class StartTest(boot.Boot):
         else:self.until("root server sent binders",lambda:"sent binders" in self.server_log(pid),timeout=90)
         print("PASS: actual root engine started in disposable emulator.",flush=True)
 
+    def verify_current_service_build(self):
+        self.home_entry()
+        self.tap("EdgeSwitch Engine is running",prefix=True)
+        def details():
+            text="\n".join((n.get("text") or "")+" "+(n.get("content-desc") or "") for n in self.ui().iter("node"))
+            return re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", text)
+        version="Version: 1.0.75 (189)"
+        self.until("installed and running service report the same release",lambda:details().count(version)>=2,timeout=60)
+        shown=details()
+        assert "Service update available" not in shown and "Could not update EdgeSwitch Engine service" not in shown,shown
+        print("PASS: installed and running service versions match; no spurious service update.",flush=True)
+        self.shell("input","keyevent","KEYCODE_BACK")
+
     def open_compatibility(self):
         self.home_entry()
         # The normal Home has a compatibility card; Settings gives the same screen.
@@ -214,6 +227,7 @@ class StartTest(boot.Boot):
         self.home_entry()
         self.until("manager reports paired service running after reboot",lambda:self.locate("EdgeSwitch Engine is running",prefix=True),timeout=60)
         assert self.shell("settings","get","global","adb_wifi_enabled")=="1"
+        self.verify_current_service_build()
         print("PASS: in-app recovery settings, real paired non-root engine crash recovery, wireless debugging retained and real boot recovery.",flush=True)
 
     def stop_and_verify(self):
@@ -238,6 +252,7 @@ try:
     test.home_entry(first=True)
     if mode=="wireless":test.pair_start()
     else:test.root_start()
+    test.verify_current_service_build()
     test.install_and_authorize("2000" if mode=="wireless" else "0")
     if mode=="wireless":test.recovery_after_pairing()
     test.stop_and_verify()
