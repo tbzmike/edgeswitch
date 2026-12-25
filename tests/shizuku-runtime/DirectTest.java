@@ -2961,8 +2961,17 @@ public final class DirectTest extends Instrumentation {
                     "Expired pause still blocked Auto Freeze: "+result);
             checkDisabled();
 
+            // After waking, the transparent launch activity and old panel can
+            // still be closing. Wait for Home to settle before the new panel.
+            leaveSmartPanel();
             openFixturePauseMenu();
-            require(tapText("Pause Auto Freeze")&&tapText("15 minutes"),"Paused a previously frozen app");
+            boolean paused=tapText("Pause Auto Freeze")&&tapText("15 minutes");
+            if(!paused&&pauses.getLong(FIXTURE,0)<=System.currentTimeMillis()){
+                leaveSmartPanel();
+                openFixturePauseMenu();
+                paused=tapText("Pause Auto Freeze")&&tapText("15 minutes");
+            }
+            require(paused,"Paused a previously frozen app");
             awaitRadio("previously frozen app pause saved",()->pauses.getLong(FIXTURE,0)>System.currentTimeMillis(),4000);
             checkDisabled();
             status("PASS: app long-press sets each Auto Freeze pause, Resume clears it, and the scheduled run skips only active pauses.");

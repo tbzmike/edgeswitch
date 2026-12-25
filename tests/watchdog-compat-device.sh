@@ -135,6 +135,8 @@ helper=$(a shell pidof "$pkg:honor_watchdog" | tr -d '\r')
 [[ "$helper" =~ ^[0-9]+$ ]]
 old=$(pid);[[ "$old" =~ ^[0-9]+$ ]]
 a shell input keyevent KEYCODE_SLEEP
+# Let the screen-off broadcast finish before simulating an unambiguous process death.
+sleep 2
 a shell su 0 kill -9 "$old"
 if [[ $api -lt 35 ]]; then a shell su 0 test -d "/proc/$helper"; fi
 new=

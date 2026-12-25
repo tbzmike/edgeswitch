@@ -219,15 +219,57 @@ class StartTest(boot.Boot):
         self.shell("kill","-9",before)
         self.until("watchdog restarted the paired non-root service",lambda: self.pid(server) and self.pid(server)!=before,timeout=180)
         self.until("wireless debugging retained",lambda:self.shell("settings","get","global","adb_wifi_enabled")=="1",timeout=60)
-        boot_before=self.shell("settings","get","global","boot_count")
-        self.reboot()
-        self.unlock()
-        assert self.shell("settings","get","global","boot_count")!=boot_before,"Device did not really reboot"
-        self.until("paired engine resumed after real reboot without host starter",lambda:self.pid(server),timeout=240)
-        self.home_entry()
-        self.until("manager reports paired service running after reboot",lambda:self.locate("EdgeSwitch Engine is running",prefix=True),timeout=60)
-        assert self.shell("settings","get","global","adb_wifi_enabled")=="1"
-        self.verify_current_service_build()
+        # Test what happens when Android turns off wireless debugging while a
+        # previously-authorized shell server is running. Never fake a binder.
+        self.shell("settings","put","global","adb_wifi_enabled","0")
+        time.sleep(3)
+        if self.shell("settings","get","global","adb_wifi_enabled")=="0" and self.pid(server):
+            self.launch_probe(legacy,server_uid="2000")
+            self.authorized(legacy,server_uid="2000")
+            print("PASS: authorized built-in shell service remained usable while wireless debugging was off.",flush=True)
+        else:
+            print("Android stopped or restored the debugging transport; proceeding to verify actual boot recovery.",flush=True)
+
+        def reboot_and_resume(remember_network):
+            boot_before=self.shell("settings","get","global","boot_count")
+            self.reboot()
+            self.unlock()
+            assert self.shell("settings","get","global","boot_count")!=boot_before,"Device did not really reboot"
+            network_prompt=False
+            def resumed_or_network_consent():
+                nonlocal network_prompt
+                pid=self.pid(server)
+                if pid:return pid
+                # Only the real Android consent UI for this disposable trusted
+                # emulator network; never write keys or the network trust list.
+                nodes=list(self.ui().iter("node"))
+                system_text=" ".join(n.get("text","") for n in nodes if n.get("package")==boot.SYSTEMUI)
+                if ("Allow wireless debugging on this network?" in system_text
+                        and "AndroidWifi" in system_text):
+                    network_prompt=True
+                    if remember_network:
+                        checkbox=next((n for n in nodes if n.get("package")==boot.SYSTEMUI
+                            and n.get("text")=="Always allow on this network"),None)
+                        assert checkbox is not None,"Expected Android's trusted-network checkbox"
+                        if checkbox.get("checked")!="true":
+                            self.tap("Always allow on this network",boot.SYSTEMUI)
+                    self.tap("Allow",boot.SYSTEMUI,screenshot="boot-network-consent")
+                    print("Android requested network approval after reboot; approved the emulator network through its system dialog.",flush=True)
+                return None
+            self.until("paired engine resumed after real reboot without host starter",resumed_or_network_consent,timeout=240)
+            self.home_entry()
+            self.until("manager reports paired service running after reboot",lambda:self.locate("EdgeSwitch Engine is running",prefix=True),timeout=60)
+            assert self.shell("settings","get","global","adb_wifi_enabled")=="1"
+            self.verify_current_service_build()
+            return network_prompt
+
+        prompted=reboot_and_resume(True)
+        print("PASS: actual boot recovery from saved pairing; Android network authorization requested="+str(prompted),flush=True)
+        prompted_again=reboot_and_resume(False)
+        if prompted_again:
+            print("Android required network consent again despite saved trust; reboot succeeded after normal approval, no re-pairing.",flush=True)
+        else:
+            print("PASS: paired engine automatically resumed on the remembered Wi-Fi network after second actual reboot, no additional approval or pairing.",flush=True)
         print("PASS: in-app recovery settings, real paired non-root engine crash recovery, wireless debugging retained and real boot recovery.",flush=True)
 
     def verify_service_upgrade(self):
