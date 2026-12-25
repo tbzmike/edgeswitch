@@ -18,18 +18,21 @@ public final class ShizukuRecentsService extends Binder {
     private static final int OPEN_SPLIT = SNAPSHOT+4;
     private static final int PROBE_SPLIT = SNAPSHOT+5;
     private static final int OPEN_POPUP = SNAPSHOT+6;
+    private static final int OPEN_SHORTCUT = SNAPSHOT+7, LIST_SHORTCUTS=SNAPSHOT+8;
+    private final Context context;
     private static final int DESTROY = 16777115;
     private static final int MAX_PACKAGES = 2048;
     private final int clientUid;
 
     public ShizukuRecentsService(Context context) {
+        this.context=context;
         clientUid = context.getApplicationInfo().uid;
         attachInterface(null, DESCRIPTOR);
     }
 
     @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags)
             throws RemoteException {
-        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT && code != OPEN_POPUP) return super.onTransact(code, in, out, flags);
+        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT && code != OPEN_POPUP && code != OPEN_SHORTCUT && code != LIST_SHORTCUTS) return super.onTransact(code, in, out, flags);
         int caller = Binder.getCallingUid();
         if (code == DESTROY) {
             if (caller != clientUid && caller != android.os.Process.myUid())
@@ -49,6 +52,28 @@ public final class ShizukuRecentsService extends Binder {
             boolean changed=AutoFreeze.runCommand(freeze?EnableCommand.freezeForShell(pkg,clientUid)
                     :EnableCommand.forShell(pkg,clientUid),false);
             out.writeNoException();out.writeInt(changed?1:0);
+            return true;
+        }
+        if(code==OPEN_SHORTCUT||code==LIST_SHORTCUTS){
+            String pkg=in.readString();
+            String id=code==OPEN_SHORTCUT?in.readString():null;
+            if(in.dataAvail()!=0||clientUid/100000!=0||code==OPEN_SHORTCUT&&!PlatformPublisherShortcuts.valid(pkg,id)
+                    ||code==LIST_SHORTCUTS&&pkg!=null&&!RecentDismissPolicy.validPackage(pkg))
+                throw new IllegalArgumentException("Invalid publisher shortcut request");
+            long identity=Binder.clearCallingIdentity();
+            try{
+                if(code==LIST_SHORTCUTS){
+                    String[] rows=PlatformPublisherShortcuts.list(context,pkg,0);
+                    out.writeNoException();out.writeStringArray(rows);
+                }else{
+                    boolean opened;
+                    if(android.os.Process.myUid()==0){
+                        opened=PlatformPublisherShortcuts.openWithRoot(context,pkg,id,true);
+                    }else opened=PlatformPublisherShortcuts.open(context,pkg,id,0);
+                    out.writeNoException();out.writeInt(opened?1:0);
+                }
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();out.writeNoException();out.writeInt(0);}
+            finally{Binder.restoreCallingIdentity(identity);}
             return true;
         }
         if(code==OPEN_POPUP){
@@ -112,6 +137,22 @@ public final class ShizukuRecentsService extends Binder {
         return true;
     }
 
+    static boolean openPublisherShortcut(IBinder remote,String pkg,String id)throws RemoteException{
+        Parcel in=Parcel.obtain(),out=Parcel.obtain();
+        try{
+            in.writeInterfaceToken(DESCRIPTOR);in.writeString(pkg);in.writeString(id);
+            if(!remote.transact(OPEN_SHORTCUT,in,out,0))return false;
+            out.readException();return out.readInt()!=0;
+        }finally{in.recycle();out.recycle();}
+    }
+    static String[] listPublisherShortcuts(IBinder remote,String pkg)throws RemoteException{
+        Parcel in=Parcel.obtain(),out=Parcel.obtain();
+        try{
+            in.writeInterfaceToken(DESCRIPTOR);in.writeString(pkg);
+            if(!remote.transact(LIST_SHORTCUTS,in,out,0))return null;
+            out.readException();return out.createStringArray();
+        }finally{in.recycle();out.recycle();}
+    }
     static int openPopup(IBinder remote,android.content.ComponentName selected)throws RemoteException {
         Parcel in=Parcel.obtain(),out=Parcel.obtain();
         try{

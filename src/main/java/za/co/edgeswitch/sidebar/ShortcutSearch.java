@@ -26,7 +26,7 @@ final class ShortcutSearch {
     private static final String METADATA="android.app.shortcuts";
     private ShortcutSearch() {}
 
-    static List<SearchAction> collect(Context c,Map<ActivityInfo,String> launchers,CancellationSignal cancel) {
+    static List<SearchAction> collect(Context c,Map<ActivityInfo,String> launchers,CancellationSignal cancel,boolean full) {
         Map<String,SearchAction> result=new LinkedHashMap<>();
         Map<String,String> owners=new LinkedHashMap<>();
         for(Map.Entry<ActivityInfo,String> entry:launchers.entrySet()) {
@@ -43,6 +43,7 @@ final class ShortcutSearch {
         cancel.throwIfCanceled();
         List<ShortcutInfo> platform=published(c,null);
         addPublished(c,platform,owners,result);
+        if(full&&platform.isEmpty())addAuthorized(c,null,owners,result);
         cancel.throwIfCanceled();
         if(!Thread.currentThread().isInterrupted()) {
             SavedShortcuts.rememberDurable(c,result);
@@ -83,7 +84,7 @@ final class ShortcutSearch {
                 String label=resources.getText(labelId).toString().trim();
                 if(!label.isEmpty()) result.putIfAbsent(key,!frozen?
                         SearchAction.shortcut(key,label,owner,a.packageName,id,candidate):
-                        SearchAction.saved(key,label,owner,a.packageName,id,Process.myUserHandle()));
+                        SearchAction.hosted(key,label,owner,a.packageName,id,Process.myUserHandle()));
             }
         }
     }
@@ -110,6 +111,9 @@ final class ShortcutSearch {
 
     /** Explicit, package-only menu lookup; never indexes the rest of the phone. */
     static List<SearchAction> forApp(Context context,String pkg,String owner) {
+        return forApp(context,pkg,owner,true);
+    }
+    private static List<SearchAction> forApp(Context context,String pkg,String owner,boolean privileged) {
         Map<String,SearchAction> result=new LinkedHashMap<>();
         PackageManager pm=context.getPackageManager();
         Intent main=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg);
@@ -122,6 +126,8 @@ final class ShortcutSearch {
         }
         List<ShortcutInfo> platform=frozen?java.util.Collections.emptyList():published(context,pkg);
         addPublished(context,platform,java.util.Collections.singletonMap(pkg,owner),result);
+        if(privileged&&!frozen&&platform.isEmpty())
+            addAuthorized(context,pkg,java.util.Collections.singletonMap(pkg,owner),result);
         if(!Thread.currentThread().isInterrupted()&&!result.isEmpty()) {
             SavedShortcuts.rememberDurable(context,result);
             SavedShortcuts.retainPublished(context,platform,new CancellationSignal());
@@ -132,7 +138,7 @@ final class ShortcutSearch {
     /** Manual freeze captures the publisher while it is still visible to Android. */
     static void beforeManualFreeze(Context c,String pkg) {
         if(Thread.currentThread().isInterrupted())return;
-        forApp(c,pkg,SavedShortcuts.owner(c,pkg,java.util.Collections.emptyMap()));
+        forApp(c,pkg,SavedShortcuts.owner(c,pkg,java.util.Collections.emptyMap()),false);
     }
 
     private static List<ShortcutInfo> published(Context c,String pkg) {
@@ -163,6 +169,27 @@ final class ShortcutSearch {
             // targets that the publisher assigned to that shortcut.
             actions.put(item.key,SearchAction.hosted(item.key,item.label,owner,item.pkg,item.id,Process.myUserHandle()));
         }
+    }
+
+    // A single, bounded background lookup on explicit full refresh or app
+    // shortcut menu. It uses only already-authorized Shizuku, not the Home role.
+    private static void addAuthorized(Context c,String pkg,Map<String,String> owners,Map<String,SearchAction> actions){
+        if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper()
+                ||Thread.currentThread().isInterrupted()||!ShizukuEnable.allowed())return;
+        try(ShizukuRecents access=new ShizukuRecents(c,"publisher_index")){
+            String[] rows=access.listPublisherShortcuts(pkg,2200);
+            if(rows==null||rows.length%3!=0||rows.length>12288)return;
+            Map<String,String> labels=new LinkedHashMap<>(owners);
+            for(int i=0;i<rows.length;i+=3){
+                if(Thread.currentThread().isInterrupted())return;
+                String publisher=rows[i],id=rows[i+1],name=rows[i+2];
+                if(!PlatformPublisherShortcuts.valid(publisher,id)||name==null||name.trim().isEmpty())continue;
+                String owner=labels.computeIfAbsent(publisher,k->SavedShortcuts.owner(c,k,owners));
+                String key=key(publisher,id);
+                actions.putIfAbsent(key,SearchAction.hosted(key,name,owner,publisher,id,Process.myUserHandle()));
+            }
+        }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+        catch(RuntimeException unavailable){}
     }
 
     static void refreshProtected(Context c) {

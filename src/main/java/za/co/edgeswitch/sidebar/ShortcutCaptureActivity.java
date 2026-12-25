@@ -167,10 +167,11 @@ public final class ShortcutCaptureActivity extends Activity {
 
     private void drawRepair(SavedShortcuts.Item item,boolean home) {
         String owner=ownerLabel(item.pkg);
-        addText("Reconnect saved shortcut",27);
+        addText(item.captured?"Reconnect saved shortcut":"App shortcut unavailable",27);
         addText(item.label+" · "+owner,18);
         addText(repairMessage!=null?repairMessage:
-                "EdgeSwitch kept this pin. Android can drop the connection when its app is frozen.",15);
+                item.captured?"EdgeSwitch kept this pin. Android can drop the connection when its app is frozen."
+                :"Android did not return this exact published shortcut. It may need refreshing in its original app, or launcher access may be unavailable.",15);
         if(reconnecting) {
             addText("Checking this shortcut…",15);
             return;
@@ -255,6 +256,7 @@ public final class ShortcutCaptureActivity extends Activity {
             }
             if(a.open(this)) {AppLaunch.remember(this,a.key,a.packageName);return;}
         }catch(RuntimeException ignored){}
+        if(!item.captured){ShortcutMenuRequest.openOrRepair(this,a);return;}
         if(repairTarget()==null) startActivity(repairIntent(this,item.key));
         else {
             repairMessage="It still did not open. The saved pin has not been removed.";

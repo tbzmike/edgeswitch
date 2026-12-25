@@ -199,7 +199,9 @@ final class SavedShortcuts {
     }
 
     static SearchAction action(Context c,Item item,Map<String,String> owners) {
-        return SearchAction.saved(item.key,item.label,owner(c,item.pkg,owners),item.pkg,item.id,Process.myUserHandle());
+        String label=owner(c,item.pkg,owners);
+        return item.captured?SearchAction.saved(item.key,item.label,label,item.pkg,item.id,Process.myUserHandle())
+                :SearchAction.hosted(item.key,item.label,label,item.pkg,item.id,Process.myUserHandle());
     }
 
     static List<SearchAction> actions(Context c,Map<String,String> owners) {

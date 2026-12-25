@@ -152,11 +152,19 @@ public final class EnableActivity extends Activity {
     // Only the foreground web handoff waits. A PACKAGE_CHANGED notification
     // can precede a usable domain resolver and the frozen process cleanup.
     // Do not wake a frozen app's launcher or start background monitoring.
-    private long linkSettleUntil,linkNativeUntil;
+    private long linkSettleUntil,linkNativeUntil,packageReadyUntil;
     private final Runnable deliverLaunch=this::deliverPending;
     private void deliverPending(){
         if(pendingLaunch==null||isFinishing()||isDestroyed())return;
         long now=android.os.SystemClock.uptimeMillis();
+        // The backend often finishes after PackageManager is already ready.
+        // Check immediately; a missing/delayed broadcast is not a reason to
+        // block an ordinary launcher or shortcut for a fixed 2.5 seconds.
+        if(packageReadyUntil>now&&SearchAction.frozen(this,targetPackage())){
+            main.removeCallbacks(deliverLaunch);
+            main.postDelayed(deliverLaunch,80);
+            return;
+        }
         if(linkSettleUntil>0){
             if(!routeStillAllowed()||!handoffMayProceed()){
                 stopWatchingPackage();finish();return;
@@ -201,7 +209,7 @@ public final class EnableActivity extends Activity {
         if(watchingPackage)unregisterReceiver(packageChange);
         watchingPackage=false;
         pendingLaunch=null;
-        linkSettleUntil=0;linkNativeUntil=0;
+        linkSettleUntil=0;linkNativeUntil=0;packageReadyUntil=0;
     }
 
     private void finishEnable(boolean enabled,String message) {
@@ -213,6 +221,7 @@ public final class EnableActivity extends Activity {
                 failure(message);
             }
         };
+        if(enabled)packageReadyUntil=android.os.SystemClock.uptimeMillis()+2500L;
         // A first-tap site link should behave like the same tap when the app
         // is already enabled. Wait a bounded interval after enable completion,
         // even if PACKAGE_CHANGED arrived early, then re-resolve the deep link.
@@ -222,8 +231,7 @@ public final class EnableActivity extends Activity {
             linkNativeUntil=now+4500L;
             status("Preparing the original link…");
             main.postAtTime(deliverLaunch,linkSettleUntil);
-        }else if(enabled&&!packageChanged)main.postDelayed(deliverLaunch,2500);
-        else deliverLaunch.run();
+        }else deliverLaunch.run();
     }
 
     @Override public void onCreate(Bundle b) {
@@ -443,7 +451,9 @@ public final class EnableActivity extends Activity {
                 if(mode==FloatActivity.NORMAL) {
                     if(!shortcut.open(this)) {
                         finished=true;
-                        retryThawedShortcut(android.os.SystemClock.uptimeMillis()+3200);
+                        if(shortcut.key.startsWith("shortcut:"))
+                            ShortcutMenuRequest.openOrRepair(this,shortcut);
+                        else retryThawedShortcut(android.os.SystemClock.uptimeMillis()+3200);
                         return true;
                     }
                     AppLaunch.remember(this,shortcut.key,shortcut.packageName);

@@ -151,8 +151,8 @@ final class SearchAction {
         if(intent==null) {
             LauncherApps apps=c.getSystemService(LauncherApps.class);
             try {
-                if(apps!=null&&(savedPin||apps.hasShortcutHostPermission())) {
-                    // Android independently checks whether this package owns the pin.
+                if(apps!=null&&shortcutId!=null&&user!=null) {
+                    // Android independently checks the current host permission or owned pin.
                     apps.startShortcut(packageName,shortcutId,null,null,user);
                     return true;
                 }

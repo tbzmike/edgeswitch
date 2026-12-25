@@ -2075,7 +2075,7 @@ public final class SidebarService extends Service {
         for(FreezerBulkAction action:FreezerBulkAction.values())
             apps.add(new Entry(SearchAction.freezer(context,action)));
         Map<String,Boolean> frozenShortcuts=new HashMap<>();
-        List<SearchAction> actions=includeShortcuts?ShortcutSearch.collect(context,shortcutSources,cancel):
+        List<SearchAction> actions=includeShortcuts?ShortcutSearch.collect(context,shortcutSources,cancel,full):
                 SavedShortcuts.actions(context,labels);
         for(SearchAction action:actions) {
             cancel.throwIfCanceled();
@@ -4300,8 +4300,13 @@ public final class SidebarService extends Service {
                     startActionWindow(app,null,mode);
                     return;
                 }
-                if(!app.action.contact && (app.action.savedPin || app.action.isHosted())
-                        && SavedShortcuts.find(this,app.key)!=null) {
+                if(!app.action.contact&&(app.action.savedPin||app.action.isHosted())&&app.action.shortcutId()!=null){
+                    if(SavedShortcuts.find(this,app.key)==null)
+                        SavedShortcuts.remember(this,java.util.Collections.singletonMap(app.key,app.action));
+                    if(SavedShortcuts.find(this,app.key)==null){
+                        Toast.makeText(this,"This shortcut identity is no longer available.",Toast.LENGTH_SHORT).show();
+                        return;
+                    }
                     // Don't leave the existing task in front while asking Android
                     // to launch as the package that published this shortcut.
                     startActivity(SavedShortcutLaunchActivity.intent(this,app.key));
