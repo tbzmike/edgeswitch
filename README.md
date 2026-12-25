@@ -1,7 +1,7 @@
 # EdgeSwitch
 
 ## New in 1.0.72
-- Optional Shizuku watchdog supports Android 11 and later with platform-specific recovery; deliberate Stop and Force stop remain effective.
+- Optional Shizuku watchdog supports Android 11 and later with platform-specific recovery; Android 15+ uses Android-managed service recreation first. Deliberate Stop and Force stop remain effective.
 - Search settings for **Disable built-in engine** to shut down its own server and background work without stopping the sidebar, external Shizuku, or direct-root functionality. Fresh installs leave the optional engine dormant.
 - Built-in-engine Live Recents now reads the bounded task snapshot directly from its authorized shell connection, retaining the UserService fallback and independent external Shizuku and root backends.
 

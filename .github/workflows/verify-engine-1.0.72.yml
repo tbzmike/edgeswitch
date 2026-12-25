@@ -28,23 +28,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prior=cd4d8779a23ac3a8d2b6b940c19fe095fa5bb764
+          prior=b18451e92e9b70b87238c8bd002f08b4ca1c8d0c
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
-            case "$p" in .github/workflows/verify-engine-1.0.72.yml|release-assets/1.0.72/main-signature.json|README.md|embedded-engine/README.md|embedded-engine/start-methods.py|embedded-engine/release-test.sh|embedded-engine/smoke.py|tests/saved-enable-device.sh|tests/watchdog-compat-device.sh|tests/engine-dormancy-device.sh|RELEASES.md|NOTICE) ;; *) echo "Unexpected production change: $p"; exit 1;; esac
+            case "$p" in .github/workflows/verify-engine-1.0.72.yml|release-assets/1.0.72/main-signature.json|README.md|embedded-engine/README.md|embedded-engine/start-methods.py|embedded-engine/release-test.sh|embedded-engine/smoke.py|tests/saved-enable-device.sh|tests/watchdog-compat-device.sh|tests/engine-dormancy-device.sh|tests/honor-recovery-device.sh|RELEASES.md|NOTICE) ;; *) echo "Unexpected production change: $p"; exit 1;; esac
           done < changed.txt
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51687833196 --jq .head_sha)" == "$prior" ]]
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/159778668387 --jq .conclusion)" == success ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17809881599/zip" > "$RUNNER_TEMP/unsigned.zip"
-          echo '01ef7da36bd72a1b433e1135fb4931edc18984aca05f48595d7b58217260f64c  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51693680547 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/159798027370 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17812197444/zip" > "$RUNNER_TEMP/unsigned.zip"
+          echo '1ffb496cec87dddaa22376b87d352f98c35f9771faec2d07e4e4909f8978b156  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
           mkdir -p dist build
           python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" dist/EdgeSwitch-1.0.72.apk release-assets/1.0.72/main-signature.json
           cp "$RUNNER_TEMP/unsigned/Compatibility-signed.apk" dist/EdgeSwitch-Compatibility-1.0.72.apk
           cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
           echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  dist/EdgeSwitch-Compatibility-1.0.72.apk' | sha256sum -c
-          echo '5f7146119f702009b66f0f164585c9148a0e0df85aef947b1693097477b49af6  dist/EdgeSwitch-1.0.72.apk' | sha256sum -c
+          echo '8d6f936d8c48f1a9a7abdb29e0d565e73f9e400871086b3ab1a9d3966b8f3a5a  dist/EdgeSwitch-1.0.72.apk' | sha256sum -c
           unzip -p dist/EdgeSwitch-1.0.72.apk assets/compat/porter-compat.apk | cmp - dist/EdgeSwitch-Compatibility-1.0.72.apk
       - name: Verify release signer, package and create matching archive
         run: |
@@ -105,8 +105,9 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
-        group: [recovery]
+        group: [embedded-features, embedded-cards, external-features, external-cards, legacy, wireless, root, setup, recovery, maintenance]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -118,6 +119,11 @@ jobs:
           echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || true; sudo modprobe kvm_amd || true; fi
+          test -c /dev/kvm || { echo "Runner lacks KVM; retry this job on a hardware-accelerated runner."; exit 1; }
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - name: Exercise exact signed candidate and matching instrumentation
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -126,6 +132,7 @@ jobs:
           TEST_EMBEDDED_ENGINE: ${{ startsWith(matrix.group, 'embedded') && '1' || '0' }}
         with:
           api-level: 36
+          disable-linux-hw-accel: false
           target: google_apis
           arch: x86_64
           profile: pixel_2
@@ -138,55 +145,13 @@ jobs:
         with:
           name: engine-release-test-${{ matrix.group }}
           path: diagnostics/
-  prior-regressions:
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Verify already-passed regression groups on byte-identical signed APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          apk_sha=5f7146119f702009b66f0f164585c9148a0e0df85aef947b1693097477b49af6
-          prove_run() {
-            local run=$1 commit=$2 artifact=$3 digest=$4 prepare=$5
-            [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .head_sha)" == "$commit" ]]
-            [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/$prepare --jq .conclusion)" == success ]]
-            git fetch --depth=1 --no-tags origin "$commit"
-            git diff --name-only "$commit" "$GITHUB_SHA" > "$RUNNER_TEMP/changed-$run"
-            while IFS= read -r path; do
-              case "$path" in .github/workflows/verify-engine-1.0.72.yml|tests/watchdog-compat-device.sh|tests/engine-dormancy-device.sh) ;; *) echo "Unexpected change to prior tested production or regression source: $path"; exit 1;; esac
-            done < "$RUNNER_TEMP/changed-$run"
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/prior-$run.zip"
-            echo "$digest  $RUNNER_TEMP/prior-$run.zip" | sha256sum -c
-            unzip -p "$RUNNER_TEMP/prior-$run.zip" dist/EdgeSwitch-1.0.72.apk | sha256sum | grep -F "$apk_sha"
-          }
-          prove_job() {
-            local run=$1 job=$2 name=$3
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" > checked-job.json
-            jq -e --argjson run "$run" --arg name "regression ($name)" '.run_id==$run and .name==$name and .conclusion=="success"' checked-job.json
-          }
-          prove_run 51689199358 3393cc780b176d404f0d66de1e705f8e5acab690 17809264956 4af176741838047a27e1787d79e76e9091769e90be477c8dd941a265612bf358 159783185508
-          prove_job 51689199358 159784062231 external-cards
-          prove_run 51690377055 36f883e7814ee66ed1616685e90a4c2f4f120492 17810352309 15ef117c940ded7f9cffee2604e920f2fd077b15fd4e5fd4c682e49497733eae 159787129033
-          prove_job 51690377055 159788161256 embedded-cards
-          prove_job 51690377055 159788161342 embedded-features
-          prove_job 51690377055 159788161313 external-features
-          prove_job 51690377055 159788161302 wireless
-          prove_job 51690377055 159788161303 maintenance
-          prove_job 51690377055 159788161317 root
-          prove_job 51690377055 159788161332 legacy
-          prove_job 51690377055 159788161286 setup
   watchdog-compat:
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
       fail-fast: false
+      max-parallel: 5
       matrix:
         api: [30, 31, 32, 33, 34, 35, 36]
     steps:
@@ -199,10 +164,16 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || true; sudo modprobe kvm_amd || true; fi
+          test -c /dev/kvm || { echo "Runner lacks KVM; retry this job on a hardware-accelerated runner."; exit 1; }
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - name: Test actual signed APK with built-in ADB watchdog
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
+          disable-linux-hw-accel: false
           target: google_apis
           arch: x86_64
           profile: pixel_2
@@ -227,10 +198,16 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || true; sudo modprobe kvm_amd || true; fi
+          test -c /dev/kvm || { echo "Runner lacks KVM; retry this job on a hardware-accelerated runner."; exit 1; }
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - name: Test actual signed APK shutdown and external Shizuku
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
+          disable-linux-hw-accel: false
           target: google_apis
           arch: x86_64
           profile: pixel_2
@@ -242,7 +219,7 @@ jobs:
           name: engine-dormancy
           path: diagnostics/
   publish:
-    needs: [prepare, regression, prior-regressions, watchdog-compat, engine-dormancy]
+    needs: [prepare, regression, watchdog-compat, engine-dormancy]
     if: github.repository == 'tbzmike/edgeswitch' && github.ref == 'refs/heads/release/publish-1.0.72'
     runs-on: ubuntu-latest
     permissions:
@@ -260,7 +237,7 @@ jobs:
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.71 ]]
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/publish-1.0.72" --jq .object.sha)" == "$GITHUB_SHA" ]]
           (cd dist; sha256sum -c SHA256SUMS.txt)
-          gh release create v1.0.72 dist/EdgeSwitch-1.0.72.apk dist/EdgeSwitch-1.0.72-source.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.72' --notes 'Optional watchdog recovery on Android 11–16 with version-appropriate safeguards, manual Stop and Force stop retained. The optional built-in engine can be fully disabled and does not start merely because users use external Shizuku or direct root. Built-in Live Recents reads the authorized task snapshot directly, preserving existing external Shizuku/root behavior. Android emulator test matrix and signed upgrade passed. Physical-device behavior remains to be tested.'
+          gh release create v1.0.72 dist/EdgeSwitch-1.0.72.apk dist/EdgeSwitch-1.0.72-source.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.72' --notes 'Optional watchdog recovery on Android 11–16 with version-appropriate safeguards, system-managed recreation first on Android 15+, and manual Stop and Force stop retained. The optional built-in engine can be fully disabled and does not start merely because users use external Shizuku or direct root. Built-in Live Recents reads the authorized task snapshot directly, preserving existing external Shizuku/root behavior. Android emulator test matrix and signed upgrade passed. Physical-device behavior remains to be tested.'
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.72 ]]
           gh release download v1.0.72 --repo "$GITHUB_REPOSITORY" --dir downloaded
           (cd downloaded; sha256sum -c ../dist/SHA256SUMS.txt)

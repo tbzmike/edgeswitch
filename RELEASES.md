@@ -1,5 +1,5 @@
 ## 1.0.72
-- Extend optional Shizuku watchdog to Android 11 and later, with version-specific recovery tokens respecting deliberate stop.
+- Extend optional Shizuku watchdog to Android 11 and later, with version-specific recovery tokens respecting deliberate stop. Android 15+ uses system-managed recreation first and the authorized helper as backup.
 - Stop the optional engine through its own settings control; external Shizuku and direct root remain independent.
 - Read Live Recents snapshots directly through the authorized embedded engine with bounded read-only commands and no persistent extra helper.
 

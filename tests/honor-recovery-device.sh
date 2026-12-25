@@ -187,7 +187,7 @@ old=$(pid)
 a shell input keyevent KEYCODE_SLEEP
 a shell su 0 kill -9 "$old"
 # Establish that the separate helper wasn't killed along with the app.
-a shell su 0 kill -0 "$helper"
+if [[ ${TEST_GENERIC_WATCHDOG:-0} != 1 ]]; then a shell su 0 test -d "/proc/$helper"; fi
 new=
 for _ in {1..50}; do
  new=$(pid)
@@ -196,7 +196,11 @@ for _ in {1..50}; do
 done
 [[ "$new" =~ ^[0-9]+$ && "$new" != "$old" ]]
 service
-a shell logcat -d -s EdgeHonorWatchdog:I | grep -F 'Recovery token delivered'
+if [[ ${TEST_GENERIC_WATCHDOG:-0} == 1 ]]; then
+ a shell logcat -d -s EdgeHonorWatchdog:I | grep -E 'System restored sidebar|Recovery token delivered'
+else
+ a shell logcat -d -s EdgeHonorWatchdog:I | grep -F 'Recovery token delivered'
+fi
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 wait_handle

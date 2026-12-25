@@ -136,18 +136,22 @@ helper=$(a shell pidof "$pkg:honor_watchdog" | tr -d '\r')
 old=$(pid);[[ "$old" =~ ^[0-9]+$ ]]
 a shell input keyevent KEYCODE_SLEEP
 a shell su 0 kill -9 "$old"
-a shell su 0 kill -0 "$helper"
+if [[ $api -lt 35 ]]; then a shell su 0 test -d "/proc/$helper"; fi
 new=
 for _ in {1..65}; do new=$(pid); if [[ "$new" =~ ^[0-9]+$ && "$new" != "$old" ]] && service; then break;fi; sleep 1;done
 [[ "$new" =~ ^[0-9]+$ && "$new" != "$old" ]]
 service
-a shell logcat -d -s EdgeHonorWatchdog:I | grep -F 'Recovery token delivered'
+if [[ $api -ge 35 ]]; then
+ a shell logcat -d -s EdgeHonorWatchdog:I | grep -E 'System restored sidebar|Recovery token delivered'
+else
+ a shell logcat -d -s EdgeHonorWatchdog:I | grep -F 'Recovery token delivered'
+fi
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 wait_handle
 settings
 findxy 'Sidebar is on' >/dev/null
-echo "PASS API $api: genuine independent shell watchdog restored sidebar after unexpected process death."
+echo "PASS API $api: actual watchdog-enabled sidebar restored after unexpected process death."
 # Explicit app Stop and opt-out must not be silently overridden.
 search 'stop edgeswitch';tap 'Stop EdgeSwitch';findxy 'Sidebar is off' >/dev/null
 sleep 15
