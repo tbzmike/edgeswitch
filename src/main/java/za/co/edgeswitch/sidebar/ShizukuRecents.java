@@ -113,7 +113,7 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
     boolean openPublisherShortcut(String pkg,String id,long ms,java.util.function.BooleanSupplier active)throws InterruptedException{
         IBinder service=await(ms);
         if(service==null||!active.getAsBoolean())return false;
-        long until=android.os.SystemClock.elapsedRealtime()+1200;
+        long until=android.os.SystemClock.elapsedRealtime()+3500;
         do{
             if(Thread.currentThread().isInterrupted()||!active.getAsBoolean())return false;
             try{if(ShizukuRecentsService.openPublisherShortcut(service,pkg,id))return true;}

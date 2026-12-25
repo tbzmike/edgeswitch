@@ -505,6 +505,55 @@ public final class DirectTest extends Instrumentation {
 
     // No Home role, no synthetic pin, and no permission exception treated as
     // success: the real private dynamic target must open for both app states.
+    private void tapPublishedResult(String label,String exactKey)throws Exception{
+        openSmartPanel();setSearch(label);
+        awaitRadio("actual result key "+exactKey,()->{
+            AtomicBoolean present=new AtomicBoolean(false);
+            runOnMainSync(()->{
+                for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                    if(findSearch(root)==null)continue;
+                    android.widget.ListView rows=panelList(root);
+                    if(rows==null||rows.getAdapter()==null)continue;
+                    for(int i=0;i<rows.getCount();i++){
+                        Object row=rows.getItemAtPosition(i);
+                        try{
+                            java.lang.reflect.Field key=row.getClass().getDeclaredField("key");
+                            key.setAccessible(true);
+                            if(exactKey.equals(key.get(row))){
+                                rows.setSelection(i);present.set(true);return;
+                            }
+                        }catch(ReflectiveOperationException ignored){}
+                    }
+                }
+            });
+            return present.get();
+        },20000);
+        // Tap the exact visible list child (the ordinary search result entry),
+        // never the EditText which has the same string as the query.
+        awaitRadio("visible row for "+exactKey,()->{
+            AtomicBoolean tapped=new AtomicBoolean(false);
+            runOnMainSync(()->{
+                for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                    if(findSearch(root)==null)continue;
+                    android.widget.ListView rows=panelList(root);
+                    if(rows==null)continue;
+                    for(int i=0;i<rows.getChildCount();i++){
+                        int position=rows.getFirstVisiblePosition()+i;
+                        Object row=rows.getItemAtPosition(position);
+                        try{
+                            java.lang.reflect.Field key=row.getClass().getDeclaredField("key");
+                            key.setAccessible(true);
+                            if(exactKey.equals(key.get(row))&&rows.getChildAt(i).isShown()){
+                                tapped.set(rows.performItemClick(rows.getChildAt(i),position,rows.getItemIdAtPosition(position)));return;
+                            }
+                        }catch(ReflectiveOperationException ignored){}
+                    }
+                }
+            });
+            return tapped.get();
+        },10000);
+    }
+
     private void verifyPublisherShortcuts()throws Exception{
         android.content.pm.LauncherApps launcher=getTargetContext().getSystemService(android.content.pm.LauncherApps.class);
         require(!launcher.hasShortcutHostPermission(),"Test needs the user's usual launcher");
@@ -538,7 +587,7 @@ public final class DirectTest extends Instrumentation {
                 require(shell("pm list packages -d").contains("package:"+FIXTURE),"Frozen state missing");
             }
             long start=SystemClock.elapsedRealtime();
-            tapShortcutSearch("Feedmarker","Feedmarker");
+            tapPublishedResult("Feedmarker","shortcut:"+FIXTURE+":fixture-feed");
             awaitShortcut("dynamic-private",".PrivateShortcutActivity");
             require(!launcher.hasShortcutHostPermission(),"Home role changed without approval");
             require(!prefs.getString("pins","").contains("fixture-feed"),"Publisher shortcut became a pin");
