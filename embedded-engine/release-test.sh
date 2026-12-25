@@ -8,6 +8,8 @@ case "$1" in
     grep -F 'PASS: unpinned published exact exported shortcut, mode 2 frozen=true' diagnostics/saved-enable.txt
     grep -F "PASS: private publisher thawed, reported the exact unavailable shortcut and preserved the user's Home." diagnostics/saved-enable.txt
     grep -F 'PASS: public publisher shortcuts open exact activity in all modes; Android private shortcut permission remains enforced.' diagnostics/saved-enable.txt ;;
+  embedded-private-publisher-16)
+    TEST_APP_SHORTCUTS=1 bash tests/saved-enable-device.sh ;;
   embedded-root-publisher-16)
     TEST_ROOT_ENGINE=1 TEST_PUBLISHER_SHORTCUT=1 bash tests/saved-enable-device.sh
     grep -F 'PASS: unpinned published exact exported shortcut, mode 0 frozen=false' diagnostics/saved-enable.txt

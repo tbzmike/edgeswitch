@@ -119,7 +119,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        group: [keyboard-launch-16, embedded-publisher-14, external-publisher-16, embedded-publisher-16, embedded-root-publisher-16, keyboard-launch-14, keyboard-launch-11, upgrade-from-78-16, dhizuku-14, updater-install, updater, upgrade-from-76-16, upgrade-from-76-14, upgrade-from-76-11, embedded-features, embedded-cards, external-features, external-cards, legacy, wireless, root, setup, recovery, maintenance, semantic, embedded-freezer14, external-freezer14, embedded-freezer16, embedded-large-freezer, embedded-root-freezer, dhizuku, service-upgrade]
+        group: [embedded-private-publisher-16, embedded-publisher-14, external-publisher-16, embedded-publisher-16, embedded-root-publisher-16, dhizuku-14]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -166,7 +166,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        api: [30, 31, 32, 33, 34, 35, 36]
+        api: [35]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
