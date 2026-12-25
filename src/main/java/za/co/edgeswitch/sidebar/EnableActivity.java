@@ -147,7 +147,9 @@ public final class EnableActivity extends Activity {
     }
 
     private final Handler main=new Handler(Looper.getMainLooper());
-    private boolean watchingPackage, packageChanged;
+    private boolean watchingPackage, watchingLauncher;
+    private android.content.pm.LauncherApps launcherApps;
+    private long packageReadySignal;
     private Runnable pendingLaunch;
     // Only the foreground web handoff waits. A PACKAGE_CHANGED notification
     // can precede a usable domain resolver and the frozen process cleanup.
@@ -157,10 +159,14 @@ public final class EnableActivity extends Activity {
     private void deliverPending(){
         if(pendingLaunch==null||isFinishing()||isDestroyed())return;
         long now=android.os.SystemClock.uptimeMillis();
-        // The backend often finishes after PackageManager is already ready.
-        // Check immediately; a missing/delayed broadcast is not a reason to
-        // block an ordinary launcher or shortcut for a fixed 2.5 seconds.
-        if(packageReadyUntil>now&&SearchAction.frozen(this,targetPackage())){
+        // A successful pm enable can precede Android's queued process
+        // teardown and launcher/shortcut registry update. Opening before
+        // that transition completes can kill the newly launched activity.
+        // Wait for the exact publisher's *enabled* launcher callback, not
+        // a blind fixed sleep. OEMs that omit the callback have a bounded
+        // fallback, and the package state is checked again before opening.
+        if(packageReadyUntil>now&&(SearchAction.frozen(this,targetPackage())
+                ||packageReadySignal==0||now-packageReadySignal<160)){
             main.removeCallbacks(deliverLaunch);
             main.postDelayed(deliverLaunch,80);
             return;
@@ -187,16 +193,38 @@ public final class EnableActivity extends Activity {
         stopWatchingPackage();
         launch.run();
     }
+    private void enabledPublisherReady(String pkg,android.os.UserHandle user){
+        if(pkg==null||!targetPackage().equals(pkg)||!android.os.Process.myUserHandle().equals(user)
+                ||SearchAction.frozen(this,pkg))return;
+        packageReadySignal=android.os.SystemClock.uptimeMillis();
+        if(pendingLaunch!=null)deliverLaunch.run();
+    }
+    private final android.content.pm.LauncherApps.Callback launcherChange=
+            new android.content.pm.LauncherApps.Callback(){
+        @Override public void onPackageAdded(String pkg,android.os.UserHandle user){enabledPublisherReady(pkg,user);}
+        @Override public void onPackageChanged(String pkg,android.os.UserHandle user){enabledPublisherReady(pkg,user);}
+        @Override public void onPackageRemoved(String pkg,android.os.UserHandle user){}
+        @Override public void onPackagesAvailable(String[] pkgs,android.os.UserHandle user,boolean replacing){
+            if(pkgs!=null)for(String pkg:pkgs)enabledPublisherReady(pkg,user);
+        }
+        @Override public void onPackagesUnavailable(String[] pkgs,android.os.UserHandle user,boolean replacing){}
+    };
     private final BroadcastReceiver packageChange=new BroadcastReceiver() {
         @Override public void onReceive(Context context,Intent intent) {
             if(intent.getData()==null||!targetPackage().equals(intent.getData().getSchemeSpecificPart()))return;
-            packageChanged=true;
-            if(pendingLaunch!=null)deliverLaunch.run();
+            // LauncherApps receives package-index changes after the process
+            // teardown. Only use ordinary broadcast readiness when the
+            // launcher callback could not be registered on this ROM.
+            if(!watchingLauncher)enabledPublisherReady(intent.getData().getSchemeSpecificPart(),android.os.Process.myUserHandle());
         }
     };
 
     private void watchPackage() {
-        packageChanged=false;
+        packageReadySignal=0;
+        try{
+            launcherApps=getSystemService(android.content.pm.LauncherApps.class);
+            if(launcherApps!=null){launcherApps.registerCallback(launcherChange,main);watchingLauncher=true;}
+        }catch(RuntimeException unavailable){watchingLauncher=false;}
         IntentFilter filter=new IntentFilter(Intent.ACTION_PACKAGE_CHANGED);
         filter.addDataScheme("package");
         if(Build.VERSION.SDK_INT>=33)registerReceiver(packageChange,filter,Context.RECEIVER_NOT_EXPORTED);
@@ -208,6 +236,8 @@ public final class EnableActivity extends Activity {
         main.removeCallbacks(deliverLaunch);
         if(watchingPackage)unregisterReceiver(packageChange);
         watchingPackage=false;
+        if(watchingLauncher&&launcherApps!=null){try{launcherApps.unregisterCallback(launcherChange);}catch(RuntimeException ignored){}}
+        watchingLauncher=false;launcherApps=null;packageReadySignal=0;
         pendingLaunch=null;
         linkSettleUntil=0;linkNativeUntil=0;packageReadyUntil=0;
     }
@@ -221,7 +251,7 @@ public final class EnableActivity extends Activity {
                 failure(message);
             }
         };
-        if(enabled)packageReadyUntil=android.os.SystemClock.uptimeMillis()+2500L;
+        if(enabled)packageReadyUntil=android.os.SystemClock.uptimeMillis()+3200L;
         // A first-tap site link should behave like the same tap when the app
         // is already enabled. Wait a bounded interval after enable completion,
         // even if PACKAGE_CHANGED arrived early, then re-resolve the deep link.
