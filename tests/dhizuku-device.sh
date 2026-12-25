@@ -45,6 +45,13 @@ scrolltap(){
 }
 settings(){
  a shell am start -W -n "$pkg/.MainActivity" >/dev/null
+ # The disposable emulator's launcher sometimes displays a system ANR
+ # after boot; wait for it rather than confusing the dialog with our UI.
+ if dump | grep -F "Quickstep isn't responding" >/dev/null;then
+    tap Wait
+    sleep 3
+    a shell am start -W -n "$pkg/.MainActivity" >/dev/null
+ fi
 }
 a install --no-incremental -r "$2"
 a shell pm clear "$pkg"

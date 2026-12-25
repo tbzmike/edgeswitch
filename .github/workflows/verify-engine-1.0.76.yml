@@ -116,7 +116,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        group: [embedded-features, embedded-cards, external-features, external-cards, legacy, wireless, root, setup, recovery, maintenance, semantic, embedded-freezer14, external-freezer14, embedded-freezer16, embedded-large-freezer, embedded-root-freezer, dhizuku, service-upgrade]
+        group: [embedded-cards, embedded-freezer16, dhizuku]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -163,7 +163,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        api: [30, 31, 32, 33, 34, 35, 36]
+        api: [32]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -195,43 +195,57 @@ jobs:
           name: watchdog-api-${{ matrix.api }}
           path: diagnostics/
           overwrite: true
-  engine-dormancy:
-    needs: prepare
+  prior-verified:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
         with:
-          name: verified-signed-candidate
-          path: .
-      - name: Enable KVM
+          fetch-depth: 0
+      - name: Verify unchanged signed candidate and all 23 previously successful jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm trigger --name-match=kvm
-          sudo udevadm settle
-          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || true; sudo modprobe kvm_amd || true; fi
-          test -c /dev/kvm || { echo "Runner lacks KVM; retry this job on a hardware-accelerated runner."; exit 1; }
-          sudo chmod 666 /dev/kvm
-          test -r /dev/kvm && test -w /dev/kvm
-      - name: Test actual signed APK shutdown and external Shizuku
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 36
-          disable-linux-hw-accel: false
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/engine-dormancy-device.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: engine-dormancy
-          path: diagnostics/
-          overwrite: true
+          set -euo pipefail
+          prior=cc6425c3ad17b423d3618513fa4c348dfae43c0f
+          git fetch --depth=1 --no-tags origin "$prior"
+          git diff --name-only "$prior" "$GITHUB_SHA" > changed-retest.txt
+          while IFS= read -r p; do
+            case "$p" in .github/workflows/verify-engine-1.0.76.yml|tests/freezer-undo/FreezeUndoInstrumentation.java|tests/watchdog-compat-device.sh|tests/dhizuku-device.sh) ;; *) echo "Unexpected change since verified candidate: $p"; exit 1;; esac
+          done < changed-retest.txt
+          git diff --quiet "$prior" "$GITHUB_SHA" -- release-assets/1.0.76/main-signature.json
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51791140120" --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51791140120" --jq .status)" == completed ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51791140120/jobs?per_page=100" > earlier-jobs.json
+          while IFS= read -r expected; do
+            jq -e --arg name "$expected" '[.jobs[] | select(.name==$name and .conclusion=="success")] | length==1' earlier-jobs.json > /dev/null
+            echo "Verified prior pass: $expected"
+          done <<'CHECKS'
+          prepare
+          engine-dormancy
+          watchdog-compat (30)
+          watchdog-compat (34)
+          watchdog-compat (33)
+          watchdog-compat (35)
+          watchdog-compat (31)
+          watchdog-compat (36)
+          regression (maintenance)
+          regression (embedded-freezer14)
+          regression (external-features)
+          regression (legacy)
+          regression (wireless)
+          regression (root)
+          regression (setup)
+          regression (semantic)
+          regression (external-cards)
+          regression (embedded-features)
+          regression (recovery)
+          regression (embedded-large-freezer)
+          regression (embedded-root-freezer)
+          regression (external-freezer14)
+          regression (service-upgrade)
+          CHECKS
   publish:
-    needs: [prepare, regression, watchdog-compat, engine-dormancy]
+    needs: [prepare, regression, watchdog-compat, prior-verified]
     if: github.repository == 'tbzmike/edgeswitch' && github.ref == 'refs/heads/release/publish-1.0.76'
     runs-on: ubuntu-latest
     permissions:

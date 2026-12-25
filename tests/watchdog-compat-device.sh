@@ -23,7 +23,21 @@ findxy(){ for _ in {1..10}; do xy "$1" && return; sleep .5; done; echo "Missing 
 tap(){ local p; p=$(findxy "$1"); a shell input tap $p; }
 settings(){ a shell am start -W -f 0x04000000 -n "$pkg/.MainActivity" >/dev/null; }
 clear_search(){ if xy 'Clear settings search' >/dev/null; then tap 'Clear settings search'; fi; }
-search(){ clear_search; tap 'Search EdgeSwitch settings'; a shell input text "${1// /%s}"; a shell input keyevent KEYCODE_BACK; }
+search(){
+  local target="$1" entered=false
+  for attempt in {1..3}; do
+    clear_search
+    tap 'Search EdgeSwitch settings'
+    sleep .5
+    a shell input text "${target// /%s}"
+    if dump | python3 -c 'import sys,xml.etree.ElementTree as E
+expected=sys.argv[1].casefold()
+sys.exit(0 if any(n.get("class")=="android.widget.EditText" and n.get("text","").casefold()==expected for n in E.parse(sys.stdin).iter("node")) else 1)' "$target"; then entered=true; break; fi
+    echo "Retrying incomplete emulator settings search text"
+  done
+  [[ "$entered" == true ]]
+  a shell input keyevent KEYCODE_BACK
+}
 pid(){ a shell pidof "$pkg" | tr -d '\r' || true; }
 service(){ a shell dumpsys activity services "$pkg" | grep 'ServiceRecord.*SidebarService' >/dev/null; }
 handle(){ a shell dumpsys window windows | python3 -c '

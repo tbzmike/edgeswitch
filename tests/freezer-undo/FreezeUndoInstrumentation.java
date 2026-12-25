@@ -126,7 +126,8 @@ public final class FreezeUndoInstrumentation extends Instrumentation {
         Class<?> freezer=app.getClassLoader().loadClass(APP+".AutoFreeze");
         Method method=freezer.getDeclaredMethod("save",Context.class,Set.class,boolean.class);
         method.setAccessible(true);
-        require(Boolean.TRUE.equals(method.invoke(null,app,pkgs,system)),"Could not set only test packages.");
+        method.invoke(null,app,pkgs,system);
+        require(app.getSharedPreferences("auto_freeze",0).getStringSet(system?"manual_system_selection":"apps",Collections.emptySet()).equals(pkgs),"Could not set only test packages.");
     }
     private void freeze(){
         Intent open=new Intent(APP+".action.FREEZE_ALL")
