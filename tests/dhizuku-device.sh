@@ -176,7 +176,7 @@ echo 'PASS: the screen-off Auto Freeze timer hid the configured app through Dhiz
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell dumpsys package "$fixture" | grep -E 'User 0:.*hidden=true'
-handle=$(a shell dumpsys window windows | python3 -c '
+find_handle(){ a shell dumpsys window windows | python3 -c '
 import re,sys
 for entry in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
  if "EdgeSwitch handle}" not in entry.splitlines()[0]: continue
@@ -186,7 +186,14 @@ for entry in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
   print((left+right)//2,(top+bottom)//2)
   break
 else:sys.exit("EdgeSwitch handle missing")
-')
+'
+}
+handle=
+for _ in {1..35};do
+ if handle=$(find_handle 2>/dev/null) && [[ "$handle" =~ ^[0-9]+[[:space:]][0-9]+$ ]];then break;fi
+ sleep 1
+done
+[[ "$handle" =~ ^[0-9]+[[:space:]][0-9]+$ ]]
 sleep 1
 a shell input tap $handle
 tap 'Show keyboard'
@@ -210,7 +217,25 @@ echo "Pre-reboot boot count=$boot_before kernel boot ID=$boot_id_before"
 a shell svc wifi disable
 a shell svc data disable
 a shell settings put global adb_wifi_enabled 0
-a reboot
+if [[ ${TEST_COLD_REBOOT:-0} == 1 ]];then
+    # A clean stop and cold start of the SAME Android virtual device, no
+    # snapshots or data wipe. This is a real guest boot, not an app restart.
+    avd=$(a emu avd name | tr -d '\r' | head -1)
+    [[ "$avd" =~ ^[A-Za-z0-9_.-]+$ ]]
+    port=${EV:-emulator-5554}; port=${port#emulator-}
+    [[ "$port" =~ ^[0-9]+$ ]]
+    a shell sync
+    a emu kill
+    for _ in {1..40};do
+        if ! "$ADB" devices | grep -q "^emulator-$port[[:space:]]";then break;fi
+        sleep .5
+    done
+    sleep 8
+    echo "Cold booting existing AVD $avd, without snapshot or wipe"
+    nohup "$ANDROID_HOME/emulator/emulator" -port "$port" -avd "$avd" -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none > diagnostics/cold-boot-emulator.txt 2>&1 < /dev/null &
+else
+    a reboot
+fi
 sleep 5
 booted=false
 after=; boot_id_after=; completed=; window=; activity=

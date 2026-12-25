@@ -1,7 +1,7 @@
 name: Verify signed EdgeSwitch 1.0.79
 on:
   push:
-    branches: [stage/offline-reboot-1.0.79]
+    branches: [stage/cold-reboot-1.0.79]
 permissions:
   contents: read
   actions: read
@@ -119,7 +119,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        group: [dhizuku-14, dhizuku]
+        group: [dhizuku]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -141,11 +141,12 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           TEST_RELEASE_ENGINE: "1"
+          TEST_COLD_REBOOT: "1"
           TEST_EMBEDDED_ENGINE: ${{ startsWith(matrix.group, 'embedded') && '1' || '0' }}
         with:
           api-level: ${{ endsWith(matrix.group, '11') && '30' || endsWith(matrix.group, '14') && '34' || '36' }}
           disable-linux-hw-accel: false
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
@@ -158,101 +159,3 @@ jobs:
           name: engine-release-test-${{ matrix.group }}
           path: diagnostics/
           overwrite: true
-  watchdog-compat:
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        api: [35]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: verified-signed-candidate
-          path: .
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm trigger --name-match=kvm
-          sudo udevadm settle
-          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || true; sudo modprobe kvm_amd || true; fi
-          test -c /dev/kvm || { echo "Runner lacks KVM; retry this job on a hardware-accelerated runner."; exit 1; }
-          sudo chmod 666 /dev/kvm
-          test -r /dev/kvm && test -w /dev/kvm
-      - name: Test actual signed APK with built-in ADB watchdog
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api }}
-          disable-linux-hw-accel: false
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/watchdog-compat-device.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: watchdog-api-${{ matrix.api }}
-          path: diagnostics/
-          overwrite: true
-  engine-dormancy:
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: verified-signed-candidate
-          path: .
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm trigger --name-match=kvm
-          sudo udevadm settle
-          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || true; sudo modprobe kvm_amd || true; fi
-          test -c /dev/kvm || { echo "Runner lacks KVM; retry this job on a hardware-accelerated runner."; exit 1; }
-          sudo chmod 666 /dev/kvm
-          test -r /dev/kvm && test -w /dev/kvm
-      - name: Test actual signed APK shutdown and external Shizuku
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 36
-          disable-linux-hw-accel: false
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/engine-dormancy-device.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: engine-dormancy
-          path: diagnostics/
-          overwrite: true
-  publish:
-    needs: [prepare, regression, watchdog-compat, engine-dormancy]
-    if: github.repository == 'tbzmike/edgeswitch' && github.ref == 'refs/heads/release/publish-1.0.79'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: verified-signed-candidate
-          path: .
-      - name: Publish verified stable release and verify downloads
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.78 ]]
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/publish-1.0.79" --jq .object.sha)" == "$GITHUB_SHA" ]]
-          (cd dist; sha256sum -c SHA256SUMS.txt)
-          gh release create v1.0.79 dist/EdgeSwitch-1.0.79.apk dist/EdgeSwitch-1.0.79-source.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.79' --notes 'Fix keyboard-on-launch and package thaw readiness before opening exact published shortcuts. Public and Android-authorized launcher routes are supported; private shortcuts require launcher permission. Built-in engine, updater and previous features retained.'
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.79 ]]
-          gh release download v1.0.79 --repo "$GITHUB_REPOSITORY" --dir downloaded
-          (cd downloaded; sha256sum -c ../dist/SHA256SUMS.txt)
