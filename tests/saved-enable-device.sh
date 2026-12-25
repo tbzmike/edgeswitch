@@ -136,6 +136,8 @@ if [[ ${TEST_THREE_PANEL_MODES:-0} == 1 ]]; then
     grep -F "PASS: Simple mode uses universal search" diagnostics/saved-enable.txt
 fi
 if [[ ${TEST_SWIPE_UP:-0} == 1 ]]; then
+    grep -F 'PASS: simple default, actual pull-down history, editable timestamped history, separate swipe calculators, scientific expansion, exact fraction, year retention and minimize/close verified.' diagnostics/saved-enable.txt
+    for shot in simple history second scientific; do a pull "/sdcard/edgeswitch-calculator-$shot.png" "diagnostics/edgeswitch-calculator-$shot.png"; done
     grep -F 'PASS: swipe up is opt-in, opens Calculator directly or from a selected-actions menu, and preserves inward swipe.' diagnostics/saved-enable.txt
     grep -F 'PASS: real customizable swipe-up media volume raise/lower/mute/unmute' diagnostics/saved-enable.txt
     grep -F 'PASS: actual media session received play/pause, next and previous' diagnostics/saved-enable.txt

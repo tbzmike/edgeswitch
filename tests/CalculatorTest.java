@@ -72,6 +72,19 @@ final class CalculatorTest {
         check("",c.expression);
         check("",c.error);
         if(c.evaluated)throw new AssertionError("Clear did not reset result");
+        long now=1_800_000_000_000L,cut=CalculatorHistoryPolicy.cutoff(now);
+        if(!CalculatorHistoryPolicy.retained(cut,now)||CalculatorHistoryPolicy.retained(cut-1,now))throw new AssertionError("One-year retention boundary");
+        check("12+3",CalculatorHistoryPolicy.editable("12+3 ="));
+        check("1÷3",CalculatorHistoryPolicy.editable("1÷3"));
+        CalculatorHistoryPolicy.Gesture g=CalculatorHistoryPolicy.gesture(0,100,38,true,false,false,0);
+        if(g!=CalculatorHistoryPolicy.Gesture.HISTORY_OPEN)throw new AssertionError("History pull-down");
+        if(CalculatorHistoryPolicy.gesture(0,-100,38,true,false,true,0)!=CalculatorHistoryPolicy.Gesture.HISTORY_CLOSE)throw new AssertionError("History close");
+        if(CalculatorHistoryPolicy.gesture(0,100,38,false,true,true,0)!=CalculatorHistoryPolicy.Gesture.NONE)throw new AssertionError("History list scroll intercepted");
+        if(CalculatorHistoryPolicy.gesture(100,0,38,false,false,false,0)!=CalculatorHistoryPolicy.Gesture.SECOND)throw new AssertionError("Right swipe");
+        if(CalculatorHistoryPolicy.gesture(-100,0,38,false,false,false,1)!=CalculatorHistoryPolicy.Gesture.FIRST)throw new AssertionError("Left swipe");
+        if(CalculatorHistoryPolicy.gesture(60,55,38,true,false,false,0)!=CalculatorHistoryPolicy.Gesture.NONE)throw new AssertionError("Diagonal gesture");
+        if(CalculatorHistoryPolicy.gesture(5,2,38,true,false,false,0)!=CalculatorHistoryPolicy.Gesture.NONE)throw new AssertionError("Ordinary tap");
+        System.out.println("PASS: one-year retention boundary, editable expression, directional history and workspace gesture policy.");
         System.out.println("PASS: offline calculator decimal precision, precedence, percentage, arithmetic errors and keypad editing.");
     }
     private static void keys(Calculator c,String...keys){for(String key:keys)c.key(key);}

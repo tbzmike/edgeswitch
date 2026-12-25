@@ -1,5 +1,10 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
+## New in 1.0.77
+
+- Floating calculator opens with a simple keypad; expand scientific functions with one key. Swipe right for the independent second calculator, left to return. Pull down on the display for scrollable history, and tap a row to edit its full calculation and update that same row on equals.
+- Each calculator retains a rolling 365 days of timestamped calculations locally, without a fixed entry limit. Original creation and subsequent update times are displayed; existing saved primary history migrates to indexed local storage. Minimize restores the active calculation; Close clears only the active calculation, not history.
+
 ## New in 1.0.76
 
 - Freezer and Auto Freeze selections no longer have a fixed app-count cap. Select any number of eligible installed user or system apps; existing authorization and protected-package rules remain.
@@ -102,7 +107,7 @@
 - Frozen website handlers omitted by Android’s resolver are recovered from their installed APK’s exact supported-link declarations, then rechecked after enabling. Auto links, remembered choices, explicit site exceptions, and browser fallback stay intact.
 
 ## New in 1.0.51
-- Wider floating scientific calculator with haptic key presses, exact fractions, degree/radian trig, powers, roots, logarithms and factorials. Minimize or dismiss to resume from swipe-up; Close ends the calculation without deleting the last 200 saved calculations. History stays on the device.
+- Wider floating scientific calculator with haptic key presses, exact fractions, degree/radian trig, powers, roots, logarithms and factorials. Minimize or dismiss to resume from swipe-up; Close ends the calculation without deleting the last 200 saved calculations. History stays on the device. (The 200-entry limit was replaced by a rolling year in 1.0.77.)
 
 ## New in 1.0.50
 - **Settings → Sidebar handle → Swipe up actions** adds an offline calculator and configurable quick actions. One action opens directly; several open a menu. No action is selected by default, and the existing inward/down swipes and long presses are unchanged.

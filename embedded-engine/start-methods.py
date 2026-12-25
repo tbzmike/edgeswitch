@@ -133,7 +133,7 @@ class StartTest(boot.Boot):
         def details():
             text="\n".join((n.get("text") or "")+" "+(n.get("content-desc") or "") for n in self.ui().iter("node"))
             return re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", text)
-        version="Version: 1.0.76 (190)"
+        version="Version: 1.0.77 (191)"
         self.until("installed and running service report the same release",lambda:details().count(version)>=2,timeout=60)
         shown=details()
         assert "Service update available" not in shown and "Could not update EdgeSwitch Engine service" not in shown,shown
@@ -281,7 +281,7 @@ class StartTest(boot.Boot):
             text="\n".join((n.get("text") or "")+" "+(n.get("content-desc") or "") for n in self.ui().iter("node"))
             return re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", text)
         self.until("previous matched service version is visible",
-                   lambda:service_text().count("Version: 1.0.75 (189)")>=2,timeout=60)
+                   lambda:service_text().count("Version: 1.0.76 (190)")>=2,timeout=60)
         old=self.pid(server)
         assert old,"Previous engine must be running prior to upgrade"
         self.shell("input","keyevent","KEYCODE_BACK")
@@ -290,7 +290,7 @@ class StartTest(boot.Boot):
         self.until("existing or replacement service connected after APK update",lambda:self.locate("EdgeSwitch Engine is running",prefix=True),timeout=90)
         self.tap("EdgeSwitch Engine is running",prefix=True)
         action=self.until("current service or update action",
-            lambda:"current" if service_text().count("Version: 1.0.76 (190)")>=2
+            lambda:"current" if service_text().count("Version: 1.0.77 (191)")>=2
             else "Retry update" if self.locate("Retry update")
             else "Update service" if self.locate("Update service") else None,timeout=60)
         if action!="current":
@@ -299,13 +299,13 @@ class StartTest(boot.Boot):
             # visible enabled action inside the dialog, not the underlying card.
             self.tap(action,occurrence=1,screenshot="confirm-service-upgrade")
             self.until("replacement engine process connected",lambda:self.pid(server) and self.pid(server)!=old,timeout=100)
-            self.until("current installed and running service",lambda:service_text().count("Version: 1.0.76 (190)")>=2,timeout=90)
+            self.until("current installed and running service",lambda:service_text().count("Version: 1.0.77 (191)")>=2,timeout=90)
         assert self.pid(server)!=old,"The prior process was never replaced"
         assert "UID: 2000" in service_text(),service_text()
         assert "Could not update EdgeSwitch Engine service" not in service_text(),service_text()
         assert "Service update available" not in service_text(),service_text()
         self.shell("input","keyevent","KEYCODE_BACK")
-        print("PASS: signed 1.0.75 upgraded the running paired ADB engine to matching 1.0.76 without root or re-pairing.",flush=True)
+        print("PASS: signed 1.0.76 upgraded the running paired ADB engine to matching 1.0.77 without root or re-pairing.",flush=True)
 
     def stop_and_verify(self):
         self.home_entry()
