@@ -98,6 +98,11 @@ echo 'PASS: real Dhizuku set application hidden and EdgeSwitch kept the frozen a
 a shell svc wifi disable
 a shell svc data disable
 a shell settings put global adb_wifi_enabled 0
+# The fixture's initial shell-granted overlay permission was lost on API 34
+# when the short setup immediately rebooted before AppOps persisted it.
+# Flush pending fixture app-op settings, not a post-reboot re-grant.
+a shell appops get "$pkg" SYSTEM_ALERT_WINDOW | grep -E 'SYSTEM_ALERT_WINDOW: allow'
+a shell cmd appops write-settings
 before=$(a shell settings get global boot_count | tr -d '\r')
 a reboot
 timeout 180 "$ADB" -s "${EV:-emulator-5554}" wait-for-device
@@ -135,6 +140,7 @@ grep -E '(mResumedActivity|topResumedActivity)' diagnostics/fixture-current-acti
 a shell dumpsys package "$fixture" > diagnostics/fixture-visible.txt
 grep -E 'User 0:.*hidden=false' diagnostics/fixture-visible.txt
 echo 'PASS: after actual offline reboot, Dhizuku defrosted and opened the exact fixture without root or wireless debugging.'
+a shell appops get "$pkg" SYSTEM_ALERT_WINDOW | grep -E 'SYSTEM_ALERT_WINDOW: allow'
 
 
 # Use the existing Auto Freeze configuration and actual screen-off alarm.
