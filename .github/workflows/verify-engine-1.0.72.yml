@@ -106,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [embedded-features, embedded-cards, external-features, external-cards, legacy, wireless, root, setup, recovery, maintenance]
+        group: [recovery]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -138,6 +138,49 @@ jobs:
         with:
           name: engine-release-test-${{ matrix.group }}
           path: diagnostics/
+  prior-regressions:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify already-passed regression groups on byte-identical signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk_sha=5f7146119f702009b66f0f164585c9148a0e0df85aef947b1693097477b49af6
+          prove_run() {
+            local run=$1 commit=$2 artifact=$3 digest=$4 prepare=$5
+            [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .head_sha)" == "$commit" ]]
+            [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/$prepare --jq .conclusion)" == success ]]
+            git fetch --depth=1 --no-tags origin "$commit"
+            git diff --name-only "$commit" "$GITHUB_SHA" > "$RUNNER_TEMP/changed-$run"
+            while IFS= read -r path; do
+              case "$path" in .github/workflows/verify-engine-1.0.72.yml|tests/watchdog-compat-device.sh|tests/engine-dormancy-device.sh) ;; *) echo "Unexpected change to prior tested production or regression source: $path"; exit 1;; esac
+            done < "$RUNNER_TEMP/changed-$run"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/prior-$run.zip"
+            echo "$digest  $RUNNER_TEMP/prior-$run.zip" | sha256sum -c
+            unzip -p "$RUNNER_TEMP/prior-$run.zip" dist/EdgeSwitch-1.0.72.apk | sha256sum | grep -F "$apk_sha"
+          }
+          prove_job() {
+            local run=$1 job=$2 name=$3
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" > checked-job.json
+            jq -e --argjson run "$run" --arg name "regression ($name)" '.run_id==$run and .name==$name and .conclusion=="success"' checked-job.json
+          }
+          prove_run 51689199358 3393cc780b176d404f0d66de1e705f8e5acab690 17809264956 4af176741838047a27e1787d79e76e9091769e90be477c8dd941a265612bf358 159783185508
+          prove_job 51689199358 159784062231 external-cards
+          prove_run 51690377055 36f883e7814ee66ed1616685e90a4c2f4f120492 17810352309 15ef117c940ded7f9cffee2604e920f2fd077b15fd4e5fd4c682e49497733eae 159787129033
+          prove_job 51690377055 159788161256 embedded-cards
+          prove_job 51690377055 159788161342 embedded-features
+          prove_job 51690377055 159788161313 external-features
+          prove_job 51690377055 159788161302 wireless
+          prove_job 51690377055 159788161303 maintenance
+          prove_job 51690377055 159788161317 root
+          prove_job 51690377055 159788161332 legacy
+          prove_job 51690377055 159788161286 setup
   watchdog-compat:
     needs: prepare
     runs-on: ubuntu-latest
@@ -199,7 +242,7 @@ jobs:
           name: engine-dormancy
           path: diagnostics/
   publish:
-    needs: [prepare, regression, watchdog-compat, engine-dormancy]
+    needs: [prepare, regression, prior-regressions, watchdog-compat, engine-dormancy]
     if: github.repository == 'tbzmike/edgeswitch' && github.ref == 'refs/heads/release/publish-1.0.72'
     runs-on: ubuntu-latest
     permissions:

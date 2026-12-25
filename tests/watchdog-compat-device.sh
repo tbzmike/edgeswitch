@@ -7,7 +7,7 @@ api=$(a shell getprop ro.build.version.sdk | tr -d '\r')
 [[ $api -ge 30 ]]
 mkdir -p diagnostics
 dump(){ a shell uiautomator dump /sdcard/edgeswitch-watchdog.xml >/dev/null && a exec-out cat /sdcard/edgeswitch-watchdog.xml; }
-diag(){ dump >diagnostics/watchdog.xml || true; a shell dumpsys activity services "$pkg" >diagnostics/watchdog-services.txt || true; a shell dumpsys activity exit-info "$pkg" >diagnostics/watchdog-exits.txt || true; a shell logcat -d >diagnostics/watchdog-log.txt || true; }
+diag(){ dump >diagnostics/watchdog.xml || true; a shell dumpsys activity services "$pkg" >diagnostics/watchdog-services.txt || true; a shell dumpsys activity exit-info "$pkg" >diagnostics/watchdog-exits.txt || true; a shell logcat -d >diagnostics/watchdog-log.txt || true; a shell dumpsys window windows >diagnostics/watchdog-windows.txt || true; }
 trap 'echo "Watchdog test failed at line $LINENO" >&2; diag' ERR
 xy(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
@@ -69,10 +69,9 @@ open_panel(){
  local pos
  pos=$(a shell dumpsys window windows | python3 -c '
 import re,sys
-for window in re.split(r"
-s*Window #d+",sys.stdin.read()):
+for window in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
  if not window.splitlines() or "EdgeSwitch handle}" not in window.splitlines()[0]: continue
- m=re.search(r"(?:frame|mFrame)=[(-?d+),(-?d+)][(-?d+),(-?d+)]",window)
+ m=re.search(r"\b(?:frame|mFrame)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",window)
  if m:
   l,t,r,b=map(int,m.groups());print((l+r)//2,(t+b)//2);sys.exit(0)
 sys.exit("Missing sidebar handle")
@@ -83,7 +82,7 @@ a shell input keyevent KEYCODE_HOME
 wait_handle
 open_panel
 tap 'All apps'
-tap 'Show keyboard'
+if xy 'Show keyboard' >/dev/null; then tap 'Show keyboard'; else findxy 'Hide keyboard' >/dev/null; fi
 a shell input text Edge%sTest%sApp
 tap 'Edge Test App'
 for _ in {1..25};do
