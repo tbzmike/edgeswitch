@@ -281,7 +281,7 @@ class StartTest(boot.Boot):
             text="\n".join((n.get("text") or "")+" "+(n.get("content-desc") or "") for n in self.ui().iter("node"))
             return re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", text)
         self.until("previous matched service version is visible",
-                   lambda:service_text().count("Version: 1.0.77 (190)")>=2,timeout=60)
+                   lambda:service_text().count("Version: 1.0.77 (191)")>=2,timeout=60)
         old=self.pid(server)
         assert old,"Previous engine must be running prior to upgrade"
         self.shell("input","keyevent","KEYCODE_BACK")
