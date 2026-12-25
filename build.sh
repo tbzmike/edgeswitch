@@ -43,6 +43,16 @@ else
         "https://repo.maven.apache.org/maven2/com/google/zxing/core/$zxing_version/core-$zxing_version.jar" -o "$zxing_jar"
 fi
 (cd "$out" && sha256sum --strict --check "../third-party/zxing/$zxing_version.sha256")
+ort_version=1.22.0
+mkdir -p "$out/onnxruntime"
+if [[ -n "${ORT_AAR_FILE:-}" ]]; then
+    cp "$ORT_AAR_FILE" "$out/onnxruntime/ort.aar"
+else
+    curl -fsSL --retry 3 --connect-timeout 10 --max-time 120 "https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/$ort_version/onnxruntime-android-$ort_version.aar" -o "$out/onnxruntime/ort.aar"
+fi
+(cd "$out/onnxruntime" && sha256sum --strict --check "../../third-party/onnxruntime/$ort_version.sha256")
+unzip -p "$out/onnxruntime/ort.aar" classes.jar > "$out/onnxruntime/onnxruntime.jar"
+shizuku_jars+=("$out/onnxruntime/onnxruntime.jar")
 classpath="$ANDROID_JAR:$zxing_jar"
 for jar in "${shizuku_jars[@]}"; do classpath="$classpath:$jar"; done
 "$BUILD_TOOLS/aapt2" compile --dir src/main/res -o "$out/resources.zip"
@@ -87,6 +97,16 @@ with zipfile.ZipFile(p/'unsigned-unaligned.apk','a',zipfile.ZIP_DEFLATED) as z:
         entry.create_system = 3
         entry.external_attr = 0o100644 << 16
         z.writestr(entry, dex.read_bytes(), compress_type=zipfile.ZIP_STORED)
+    with zipfile.ZipFile(p/'onnxruntime/ort.aar') as ort:
+        for name in sorted(ort.namelist()):
+            if name.startswith('jni/') and name.endswith('.so'):
+                entry=zipfile.ZipInfo('lib/'+name[4:],(1980,1,1,0,0,0))
+                entry.create_system=3;entry.external_attr=0o100644 <<16
+                z.writestr(entry,ort.read(name),compress_type=zipfile.ZIP_STORED)
+    for name in ('LICENSE','ThirdPartyNotices.txt'):
+        entry=zipfile.ZipInfo('assets/licenses/onnxruntime-'+name,(1980,1,1,0,0,0))
+        entry.create_system=3;entry.external_attr=0o100644 <<16
+        z.writestr(entry,pathlib.Path('third-party/onnxruntime',name).read_bytes())
     dhizuku = zipfile.ZipInfo('assets/licenses/dhizuku-MIT.txt', (1980,1,1,0,0,0))
     dhizuku.create_system = 3
     dhizuku.external_attr = 0o100644 << 16
@@ -100,7 +120,7 @@ with zipfile.ZipFile(p/'unsigned-unaligned.apk','a',zipfile.ZIP_DEFLATED) as z:
     zxing.external_attr = 0o100644 << 16
     z.writestr(zxing, pathlib.Path('third-party/zxing/LICENSE').read_bytes())
 PY
-"$BUILD_TOOLS/zipalign" -f 4 "$out/unsigned-unaligned.apk" "$out/unsigned.apk"
+"$BUILD_TOOLS/zipalign" -P 16 -f 4 "$out/unsigned-unaligned.apk" "$out/unsigned.apk"
 if [[ -n "${SIGNING_KEYSTORE:-}" ]]; then
     : "${SIGNING_PASSWORD_FILE:?Set SIGNING_PASSWORD_FILE to a local secret file}"
     version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("src/main/AndroidManifest.xml").getroot().get("{http://schemas.android.com/apk/res/android}versionName"))')

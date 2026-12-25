@@ -1,5 +1,8 @@
 # EdgeSwitch
 
+## New in 1.0.73
+- Optional offline Smart semantic search for app descriptions, including frozen apps. Download the pinned English MiniLM model and build the local index in Settings → App descriptions → Smart semantic search. Ordinary search stays instant; meaning matches arrive asynchronously and never change link/file compatibility. Exact, HNSW and Auto modes. The optional model closes after idle or panel dismissal; rebuild changed descriptions explicitly.
+
 ## New in 1.0.72
 - Optional Shizuku watchdog supports Android 11 and later with platform-specific recovery; Android 15+ uses Android-managed service recreation first. Deliberate Stop and Force stop remain effective.
 - Search settings for **Disable built-in engine** to shut down its own server and background work without stopping the sidebar, external Shizuku, or direct-root functionality. Fresh installs leave the optional engine dormant.

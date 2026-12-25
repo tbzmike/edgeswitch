@@ -214,6 +214,10 @@ public final class SidebarService extends Service {
     private int recentDurationEpoch;
     private java.util.Map<String,String> descriptionIndex;
     private int descriptionEpoch;
+    private SemanticSearchSession semanticSession;
+    private String semanticQuery="";
+    private java.util.List<String> semanticResults=java.util.Collections.emptyList();
+    private java.util.Set<String> semanticOnly=java.util.Collections.emptySet();
     private CancellationSignal refreshSignal;
     private final Handler main = new Handler(android.os.Looper.getMainLooper());
     private final PanelMotion.Clock panelClock=new PanelMotion.Clock() {
@@ -291,7 +295,8 @@ public final class SidebarService extends Service {
         } else if (ContactSearch.OPT_IN.equals(key)&&!ContactSearch.allowed(this)) {
             ManualData.clearContacts();
             if(panel!=null) {updateContactSearch();renderList();}
-        } else if(AppDescriptions.MAIN_SEARCH.equals(key)) {
+        } else if(AppDescriptions.MAIN_SEARCH.equals(key)||SemanticModels.ENABLE.equals(key)
+                ||SemanticModels.MODE.equals(key)||SemanticModels.CHANGED.equals(key)) {
             clearDescriptionIndex();
             if(panel!=null)renderList();
         } else if(RecentTaskSnapshot.ENABLED.equals(key)||RecentTaskSnapshot.ROOT_ALLOWED.equals(key)||RecentTaskSnapshot.SHIZUKU_ALLOWED.equals(key)){
@@ -2473,7 +2478,12 @@ public final class SidebarService extends Service {
         if(list!=null&&list.getAdapter() instanceof Rows)((Rows)list.getAdapter()).updateRunningOrder();
     }
 
+    private void clearSemanticSearch(){
+        if(semanticSession!=null){semanticSession.close();semanticSession=null;}
+        semanticQuery="";semanticResults=java.util.Collections.emptyList();semanticOnly=java.util.Collections.emptySet();
+    }
     private void clearDescriptionIndex(){
+        clearSemanticSearch();
         ++descriptionEpoch;
         if(descriptionTask!=null){descriptionTask.cancel(true);descriptionTask=null;}
         descriptionIndex=null;
@@ -2846,7 +2856,7 @@ public final class SidebarService extends Service {
         panel.updateCompactVisibility();
         syncRunningTab();
         panel.pinUndo.setAvailable(!inSplitPicker()&&filesPanel==null&&!hasViewer());
-        if (inSplitPicker()) { clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();renderSplit(); return; }
+        if (inSplitPicker()) { clearSemanticSearch();clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();renderSplit(); return; }
         TextView[] tabs = {pinnedTab,recentTab,allTab,disabledTab,settingsTab,filesTab,pairsTab,runningTab};
         for (int i = 0; i < tabs.length; i++) {
             boolean active = filesPanel!=null ? i==5 : searchKey.isEmpty() && i == selected;
@@ -2862,9 +2872,24 @@ public final class SidebarService extends Service {
                     active ? colors.onAccent : colors.text);
             tab.setPadding(dp(12),dp(5),dp(12),dp(5));
         }
-        if(filesPanel!=null||hasViewer()){clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();return;}
+        if(filesPanel!=null||hasViewer()){clearSemanticSearch();clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();return;}
         List<String> pins = AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible = new ArrayList<>();
+        semanticOnly=java.util.Collections.emptySet();
+        boolean semanticEligible=filesPanel==null&&!hasViewer()&&!inSplitPicker()&&!smartSearch.scoped()
+                &&searchKey.length()>=3&&!searchKey.startsWith("tag ")
+                &&prefs.getBoolean(SemanticModels.ENABLE,false)&&new SemanticModels(this).usable(this);
+        if(!semanticEligible){if(semanticSession!=null)clearSemanticSearch();}
+        else if(!searchKey.equals(semanticQuery)){
+            if(semanticSession==null)semanticSession=new SemanticSearchSession(this,main);
+            semanticQuery=searchKey;semanticResults=java.util.Collections.emptyList();
+            final String expected=semanticQuery;final Panel owner=panel;
+            semanticSession.request(expected,results->{
+                if(panel!=owner||!searchKey.equals(expected)||!semanticQuery.equals(expected)
+                        ||!ManualData.interactive(this))return;
+                semanticResults=results;renderList();
+            });
+        }
         boolean firstLetter=!smartSearch.scoped()&&SavedWebMatch.firstLetter(searchKey);
         boolean checkingFirstLetter=firstLetter&&archiveQuery!=null;
         if (!checkingFirstLetter&&(catalog != null || !searchKey.isEmpty())) {
@@ -2942,6 +2967,17 @@ public final class SidebarService extends Service {
                 }
                 for (List<Entry> matches : ranked) visible.addAll(matches);
                 visible.addAll(descriptionMatches);
+                if(semanticEligible&&semanticQuery.equals(searchKey)&&catalog!=null&&!semanticResults.isEmpty()){
+                    java.util.Set<String> seen=new java.util.HashSet<>(),only=new java.util.HashSet<>();
+                    for(Entry app:visible)if(app.name!=null)seen.add(app.name.getPackageName());
+                    java.util.Map<String,Entry> candidates=new java.util.HashMap<>();
+                    for(Entry app:catalog)if(app.name!=null)candidates.putIfAbsent(app.name.getPackageName(),app);
+                    for(String pkg:semanticResults){
+                        Entry match=candidates.get(pkg);
+                        if(match!=null&&seen.add(pkg)){visible.add(match);only.add(match.key);}
+                    }
+                    semanticOnly=only;
+                }
             } else if (selected == RUNNING_TAB) {
                 visible.addAll(runningEntries);
             } else if (selected == 2) {
@@ -5689,6 +5725,7 @@ public final class SidebarService extends Service {
                 if(blocked!=null) kind=blocked;
                 row.setAlpha(blocked==null?1f:.57f);
             } else row.setAlpha(1f);
+            if(!pickingSplit&&semanticOnly.contains(e.key))kind=kind.isEmpty()?"Meaning match":kind+" · Meaning match";
             boolean pin = pins.contains(e.key);
             row.detail.setText(pin ? kind.isEmpty() ? "Pinned" : kind + " · Pinned" : kind);
             row.detail.setVisibility(!pin && kind.isEmpty() ? View.GONE : View.VISIBLE);

@@ -78,6 +78,9 @@ public final class AppDescriptionsActivity extends Activity {
                 .setMessage("Only EdgeSwitch’s saved description copies will be removed.")
                 .setNegativeButton("Cancel",null)
                 .setPositiveButton("Clear",(d,w)->clearDescriptions()).show());
+        TextView semantic=Ui.action(this,"Smart semantic search",false,colors);
+        semantic.setOnClickListener(v->startActivity(new Intent(this,SemanticSetupActivity.class)));
+        Ui.place(this,screen,semantic,6);
         Ui.place(this,screen,download,6);
         Ui.place(this,screen,pause,6);
         Ui.place(this,screen,stop,6);
@@ -242,7 +245,11 @@ public final class AppDescriptionsActivity extends Activity {
         renderDownload();
         new Thread(()->{
             boolean cleared;
-            try{AppDescriptions.get(this).clear();cleared=true;}
+            try{AppDescriptions.get(this).clear();
+                new SemanticModels(this).index().delete();
+                Ui.prefs(this).edit().putBoolean(SemanticModels.ENABLE,false)
+                        .putLong(SemanticModels.CHANGED,System.currentTimeMillis()).apply();
+                cleared=true;}
             catch(RuntimeException failure){cleared=false;}
             boolean success=cleared;
             runOnUiThread(()->{

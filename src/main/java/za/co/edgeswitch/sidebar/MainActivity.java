@@ -548,7 +548,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(linkRouting,3); finder.add(linkRouting,3,"Web and email link routing","intent default browser mailto",target->linkRouting.performClick());
         sectionByView.put(declaredLinks,3); finder.add(declaredLinks,3,"Supported links","app links domains installed frozen",target->declaredLinks.performClick());
         sectionByView.put(clearFileChoices,3); finder.add(clearFileChoices,3,"Clear Open and Share defaults","remembered file viewer share targets");
-        sectionByView.put(descriptions,2); finder.add(descriptions,2,"App descriptions","app stores metadata keywords summaries",target->descriptions.performClick());
+        sectionByView.put(descriptions,2); finder.add(descriptions,2,"App descriptions","app stores metadata keywords summaries semantic search HNSW meaning embeddings",target->descriptions.performClick());
         sectionByView.put(enableRules,3); finder.add(enableRules,3,"Enable rules","helper apps games automatically enable",target->enableRules.performClick());
         sectionByView.put(autoFreeze,3); finder.add(autoFreeze,3,"Auto Freeze","defrost freezer frozen exclude screen off",target->autoFreeze.performClick());
         sectionByView.put(batteryOptimization,3); finder.add(batteryOptimization,3,"Battery optimization",
@@ -613,7 +613,7 @@ public final class MainActivity extends Activity {
                 "Last handoff|routing result retry report", "Auto links exceptions|always ask open in browser site rules",
                 "Clear default link browser|forget browser for incoming links","Clear remembered link apps|forget site defaults");
         sub(descriptions,2,AppDescriptionsActivity.class,"Search app descriptions in the main panel|metadata in search",
-                "Download or refresh descriptions|stores catalog","Stop download|cancel download",
+                "Smart semantic search|AI HNSW meaning embeddings","Download or refresh descriptions|stores catalog","Stop download|cancel download",
                 "Clear downloaded descriptions|remove local descriptions","View last download report|progress failures");
         sub(autoFreeze,3,AutoFreezeActivity.class,"Usage Access|Android permission","Shizuku access|non root freeze",
                 "Optional root fallback|magisk","Manage user and system apps|choose freezer apps",

@@ -11,3 +11,5 @@ Barcode decoding uses the ZXing Core library (version 3.5.3).
 Copyright (c) ZXing authors.
 https://github.com/zxing/zxing
 License: Apache License, Version 2.0; see third-party/zxing/LICENSE.
+
+Optional on-device semantic search uses ONNX Runtime 1.22.0 (MIT; see third-party/onnxruntime/) and a user-downloadable quantized sentence-transformers/all-MiniLM-L6-v2 model (Apache-2.0; pinned revision and hashes in docs/semantic-search.md).

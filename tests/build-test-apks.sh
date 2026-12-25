@@ -103,7 +103,7 @@ if [[ "${TEST_PANEL_ENTRANCE:-0}" == 1 ]]; then
         tests/panel-entrance/RunningRecentsInstrumentation.java tests/panel-entrance/BluetoothProfileSettingsInstrumentation.java
 fi
 if [[ "${TEST_PICKER_DESCRIPTION:-0}" == 1 ]]; then
-    build_test tests/picker-description/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-picker-description.apk \
+    build_test tests/picker-description/AndroidManifest.xml "$ANDROID_JAR:build/java:build/onnxruntime/onnxruntime.jar" build/emulator-picker-description.apk \
         tests/picker-description/*Instrumentation.java
 fi
 if [[ "${TEST_PORTABLE_SPLIT:-0}" == 1 ]]; then

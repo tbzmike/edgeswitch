@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+cd "$(dirname "$0")/.."
+a(){ timeout 45 "${ADB:-adb}" -s "${EV:-emulator-5554}" "$@"; }
+pkg=za.co.edgeswitch.sidebar
+reader=za.co.edgeswitch.filehandler
+fixture=za.co.edgeswitch.testfixture
+instrument=za.co.edgeswitch.descriptiontest/za.co.edgeswitch.sidebar.SemanticDescriptionInstrumentation
+[[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
+mkdir -p diagnostics
+dump(){ a shell uiautomator dump /sdcard/es-semantic.xml >/dev/null && a exec-out cat /sdcard/es-semantic.xml; }
+trap 'dump > diagnostics/semantic-search.xml || true; a logcat -d > diagnostics/semantic-search-log.txt || true' ERR
+a install -r --no-incremental build/emulator-app.apk
+a install -r --no-incremental build/emulator-fixture.apk
+a install -r --no-incremental build/emulator-file-handler.apk
+a install -r --no-incremental build/emulator-picker-description.apk
+a shell pm clear "$pkg"
+a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+a push build/semantic/model.onnx /data/local/tmp/es-semantic-model.onnx
+a push build/semantic/vocab.txt /data/local/tmp/es-semantic-vocab.txt
+a shell chmod 644 /data/local/tmp/es-semantic-model.onnx /data/local/tmp/es-semantic-vocab.txt
+# Gives the native Android encoder time to index through real Activity controls.
+timeout 180 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w "$instrument" | tee diagnostics/semantic-setup.txt
+grep -F 'PASS: Android ONNX model verifies' diagnostics/semantic-setup.txt
+a shell pm disable-user --user 0 "$reader"
+coords(){
+  dump | python3 -c 'import re,sys,xml.etree.ElementTree as E
+for n in E.parse(sys.stdin).iter("node"):
+    if n.get("package")!="za.co.edgeswitch.sidebar": continue
+    if not any(sys.argv[1]==n.get(k,"") for k in ("text","content-desc","resource-id")): continue
+    x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+    if r>x and b>y:print((x+r)//2,(y+b)//2);sys.exit(0)
+sys.exit(1)' "$1" 2>/dev/null
+}
+waittext(){ local xml; for _ in {1..12}; do xml=$(dump) && if grep -Fq "$1" <<<"$xml"; then return; fi; done; echo "Missing: $1" >&2; return 1; }
+tap_search(){ local xy; for _ in {1..10}; do xy=$(coords "$1") && { a shell input tap $xy; return; }; done; return 1; }
+for mode in full compact simple; do
+  a shell am force-stop "$pkg"
+  a shell am instrument -w -e mode "$mode" "$instrument" | grep -F "PASS: selected $mode panel"
+  a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
+  tap_search 'Search phone'
+  a shell input text 'turn%sa%spicture%sof%spaperwork%sinto%sa%sdigital%sfile'
+  waittext 'Fixture Text Reader'
+  if [[ $mode == full || $mode == simple ]]; then waittext 'Meaning match'; fi
+  echo "PASS: $mode finds frozen app by meaning, not literal words"
+done
+a shell am force-stop "$pkg"
+# Share/intent chooser remains bounded to declared compatibility candidates.
+a shell am start -W -n "$fixture/.FixtureShareSender" --es mode resolved
+waittext 'Share with EdgeSwitch'
+tap_search "$pkg:id/picker_app_search"
+a shell input text 'turn%sa%spicture%sof%spaperwork%sinto%sa%sdigital%sfile'
+waittext 'Fixture Text Reader'
+echo 'PASS: semantic Share picker retains compatible frozen candidate'

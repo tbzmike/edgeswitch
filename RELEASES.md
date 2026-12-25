@@ -1,3 +1,6 @@
+## 1.0.73
+- Optional offline semantic app description search using quantized MiniLM and persisted HNSW, with explicit local model/index setup, exact search fallback and no changes to app compatibility.
+
 ## 1.0.72
 - Extend optional Shizuku watchdog to Android 11 and later, with version-specific recovery tokens respecting deliberate stop. Android 15+ uses system-managed recreation first and the authorized helper as backup.
 - Stop the optional engine through its own settings control; external Shizuku and direct root remain independent.

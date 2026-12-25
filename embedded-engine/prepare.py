@@ -86,8 +86,8 @@ replace(ENGINE/"buildSrc/src/main/kotlin/eu/darken/porter/release/ReleaseSigning
         require(stripped.contentEquals(unsigned) || stripped.contentEquals(padded)) {''')
 # Main app version and identity stay the normal EdgeSwitch version; server's version info remains pinned upstream.
 build=mgr/"build.gradle.kts"
-replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 186')
-replace(build,'versionName = rootProject.extra["versionName"] as String','versionName = "1.0.72"')
+replace(build,'versionCode = rootProject.extra["versionCode"] as Int','versionCode = 187')
+replace(build,'versionName = rootProject.extra["versionName"] as String','versionName = "1.0.73"')
 replace(build,'implementation(project(":shizuku-compat"))','implementation(project(":edgeswitch-ui"))')
 # No shrink during the first integration: preserve dynamically loaded user services and native class names.
 replace(build,'isMinifyEnabled = true','isMinifyEnabled = false')
@@ -131,7 +131,7 @@ android {
 dependencies {
     api(project(":aidl"))
     api(project(":shared"))
-    api(files("libs/shizuku-api.jar", "libs/shizuku-provider.jar", "libs/dhizuku.jar", "libs/zxing.jar"))
+    api(files("libs/shizuku-api.jar", "libs/shizuku-provider.jar", "libs/dhizuku.jar", "libs/zxing.jar", "libs/onnxruntime.jar"))
     implementation("androidx.annotation:annotation:1.3.0")
 }
 ''')
@@ -149,6 +149,20 @@ get_file("https://repo.maven.apache.org/maven2/io/github/iamr0s/Dhizuku-API/2.8.
 with zipfile.ZipFile(dest) as z: (lib/"dhizuku.jar").write_bytes(z.read("classes.jar"))
 dest.unlink()
 get_file("https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar",lib/"zxing.jar",(ROOT/"third-party/zxing/3.5.3.sha256").read_text().split()[0])
+# Optional semantic search runtime (no model or native session loaded until opted in).
+ort=lib/"ort.aar"
+get_file("https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0/onnxruntime-android-1.22.0.aar",ort,(ROOT/"third-party/onnxruntime/1.22.0.sha256").read_text().split()[0])
+with zipfile.ZipFile(ort) as z:
+    (lib/"onnxruntime.jar").write_bytes(z.read("classes.jar"))
+    for name in z.namelist():
+        if name.startswith("jni/") and name.endswith(".so"):
+            target=ui/"src/main/jniLibs"/name.removeprefix("jni/")
+            target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes(z.read(name))
+ort.unlink()
+licenses=ui/"src/main/assets/licenses";licenses.mkdir(parents=True,exist_ok=True)
+for name in ("LICENSE","ThirdPartyNotices.txt"):
+    shutil.copy2(ROOT/"third-party/onnxruntime"/name,licenses/("onnxruntime-"+name))
 # Default launcher remains EdgeSwitch, never the engine's dashboard. Existing activities keep theme.
 mp=mgr/"src/main/AndroidManifest.xml"; mt=ET.parse(mp); mr=mt.getroot(); ma=mr.find("application")
 ma.set(ANDROID+"label","EdgeSwitch"); ma.set(ANDROID+"icon","@drawable/ic_sidebar")
