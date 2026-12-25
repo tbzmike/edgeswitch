@@ -56,6 +56,11 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell wm size 1080x2400
 settings
+# The latest app has skippable first-install setup. Leave all optional setup off
+# so this test grants only the device-owner provider it exercises.
+if xy 'Skip all tutorials' >/dev/null;then tap 'Skip all tutorials';fi
+if xy 'Skip setup for now' >/dev/null;then tap 'Skip setup for now';fi
+if xy 'Continue without sidebar' >/dev/null;then tap 'Continue without sidebar';fi
 a install --no-incremental build/dhizuku-test.apk
 a shell dpm set-device-owner --user 0 com.rosan.dhizuku/.server.DhizukuDAReceiver
 a shell dumpsys device_policy > diagnostics/device-policy.txt

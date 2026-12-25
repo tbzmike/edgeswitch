@@ -28,7 +28,7 @@ public final class DirectTest extends Instrumentation {
     private SharedPreferences prefs;
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
-    private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest;
+    private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
@@ -36,6 +36,7 @@ public final class DirectTest extends Instrumentation {
         super.onCreate(args);
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         embeddedEngineTest=args!=null&&"true".equals(args.getString("embeddedEngineTest"));
+        rootEngineTest=args!=null&&"true".equals(args.getString("rootEngineTest"));
         threePanelModesTest=args!=null&&"true".equals(args.getString("threePanelModesTest"));
         cardRunningTest=args!=null&&"true".equals(args.getString("cardRunningTest"));
         floatingCardsTest=args!=null&&"true".equals(args.getString("floatingCardsTest"));
@@ -99,9 +100,9 @@ public final class DirectTest extends Instrumentation {
                 }
                 SystemClock.sleep(250);
             }while(SystemClock.elapsedRealtime()<end);
-            require(uid==2000,"Expected non-root Shizuku shell; got UID "+uid);
+            require(uid==(rootEngineTest?0:2000),"Unexpected engine UID "+uid);
 
-            status("EdgeSwitch received Shizuku binder with UID 2000.");
+            status("EdgeSwitch received Shizuku binder with UID "+uid+".");
             if(shortcutPhase!=null){
                 require(prefs.getBoolean("enable_shizuku",false),"Saved Shizuku choice missing");
                 if("replay".equals(shortcutPhase))replayDynamicShortcut();
@@ -174,8 +175,9 @@ public final class DirectTest extends Instrumentation {
             if(bluetoothTest)verifyBluetoothRules();
             if(appShortcutsTest)verifyAppShortcuts();
             if(sleepRadiosTest)verifySleepRadios();
-            status("PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.");
-            out.putString("stream","\nPASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.\n");
+            String result="PASS: "+(rootEngineTest?"root engine":"non-root Shizuku")+" enabled and opened the exact disabled app on first use and on the next tap.";
+            status(result);
+            out.putString("stream","\n"+result+"\n");
             finish(Activity.RESULT_OK,out);
         } catch (Throwable t) {
             android.util.Log.e("EdgeSwitchDirect","Shizuku end-to-end failure",t);
@@ -3036,7 +3038,7 @@ public final class DirectTest extends Instrumentation {
             require(tapText("Done"),"Bulk unfreeze report Done missing");
             require(freeze.getStringSet("apps",java.util.Collections.emptySet()).equals(selected),"Bulk changed selection");
             status("PASS: real Freezer UI manual freeze/defrost cycles and Freeze All/Unfreeze All confirmed exact package states.");
-            if(embeddedEngineTest)verifyBuiltInWifiProtection();
+            if(embeddedEngineTest&&!rootEngineTest)verifyBuiltInWifiProtection();
         }finally{
             runOnMainSync(freezer::finish);
             freeze.edit().remove("apps").putInt("delay",0).commit();
@@ -3790,6 +3792,8 @@ public final class DirectTest extends Instrumentation {
         while(SystemClock.elapsedRealtime()<until){
             AccessibilityNodeInfo root=ui.getRootInActiveWindow();
             AccessibilityNodeInfo node=lookup(root,EDGE,label,false);
+            if(node==null&&label.matches("(Freeze|Defrost|Done|Freeze 2|Unfreeze 2)"))
+                node=lookup(root,EDGE,label.toUpperCase(java.util.Locale.ROOT),false);
             if(node==null)for(int j=0;root!=null&&j<root.getChildCount();j++){
                 node=description(root.getChild(j),label);
                 if(node!=null)break;

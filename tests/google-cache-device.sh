@@ -11,8 +11,14 @@ a install --no-incremental -r build/emulator-app.apk
 a install --no-incremental -r build/emulator-fixture.apk
 # Only the emulator-only adb root capability is used for this disposable fixture.
 # Do not stop or clear an actual Google package.
-a root
-a wait-for-device
+# Restarting emulator adbd can close the transport before its reply is delivered.
+# Retry only that emulator connection; still require verified uid 0.
+for i in {1..4}; do
+    a root || true
+    a wait-for-device || true
+    if [[ "$(a shell id -u 2>/dev/null | tr -d '\r' || true)" == 0 ]]; then break; fi
+    sleep 2
+done
 [[ "$(a shell id -u | tr -d '\r')" == 0 ]]
 a shell cmd package help > diagnostics/pm-help.txt
 grep -F 'clear [--user USER_ID] [--cache-only] PACKAGE' diagnostics/pm-help.txt

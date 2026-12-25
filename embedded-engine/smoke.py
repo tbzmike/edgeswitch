@@ -7,6 +7,8 @@ import subprocess as sp, sys, time, re, xml.etree.ElementTree as ET
 from pathlib import Path
 manager, companion, probe=map(str,sys.argv[1:4])
 own_only="--own-only" in sys.argv[4:]
+root_own="--root-own-only" in sys.argv[4:]
+assert not root_own or own_only
 release="--release" in sys.argv[4:]
 pkg="za.co.edgeswitch.sidebar"
 legacy="eu.darken.porter.probe.legacy"
@@ -110,7 +112,10 @@ try:
     abi=shell("getprop","ro.product.cpu.abi")
     abi={"x86":"x86","x86_64":"x86_64","arm64-v8a":"arm64","armeabi-v7a":"arm"}[abi]
     starter=str(Path(apk).parent/"lib"/abi/"libporter.so")
-    shell(starter)
+    if root_own:
+        assert shell("su","0","id","-u")=="0","Emulator root unavailable"
+        shell("su","0",starter)
+    else:shell(starter)
     def service_pid():
         failure=adb("logcat","-d","-s","EdgeSwitchEngine:E","*:S")
         if "Manager identity lookup failed" in failure:
@@ -122,7 +127,7 @@ try:
         poll("Actual manager reports the running service",lambda:ui_has("EdgeSwitch Engine is running*"))
     else:
         poll("Engine didn't deliver binders",lambda:"sent binders" in adb("logcat","-d","-s","Service:V","*:S"))
-    print("PASS: actual service started as ADB shell.",flush=True)
+    print("PASS: actual service started as "+("root." if root_own else "ADB shell."),flush=True)
     if own_only:
         # The instrumentation suite resumes from this real user-activated state.
         assert "package:moe.shizuku.privileged.api" not in shell("pm","list","packages").splitlines()

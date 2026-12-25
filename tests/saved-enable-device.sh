@@ -12,6 +12,7 @@ if [[ ${TEST_EMBEDDED_ENGINE:-0} == 1 ]]; then
         a install --no-incremental -r "build/$apk.apk"
     done
     engine_smoke_flags=(--own-only)
+    if [[ ${TEST_ROOT_ENGINE:-0} == 1 ]]; then engine_smoke_flags+=(--root-own-only); fi
     if [[ ${TEST_RELEASE_ENGINE:-0} == 1 ]]; then engine_smoke_flags+=(--release); fi
     python3 embedded-engine/smoke.py build/emulator-app.apk unused unused "${engine_smoke_flags[@]}"
 else
@@ -24,6 +25,7 @@ fi
 a shell pm disable-user --user 0 za.co.edgeswitch.testfixture
 instrument_args=()
 if [[ ${TEST_EMBEDDED_ENGINE:-0} == 1 ]]; then instrument_args+=(-e embeddedEngineTest true); fi
+if [[ ${TEST_ROOT_ENGINE:-0} == 1 ]]; then instrument_args+=(-e rootEngineTest true); fi
 if [[ ${TEST_FLOATING_CARDS:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
     instrument_args+=(-e floatingCardsTest true)
@@ -95,12 +97,16 @@ if [[ ${TEST_DEFAULT_BROWSER_HANDOFF:-0} == 1 ]]; then
     instrument_args+=(-e defaultBrowserHandoff true)
 fi
 timeout 720 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w -r "${instrument_args[@]}" za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/saved-enable.txt
-grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
+if [[ ${TEST_ROOT_ENGINE:-0} == 1 ]]; then
+  grep -F 'PASS: root engine enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
+else
+  grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
+fi
 if [[ ${TEST_FREEZE_RELIABILITY:-0} == 1 ]]; then
     grep -F 'PASS: real Freezer UI manual freeze/defrost cycles and Freeze All/Unfreeze All confirmed exact package states.' diagnostics/saved-enable.txt
     if [[ ${TEST_EMBEDDED_ENGINE:-0} == 1 ]]; then
       a shell logcat -d -s EdgeRecents:I | grep -F 'Built-in package change verified in'
-      grep -F 'PASS: built-in shell idle sleep does not queue a Wi-Fi cut or turn Wi-Fi off.' diagnostics/saved-enable.txt
+      if [[ ${TEST_ROOT_ENGINE:-0} != 1 ]]; then grep -F 'PASS: built-in shell idle sleep does not queue a Wi-Fi cut or turn Wi-Fi off.' diagnostics/saved-enable.txt; fi
     fi
 fi
 if [[ ${TEST_FLOATING_CARDS:-0} == 1 ]]; then

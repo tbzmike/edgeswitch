@@ -2,7 +2,12 @@
 set -Eeuo pipefail
 case "$1" in
   embedded-freezer14|external-freezer14|embedded-freezer16)
-    TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh ;;
+    TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh
+    if [[ "$1" == embedded-freezer16 ]]; then bash tests/freezer-undo-device.sh; fi ;;
+  embedded-root-freezer)
+    TEST_ROOT_ENGINE=1 TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh ;;
+  dhizuku)
+    bash tests/dhizuku-device.sh dist/EdgeSwitch-1.0.75.apk build/previous.apk ;;
   embedded-cards|external-cards)
     TEST_THREE_PANEL_MODES=1 TEST_CARD_RUNNING=1 TEST_FLOATING_CARDS=1 bash tests/saved-enable-device.sh ;;
   embedded-features|external-features)
