@@ -2129,6 +2129,38 @@ public final class DirectTest extends Instrumentation {
         shell("input tap "+xy[0]+" "+xy[1]);
     }
 
+    // The header switch also displays "1" or "2"; numeric text alone can tap
+    // that button instead of the keypad, or mistake a key for the displayed answer.
+    private boolean tapCalcControl(String description){
+        long end=SystemClock.elapsedRealtime()+10000;
+        while(SystemClock.elapsedRealtime()<end){
+            AccessibilityNodeInfo target=description(ui.getRootInActiveWindow(),description);
+            if(target!=null&&target.isVisibleToUser()&&target.isEnabled()&&target.isClickable()
+                    &&target.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+                waitForIdleSync();return true;
+            }
+            SystemClock.sleep(100);
+        }
+        status("Calculator control not found: "+description+" current "+summarize(ui.getRootInActiveWindow(),0));
+        return false;
+    }
+    private boolean waitCalcDisplay(Activity activity,String expected)throws Exception{
+        java.lang.reflect.Field field=activity.getClass().getDeclaredField("display");field.setAccessible(true);
+        java.util.concurrent.atomic.AtomicReference<String> actual=new java.util.concurrent.atomic.AtomicReference<>("");
+        long until=SystemClock.elapsedRealtime()+4000;
+        do{
+            runOnMainSync(()->{
+                try{actual.set(((TextView)field.get(activity)).getText().toString());}
+                catch(Exception failure){throw new AssertionError(failure);}
+            });
+            if(expected.equals(actual.get()))return true;
+            SystemClock.sleep(100);
+        }while(SystemClock.elapsedRealtime()<until);
+        status("Calculator display expected "+expected+" actual "+actual.get());
+        shell("screencap -p /sdcard/edgeswitch-swipe-failure.png");
+        return false;
+    }
+
     private void verifySwipeUpActions() throws Exception {
         final String key="sidebar_handle_swipe_up_actions";
         shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
@@ -2177,45 +2209,51 @@ public final class DirectTest extends Instrumentation {
         shell("screencap -p /sdcard/edgeswitch-calculator-simple.png");
         require(lookup(ui.getRootInActiveWindow(),EDGE,"sin",false)==null,"Scientific keys visible by default");
         require(calcHistoryCount(0)==1&&calcHistoryCount(1)==0,"Legacy migration or one-year pruning was wrong");
-        require(tapText("7")&&tapText("Plus")&&tapText("5")&&tapText("Equals"),"Calculator keys did not accept 7 + 5");
-        require(waitExact("12"),"Calculator did not show 12");
+        require(tapCalcControl("7")&&tapCalcControl("Plus")&&tapCalcControl("5")&&tapCalcControl("Equals"),"Calculator keys did not accept 7 + 5");
+        require(waitCalcDisplay(calc,"12"),"Calculator did not show 12");
         long[] original=latestCalcTimes(0);
         calculatorSwipe(calc,"down");
         awaitHandoffText("Hide calculation history");
         SystemClock.sleep(350);shell("screencap -p /sdcard/edgeswitch-calculator-history.png");
         tapFirstHistoryRow(calc);
-        require(waitExact("7+5"),"History did not restore complete editable expression");
-        require(tapText("Plus")&&tapText("3")&&tapText("Equals"),"Could not continue restored expression");
-        require(waitExact("15"),"Resumed calculation was not 15");
+        require(waitCalcDisplay(calc,"7+5"),"History did not restore complete editable expression");
+        require(tapCalcControl("Plus")&&tapCalcControl("3")&&tapCalcControl("Equals"),"Could not continue restored expression");
+        require(waitCalcDisplay(calc,"15"),"Resumed calculation was not 15");
         long[] updated=latestCalcTimes(0);
         require(calcHistoryCount(0)==2&&original[0]==updated[0]&&original[1]==updated[1]&&updated[2]>original[2],"Resumed entry was duplicated or lost its original date");
         calculatorSwipe(calc,"right");
         awaitHandoffText("Calculator 2");
-        require(waitExact("0"),"Second calculator did not open independently");
-        require(tapText("9")&&tapText("Plus")&&tapText("1")&&tapText("Equals")&&waitExact("10"),"Second calculation failed");
+        require(waitCalcDisplay(calc,"0"),"Second calculator did not open independently");
+        require(tapCalcControl("9")&&waitCalcDisplay(calc,"9"),"Second keypad 9 failed");
+        require(tapCalcControl("Plus")&&waitCalcDisplay(calc,"9+"),"Second keypad plus failed");
+        require(tapCalcControl("1")&&waitCalcDisplay(calc,"9+1"),"Second keypad 1 failed");
+        require(waitExact("Calculator 2"),"Second keypad incorrectly switched workspaces");
+        require(tapCalcControl("Equals")&&waitCalcDisplay(calc,"10"),"Second calculation failed");
         shell("screencap -p /sdcard/edgeswitch-calculator-second.png");
         calculatorSwipe(calc,"down");awaitHandoffText("Hide calculation history");
         require(calcHistoryCount(1)==1&&calcHistoryCount(0)==2,"Histories mixed across calculators");
-        require(tapText("Hide calculation history"),"Could not dismiss second history");
+        require(tapCalcControl("Hide calculation history"),"Could not dismiss second history");
         calculatorSwipe(calc,"left");awaitHandoffText("Calculator 1");
-        require(waitExact("15"),"Switching workspace lost the primary result");
-        require(tapText("Minimize calculator"),"Could not minimize calculator");
+        require(waitCalcDisplay(calc,"15"),"Switching workspace lost the primary result");
+        require(tapCalcControl("Minimize calculator"),"Could not minimize calculator");
         awaitRadio("calculator minimized",()->!containsHandoffText(ui.getRootInActiveWindow(),"Close calculator",0),8000);
         SystemClock.sleep(550);
+        android.app.Instrumentation.ActivityMonitor reopenMonitor=addMonitor(EDGE+".CalculatorActivity",null,false);
         swipeHandle(0,-105);
         awaitHandoffText("Close calculator");
-        require(waitExact("15"),"Minimize lost the primary result");
+        Activity reopened=waitForMonitorWithTimeout(reopenMonitor,8000);
+        require(reopened!=null&&waitCalcDisplay(reopened,"15"),"Minimize lost the primary result");
         require(lookup(ui.getRootInActiveWindow(),EDGE,"sin",false)==null,"Scientific view not simple after reopening");
-        require(tapText("Clear all")&&tapText("1")&&tapText("Divide")&&tapText("3")&&tapText("Equals"),"Fraction input did not work");
-        require(tapText("Fraction or decimal"),"Fraction mode button missing");
-        require(waitExact("1÷3"),"Exact fraction was not displayed");
-        require(tapText("Scientific calculator"),"Scientific mode key missing");
+        require(tapCalcControl("Clear all")&&tapCalcControl("1")&&tapCalcControl("Divide")&&tapCalcControl("3")&&tapCalcControl("Equals"),"Fraction input did not work");
+        require(tapCalcControl("Fraction or decimal"),"Fraction mode button missing");
+        require(waitCalcDisplay(reopened,"1÷3"),"Exact fraction was not displayed");
+        require(tapCalcControl("Scientific calculator"),"Scientific mode key missing");
         awaitHandoffText("sin");
         shell("screencap -p /sdcard/edgeswitch-calculator-scientific.png");
-        require(tapText("Clear all")&&tapText("sin")&&tapText("9")&&tapText("0")&&tapText("Close parenthesis")&&tapText("Equals"),"Scientific input failed");
-        require(waitExact("1"),"sin(90°) was not 1");
-        require(tapText("Basic calculator"),"Simple mode toggle missing");
-        require(waitExact("1"),"Mode switch lost calculation");
+        require(tapCalcControl("Clear all")&&tapCalcControl("sin")&&tapCalcControl("9")&&tapCalcControl("0")&&tapCalcControl("Close parenthesis")&&tapCalcControl("Equals"),"Scientific input failed");
+        require(waitCalcDisplay(reopened,"1"),"sin(90°) was not 1");
+        require(tapCalcControl("Basic calculator"),"Simple mode toggle missing");
+        require(waitCalcDisplay(reopened,"1"),"Mode switch lost calculation");
         require(lookup(ui.getRootInActiveWindow(),EDGE,"sin",false)==null,"Scientific keypad visible in basic mode");
         shell("input keyevent KEYCODE_BACK");
         awaitRadio("Back minimized calculator",()->!containsHandoffText(ui.getRootInActiveWindow(),"Close calculator",0),8000);
@@ -2224,7 +2262,7 @@ public final class DirectTest extends Instrumentation {
         swipeHandle(0,-105);
         awaitHandoffText("Close calculator");
         Activity restored=waitForMonitorWithTimeout(historyMonitor,8000);
-        require(restored!=null&&waitExact("1"),"Back dismissal lost calculator result");
+        require(restored!=null&&waitCalcDisplay(restored,"1"),"Back dismissal lost calculator result");
         // Exercise over 200 completed calculations through the exact production handler.
         int oldCount=calcHistoryCount(0);
         java.lang.reflect.Method calcKey=restored.getClass().getDeclaredMethod("press",String.class);
@@ -2240,7 +2278,7 @@ public final class DirectTest extends Instrumentation {
         });
         android.content.SharedPreferences calculations=calcContext.getSharedPreferences("floating_calculator",0);
         require(calcHistoryCount(0)==oldCount+205&&calcHistoryCount(1)==1,"Year history truncated at old 200 limit or mixed slots");
-        require(tapText("Close calculator"),"Could not close the calculator");
+        require(tapCalcControl("Close calculator"),"Could not close the calculator");
         awaitRadio("explicit close clears session",()->!calculations.contains("expression"),8000);
         require(calcHistoryCount(0)==oldCount+205&&calcHistoryCount(1)==1,"Explicit close erased history");
         status("PASS: simple default, actual pull-down history, editable timestamped history, separate swipe calculators, scientific expansion, exact fraction, year retention and minimize/close verified.");
@@ -2253,13 +2291,15 @@ public final class DirectTest extends Instrumentation {
                 "Menu did not list the selected EdgeSwitch and Android actions");
         require(!containsHandoffText(ui.getRootInActiveWindow(),"Bluetooth settings",0),
                 "Menu listed an unselected action");
+        android.app.Instrumentation.ActivityMonitor menuMonitor=addMonitor(EDGE+".CalculatorActivity",null,false);
         require(tapText("Calculator"),"Menu did not open the selected calculator");
         awaitHandoffText("Close calculator");
-        require(waitExact("0"),"Explicit close did not reset current calculation");
+        Activity menuCalc=waitForMonitorWithTimeout(menuMonitor,8000);
+        require(menuCalc!=null&&waitCalcDisplay(menuCalc,"0"),"Explicit close did not reset current calculation");
         require(tapText("Calculation history"),"History missing after reopening");
         awaitHandoffText("204 = 204");
         require(tapText("Hide calculation history"),"Could not return from history");
-        require(waitExact("0"),"Closing history changed active expression");
+        require(waitCalcDisplay(menuCalc,"0"),"Closing history changed active expression");
         require(tapText("Close calculator"),"Could not close the calculator from the menu");
         SystemClock.sleep(550);
         swipeHandle(-105,5);
