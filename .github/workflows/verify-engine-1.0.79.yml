@@ -28,14 +28,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prior=128827916ad171caf059323694f270f3ade8ef89
+          prior=dac4ed1a387f46b65633b3ea188e11246a5085f5
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
             case "$p" in .github/workflows/verify-engine-1.0.79.yml|release-assets/1.0.79/main-signature.json|README.md|embedded-engine/README.md|embedded-engine/start-methods.py|embedded-engine/release-test.sh|embedded-engine/smoke.py|tests/saved-enable-device.sh|tests/watchdog-compat-device.sh|tests/engine-dormancy-device.sh|tests/honor-recovery-device.sh|tests/semantic-search-device.sh|tests/shizuku-runtime/DirectTest.java|tests/build-test-apks.sh|tests/google-cache-device.sh|tests/dhizuku-device.sh|tests/freezer-undo/FreezeUndoInstrumentation.java|tests/freezer-undo-device.sh|tests/picker-description/SemanticDescriptionInstrumentation.java|tests/release-updater/InstallTest.java|tests/release-updater/InstallManifest.xml|tests/update-install-fixture.sh|tests/update-install-device.sh|tests/update-from-76-device.sh|tests/update-from-78-device.sh|tests/keyboard-launch-device.sh|tests/release-updater/UpdaterTest.java|tests/update-download-device.sh|RELEASES.md|NOTICE) ;; *) echo "Unexpected production change: $p"; exit 1;; esac
           done < changed.txt
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51837833921 --jq .head_sha)" == "$prior" ]]
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160261426626 --jq .conclusion)" == success ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51838108293 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160262305881 --jq .conclusion)" == success ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/STAGE_ARTIFACT_ID/zip" > "$RUNNER_TEMP/unsigned.zip"
           echo 'STAGE_ARTIFACT_SHA256  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
