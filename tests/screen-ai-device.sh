@@ -263,7 +263,11 @@ if (( api>=34 )); then
   waitfor actually_bound
   waitfor old_bound
   a shell input tap $switch_pos
-  waitfor text_in_app 'Screen AI is off.'
+  # Disabling the PROCESS_TEXT alias may close the originating task immediately
+  # on Android 16. Either the off settings page or exact source restoration is
+  # legitimate; prove the real permission/service and panel state below.
+  off_or_source(){ text_in_app 'Screen AI is off.' || focus "$fixture"; }
+  waitfor off_or_source
   waitfor no_ai_service
   no_enabled_service(){
     local enabled;enabled=$(a shell settings get secure enabled_accessibility_services) || return 1
@@ -275,7 +279,12 @@ if (( api>=34 )); then
   echo "PASS: existing app-launch accessibility service remains bound and authorized"
   waitfor no_worker;no_ai_foreground;no_ai_notification
   echo 'PASS: actual user opt-out disabled the live Accessibility service and its Android authorization'
-  tap 'Back'
+  if focus "$pkg";then a shell input keyevent KEYCODE_BACK;fi
+  waitfor focus "$fixture"
+  open_panel
+  waitfor coords 'AI semantic search off. Hold to refresh all search indexes.'
+  absent_in_app 'Screen AI · read visible text and use local tools'
+  echo 'PASS: off panel removed Screen AI but preserved existing AI semantic button'
 else
   close_result
 fi
@@ -284,7 +293,7 @@ sleep .5
 if panel_open;then echo 'Unexpected open panel while screen off' >&2;exit 1;fi
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
-probe off
+if (( api>=34 ));then probe defaults;else probe off;fi
 waitfor no_ai_service;waitfor no_worker;no_ai_foreground;no_ai_notification
 restore
 echo 'PASS: disabled/opted-in/no background, selected text, screen-off, private library, semantic toggle retained'
