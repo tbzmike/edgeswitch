@@ -200,9 +200,9 @@ if (( api>=34 )); then
   # Android still has to grant the actual Accessibility authorization.
   no_ai_service;no_worker;no_ai_foreground;no_ai_notification
   echo 'PASS: from fresh popup, explicit screen permission setup opens Android Accessibility; no capture or service starts automatically'
-  a shell am force-stop "$pkg"
-  a shell pm clear "$pkg" >/dev/null
-  a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+  # Keep the service component enabled from the actual first-use authorization.
+  # Clearing app data here races Android's Accessibility service registration.
+  a shell input keyevent KEYCODE_BACK
 fi
 a shell am force-stop "$pkg"
 probe setup

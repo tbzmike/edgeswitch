@@ -52,6 +52,7 @@ public final class ScreenAiProbe extends Instrumentation {
             }else if("setup".equals(mode)){
                 call("ScreenAiPrefs","enable",new Class[]{Context.class,boolean.class},c,true);
                 call("ScreenAiPrefs","capture",new Class[]{Context.class,boolean.class},c,true);
+                call("ScreenAiPrefs","allSupported",new Class[]{Context.class,boolean.class},c,false);
                 call("ScreenAiPrefs","apps",new Class[]{Context.class,Set.class},c,Collections.singleton("za.co.edgeswitch.screenfixture"));
                 c.getSharedPreferences("sidebar",Context.MODE_PRIVATE).edit().putBoolean("keyboard_on_launch",false).commit();
                 require(enabled(c),"tools opted in");
