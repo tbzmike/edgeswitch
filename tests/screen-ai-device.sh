@@ -192,7 +192,9 @@ if (( api>=34 )); then
   # synthetic emulator accessibility authorization.
   probe installed
   service="$pkg/.ScreenAiAccessService"
-  if [[ $previous == null || -z $previous ]]; then combined="$service"; else combined="$previous:$service"; fi
+  old_service="$pkg/.ForegroundEnableService"
+  if [[ $previous == null || -z $previous ]]; then combined="$old_service:$service"; else combined="$previous:$old_service:$service"; fi
+  old_bound(){ a shell dumpsys accessibility | grep -F 'Bound services:' | grep -F 'EdgeSwitch app-launch rules' >/dev/null; }
   a shell settings put secure enabled_accessibility_services "$combined"
   a shell settings put secure accessibility_enabled 1
   if ! waitfor bound_service;then
@@ -242,7 +244,33 @@ fi
 a shell am start -a android.intent.action.PROCESS_TEXT -t text/plain -n "$pkg/.ScreenAiShare" \
   --es android.intent.extra.PROCESS_TEXT "'Synthetic selected text'" >/dev/null
 waitfor text_in_app 'Synthetic selected text'
-close_result
+if (( api>=34 )); then
+  # Real opt-out must be performed while the Accessibility service is alive.
+  # Starting instrumentation in the target process first kills its service and
+  # prevents the user-facing disableSelf() flow from running.
+  tap 'Settings'
+  waitfor text_in_app 'Show Screen AI tools in the sidebar'
+  switch_pos=$(coords 'Show Screen AI tools in the sidebar')
+  actually_bound(){ a shell dumpsys accessibility | grep -F 'Bound services:' | grep -F 'EdgeSwitch Screen AI (optional)' >/dev/null; }
+  waitfor actually_bound
+  waitfor old_bound
+  a shell input tap $switch_pos
+  waitfor text_in_app 'Screen AI is off.'
+  waitfor no_ai_service
+  no_enabled_service(){
+    local enabled;enabled=$(a shell settings get secure enabled_accessibility_services) || return 1
+    [[ "$enabled" != *ScreenAiAccessService* ]]
+  }
+  waitfor no_enabled_service
+  waitfor old_bound
+  a shell settings get secure enabled_accessibility_services | grep -F "$old_service" >/dev/null
+  echo "PASS: existing app-launch accessibility service remains bound and authorized"
+  waitfor no_worker;no_ai_foreground;no_ai_notification
+  echo 'PASS: actual user opt-out disabled the live Accessibility service and its Android authorization'
+  tap 'Back'
+else
+  close_result
+fi
 a shell input keyevent KEYCODE_SLEEP
 sleep .5
 if panel_open;then echo 'Unexpected open panel while screen off' >&2;exit 1;fi
