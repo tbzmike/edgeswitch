@@ -89,6 +89,7 @@ public final class SidebarService extends Service {
     private Ui.Palette colors;
     private RecentSwipeList list;
     private FilePanel filesPanel;
+    private FloatingFilesWindow floatingFiles;
     private String pinnedFolderId;
     private AppUsageView usageViewer;
     private NotificationArchiveView archiveViewer;
@@ -255,6 +256,15 @@ public final class SidebarService extends Service {
             if(panel!=null){dismissItemMenu();renderList();}
         } else if (RoutePrefs.AUTO_SITE.equals(key)) {
             if(panel!=null)panel.autoLinks.setChecked(RoutePrefs.autoSite(this));
+        } else if (SavedShortcuts.FAILED.equals(key)) {
+            clearQuickGroups();
+            if(panel!=null){dismissItemMenu();renderList();}
+        } else if (PanelPreferences.SHOW_APP_SHORTCUTS.equals(key)) {
+            if(panel!=null){
+                panel.updateShortcutVisibilityButton();
+                dismissItemMenu();
+                renderList();
+            }
         } else if (PanelPreferences.isAppName(key)) {
             if(panel!=null) { appNames=PanelPreferences.names(p); renderList(); }
         } else if (HandleActionsPolicy.PREF.equals(key)) {
@@ -340,6 +350,7 @@ public final class SidebarService extends Service {
             if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
                 main.removeCallbacks(retryHandle);
                 handleRetryCount=0;
+                detachFloatingFiles();
                 closePanel();
                 detach(handle);
                 handle=null;
@@ -480,6 +491,7 @@ public final class SidebarService extends Service {
         }
         rememberIdleBlock(null);
         sidebarSleeping=true;
+        detachFloatingFiles();
         if(panel!=null)closePanel();else closeRunningIcons();
         main.removeCallbacks(applyPanelAppearance);
         main.removeCallbacks(resizeOverlays);
@@ -523,10 +535,12 @@ public final class SidebarService extends Service {
         Bundle usageState=fromUsage?intent.getBundleExtra(AppUsageView.STATE):null;
         Bundle archiveState=fromArchive?intent.getBundleExtra(NotificationArchiveActivity.EXTRA_VIEW_STATE):null;
         Bundle filesState=fromFiles?intent.getBundleExtra(FilePanel.STATE):null;
+        boolean standaloneFiles=fromFiles&&intent.getBooleanExtra(FilesActivity.FLOATING,false);
         long searchId = openSearch ? intent.getLongExtra(OpenSearchActivity.SESSION_ID, 0) : 0;
         if ((fromArchive||fromFiles||fromUsage) && (running || searchOnly)) {
-            showPanel(false);
-            if(fromFiles) showFiles(filesState);
+            if(standaloneFiles)openFloatingFiles(filesState);
+            else showPanel(false);
+            if(fromFiles&&!standaloneFiles) showFiles(filesState);
             if(fromArchive) {
                 showArchive(archiveState);
                 if(archiveViewer!=null)archiveViewer.revealSetting(intent.getStringExtra(SettingsFinder.TARGET));
@@ -536,7 +550,7 @@ public final class SidebarService extends Service {
         }
         if (running || (searchOnly && openSearch)) {
             if (openSearch && attachLauncherSearch(searchId)) showPanel(true);
-            else if (searchOnly && launcherSearchId == 0) stopSelfResult(startId);
+            else if (searchOnly && launcherSearchId == 0&&floatingFiles==null) stopSelfResult(startId);
             return sidebarRestartMode();
         }
         if (searchOnly) {
@@ -591,8 +605,9 @@ public final class SidebarService extends Service {
                 noteSidebarUse();
             }
             if (searchOnly) {
-                showPanel(openSearch && !fromFiles);
-                if(fromFiles) showFiles(filesState);
+                if(standaloneFiles)openFloatingFiles(filesState);
+                else showPanel(openSearch && !fromFiles);
+                if(fromFiles&&!standaloneFiles) showFiles(filesState);
                 if(fromArchive) {
                 showArchive(archiveState);
                 if(archiveViewer!=null)archiveViewer.revealSetting(intent.getStringExtra(SettingsFinder.TARGET));
@@ -1526,6 +1541,18 @@ public final class SidebarService extends Service {
             autoLinkSize.setMarginStart(dp(5));
         }
         frame.quickLinks.addView(frame.autoLinks,autoLinkSize);
+        // One compact, always-accessible display control in every panel mode.
+        // The setting never deletes shortcuts or disables app search.
+        frame.shortcutVisibility=footerAction("",R.drawable.ic_app_shortcuts,true);
+        frame.shortcutVisibility.setOnClickListener(v->{
+            boolean show=!PanelPreferences.showAppShortcuts(prefs);
+            SettingsRollback.set(this,PanelPreferences.SHOW_APP_SHORTCUTS,show);
+            Toast.makeText(this,show?"App shortcuts shown":"App shortcuts hidden",Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams shortcutVisibilitySize=new LinearLayout.LayoutParams(buttonHeight,buttonHeight);
+        shortcutVisibilitySize.setMarginStart(dp(panelAppearance.floatingCards()?5:4));
+        frame.quickLinks.addView(frame.shortcutVisibility,shortcutVisibilitySize);
+        frame.updateShortcutVisibilityButton();
         frame.simpleRefresh=PanelButtonSize.action(windowContext,"↻",false,colors);
         frame.simpleRefresh.setContentDescription("Refresh EdgeSwitch data");
         frame.simpleRefresh.setTooltipText("Refresh apps and shortcuts");
@@ -1791,18 +1818,21 @@ public final class SidebarService extends Service {
         button.setGravity(Gravity.CENTER);
         button.setEllipsize(TextUtils.TruncateAt.END);
         if(icon!=0) {
-            Drawable glyph=windowContext.getDrawable(icon).mutate();
-            glyph.setBounds(0,0,glyph.getIntrinsicWidth(),glyph.getIntrinsicHeight());
-            glyph.setTint(button.getCurrentTextColor());
-            // Center the glyph in the entire button using the centered text line.
-            android.text.SpannableString artwork=new android.text.SpannableString("\uFFFC");
-            artwork.setSpan(new android.text.style.ImageSpan(glyph,android.text.style.ImageSpan.ALIGN_CENTER),
-                    0,artwork.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            button.setText(artwork);
-            button.setPadding(0,0,0,0);
+            setControlGlyph(button,icon);
         }
         Ui.pressMotion(button);
         return button;
+    }
+
+    private void setControlGlyph(TextView button,int icon) {
+        Drawable glyph=windowContext.getDrawable(icon).mutate();
+        glyph.setBounds(0,0,glyph.getIntrinsicWidth(),glyph.getIntrinsicHeight());
+        glyph.setTint(button.getCurrentTextColor());
+        android.text.SpannableString artwork=new android.text.SpannableString("\uFFFC");
+        artwork.setSpan(new android.text.style.ImageSpan(glyph,android.text.style.ImageSpan.ALIGN_CENTER),
+                0,artwork.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        button.setText(artwork);
+        button.setPadding(0,0,0,0);
     }
 
     /** Typing, switching tabs and updating Recents filter the manually loaded contacts in RAM. */
@@ -2778,15 +2808,22 @@ public final class SidebarService extends Service {
     // Never query every package on binding a row or manufacture a shortcut intent.
     private List<Entry> quickCatalog;
     private Map<String,List<SearchAction>> quickGroups=java.util.Collections.emptyMap();
+    private boolean showPanelAction(SearchAction action){
+        if(action==null||action.contact||action.shortcutId()==null)return true;
+        return PanelPreferences.showAppShortcuts(prefs)&&!SavedShortcuts.suppressed(this,action);
+    }
     private Map<String,List<SearchAction>> shortcutGroups(){
+        if(!PanelPreferences.showAppShortcuts(prefs))return java.util.Collections.emptyMap();
         if(catalog==quickCatalog)return quickGroups;
         quickCatalog=catalog;
         if(catalog==null){quickGroups=java.util.Collections.emptyMap();return quickGroups;}
         Map<String,List<SearchAction>> groups=new java.util.LinkedHashMap<>();
-        java.util.Set<String> unique=new java.util.HashSet<>();
+        java.util.Set<String> unique=new java.util.HashSet<>(),labels=new java.util.HashSet<>();
         for(Entry row:catalog){
             SearchAction action=row.action;
-            if(action==null||action.contact||action.shortcutId()==null||!unique.add(action.key))continue;
+            if(action==null||action.contact||action.shortcutId()==null||!showPanelAction(action)||!unique.add(action.key)
+                    ||ShortcutMenuPolicy.sameName(action.label,action.owner)
+                    ||!labels.add(ShortcutMenuPolicy.group(action.packageName,action.label)))continue;
             List<SearchAction> shortcuts=groups.computeIfAbsent(action.packageName,k->new ArrayList<>());
             shortcuts.add(action);
         }
@@ -2929,6 +2966,7 @@ public final class SidebarService extends Service {
                 boolean runningReady=runningSearchRequested&&!watchingRecentTasks&&recentSnapshotKnown&&runningSearchVisible();
                 boolean showUndo=FreezeControls.undoEnabled(this);
                 if(catalog!=null) for (Entry app : catalog) {
+                    if(!showPanelAction(app.action))continue;
                     if(!showUndo&&app.action!=null&&app.action.bulkAction()==FreezerBulkAction.UNDO)continue;
                     boolean settings=app.page!=null||app.appPage!=null&&!needle.isEmpty();
                     if(smartSearch.mode==SmartSearchScope.Mode.SETTINGS&&!settings)continue;
@@ -2990,6 +3028,7 @@ public final class SidebarService extends Service {
                     for(Entry app:visible){seen.add(app.key);if(app.name!=null)seenPackages.add(app.name.getPackageName());}
                     java.util.Map<String,Entry> appsByPackage=new java.util.HashMap<>(),byKey=new java.util.HashMap<>();
                     for(Entry app:catalog){
+                        if(!showPanelAction(app.action))continue;
                         if(smartSearch.mode==SmartSearchScope.Mode.SETTINGS&&app.page==null&&app.appPage==null)continue;
                         if(!showUndo&&app.action!=null&&app.action.bulkAction()==FreezerBulkAction.UNDO)continue;
                         if(app.name!=null)appsByPackage.putIfAbsent(app.name.getPackageName(),app);
@@ -3036,7 +3075,7 @@ public final class SidebarService extends Service {
                 for (String key : order) {
                     Entry app = byKey.get(key);
                     if(selected==1 && publisherRecents.containsKey(key)) app=new Entry(publisherRecents.get(key));
-                    if (app != null) visible.add(app);
+                    if (app != null&&showPanelAction(app.action)) visible.add(app);
                     if(visible.size()>=limit)break;
                 }
             }
@@ -3053,6 +3092,7 @@ public final class SidebarService extends Service {
             int limit=AppLaunch.recentLimit(prefs);
             if(visible.size()>limit)visible.subList(limit,visible.size()).clear();
         }
+        visible.removeIf(entry->!showPanelAction(entry.action));
         int profilePrefix=0;
         if(folder==null&&profileAffectsSelection()&&catalog!=null&&bluetoothRules!=null){
             BluetoothPanelProfiles.Profile profile=bluetoothRules.panelProfile();
@@ -3164,7 +3204,7 @@ public final class SidebarService extends Service {
         }
         if(app.name!=null) menuButton("Rename app",()->editAppName(app),true);
         if(app.name!=null) menuButton("Create app pair",()->beginSplit(app,true),true);
-        if(app.name!=null) addAppShortcutSection(app);
+        if(app.name!=null&&PanelPreferences.showAppShortcuts(prefs)) addAppShortcutSection(app);
         if(app.name!=null||(app.action!=null&&app.action.bulkAction()==null)||app.page!=null||app.appPage!=null){
             if(canFloat(app))menuButton("Open in floating window",()->openFloatingApp(app),true);
             else if(windowMiniatureReady)menuButton("Open in floating window",()->open(app,FloatActivity.FLOATING),true);
@@ -3525,7 +3565,8 @@ public final class SidebarService extends Service {
         final Map<String,SearchAction> fresh=new java.util.LinkedHashMap<>();
         if(catalog!=null) for(Entry row:catalog) {
             SearchAction action=row.action;
-            if(action!=null && !action.contact && pkg.equals(action.packageName) && action.shortcutId()!=null)
+            if(action!=null && !action.contact && pkg.equals(action.packageName) && action.shortcutId()!=null
+                    && !SavedShortcuts.suppressed(this,action))
                 local.put(action.shortcutId(),action);
         }
         final Runnable paint=()->{
@@ -3547,8 +3588,13 @@ public final class SidebarService extends Service {
                 shortcut.setContentDescription(label+" · "+app.label+" shortcut");
                 shortcut.setOnClickListener(v->{
                     if(menuLaunching || panel!=owner || menuGeneration!=generation) return;
-                    if(fromLauncher) openPublisherShortcut(owner,generation,pkg,id,label,app.label);
-                    else open(new Entry(action,app.disabled));
+                    if(fromLauncher) {
+                        // An app can freeze after its launcher menu was listed.
+                        // Always re-check immediately before issuing the exact request.
+                        if(SearchAction.frozen(SidebarService.this,pkg))
+                            open(new Entry(SearchAction.bridge(ShortcutSearch.key(pkg,id),label,app.label,pkg,id,android.os.Process.myUserHandle()),true));
+                        else openPublisherShortcut(owner,generation,pkg,id,label,app.label);
+                    } else open(new Entry(action,app.disabled));
                 });
                 Ui.place(windowContext,section,shortcut,3);
             }
@@ -3564,6 +3610,10 @@ public final class SidebarService extends Service {
                 if(panel!=owner || menuGeneration!=generation) return;
                 menuLoad=null;
                 for(SearchAction row:loaded) fresh.put(row.shortcutId(),row);
+                // Enabled publishers have just been revalidated. Never preserve
+                // a stale, missing dynamic action simply because it was cached.
+                if(!SearchAction.frozen(SidebarService.this,pkg))
+                    local.entrySet().removeIf(row->!row.getValue().savedPin&&!fresh.containsKey(row.getKey()));
                 paint.run();
             });
         });
@@ -3572,6 +3622,9 @@ public final class SidebarService extends Service {
                 if(panel!=owner || menuGeneration!=generation || code!=android.app.Activity.RESULT_OK || data==null) return;
                 List<String> ids=data.getStringArrayList("ids"), labels=data.getStringArrayList("labels");
                 Map<String,String> reported=ShortcutMenuPolicy.published(ids,labels);
+                reported.entrySet().removeIf(row->ShortcutMenuPolicy.sameName(row.getValue(),app.label)
+                    ||SavedShortcuts.suppressed(this,SearchAction.bridge(ShortcutSearch.key(pkg,row.getKey()),
+                            row.getValue(),app.label,pkg,row.getKey(),android.os.Process.myUserHandle())));
                 published.putAll(reported);
                 rememberPublisherResults(pkg,app.label,reported);
                 paint.run();
@@ -3583,15 +3636,20 @@ public final class SidebarService extends Service {
         Map<String,SearchAction> discovered=new java.util.LinkedHashMap<>();
         for(Map.Entry<String,String> result:results.entrySet()){
             String key=ShortcutSearch.key(pkg,result.getKey());
-            discovered.put(key,SearchAction.hosted(key,result.getValue(),owner,pkg,result.getKey(),android.os.Process.myUserHandle()));
+            discovered.put(key,SearchAction.bridge(key,result.getValue(),owner,pkg,result.getKey(),android.os.Process.myUserHandle()));
         }
+        discovered=ShortcutSearch.clean(this,discovered);
         SavedShortcuts.remember(this,discovered);
         ManualData.Snapshot previous=ManualData.current;
         if(previous.catalog==null)return;
         List<Entry> rows=new ArrayList<>(previous.catalog.items);
         java.util.Set<String> keys=new java.util.HashSet<>();
         for(Entry entry:rows)keys.add(entry.key);
-        for(SearchAction action:discovered.values())if(keys.add(action.key))rows.add(new Entry(action));
+        java.util.Set<String> labels=new java.util.HashSet<>();
+        for(Entry entry:rows)if(entry.action!=null&&!entry.action.savedPin&&entry.action.shortcutId()!=null)
+            labels.add(ShortcutMenuPolicy.group(entry.action.packageName,entry.action.label));
+        for(SearchAction action:discovered.values())if(keys.add(action.key)
+                &&labels.add(ShortcutMenuPolicy.group(action.packageName,action.label)))rows.add(new Entry(action));
         Catalog updated=new Catalog(rows,previous.catalog.labels,previous.catalog.deepSettings,
                 previous.catalog.appFeatures,previous.catalog.searchIndexUpdated);
         ManualData.current=new ManualData.Snapshot(updated,previous.contacts,previous.iconKey,
@@ -3607,29 +3665,39 @@ public final class SidebarService extends Service {
     }
 
     private void openPublisherShortcut(Panel owner,int generation,String pkg,String id,String label,String appLabel) {
+        String key=ShortcutSearch.key(pkg,id);
+        SearchAction action=SearchAction.bridge(key,label,appLabel,pkg,id,android.os.Process.myUserHandle());
+        if(SavedShortcuts.suppressed(this,action))return;
+        if(SearchAction.frozen(this,pkg)){
+            open(new Entry(action,true),FloatActivity.NORMAL);
+            return;
+        }
         menuLaunching=true;
+        final boolean[] complete={false};
         final Runnable fail=()->{
+            if(complete[0])return;
+            complete[0]=true;
+            SavedShortcuts.failed(this,action);
             if(panel==owner && menuGeneration==generation && menuLaunching) {
                 menuLaunching=false;
-                Toast.makeText(this,"This app shortcut is no longer available.",Toast.LENGTH_SHORT).show();
+                dismissItemMenu();
+                Toast.makeText(this,"Shortcut unavailable. Removed from the panel.",Toast.LENGTH_SHORT).show();
             }
         };
         main.postDelayed(fail,3100);
         ShortcutMenuRequest.send(this,main,pkg,id,(code,data)->{
+            if(complete[0])return;
             main.removeCallbacks(fail);
             boolean sameMenu=panel==owner && menuGeneration==generation && menuLaunching;
             if(code==android.app.Activity.RESULT_OK) {
-                String key=ShortcutSearch.key(pkg,id);
-                SearchAction action=SearchAction.hosted(key,label,appLabel,pkg,id,android.os.Process.myUserHandle());
+                complete[0]=true;
+                SavedShortcuts.opened(this,action);
                 SavedShortcuts.remember(this,java.util.Collections.singletonMap(key,action));
                 publisherRecents.put(key,action);
                 if(publisherRecents.size()>RecentLimit.MAX) publisherRecents.remove(publisherRecents.keySet().iterator().next());
                 AppLaunch.remember(this,key,pkg);
                 if(sameMenu) closePanel();
-            } else if(sameMenu) {
-                menuLaunching=false;
-                Toast.makeText(this,"This app shortcut is no longer available.",Toast.LENGTH_SHORT).show();
-            }
+            } else fail.run();
         });
     }
 
@@ -4300,7 +4368,7 @@ public final class SidebarService extends Service {
                     startActionWindow(app,null,mode);
                     return;
                 }
-                if(!app.action.contact&&(app.action.savedPin||app.action.isHosted())&&app.action.shortcutId()!=null){
+                if(!app.action.contact&&app.action.shortcutId()!=null){
                     if(SavedShortcuts.find(this,app.key)==null)
                         SavedShortcuts.remember(this,java.util.Collections.singletonMap(app.key,app.action));
                     if(SavedShortcuts.find(this,app.key)==null){
@@ -4423,6 +4491,7 @@ public final class SidebarService extends Service {
             @Override public void pickFolder(){ launchFileWindow(FilesFolderPickerActivity.launch(SidebarService.this)); }
             @Override public void storagePermission(){ launchFileWindow(FilesFolderPickerActivity.storage(SidebarService.this)); }
             @Override public void fullscreen(Bundle state){launchFileWindow(FilesActivity.fullscreen(SidebarService.this,state));}
+            @Override public void floating(Bundle state){openFloatingFiles(state);}
             @Override public void externalOpened(){ closePanel(); }
         },false,state);
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,0,1);
@@ -4430,6 +4499,48 @@ public final class SidebarService extends Service {
         if(panelAppearance.floatingCards())filesPanel.setBackground(Ui.shape(windowContext,colors.panel,18));
         panel.addView(filesPanel,panel.indexOfChild(panel.lowerControls),params);
         renderList();
+    }
+
+    private void openFloatingFiles(Bundle state){
+        if(destroyed||!Settings.canDrawOverlays(this))return;
+        detachFloatingFiles();
+        FloatingFilesWindow window=new FloatingFilesWindow(windowContext,wm,this::safeSize,new FilePanel.Host(){
+            @Override public void pickFolder(){
+                launchFromFloatingFiles(FilesFolderPickerActivity.floating(SidebarService.this,false,
+                        floatingFiles==null?null:floatingFiles.state()));
+            }
+            @Override public void storagePermission(){
+                launchFromFloatingFiles(FilesFolderPickerActivity.floating(SidebarService.this,true,
+                        floatingFiles==null?null:floatingFiles.state()));
+            }
+            @Override public void fullscreen(Bundle state){
+                launchFromFloatingFiles(FilesActivity.fullscreen(SidebarService.this,state).putExtra(FilesActivity.FLOATING,true));
+            }
+            @Override public void externalOpened(){closeFloatingFiles();}
+        },this::closeFloatingFiles,this::noteSidebarUse,state);
+        if(!window.show()){
+            Toast.makeText(this,"Couldn’t open a floating Files window.",Toast.LENGTH_SHORT).show();
+            if(panel==null&&searchOnly)stopSelfResult(lastStartId);
+            return;
+        }
+        floatingFiles=window;
+        closePanelWithoutStopping();
+        noteSidebarUse();
+    }
+
+    private void launchFromFloatingFiles(Intent intent){
+        try{startActivity(intent);closeFloatingFiles();}
+        catch(RuntimeException blocked){Toast.makeText(this,"Android couldn’t open that screen.",Toast.LENGTH_SHORT).show();}
+    }
+
+    private void detachFloatingFiles(){
+        FloatingFilesWindow window=floatingFiles;floatingFiles=null;
+        if(window!=null)window.dispose();
+    }
+
+    private void closeFloatingFiles(){
+        detachFloatingFiles();
+        if(searchOnly&&panel==null&&!destroyed)stopSelfResult(lastStartId);
     }
 
     private void launchFileWindow(Intent intent){
@@ -4625,7 +4736,7 @@ public final class SidebarService extends Service {
     private void closePanel() {
         closePanelWithoutStopping();
         // A quick new swipe can enqueue another service start before this panel has finished.
-        if (searchOnly && !destroyed) stopSelfResult(lastStartId);
+        if (searchOnly && !destroyed&&floatingFiles==null) stopSelfResult(lastStartId);
     }
 
     private void registerHomeReceiver() {
@@ -4794,6 +4905,7 @@ public final class SidebarService extends Service {
     private final Runnable resizeOverlays=()->{
         if((!running&&!searchOnly)||destroyed||!ManualData.interactive(this)) return;
         fitCurrentHandle();
+        if(floatingFiles!=null)floatingFiles.fit();
         if(runningIconList!=null||runningIconRead!=null)closeRunningIcons();
         if(panel!=null&&panel.isAttachedToWindow()) {
             try {
@@ -4829,6 +4941,7 @@ public final class SidebarService extends Service {
         main.removeCallbacks(resizeOverlays);
         if(running)AutoFreeze.cancel(this);
         running = false;
+        detachFloatingFiles();
         closePanel();
         detach(handle);
         handle = null;
@@ -4940,7 +5053,7 @@ public final class SidebarService extends Service {
         private EditText pendingEditor;
         private long keyboardDeadline;
         private int keyboardAttempts;
-        private TextView keyboardButton,dismissButton,modeButton,archiveTimestamp,clearSearch,compactTitle,simpleRefresh;
+        private TextView keyboardButton,dismissButton,modeButton,archiveTimestamp,clearSearch,compactTitle,simpleRefresh,shortcutVisibility;
         private LinearLayout quickLinks,compactTabs,runningControls;
         private TextView compactRecent,compactRunning;
         private android.widget.Switch autoLinks;
@@ -5210,6 +5323,16 @@ public final class SidebarService extends Service {
             }
             compactGrip.setVisibility(compact&&mainPage?View.VISIBLE:View.GONE);
             updateCompactHeader();
+        }
+
+        private void updateShortcutVisibilityButton(){
+            if(shortcutVisibility==null)return;
+            boolean show=PanelPreferences.showAppShortcuts(prefs);
+            String action=show?"Hide app shortcuts":"Show app shortcuts";
+            shortcutVisibility.setSelected(show);
+            setControlGlyph(shortcutVisibility,show?R.drawable.ic_app_shortcuts:R.drawable.ic_app_shortcuts_hidden);
+            shortcutVisibility.setContentDescription(action);
+            shortcutVisibility.setTooltipText(action);
         }
 
         private void syncRunningControlRow(){

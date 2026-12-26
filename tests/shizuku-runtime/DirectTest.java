@@ -565,19 +565,21 @@ public final class DirectTest extends Instrumentation {
                 .putBoolean("keyboard_on_launch",false).remove("panel_subtab").commit();
         openSmartPanel();
         settleSearchKeyboard();
-        if(rootEngineTest){
-            // Simulate a previously indexed publisher record, not a fake or
-            // captured pin: the real released fixture publishes the ID above.
-            require(shell("dumpsys shortcut").contains("fixture-feed"),"Publisher did not actually publish its dynamic shortcut");
-            org.json.JSONArray cached=new org.json.JSONArray(prefs.getString("user_captured_shortcuts","[]"));
-            cached.put(new org.json.JSONObject().put("pkg",FIXTURE).put("id","fixture-feed")
-                    .put("label","Feedmarker").put("type","shortcut"));
-            prefs.edit().putString("user_captured_shortcuts",cached.toString()).commit();
-        }
+        // Legacy shell-only metadata must not become an actionable shortcut.
+        require(shell("dumpsys shortcut").contains("fixture-feed"),"Publisher did not actually publish its dynamic shortcut");
+        org.json.JSONArray cached=new org.json.JSONArray(prefs.getString("user_captured_shortcuts","[]"));
+        cached.put(new org.json.JSONObject().put("pkg",FIXTURE).put("id","fixture-feed")
+                .put("label","Feedmarker").put("type","shortcut"));
+        prefs.edit().putString("user_captured_shortcuts",cached.toString()).commit();
         tapCurrentAccessibleControl("Refresh EdgeSwitch data");
-        awaitRadio("actual private publisher shortcut discovered or retained without Home access",
-                ()->prefs.getString("user_captured_shortcuts","").contains("fixture-feed"),25000);
-        require(!prefs.getString("pins","").contains("fixture-feed"),"Publisher shortcut accidentally pinned");
+        awaitRadio("current exact static shortcut discovery",
+                ()->prefs.getString("user_captured_shortcuts","").contains("fixture-vault"),25000);
+        java.util.List<String> ids=publisherCatalogKeys();
+        require(ids.contains("shortcut:"+FIXTURE+":fixture-vault"),"Real published shortcut missing");
+        require(!ids.contains("shortcut:"+FIXTURE+":fixture-vault-duplicate"),"Duplicate same-label shortcut surfaced");
+        require(!ids.contains("shortcut:"+FIXTURE+":fixture-app-home-alias"),"App-name alias surfaced");
+        require(!ids.contains("shortcut:"+FIXTURE+":fixture-feed"),"Private shell-metadata shortcut surfaced without launcher access");
+        status("PASS: actual publisher catalog deduplicates labels and omits app-home aliases and unauthorized private metadata.");
         leaveSmartPanel();
         for(int i=0;i<3;i++){
             prefs.edit().putBoolean("compact_panel",i==1).putBoolean("simple_panel",i==2).commit();
@@ -594,20 +596,22 @@ public final class DirectTest extends Instrumentation {
                     +" frozen="+(i>0)+" elapsed including panel/search="+(SystemClock.elapsedRealtime()-start)+"ms");
             leaveSmartPanel();
         }
-        // A private dynamic shortcut with no authorized launcher must never
-        // report a successful open or alter Home. Thawing still occurs.
-        require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"Private publisher not frozen");
-        tapPublishedResult("Feedmarker","shortcut:"+FIXTURE+":fixture-feed");
-        awaitRadio("private shortcut thaw without unauthorized launcher change",()->{
-            try{
-                return shell("pm list packages -e").contains("package:"+FIXTURE)
-                    &&lookup(ui.getRootInActiveWindow(),EDGE,"App shortcut unavailable",false)!=null
-                    &&lookup(ui.getRootInActiveWindow(),EDGE,"Feedmarker · Edge Test App",false)!=null;
-            }catch(Exception unavailable){return false;}
-        },35000);
+        // The activity is removed *after* indexing; launching the previously
+        // valid exact ID must hide it rather than open a repair page or app home.
+        require(shell("pm disable --user 0 "+FIXTURE+"/.ExactShortcutActivity").contains("disabled"),"Exact target did not disable");
+        final String exact="shortcut:"+FIXTURE+":fixture-vault";
+        startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SavedShortcutLaunchActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("saved_shortcut_key",exact));
+        awaitRadio("unavailable publisher shortcut suppressed",
+                ()->prefs.getLong("failed_publisher_shortcuts_v1",0)>0,20000);
         require(!launcher.hasShortcutHostPermission(),"Home role changed without approval");
-        require(!prefs.getString("pins","").contains("fixture-feed"),"Private shortcut became a pin");
-        status("PASS: private publisher thawed, reported the exact unavailable shortcut and preserved the user's Home.");
+        require(lookup(ui.getRootInActiveWindow(),EDGE,"App shortcut unavailable",false)==null,
+                "Failed publisher opened an obsolete repair screen");
+        shell("pm enable --user 0 "+FIXTURE+"/.ExactShortcutActivity");
+        ids=publisherCatalogKeys();
+        require(!ids.contains(exact)&&!ids.contains("shortcut:"+FIXTURE+":fixture-vault-duplicate"),
+                "Failed shortcut or alias reappeared on refresh");
+        status("PASS: actual failed exact shortcut and duplicate alias remain hidden after revalidation refresh.");
         status("PASS: public publisher shortcuts open exact activity in all modes; Android private shortcut permission remains enforced.");
     }
 
@@ -638,81 +642,32 @@ public final class DirectTest extends Instrumentation {
         status("PASS: Android Home access opened the exact private dynamic shortcut.");
     }
 
-    private void replayDynamicShortcut() throws Exception {
-        android.content.pm.LauncherApps launcher=getTargetContext().getSystemService(android.content.pm.LauncherApps.class);
-        require(!launcher.hasShortcutHostPermission(),"Usual Home not restored");
-        require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"Fixture not re-frozen");
-        String key="shortcut:"+FIXTURE+":fixture-feed";
-        require(prefs.getString("user_captured_shortcuts","").contains("fixture-feed"),
-                "Saved dynamic identity was lost after returning to the usual Home/process restart");
-        ClassLoader cl=getTargetContext().getClassLoader();
-        Class<?> sidebar=cl.loadClass(EDGE+".SidebarService");
+    private java.util.List<String> publisherCatalogKeys() throws Exception {
+        Class<?> sidebar=getTargetContext().getClassLoader().loadClass(EDGE+".SidebarService");
         java.lang.reflect.Method build=sidebar.getDeclaredMethod("buildCatalog",android.content.Context.class,
                 boolean.class,android.os.CancellationSignal.class);
         build.setAccessible(true);
         Object catalog=build.invoke(null,getTargetContext(),false,new android.os.CancellationSignal());
         java.lang.reflect.Field items=catalog.getClass().getDeclaredField("items");
         items.setAccessible(true);
-        boolean matches=false;
+        java.util.List<String> keys=new java.util.ArrayList<>();
         for(Object entry:(java.util.List<?>)items.get(catalog)){
             java.lang.reflect.Field id=entry.getClass().getDeclaredField("key");
             id.setAccessible(true);
-            if(!key.equals(id.get(entry)))continue;
-            java.lang.reflect.Method match=entry.getClass().getDeclaredMethod("match",String.class,String.class);
-            match.setAccessible(true);
-            java.lang.reflect.Field disabled=entry.getClass().getDeclaredField("disabled");
-            disabled.setAccessible(true);
-            matches=disabled.getBoolean(entry)&&(Integer)match.invoke(entry,"feedmark","")!=Integer.MAX_VALUE;
+            keys.add((String)id.get(entry));
         }
-        require(matches,"Saved dynamic shortcut missing from cold search results for a frozen app");
-        status("Verified frozen dynamic shortcut is searchable after restoring Home and restarting EdgeSwitch.");
-        Class<?> shizuku=cl.loadClass("rikka.shizuku.Shizuku");
-        status("Before cold replay, Shizuku authorization="+shizuku.getMethod("checkSelfPermission").invoke(null));
-        ActivityMonitor enableMonitor=addMonitor(EDGE+".EnableActivity",null,false);
-        startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SavedShortcutLaunchActivity"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("saved_shortcut_key",key));
-        Activity enable=enableMonitor.waitForActivityWithTimeout(12000);
-        require(enable!=null,"Saved shortcut did not initiate the actual frozen-app enabler");
-        long handoff=SystemClock.elapsedRealtime()+10000;
-        do{
-            if(lookup(ui.getRootInActiveWindow(),FIXTURE,"EXACT SHORTCUT: dynamic-private",false)!=null)break;
-            AtomicBoolean clicked=new AtomicBoolean();
-            runOnMainSync(()->{
-                View control=findText(enable.getWindow().getDecorView(),"Allow one-tap enable with Shizuku");
-                if(control!=null&&control.isEnabled())clicked.set(control.performClick());
-            });
-            if(clicked.get()){
-                if((Integer)shizuku.getMethod("checkSelfPermission").invoke(null)!=PackageManager.PERMISSION_GRANTED)
-                    clickGrantOrFail();
-                break;
-            }
-            SystemClock.sleep(200);
-        }while(SystemClock.elapsedRealtime()<handoff);
-        awaitDynamicReplay(launcher);
+        return keys;
     }
 
-    private void awaitDynamicReplay(android.content.pm.LauncherApps launcher) throws Exception {
-        long end=SystemClock.elapsedRealtime()+35000;
-        do{
-            String top=shell("dumpsys activity activities");
-            boolean enabled=shell("pm list packages -e").contains("package:"+FIXTURE);
-            require(!launcher.hasShortcutHostPermission(),"Usual Home was unexpectedly replaced");
-            if(enabled&&lookup(ui.getRootInActiveWindow(),FIXTURE,"EXACT SHORTCUT: dynamic-private",false)!=null){
-                status("PASS: restored Home replay opened the exact private shortcut after thawing.");
-                return;
-            }
-            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
-            if(enabled&&(lookup(root,EDGE,"Reconnect saved shortcut",false)!=null||lookup(root,EDGE,"App shortcut unavailable",false)!=null)
-                    &&lookup(root,EDGE,"Feedmarker · Edge Test App",false)!=null
-                    &&prefs.getString("user_captured_shortcuts","").contains("fixture-feed")){
-                require(java.util.Arrays.stream(top.split("\\R")).noneMatch(line->line.contains("topResumedActivity=")&&line.contains(FIXTURE+"/.FixtureActivity")),
-                        "An unavailable exact shortcut must not open the app home screen");
-                status("PASS: restored Home replay thawed the app and retained the exact shortcut in Android reconnect.");
-                return;
-            }
-            SystemClock.sleep(300);
-        }while(SystemClock.elapsedRealtime()<end);
-        throw new AssertionError("Expected exact private shortcut or its specific reconnect screen: "+summarize(ui.getRootInActiveWindow(),0));
+    private void replayDynamicShortcut() throws Exception {
+        android.content.pm.LauncherApps launcher=getTargetContext().getSystemService(android.content.pm.LauncherApps.class);
+        require(!launcher.hasShortcutHostPermission(),"Usual Home not restored");
+        require(shell("pm disable-user --user 0 "+FIXTURE).contains("disabled-user"),"Fixture not re-frozen");
+        String key="shortcut:"+FIXTURE+":fixture-feed";
+        require(!publisherCatalogKeys().contains(key),"Private shortcut remained searchable without authorized Home");
+        require(shell("pm list packages -d").contains("package:"+FIXTURE),
+                "Discovery unexpectedly unfroze or opened the publisher");
+        status("PASS: restored Home replay hides unauthorized private dynamic shortcut without thawing or changing Home.");
     }
 
     private void tapShortcutSearch(String query,String keyword) throws Exception{
@@ -1403,6 +1358,26 @@ public final class DirectTest extends Instrumentation {
                     awaitRadio("mode keyboard hidden",()->description(ui.getRootInActiveWindow(),"Show keyboard")!=null,12000);
                     SystemClock.sleep(600);
                 }
+                awaitRadio("visible publisher shortcut before hiding",()->description(ui.getRootInActiveWindow(),shortcut)!=null,15000);
+                tapCurrentAccessibleControl("Hide app shortcuts");
+                awaitRadio("shortcut controls hidden in current mode",()->!prefs.getBoolean("panel_show_app_shortcuts",true)
+                        &&description(ui.getRootInActiveWindow(),"Show app shortcuts")!=null
+                        &&description(ui.getRootInActiveWindow(),shortcut)==null,15000);
+                require(shell("pm list packages -d").contains("package:"+FIXTURE),"Display switch changed frozen state");
+                if(mode==2){
+                    leaveSmartPanel();
+                    openSmartPanel();
+                    settleSearchKeyboard();
+                    setSearch("Edge Test App");
+                    awaitRadio("shortcut visibility persists after reopening Simple",()->!prefs.getBoolean("panel_show_app_shortcuts",true)
+                            &&description(ui.getRootInActiveWindow(),"Show app shortcuts")!=null
+                            &&description(ui.getRootInActiveWindow(),shortcut)==null,15000);
+                }
+                tapCurrentAccessibleControl("Show app shortcuts");
+                awaitRadio("shortcut controls restored in current mode",()->prefs.getBoolean("panel_show_app_shortcuts",true)
+                        &&description(ui.getRootInActiveWindow(),"Hide app shortcuts")!=null
+                        &&description(ui.getRootInActiveWindow(),shortcut)!=null,15000);
+                status("PASS: actual shortcut visibility toggle, mode "+mode);
                 tapVisibleInlineShortcut(shortcut);
                 awaitShortcut("static-exact",".ExactShortcutActivity");
                 status("PASS: actual tapped frozen inline shortcut in mode "+mode);

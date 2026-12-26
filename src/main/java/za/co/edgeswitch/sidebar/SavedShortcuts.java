@@ -22,10 +22,71 @@ import java.util.Map;
 /** Local display records; Android retains and launches the real intents for pins owned by EdgeSwitch. */
 final class SavedShortcuts {
     static final String PREF="user_captured_shortcuts";
+    static final String FAILED="failed_publisher_shortcuts_v1";
+    // Package update timestamp changes only with actual package updates/reinstalls,
+    // never merely as a result of thaw, refresh, or process restart.
+    private static long stamp(Context c,String pkg) {
+        try {return c.getPackageManager().getPackageInfo(pkg,AppLaunch.MATCH_INACTIVE).lastUpdateTime;}
+        catch(PackageManager.NameNotFoundException|RuntimeException absent){return -1;}
+    }
+    static boolean host(Context c) {
+        try {
+            LauncherApps api=c.getSystemService(LauncherApps.class);
+            return api!=null&&api.hasShortcutHostPermission();
+        }catch(RuntimeException unavailable){return false;}
+    }
+    private static String failureKey(String pkg,String label,String id) {
+        return encode(pkg)+":"+encode(id)+":"+encode(ShortcutMenuPolicy.normalized(label));
+    }
+    private static long parseStamp(SharedPreferences prefs,String key) {
+        try{return Long.parseLong(prefs.getString(key,"-2"));}
+        catch(RuntimeException malformed){return -2;}
+    }
+    // Dedicated preference file: a lookup does not parse the entire index for
+    // every row, and failed shortcuts do not reappear on automatic refresh.
+    private static SharedPreferences failures(Context c){return c.getSharedPreferences(FAILED,Context.MODE_PRIVATE);}
+    static boolean suppressed(Context c,SearchAction action) {
+        if(action==null||action.shortcutId()==null)return false;
+        SharedPreferences f=failures(c);
+        String k=failureKey(action.packageName,action.label,action.shortcutId());
+        String aliases=failureKey(action.packageName,action.label,"");
+        long failure=action.savedPin?parseStamp(f,k):Math.max(parseStamp(f,k),parseStamp(f,aliases));
+        if(failure==-2)return false;
+        // A package update is a genuine source change; on next validated
+        // discovery it may offer a working replacement. Freeze is not a change.
+        long now=stamp(c,action.packageName);
+        return now<0||failure==now;
+    }
+    static synchronized void failed(Context c,SearchAction action) {
+        if(action==null||action.shortcutId()==null||SearchAction.frozen(c,action.packageName))return;
+        long version=stamp(c,action.packageName);
+        SharedPreferences f=failures(c);
+        SharedPreferences.Editor failures=f.edit().putString(
+                failureKey(action.packageName,action.label,action.shortcutId()),Long.toString(version));
+        if(!action.savedPin)failures.putString(failureKey(action.packageName,action.label,""),Long.toString(version));
+        failures.commit();
+        // Notify an already open panel to invalidate its cached rows.
+        Ui.prefs(c).edit().putLong(FAILED,System.currentTimeMillis()).apply();
+    }
+
+    static synchronized void opened(Context c,SearchAction action){
+        if(action==null||action.shortcutId()==null)return;
+        SharedPreferences f=failures(c);
+        String key=failureKey(action.packageName,action.label,action.shortcutId());
+        String alias=failureKey(action.packageName,action.label,"");
+        if(!f.contains(key)&&!f.contains(alias))return;
+        SharedPreferences.Editor e=f.edit().remove(key);
+        if(!action.savedPin)e.remove(alias);
+        e.commit();
+        Ui.prefs(c).edit().putLong(FAILED,System.currentTimeMillis()).apply();
+    }
+
     static final int CAPTURE_LIMIT=100, INDEX_LIMIT=4096;
     static final class Item {
         final String pkg,id,label,key;
         final boolean captured;
+        String source="";
+        long version=-1;
         Item(String pkg,String id,String label,boolean captured) {
             this.pkg=pkg;this.id=id;this.label=label;this.captured=captured;
             key=captured?"captured:"+encode(pkg)+":"+encode(id):ShortcutSearch.key(pkg,id);
@@ -69,6 +130,10 @@ final class SavedShortcuts {
                 if(row==null) continue;
                 boolean captured=!"shortcut".equals(row.optString("type"));
                 Item item=checked(row.optString("pkg"),row.optString("id"),row.optString("label"),captured);
+                if(item!=null&&!captured){
+                    item.source=row.optString("source","");
+                    item.version=row.optLong("version",-1);
+                }
                 if(item!=null&&seen.add(item.key)&&(captured?capturedCount<CAPTURE_LIMIT:indexCount<INDEX_LIMIT)) {
                     result.add(item);
                     if(captured) capturedCount++; else indexCount++;
@@ -116,7 +181,7 @@ final class SavedShortcuts {
             JSONObject row=new JSONObject();
             try {
                 row.put("pkg",item.pkg).put("id",item.id).put("label",item.label);
-                if(!item.captured) row.put("type","shortcut");
+                if(!item.captured) row.put("type","shortcut").put("source",item.source).put("version",item.version);
             }
             catch(org.json.JSONException impossible) { throw new IllegalStateException(impossible); }
             rows.put(row);
@@ -157,14 +222,22 @@ final class SavedShortcuts {
         // Captures, pins and tags take priority if an unusually large catalog reaches its limit.
         for(Item item:rows) if(item.captured||keys.contains(item.key)) saved.put(item.key,item);
         int count=(int)saved.values().stream().filter(item->!item.captured).count();
+        Map<String,Long> versions=new LinkedHashMap<>();
+        boolean authorizedHost=host(c),authorizedBridge=NativeSplitRequest.compatible(c);
         for(SearchAction action:visible.values()) {
             if(!action.key.startsWith("shortcut:")||action.shortcutId()==null) continue;
             Item item=checked(action.packageName,action.shortcutId(),action.label,false);
-            if(item==null) continue;
+            if(item==null||suppressed(c,action)) continue;
+            item.source=action.publisherSource;
+            item.version=versions.computeIfAbsent(item.pkg,pkg->stamp(c,pkg));
+            // No promotion of old, metadata-only records into trusted records.
+            if(item.version<0||item.source.isEmpty()
+                    ||"host".equals(item.source)&&!authorizedHost
+                    ||"bridge".equals(item.source)&&!authorizedBridge)continue;
             if(saved.containsKey(item.key)) saved.put(item.key,item);
             else if(count<INDEX_LIMIT) {saved.put(item.key,item);count++;}
         }
-        for(Item item:rows) if(!item.captured&&!saved.containsKey(item.key)&&count<INDEX_LIMIT) {
+        for(Item item:rows) if(!item.captured&&!item.source.isEmpty()&&!saved.containsKey(item.key)&&count<INDEX_LIMIT) {
             saved.put(item.key,item);count++;
         }
         List<Item> ordered=new ArrayList<>();
@@ -184,8 +257,28 @@ final class SavedShortcuts {
     }
 
     static SearchAction find(Context c,String key) {
-        for(Item item:list(c)) if(item.key.equals(key))
-            return action(c,item,Collections.emptyMap());
+        for(Item item:list(c)) if(item.key.equals(key)) {
+            SearchAction a=action(c,item,Collections.emptyMap());
+            // Reject an outdated cached activity even if a stale UI still
+            // holds its key. Captured pins are kept as user-owned records.
+            if(item.captured)return a;
+            if(suppressed(c,a))return null;
+            // A selected trusted ID may have become unavailable since the
+            // scan. Attempt its exact *current* route, and suppress on failure
+            // instead of silently retaining the stale UI button.
+            if(!item.source.isEmpty())return a;
+            // Migrate an explicitly selected pre-1.0.80 legacy ID only
+            // after validating its exact real exported manifest route.
+            SearchAction validated=ShortcutSearch.staticAction(c,item.pkg,item.id,
+                    SearchAction.frozen(c,item.pkg));
+            if(validated!=null&&!suppressed(c,validated)
+                    &&!ShortcutMenuPolicy.sameName(validated.label,validated.owner)){
+                remember(c,Collections.singletonMap(validated.key,validated));
+                return validated;
+            }
+            failed(c,a);
+            return null;
+        }
         return null;
     }
 
@@ -200,17 +293,41 @@ final class SavedShortcuts {
 
     static SearchAction action(Context c,Item item,Map<String,String> owners) {
         String label=owner(c,item.pkg,owners);
-        return item.captured?SearchAction.saved(item.key,item.label,label,item.pkg,item.id,Process.myUserHandle())
+        SearchAction a=item.captured?SearchAction.saved(item.key,item.label,label,item.pkg,item.id,Process.myUserHandle())
                 :SearchAction.hosted(item.key,item.label,label,item.pkg,item.id,Process.myUserHandle());
+        if(!item.captured)a.publisherSource=item.source;
+        return a;
+    }
+
+    private static boolean available(Context c,Item item,SearchAction a) {
+        if(item.captured)return true;
+        if(suppressed(c,a)||ShortcutMenuPolicy.sameName(item.label,a.owner))return false;
+        long now=stamp(c,item.pkg);
+        if(now<0||item.version<0||now!=item.version)return false;
+        if("public".equals(item.source)) {
+            // A frozen package cannot be launched or queried as enabled.
+            // Revalidate fresh static metadata immediately after thaw.
+            return true;
+        }
+        if("host".equals(item.source))return host(c);
+        if("bridge".equals(item.source))return NativeSplitRequest.compatible(c);
+        return false; // pre-1.0.80 metadata-only caches are not authoritative
     }
 
     static List<SearchAction> actions(Context c,Map<String,String> owners) {
         List<SearchAction> result=new ArrayList<>();
         Map<String,String> labels=new LinkedHashMap<>(owners);
+        Map<String,Boolean> frozenByPackage=new LinkedHashMap<>();
         for(Item item:list(c)) {
             if(Thread.currentThread().isInterrupted()) break;
             labels.putIfAbsent(item.pkg,owner(c,item.pkg,labels));
-            result.add(action(c,item,labels));
+            SearchAction a=action(c,item,labels);
+            // Enabled publishers are supplied by the fresh manifest/host
+            // scan, not stale cached lists. Frozen publishers may retain
+            // previously verified identifiers, to be revalidated after thaw.
+            if(!suppressed(c,a)&&(item.captured||!item.source.isEmpty()
+                    &&frozenByPackage.computeIfAbsent(item.pkg,pkg->SearchAction.frozen(c,pkg))
+                    &&available(c,item,a)))result.add(a);
         }
         return result;
     }

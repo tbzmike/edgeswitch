@@ -254,14 +254,9 @@ public final class ShortcutCaptureActivity extends Activity {
                 startActivity(EnableActivity.forShortcut(this,item.key,FloatActivity.NORMAL));
                 return;
             }
-            if(a.open(this)) {AppLaunch.remember(this,a.key,a.packageName);return;}
+            if(a.open(this)) {SavedShortcuts.opened(this,a);AppLaunch.remember(this,a.key,a.packageName);return;}
         }catch(RuntimeException ignored){}
-        if(!item.captured){ShortcutMenuRequest.openOrRepair(this,a);return;}
-        if(repairTarget()==null) startActivity(repairIntent(this,item.key));
-        else {
-            repairMessage="It still did not open. The saved pin has not been removed.";
-            draw();
-        }
+        ShortcutMenuRequest.openOrRepair(this,a);
     }
 
     private void requestCapture() {

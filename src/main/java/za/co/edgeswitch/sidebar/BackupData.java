@@ -57,7 +57,7 @@ final class BackupData {
                     case "sidebar_handle_horizontal": case "sidebar_handle_lock": case "sidebar_handle_snap":
                     case "sidebar_handle_haptic": case "sidebar_handle_running_on_swipe_down":
                     case "left": case Ui.REDUCE_MOTION: case Ui.KEYBOARD_ON_LAUNCH: case ContactSearch.OPT_IN:
-                    case PanelPreferences.BACK_NAVIGATION: case PanelPreferences.BOTTOM_UP:
+                    case PanelPreferences.BACK_NAVIGATION: case PanelPreferences.SHOW_APP_SHORTCUTS: case PanelPreferences.BOTTOM_UP:
                     case PanelPreferences.SEARCH_BOTTOM: case PanelPreferences.BUTTONS_TOP:
                     case SidebarStartupReceiver.OPT_IN: case PixelSwipePolicy.PREF: case PanelEntrance.FROM_TOP: case Ui.COMPACT_PANEL: case PanelModes.SIMPLE_PREF:
                         return Kind.BOOLEAN;

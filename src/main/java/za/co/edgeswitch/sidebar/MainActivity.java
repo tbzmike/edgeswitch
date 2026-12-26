@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
             else recentAccessResult("Shizuku access wasn’t granted. You can still use regular Recents.");
         });
     };
-    private Switch keyboardOnLaunch, contactSearch, pixelSwipe, compactPanel, panelBack;
+    private Switch keyboardOnLaunch, contactSearch, pixelSwipe, compactPanel, panelBack, showAppShortcuts;
     private TextView panelMode;
     private boolean updatingPanelMode;
     private boolean updatingContactSwitch;
@@ -434,6 +434,15 @@ public final class MainActivity extends Activity {
         arrangement.setOnClickListener(v->showPanelArrangement());
         Ui.pressMotion(arrangement);
         Ui.place(this,staging,arrangement,8);
+        showAppShortcuts=new Switch(this);
+        showAppShortcuts.setText("Show app shortcuts on panel");
+        showAppShortcuts.setTextColor(colors.text);
+        showAppShortcuts.setMinHeight(Ui.dp(this,48));
+        showAppShortcuts.setChecked(PanelPreferences.showAppShortcuts(Ui.prefs(this)));
+        showAppShortcuts.setOnCheckedChangeListener((button,checked)->
+                SettingsRollback.set(this,PanelPreferences.SHOW_APP_SHORTCUTS,checked));
+        Ui.place(this,staging,showAppShortcuts,8);
+
         TextView archive=Ui.action(this,"Notification import & archive",false,colors);
         archive.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_FROM_ARCHIVE));
         Ui.pressMotion(archive);
@@ -577,6 +586,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(arrangement,1); finder.add(arrangement,1,"Panel arrangement",
                 "search results bottom to top top to bottom search bar move position keyboard close buttons",
                 target->arrangement.performClick());
+        sectionByView.put(showAppShortcuts,1); finder.add(showAppShortcuts,1,"Show app shortcuts on panel","hide shortcuts show shortcuts full compact simple button tiles");
         sectionByView.put(rowLayout,1); finder.add(rowLayout,1,"Panel row layout","recents app icon right green dot split floating row style",target->rowLayout.performClick());
         sectionByView.put(archive,4); finder.add(archive,4,"Notification import & archive","notification history local archive",target->archive.performClick());
         sectionByView.put(liveNotifications,4); finder.add(liveNotifications,4,"Live notification capture",
@@ -1073,6 +1083,7 @@ public final class MainActivity extends Activity {
         // A denied or revoked Android permission is independent of the in-app switch.
         keyboardOnLaunch.setChecked(Ui.prefs(this).getBoolean(Ui.KEYBOARD_ON_LAUNCH,false));
         panelBack.setChecked(Ui.prefs(this).getBoolean(PanelPreferences.BACK_NAVIGATION,true));
+        showAppShortcuts.setChecked(PanelPreferences.showAppShortcuts(Ui.prefs(this)));
         pixelSwipe.setChecked(Ui.prefs(this).getBoolean(PixelSwipePolicy.PREF,true));
         updatingContactSwitch=true;
         contactSearch.setChecked(ContactSearch.allowed(this));

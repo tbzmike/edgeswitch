@@ -16,6 +16,10 @@ public final class FilesFolderPickerActivity extends Activity {
     static Intent storage(Context context) {
         return launch(context).putExtra("storage",true);
     }
+    static Intent floating(Context context,boolean storage,Bundle state){
+        return launch(context).putExtra("storage",storage).putExtra(FilesActivity.FLOATING,true)
+                .putExtra(FilePanel.STATE,state);
+    }
     static Intent storageSettings(Context context){
         return new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                 android.net.Uri.fromParts("package",context.getPackageName(),null));
@@ -43,14 +47,17 @@ public final class FilesFolderPickerActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
         if(request!=TREE)return;
-        if(result==RESULT_OK&&!FilesFolders.accept(this,data))
+        boolean storage=getIntent().getBooleanExtra("storage",false);
+        boolean accepted=!storage&&result==RESULT_OK&&FilesFolders.accept(this,data);
+        if(!storage&&result==RESULT_OK&&!accepted)
             Toast.makeText(this,"Android didn’t grant read access to that folder.",Toast.LENGTH_SHORT).show();
-        returnToFiles(result==RESULT_OK&&!getIntent().getBooleanExtra("storage",false));
+        returnToFiles(accepted);
     }
     private void returnToFiles(boolean useSelected){
         if(Settings.canDrawOverlays(this)) try {
             startForegroundService(new Intent(this,SidebarService.class).setAction(SidebarService.OPEN_FILES)
-                    .putExtra(FilePanel.STATE,useSelected?selected(this):null));
+                    .putExtra(FilesActivity.FLOATING,getIntent().getBooleanExtra(FilesActivity.FLOATING,false))
+                    .putExtra(FilePanel.STATE,useSelected?selected(this):getIntent().getBundleExtra(FilePanel.STATE)));
         } catch (RuntimeException unavailable) { /* The handle can reopen it. */ }
         finish();
     }

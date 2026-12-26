@@ -306,3 +306,9 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 - Launch exact app-published shortcuts after their package is enabled and ready. Public actions and Android-authorized launcher bindings are supported; private actions without launcher access are reported explicitly instead of falsely reporting success. Distinguish publisher records from captured pins.
 - Wait for the enabled package and launcher readiness before opening a frozen app or shortcut; already-enabled apps still open directly.
+
+## 1.0.80
+
+- One persistent Show/Hide app shortcuts button across Full, Compact and Simple panel modes, with matching searchable settings and rollback/backup support. Hide only app shortcut controls/results, not apps, Android settings or contacts.
+- Validate publisher shortcut identity and launchability, remove duplicates and suppress unavailable shortcuts instead of offering repeated repair screens. Thaw first through the chosen provider and open only the exact authorized target.
+- Built-in Files can open as a floating window and includes a Recents view of files actually used.

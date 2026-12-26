@@ -16,6 +16,7 @@ import android.widget.Toast;
 
 public final class FilesActivity extends Activity {
     private static final int TREE=509, STORAGE=510;
+    static final String FLOATING="standalone_floating_files";
     private FilePanel browser;
     private LinearLayout root;
     private Ui.Palette colors;
@@ -50,6 +51,9 @@ public final class FilesActivity extends Activity {
         TextView back=Ui.action(this,"Back to floating Files",false,colors);
         back.setOnClickListener(v->returnPanel());
         Ui.place(this,root,back,5);
+        TextView floating=Ui.action(this,"Floating window",false,colors);
+        floating.setOnClickListener(v->returnFiles(true));
+        Ui.place(this,root,floating,5);
         browser=new FilePanel(this,colors,new FilePanel.Host(){
             @Override public void pickFolder(){
                 try {startActivityForResult(FilesFolderPickerActivity.picker(),TREE);}
@@ -75,12 +79,13 @@ public final class FilesActivity extends Activity {
     }
     @Override public void onBackPressed(){back();}
     private void back(){if(browser==null || !browser.back())returnPanel();}
-    private void returnPanel() {
+    private void returnPanel(){returnFiles(getIntent().getBooleanExtra(FLOATING,false));}
+    private void returnFiles(boolean floating) {
         if(leaving||isFinishing())return;
         leaving=true;
         if(Settings.canDrawOverlays(this))try {
             startForegroundService(new Intent(this,SidebarService.class).setAction(SidebarService.OPEN_FILES)
-                    .putExtra(FilePanel.STATE,browser==null?null:browser.state()));
+                    .putExtra(FLOATING,floating).putExtra(FilePanel.STATE,browser==null?null:browser.state()));
         } catch(RuntimeException unavailable){ /* Handle fallback. */ }
         finish();
     }

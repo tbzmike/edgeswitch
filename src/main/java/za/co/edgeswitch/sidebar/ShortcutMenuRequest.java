@@ -19,13 +19,26 @@ final class ShortcutMenuRequest {
         openViaBridgeOrRepair(screen,shortcut);
     }
 
+    static void unavailable(android.app.Activity screen,SearchAction shortcut) {
+        if(screen.isFinishing()||screen.isDestroyed())return;
+        if(SearchAction.frozen(screen,shortcut.packageName)){
+            android.widget.Toast.makeText(screen,"App is still frozen. Shortcut retained; try again.",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            screen.finish();
+            return;
+        }
+        SavedShortcuts.failed(screen,shortcut);
+        android.widget.Toast.makeText(screen,shortcut.savedPin?
+                "Shortcut unavailable. Hidden from the panel; manage saved pins in Settings.":
+                "Shortcut unavailable. Removed from the panel.",android.widget.Toast.LENGTH_SHORT).show();
+        screen.finish();
+    }
+
     private static void openViaBridgeOrRepair(android.app.Activity screen,SearchAction shortcut){
         Runnable repair=()->{
-            if(screen.isFinishing()||screen.isDestroyed())return;
-            screen.startActivity(ShortcutCaptureActivity.repairIntent(screen,shortcut.key));
-            screen.finish();
+            unavailable(screen,shortcut);
         };
-        if(!shortcut.key.startsWith("shortcut:")||shortcut.shortcutId()==null
+        if(SearchAction.frozen(screen,shortcut.packageName)||!shortcut.key.startsWith("shortcut:")||shortcut.shortcutId()==null
                 ||!NativeSplitRequest.compatible(screen)){repair.run();return;}
         Handler main=new Handler(android.os.Looper.getMainLooper());
         final boolean[] finished={false};
@@ -39,6 +52,7 @@ final class ShortcutMenuRequest {
             if(code!=android.app.Activity.RESULT_OK){fail.run();return;}
             finished[0]=true;
             if(!screen.isFinishing()&&!screen.isDestroyed()){
+                SavedShortcuts.opened(screen,shortcut);
                 AppLaunch.remember(screen,shortcut.key,shortcut.packageName);
                 screen.finish();
             }

@@ -36,7 +36,8 @@ public final class SavedShortcutLaunchActivity extends Activity {
                 return;
             }
         } catch(RuntimeException unavailable) {
-            Toast.makeText(this,"Android could not open the shortcut. It is still saved.",Toast.LENGTH_LONG).show();
+            ShortcutMenuRequest.openOrRepair(this,shortcut);
+            return;
         }
         finish();
     }

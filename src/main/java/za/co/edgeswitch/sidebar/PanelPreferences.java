@@ -15,6 +15,8 @@ final class PanelPreferences {
         return BOTTOM_UP.equals(key)||SEARCH_BOTTOM.equals(key)||BUTTONS_TOP.equals(key);
     }
     static final String BACK_NAVIGATION="panel_back_navigation";
+    static final String SHOW_APP_SHORTCUTS="panel_show_app_shortcuts";
+    static boolean showAppShortcuts(SharedPreferences prefs){return prefs.getBoolean(SHOW_APP_SHORTCUTS,true);}
     static final int NAME_LIMIT=80;
     private static final String APP_NAME="app_name:";
     private static final Pattern PACKAGE=Pattern.compile("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*");

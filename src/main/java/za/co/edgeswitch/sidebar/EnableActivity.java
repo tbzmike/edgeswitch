@@ -332,6 +332,7 @@ public final class EnableActivity extends Activity {
             if(isFinishing()||isDestroyed())return;
             try {
                 if(!SearchAction.frozen(this,shortcut.packageName)&&shortcut.open(this)){
+                    SavedShortcuts.opened(this,shortcut);
                     AppLaunch.remember(this,shortcut.key,shortcut.packageName);
                     finish();
                     return;
@@ -479,13 +480,15 @@ public final class EnableActivity extends Activity {
             int mode=getIntent().getIntExtra(FloatActivity.MODE,FloatActivity.NORMAL);
             if(shortcut!=null) {
                 if(mode==FloatActivity.NORMAL) {
-                    if(!shortcut.open(this)) {
+                    boolean opened=false;
+                    try{opened=shortcut.open(this);}
+                    catch(RuntimeException unavailable){/* wait for the same exact publisher route */}
+                    if(!opened) {
                         finished=true;
-                        if(shortcut.key.startsWith("shortcut:"))
-                            ShortcutMenuRequest.openOrRepair(this,shortcut);
-                        else retryThawedShortcut(android.os.SystemClock.uptimeMillis()+3200);
+                        retryThawedShortcut(android.os.SystemClock.uptimeMillis()+2400);
                         return true;
                     }
+                    SavedShortcuts.opened(this,shortcut);
                     AppLaunch.remember(this,shortcut.key,shortcut.packageName);
                 } else {
                     Intent handoff=FloatActivity.actionIntent(this,shortcut,null,shortcut.key,mode);

@@ -21,6 +21,7 @@ final class SearchAction {
     final boolean contact;
     final boolean savedPin;
     final boolean appFeature;
+    String publisherSource="";
 
     private SearchAction(String key,String label,String owner,String detail,String packageName,
                          Intent intent,String shortcutId,UserHandle user,String exactMime,boolean contact,boolean savedPin) {
@@ -41,11 +42,17 @@ final class SearchAction {
     }
 
     static SearchAction shortcut(String key,String label,String owner,String pkg,String id,Intent intent) {
-        return new SearchAction(key,label,owner,"App shortcut · "+owner,pkg,intent,id,null,null,false,false);
+        SearchAction a=new SearchAction(key,label,owner,"App shortcut · "+owner,pkg,intent,id,null,null,false,false);
+        a.publisherSource="public";return a;
     }
 
     static SearchAction hosted(String key,String label,String owner,String pkg,String id,UserHandle user) {
-        return new SearchAction(key,label,owner,"App shortcut · "+owner,pkg,null,id,user,null,false,false);
+        SearchAction a=new SearchAction(key,label,owner,"App shortcut · "+owner,pkg,null,id,user,null,false,false);
+        a.publisherSource="host";return a;
+    }
+
+    static SearchAction bridge(String key,String label,String owner,String pkg,String id,UserHandle user) {
+        SearchAction a=hosted(key,label,owner,pkg,id,user);a.publisherSource="bridge";return a;
     }
 
     static SearchAction saved(String key,String label,String owner,String pkg,String id,UserHandle user) {
@@ -137,8 +144,9 @@ final class SearchAction {
 
     private Intent route(Context c) {
         if(appFeature)return AppFeatureSearch.revalidate(c,intent);
-        return intent!=null?intent:shortcutId!=null?
-                ShortcutSearch.staticIntent(c,packageName,shortcutId):null;
+        // Always resolve the exact ID again from current publisher metadata.
+        if(shortcutId!=null)return ShortcutSearch.staticIntent(c,packageName,shortcutId);
+        return intent;
     }
 
     Intent windowIntent(Context c) {
@@ -148,10 +156,11 @@ final class SearchAction {
     }
 
     boolean open(Context c) {
+        if(shortcutId!=null&&frozen(c,packageName))return false;
         if(intent==null) {
             LauncherApps apps=c.getSystemService(LauncherApps.class);
             try {
-                if(apps!=null&&shortcutId!=null&&user!=null) {
+                if(apps!=null&&shortcutId!=null&&user!=null&&(savedPin||apps.hasShortcutHostPermission())) {
                     // Android independently checks the current host permission or owned pin.
                     apps.startShortcut(packageName,shortcutId,null,null,user);
                     return true;

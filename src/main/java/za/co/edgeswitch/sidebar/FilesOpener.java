@@ -198,6 +198,8 @@ final class FilesOpener {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             launch.setClipData(ClipData.newRawUri("Read-only file",file.uri));
             context.startActivity(launch);
+            // Record only actual browser opens, not transient incoming URI grants.
+            FileRecents.record(context,file);
             return true;
         } catch (RuntimeException blocked) { return false; }
     }

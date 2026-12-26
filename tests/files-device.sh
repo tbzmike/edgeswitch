@@ -117,3 +117,63 @@ tap 'Alpha.md'
 waitxy 'Alpha QA note*' >/dev/null
 panel
 echo 'PASS: full-screen round-trip preserves preview; compatible default remembered and cleared.'
+
+# Open the same preview in a real independent overlay, not another sidebar mode.
+tap 'Floating window'
+waitxy 'Close floating Files' >/dev/null
+waitxy 'Alpha QA note*' >/dev/null
+floating(){ a shell dumpsys window windows | grep -F 'EdgeSwitch floating Files}' >/dev/null; }
+floating
+if panel; then echo 'Files window left the original sidebar attached' >&2; exit 1; fi
+# Use actual touch entry points and compare the accessibility bounds, which
+# reflect the live WindowManager frame without depending on device density.
+read -r mx my <<< "$(waitxy 'Move floating Files window')"
+a shell input swipe "$mx" "$my" "$mx" "$((my+20))" 500
+read -r mx2 my2 <<< "$(waitxy 'Move floating Files window')"
+[[ "$my2" -gt "$my" ]]
+read -r rx ry <<< "$(waitxy 'Resize floating Files window')"
+a shell input swipe "$rx" "$ry" "$((rx-70))" "$((ry-60))" 500
+read -r rx2 ry2 <<< "$(waitxy 'Resize floating Files window')"
+[[ "$rx2" -lt "$rx" && "$ry2" -lt "$ry" ]]
+floating
+tap 'Full screen Files'
+waitxy 'Back to floating Files' >/dev/null
+waitxy 'Alpha QA note*' >/dev/null
+tap 'Back to floating Files'
+waitxy 'Close floating Files' >/dev/null
+waitxy 'Alpha QA note*' >/dev/null
+floating
+tap 'Back to files'
+tap Recents
+waitxy '2 recent files' >/dev/null
+dump | python3 -c '
+import sys,xml.etree.ElementTree as ET
+names=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
+assert names.count("Alpha.md")==1 and names.count("Subnote.md")==1,names
+assert names.index("Alpha.md")<names.index("Subnote.md"),names
+'
+tap 'Subnote.md'
+waitxy 'Nested QA note*' >/dev/null
+tap 'Back to recents'
+tap 'Close floating Files'
+if floating;then echo 'Floating Files did not close' >&2;exit 1;fi
+echo 'PASS: independent secure floating Files window moved and resized, preserved preview through full screen, and reopened exact recent document.'
+# Recents persists without a service running or indexing the phone.
+a shell am force-stop "$pkg"
+open_panel
+tap Recents
+waitxy '2 recent files' >/dev/null
+dump | python3 -c '
+import sys,xml.etree.ElementTree as ET
+names=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
+assert names.index("Subnote.md")<names.index("Alpha.md"),names
+'
+tap Defaults
+tap 'Forget chosen folder'
+tap Recents
+waitxy 'No recent files*' >/dev/null
+if xy 'Subnote.md';then echo 'Revoked recent file remains visible' >&2;exit 1;fi
+tap 'Clear recents'
+tap 'Clear recent history'
+waitxy 'No recent files*' >/dev/null
+echo 'PASS: recent file history is deduplicated, persisted newest-first, hidden when the grant is revoked, and clearable.'

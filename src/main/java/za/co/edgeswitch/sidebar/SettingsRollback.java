@@ -97,7 +97,7 @@ final class SettingsRollback {
             case PanelRowLayout.PREF: return PanelRowLayout.selected(c).ordinal();
             case Ui.COMPACT_PANEL: case Ui.KEYBOARD_ON_LAUNCH: case Ui.REDUCE_MOTION:
                 return p.getBoolean(key,false);
-            case PanelPreferences.BACK_NAVIGATION: case PixelSwipePolicy.PREF:
+            case PanelPreferences.BACK_NAVIGATION: case PanelPreferences.SHOW_APP_SHORTCUTS: case PixelSwipePolicy.PREF:
                 return p.getBoolean(key,true);
             default: return null;
         }
@@ -120,7 +120,7 @@ final class SettingsRollback {
         if(title(key)==null) return null;
         switch(key) {
             case Ui.COMPACT_PANEL: case Ui.KEYBOARD_ON_LAUNCH: case Ui.REDUCE_MOTION:
-            case PanelPreferences.BACK_NAVIGATION: case PixelSwipePolicy.PREF:
+            case PanelPreferences.BACK_NAVIGATION: case PanelPreferences.SHOW_APP_SHORTCUTS: case PixelSwipePolicy.PREF:
                 return value instanceof Boolean ? ((Boolean)value?"On":"Off") : null;
             default: break;
         }
@@ -169,6 +169,7 @@ final class SettingsRollback {
             case Ui.KEYBOARD_ON_LAUNCH: return "keyboard on launch";
             case Ui.REDUCE_MOTION: return "reduce motion";
             case PanelPreferences.BACK_NAVIGATION: return "panel Back navigation";
+            case PanelPreferences.SHOW_APP_SHORTCUTS: return "panel app shortcuts";
             case PixelSwipePolicy.PREF: return "swipe up to search";
             default: return null;
         }

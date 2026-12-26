@@ -1,5 +1,8 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
+
+**Panel shortcut visibility:** the shortcuts button beside the panel header controls shows or hides app shortcuts in Full, Compact and Simple modes. The same preference is in Settings → Show app shortcuts on panel; hiding shortcuts does not delete saved pins or change app freeze state.
+
 ## New in 1.0.77
 
 - Floating calculator opens with a simple keypad; expand scientific functions with one key. Swipe right for the independent second calculator, left to return. Pull down on the display for scrollable history, and tap a row to edit its full calculation and update that same row on equals.
