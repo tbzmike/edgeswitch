@@ -54,6 +54,7 @@ public final class ScreenAiSettingsActivity extends Activity {
             action("Saved library and read later",()->startActivity(new Intent(this,ScreenAiLibraryActivity.class)));
             action("Cloud AI settings",()->ScreenAiCloudSheet.settings(this));
             if(Build.VERSION.SDK_INT>=34){
+                action("Enable screen reading for supported apps",()->requestSupportedApps(this));
                 Switch capture=toggle("Read permitted foreground screens",ScreenAiPrefs.captureAllowed(this));
                 capture.setOnCheckedChangeListener((v,on)->{
                     if(!on){ScreenAiPrefs.capture(this,false);render();return;}
@@ -68,8 +69,14 @@ public final class ScreenAiSettingsActivity extends Activity {
                         ?(ScreenAiAccessService.current()!=null?"Screen-reading permission connected. Nothing is read until you tap Screen AI.":"Enable EdgeSwitch Screen AI separately in Android Accessibility.")
                         :"Off. The service is disabled and no protection check runs.");
                 if(ScreenAiPrefs.captureAllowed(this))action("Android Accessibility authorization",this::openAccessibility);
+                if(ScreenAiPrefs.captureAllowed(this)){
+                    Switch all=toggle("Read supported apps when I tap Screen AI",ScreenAiPrefs.allSupported(this));
+                    all.setOnCheckedChangeListener((v,on)->{
+                        if(on)requestSupportedApps(this);else {ScreenAiPrefs.allSupported(this,false);render();}
+                    });
+                }
                 action("Choose apps allowed to be read ("+ScreenAiPrefs.allowed(this).size()+")",this::chooseApps);
-                line("Automatic capture is denied for every app until explicitly allowed here. Identified sensitive/system apps are never offered. Remove an app any time.");
+                line("Choose individual apps, or explicitly allow supported apps for one-tap capture. Protected, identified sensitive and system apps are still excluded. No reading until you tap Screen AI.");
             }else line("Android 11–13: manual and Android selected/shared text are supported. On-screen reading is unavailable because this Android version cannot reliably verify protected windows.");
             line("Only explicit user actions may copy or save. Saved text is private and excluded from Android backup. OTP and identified credentials are refused. Free Cloud AI uses Groq through Supabase with no account or code. Review and explicitly confirm each cloud request; the shared free allowance is limited. No background inference. The optional screen-reading service still requires Android permission.");
         }else line("Screen AI is off. No Screen AI service, capture worker, speech engine, or background operation is started.");
@@ -96,10 +103,26 @@ public final class ScreenAiSettingsActivity extends Activity {
     private void action(String title,Runnable run){
         TextView v=Ui.action(this,title,false,colors);v.setOnClickListener(w->run.run());Ui.place(this,body,v,6);
     }
-    private void openAccessibility(){
-        try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
-        catch(RuntimeException blocked){android.widget.Toast.makeText(this,"Open Android Accessibility settings manually.",android.widget.Toast.LENGTH_SHORT).show();render();}
+    static void requestSupportedApps(Activity owner){
+        if(Build.VERSION.SDK_INT<34||!ScreenAiController.unlocked(owner))return;
+        new AlertDialog.Builder(owner).setTitle("Read the current screen")
+                .setMessage("When you explicitly tap Screen AI, EdgeSwitch can read visible text from a supported foreground app. Android requires you to turn on the separate Screen AI accessibility permission. Protected windows, password fields, identified sensitive apps, keyboards and lock screens remain excluded. Screen text stays local unless you review and confirm a cloud action. No screen events, background reading or logging.")
+                .setNegativeButton("Cancel",(d,w)->{if(owner instanceof ScreenAiSettingsActivity)((ScreenAiSettingsActivity)owner).render();})
+                .setOnCancelListener(d->{if(owner instanceof ScreenAiSettingsActivity)((ScreenAiSettingsActivity)owner).render();})
+                .setPositiveButton("Allow supported apps",(d,w)->{
+                    ScreenAiPrefs.capture(owner,true);
+                    ScreenAiPrefs.allSupported(owner,true);
+                    if(ScreenAiAccessService.current()==null)openAccessibility(owner);
+                    else if(owner instanceof ScreenAiSettingsActivity)((ScreenAiSettingsActivity)owner).render();
+                    else owner.finish();
+                }).show();
     }
+    static void openAccessibility(Activity owner){
+        try{owner.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+        catch(RuntimeException blocked){android.widget.Toast.makeText(owner,"Open Android Accessibility settings manually.",android.widget.Toast.LENGTH_SHORT).show();}
+    }
+    private void openAccessibility(){openAccessibility(this);}
+
     private void chooseApps(){
         Map<String,String> byPackage=new TreeMap<>();
         try{

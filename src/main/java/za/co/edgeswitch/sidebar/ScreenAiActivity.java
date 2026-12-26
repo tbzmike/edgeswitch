@@ -52,7 +52,7 @@ public final class ScreenAiActivity extends Activity {
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);scroll.addView(body);
         // A bounded preview, scrollable on small phones/keyboard. Not a persistent overlay.
         card.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        String initial="",message="Manual text mode: paste, type or share selected text.";
+        String initial="",message="Tap Read screen to capture the current permitted app, or paste selected text.";
         ScreenAiController.Handoff captured=ScreenAiController.take(getIntent().getStringExtra(ScreenAiController.TOKEN));
         if(captured!=null){
             initial=captured.text==null?"":captured.text;source=captured.source;message=captured.message;
@@ -72,11 +72,21 @@ public final class ScreenAiActivity extends Activity {
         TextView context=Ui.label(this,source==null?"On-device tools":"Source: "+source,14,colors.accent);
         Ui.emphasize(context);Ui.place(this,body,context,4);
         status=Ui.label(this,message,13,colors.sub);Ui.place(this,body,status,4);
+        if(Build.VERSION.SDK_INT>=34&&initial.isEmpty()){
+            TextView read=Ui.action(this,ScreenAiPrefs.captureAllowed(this)&&ScreenAiAccessService.current()!=null?"Read screen again":"Enable screen reading",true,colors);
+            read.setOnClickListener(v->readScreen());
+            Ui.place(this,body,read,6);
+            if(ScreenAiPrefs.captureAllowed(this)&&!ScreenAiPrefs.allSupported(this)){
+                TextView broad=Ui.action(this,"Allow supported apps",false,colors);
+                broad.setOnClickListener(v->ScreenAiSettingsActivity.requestSupportedApps(this));
+                Ui.place(this,body,broad,4);
+            }
+        }
         text=new EditText(this);
         text.setTextColor(colors.text);text.setHintTextColor(colors.sub);text.setTextSize(15);
         text.setBackground(Ui.bordered(this,colors.panel,14,colors.outline));
         text.setPadding(Ui.dp(this,10),Ui.dp(this,8),Ui.dp(this,10),Ui.dp(this,8));
-        text.setHint("Paste or type text");
+        text.setHint("Screen text preview (or enter text manually)");
         text.setContentDescription("Screen AI text preview");
         text.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         text.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
@@ -84,6 +94,8 @@ public final class ScreenAiActivity extends Activity {
         text.setMinLines(3);text.setMaxLines(7);text.setGravity(Gravity.TOP|Gravity.START);
         text.setText(initial);
         Ui.place(this,body,text,8);
+        if(!initial.isEmpty()&&source!=null)grid(body,"Summarize screen",()->withText(value->ScreenAiCloudSheet.open(this,value,"summary",null)),
+                "Ask about screen",()->withText(value->ScreenAiCloudSheet.open(this,value,"chat",null)));
         grid(body,"Read aloud",()->withText(value->speech.speak(value,status::setText)),"Stop audio",()->{
             speech.close();status.setText("Playback stopped.");
         });
@@ -107,6 +119,20 @@ public final class ScreenAiActivity extends Activity {
         int height=Math.min(getResources().getDisplayMetrics().heightPixels-Ui.dp(this,44),Ui.dp(this,590));
         getWindow().setLayout(Math.max(Ui.dp(this,200),width),Math.max(Ui.dp(this,210),height));
     }
+    private void readScreen(){
+        if(!ScreenAiController.unlocked(this)||!ScreenAiPrefs.enabled(this)){finish();return;}
+        if(!ScreenAiPrefs.captureAllowed(this)){
+            ScreenAiSettingsActivity.requestSupportedApps(this);
+            return;
+        }
+        if(ScreenAiAccessService.current()==null){
+            ScreenAiSettingsActivity.openAccessibility(this);finish();return;
+        }
+        Context app=getApplicationContext();
+        finish();
+        // The explicit tap closes the preview before sampling the focused application.
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->ScreenAiController.open(app),350);
+    }
     private void grid(LinearLayout body,String first,Runnable a,String second,Runnable b){
         LinearLayout row=new LinearLayout(this);
         TextView left=Ui.action(this,first,false,colors),right=Ui.action(this,second,false,colors);
@@ -118,7 +144,7 @@ public final class ScreenAiActivity extends Activity {
     private void withText(java.util.function.Consumer<String> action){
         if(!ScreenAiController.unlocked(this)||!ScreenAiPrefs.enabled(this)){finish();return;}
         String value=ScreenAiPrivacy.clean(text.getText().toString());
-        if(value.isEmpty()){status.setText("Enter text first.");return;}
+        if(value.isEmpty()){status.setText("Read the screen or enter selected text first.");return;}
         if(ScreenAiPrivacy.sensitiveText(value)){status.setText("Verification codes and sensitive credentials aren't processed.");return;}
         action.accept(value);
     }

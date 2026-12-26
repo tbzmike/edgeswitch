@@ -37,7 +37,7 @@ final class ScreenAiController {
         }
         ScreenAiAccessService service=ScreenAiAccessService.current();
         if(!ScreenAiPrefs.captureAllowed(app)||service==null){
-            result(app,new Handoff(null,null,"Manual mode. Enable optional screen reading and allow the source app in Screen AI settings."));
+            result(app,new Handoff(null,null,"Screen access has not been granted. Tap Enable screen reading, approve EdgeSwitch Screen AI in Android Accessibility, then return to the app and tap Screen AI."));
             return;
         }
         pending=new Request(app,service);
@@ -75,7 +75,7 @@ final class ScreenAiController {
                 ScreenAiAccessService.Target target=service.foreground();
                 main.post(()->{
                     if(!active())return;
-                    if(target==null){finish(null,null,"No permitted foreground app. Protected, unlisted and system screens aren't read.");return;}
+                    if(target==null){finish(null,null,"No permitted foreground app. Return to a supported app and retry, or allow that app. Protected screens remain unreadable.");return;}
                     checkProtection(target);
                 });
             });
