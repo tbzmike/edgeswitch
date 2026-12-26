@@ -1253,7 +1253,24 @@ public final class DirectTest extends Instrumentation {
     }
 
     private void tapNormalHandle()throws Exception{
-        awaitRadio("persistent handle available",()->!scannerHandle().isEmpty(),15000);
+        // The test just sent HOME. On a busy cold-boot emulator its
+        // CLOSE_SYSTEM_DIALOGS delivery can arrive after the next tap and
+        // correctly dismiss the newly opened panel. Require a quiet launcher
+        // before tapping; do not retry or weaken any keyboard assertion.
+        android.content.pm.ResolveInfo home=getTargetContext().getPackageManager().resolveActivity(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),PackageManager.MATCH_DEFAULT_ONLY);
+        require(home!=null&&home.activityInfo!=null,"No emulator Home activity");
+        String homePackage=home.activityInfo.packageName;
+        long[] quietSince={0L};
+        awaitRadio("Home transition settled with persistent handle",()->{
+            AccessibilityNodeInfo active=ui.getRootInActiveWindow();
+            boolean ready=active!=null&&homePackage.equals(String.valueOf(active.getPackageName()))
+                    &&!smartPanelVisible()&&!scannerHandle().isEmpty();
+            if(!ready){quietSince[0]=0;return false;}
+            long now=SystemClock.elapsedRealtime();
+            if(quietSince[0]==0)quietSince[0]=now;
+            return now-quietSince[0]>=4000;
+        },25000);
         android.graphics.Rect handle=scannerHandle();
         shell("input tap "+handle.centerX()+" "+handle.centerY());
         awaitRadio("normal handle opened panel, not forced Search",this::smartPanelVisible,12000);
@@ -1590,9 +1607,26 @@ public final class DirectTest extends Instrumentation {
         });
         return ready.get();
     }
-    private boolean taskGone(String pkg){
-        try{return !shell("dumpsys activity activities | grep 'ActivityRecord{'").contains(pkg+"/");}
-        catch(Exception failed){throw new AssertionError(failed);}
+    private java.util.Set<Integer> activeTaskIds(String pkg){
+        try{
+            // Only task-owned History entries indicate actual tasks. Android
+            // also retains diagnostic ActivityRecord references after a task
+            // has been removed; those do not mean the app task still exists.
+            java.util.regex.Pattern actual=java.util.regex.Pattern.compile(
+                    "^\\s*\\* Hist\\s+#\\d+: ActivityRecord\\{[^\\n]*?\\bu\\d+ "
+                    +java.util.regex.Pattern.quote(pkg)+"/[^\\s]+ t(\\d+)\\b",
+                    java.util.regex.Pattern.MULTILINE);
+            java.util.regex.Matcher found=actual.matcher(shell("dumpsys activity activities"));
+            java.util.Set<Integer> ids=new java.util.HashSet<>();
+            while(found.find())ids.add(Integer.parseInt(found.group(1)));
+            return ids;
+        }catch(Exception failed){throw new AssertionError(failed);}
+    }
+    private boolean taskGone(String pkg,java.util.Set<Integer> exact){
+        java.util.Set<Integer> now=activeTaskIds(pkg);
+        // Keep the package-wide assertion: no task-owned record may remain,
+        // and every exact task ID observed before the gesture must disappear.
+        return !exact.isEmpty()&&java.util.Collections.disjoint(now,exact)&&now.isEmpty();
     }
     private static android.graphics.Rect screenRect(View v){
         int[] xy=new int[2];v.getLocationOnScreen(xy);
@@ -1985,14 +2019,17 @@ public final class DirectTest extends Instrumentation {
                         .putString("recent",key).putString("pins","").putInt("tab",1).commit();
                 shell("pm enable --user 0 "+FIXTURE);
                 shell("am force-stop "+FIXTURE);
-                shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
+                shell("am start -W -f 0x10008000 -n "+FIXTURE+"/.FixtureActivity");
                 awaitHandoffText("Edge Test App opened");
+                java.util.Set<Integer> intended=activeTaskIds(FIXTURE);
+                require(!intended.isEmpty(),"No task-owned fixture activity before dismissal");
                 shell("input keyevent KEYCODE_HOME");
                 SystemClock.sleep(700);
                 openSmartPanel();
                 setSearch("");
                 awaitRadio("card layout active",()->resultNames().contains("Edge Test App"),20000);
-                if(description(ui.getRootInActiveWindow(),"Hide keyboard")!=null)tapText("Hide keyboard");
+                settleSearchKeyboard();
+                awaitRadio("actual card keyboard hidden",()->!keyboardActuallyVisible(),15000);
                 awaitRadio("actual green-dot background card",()->!runningCard("Edge Test App",true).isEmpty(),42000);
                 awaitRadio("Close all apps enabled",this::closeAllReady,13000);
                 verifySeparateControlSpacing(mode);
@@ -2004,7 +2041,7 @@ public final class DirectTest extends Instrumentation {
                     shell("input swipe "+(r.left+r.width()/7)+" "+r.centerY()+" "+(r.right-r.width()/7)+" "+r.centerY()+" 360");
                     require(smartPanelVisible(),"Swipe went outside the Simple panel");
                 }else require(tapText("Close all apps"),"Close all apps could not be pressed");
-                awaitRadio("background task removed",()->taskGone(FIXTURE),25000);
+                awaitRadio("background task removed",()->taskGone(FIXTURE,intended),25000);
                 awaitRadio("green dot removed",()->runningCard("Edge Test App",false).isEmpty(),15000);
                 require(shell("pm list packages -e").contains("package:"+FIXTURE),"Closing froze the fixture");
                 require(resultNames().contains("Edge Test App"),"Closing removed the app from the panel");
@@ -2012,13 +2049,16 @@ public final class DirectTest extends Instrumentation {
             }
             // Reopen Simple mode and exercise bulk close there too.
             leaveSmartPanel();
-            shell("am start -W -n "+FIXTURE+"/.FixtureActivity");
+            shell("am start -W -f 0x10008000 -n "+FIXTURE+"/.FixtureActivity");
+            awaitHandoffText("Edge Test App opened");
+            java.util.Set<Integer> intendedBulk=activeTaskIds(FIXTURE);
+            require(!intendedBulk.isEmpty(),"No task-owned fixture activity before Simple Close all");
             shell("input keyevent KEYCODE_HOME");
             SystemClock.sleep(700);
             openSmartPanel();setSearch("");
             awaitRadio("Simple Close all apps enabled",this::closeAllReady,42000);
             require(tapText("Close all apps"),"Simple Close all apps did not accept tap");
-            awaitRadio("Simple close all removed background app",()->taskGone(FIXTURE),25000);
+            awaitRadio("Simple close all removed background app",()->taskGone(FIXTURE,intendedBulk),25000);
             require(shell("pm list packages -e").contains("package:"+FIXTURE),"Close all froze app");
             leaveSmartPanel();
             verifySimpleResizeAndSort();
@@ -2765,12 +2805,23 @@ public final class DirectTest extends Instrumentation {
         if(!scannerHandle().isEmpty())return;
         android.content.Context c=getTargetContext();
         c.getSharedPreferences("edge_first_setup",0).edit().putBoolean("seen",true).commit();
-        shell("am start -W -n "+EDGE+"/.MainActivity");
-        SystemClock.sleep(650);
+        // The preceding swipe-actions scenario may leave its modal over
+        // MainActivity. Enter the real Settings page with a fresh task and
+        // wait for its status instead of probing a stale dialog after 650 ms.
+        shell("am start -W -f 0x10008000 -n "+EDGE+"/.MainActivity");
+        awaitRadio("actual sidebar status or first-run setup",()->{
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+            return containsHandoffText(root,"Sidebar is on",0)||containsHandoffText(root,"Sidebar is off",0)
+                    ||containsHandoffText(root,"Continue to EdgeSwitch",0);
+        },20000);
         if(containsHandoffText(ui.getRootInActiveWindow(),"Continue to EdgeSwitch",0)){
             require(tapText("Continue to EdgeSwitch"),"Could not dismiss device setup in the test");
-            shell("am start -W -n "+EDGE+"/.MainActivity");
+            shell("am start -W -f 0x10008000 -n "+EDGE+"/.MainActivity");
         }
+        awaitRadio("actual sidebar ON or Start control",()->{
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+            return containsHandoffText(root,"Sidebar is on",0)||lookup(root,EDGE,"Start EdgeSwitch",false)!=null;
+        },20000);
         if(!containsHandoffText(ui.getRootInActiveWindow(),"Sidebar is on",0))
             require(tapText("Start EdgeSwitch"),"Could not start the persistent sidebar");
         awaitHandoffText("Sidebar is on");

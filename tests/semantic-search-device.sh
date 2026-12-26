@@ -35,20 +35,51 @@ for n in E.parse(sys.stdin).iter("node"):
 sys.exit(1)' "$1" 2>/dev/null
 }
 waittext(){ local xml; for _ in {1..12}; do xml=$(dump) && if grep -Fq "$1" <<<"$xml"; then return; fi; done; echo "Missing: $1" >&2; return 1; }
-tap_search(){ local xy; for _ in {1..10}; do xy=$(coords "$1") && { a shell input tap $xy; return; }; done; return 1; }
+# The launch-time IME can move the overlay between a hierarchy dump and a
+# touch. Require two independently captured matching coordinates first.
+stable_coords(){
+  local xy prior=""
+  for _ in {1..12}; do
+    if xy=$(coords "$1"); then
+      if [[ "$xy" == "$prior" ]]; then printf '%s\n' "$xy"; return; fi
+      prior="$xy"
+    else prior=""; fi
+    sleep 0.25
+  done
+  return 1
+}
+tap_search(){ local xy; xy=$(stable_coords "$1") && a shell input tap $xy; }
+toggle_ai(){
+  local from="AI semantic search $1. Hold to refresh all search indexes."
+  local to="AI semantic search $2. Hold to refresh all search indexes."
+  local xy xml
+  waittext "$from"
+  for attempt in {1..3}; do
+    # Exact old accessibility state is part of both stable coordinate
+    # samples: never issue a second tap against an already toggled button.
+    if ! xy=$(stable_coords "$from"); then waittext "$to"; return; fi
+    a shell input tap $xy
+    # Allow the delivered event to complete; retry only after independently
+    # observing the unchanged old state at stable coordinates again.
+    for _ in {1..5}; do
+      if xml=$(dump) && grep -Fq "content-desc=\"$to\"" <<<"$xml"; then return; fi
+      sleep 0.25
+    done
+    echo "AI target state not yet seen after tap $attempt; rechecking exact old state and bounds"
+  done
+  waittext "$to"
+}
 for mode in full compact simple; do
   a shell am force-stop "$pkg"
   a shell am instrument -w -e mode "$mode" "$instrument" | grep -F "PASS: selected $mode panel"
   a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
-  tap_search 'AI'
-  waittext 'AI semantic search off'
+  toggle_ai on off
   tap_search 'Search phone'
   a shell input text 'turn%sa%spicture%sof%spaperwork%sinto%sa%sdigital%sfile'
   sleep 3
   xml=$(dump)
   if grep -Fq 'Fixture Text Reader' <<<"$xml"; then echo "AI-off still returned semantic fixture in $mode" >&2; exit 1; fi
-  tap_search 'AI'
-  waittext 'AI semantic search on'
+  toggle_ai off on
   waittext 'Fixture Text Reader'
   echo "PASS: $mode AI toggle removes and restores meaning search without changing the query"
   if [[ $mode == full || $mode == simple ]]; then waittext 'Meaning match'; fi
