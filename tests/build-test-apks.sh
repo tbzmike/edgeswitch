@@ -33,7 +33,9 @@ build_test() {
     java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options \
         -classpath "$classpath" -d "$temp/classes" "$@"
     mapfile -t classes < <(find "$temp/classes" -name '*.class' | sort)
-    "$BUILD_TOOLS/d8" --min-api 35 --lib "$ANDROID_JAR" --output "$temp/dex" "${classes[@]}"
+    local min_api=35
+    if [[ "$manifest" == tests/picker-description/AndroidManifest.xml ]]; then min_api=34; fi
+    "$BUILD_TOOLS/d8" --min-api "$min_api" --lib "$ANDROID_JAR" --output "$temp/dex" "${classes[@]}"
     python3 - "$temp" <<'PY'
 from pathlib import Path
 from sys import argv

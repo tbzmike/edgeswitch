@@ -29,7 +29,7 @@ public final class UpdateDownloadService extends Service {
     private String token;
     private long lastNotice;
     private int latestStartId;
-    private Runnable pendingShutdown;
+    private Runnable pendingShutdown,pausedNotice;
     private static final long IDLE_STOP_DELAY_MS=750L;
     private NotificationManager notifications;
 
@@ -94,6 +94,7 @@ public final class UpdateDownloadService extends Service {
         // A queued Resume must never be destroyed by a previous Pause's stopSelf().
         // START/RESUME may arrive while the old foreground lifetime is ending.
         latestStartId=id;
+        if(pausedNotice!=null){main.removeCallbacks(pausedNotice);pausedNotice=null;}
         if(pendingShutdown!=null){main.removeCallbacks(pendingShutdown);pendingShutdown=null;}
         token=expected;
         String action=i.getAction(),phase=p.getString("phase",PAUSED);
@@ -109,7 +110,7 @@ public final class UpdateDownloadService extends Service {
             if(worker==null)finishStopped();
         }else if(PAUSE.equals(action)&&worker!=null){
             if(VERIFYING.equals(phase))return START_NOT_STICKY;
-            paused=true;resumeRequested=false;disconnect();state(this,PAUSED,"Paused. Downloaded bytes are kept.");notifyLatest();
+            paused=true;resumeRequested=false;disconnect();state(this,PAUSED,"Paused. Downloaded bytes are kept.");notifyLatest();ensurePausedNotice();
         }else if(START.equals(action)||RESUME.equals(action)){
             if(worker!=null&&paused&&!cancelled)resumeRequested=true;
             else if(worker==null&&!READY.equals(phase)&&!INSTALLING.equals(phase))startWorker();
@@ -239,6 +240,7 @@ public final class UpdateDownloadService extends Service {
             // Post an ordinary paused/ready notification after detaching.
             // Android may defer a foreground notification that was just started.
             notifyLatest();
+            ensurePausedNotice();
             // Debounce service destruction: an immediate Resume can be queued
             // between the worker's completion and Android's onDestroy.
             pendingShutdown=()->{
@@ -274,11 +276,28 @@ public final class UpdateDownloadService extends Service {
                 PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
     }
     private void notifyLatest(){if(notifications!=null)notifications.notify(NOTICE,notice(prefs(this).getString("phase",PAUSED)));}
+    /** Android may suppress rapid updates to the foreground notification. Repost
+     * a paused notification once after its rate-limit window, even if the old
+     * service detached. Never overwrite a newer download or stopped state. */
+    private void ensurePausedNotice(){
+        if(pausedNotice!=null){main.removeCallbacks(pausedNotice);pausedNotice=null;}
+        SharedPreferences p=prefs(this);
+        if(!PAUSED.equals(p.getString("phase","")))return;
+        final String expected=p.getString("token","");
+        if(expected.isEmpty())return;
+        pausedNotice=()->{
+            pausedNotice=null;
+            SharedPreferences current=prefs(this);
+            if((live==null||live==this)&&expected.equals(current.getString("token",""))
+                    &&PAUSED.equals(current.getString("phase","")))notifyLatest();
+        };
+        main.postDelayed(pausedNotice,1500L);
+    }
     @Override public void onTimeout(int startId,int type){
         paused=true;resumeRequested=false;disconnect();
         state(this,PAUSED,"Android paused this long-running download. Tap Resume.");
         if(pendingShutdown!=null){main.removeCallbacks(pendingShutdown);pendingShutdown=null;}
-        stopForeground(STOP_FOREGROUND_DETACH);notifyLatest();stopSelfResult(startId);
+        stopForeground(STOP_FOREGROUND_DETACH);notifyLatest();ensurePausedNotice();stopSelfResult(startId);
     }
     @Override public void onDestroy(){
         destroyed=true;paused=true;disconnect();
@@ -286,7 +305,7 @@ public final class UpdateDownloadService extends Service {
         if(live==this){
             live=null;
             if(DOWNLOADING.equals(prefs(this).getString("phase",""))||VERIFYING.equals(prefs(this).getString("phase",""))){
-                state(this,PAUSED,"Interrupted. Tap Resume to continue.");notifyLatest();
+                state(this,PAUSED,"Interrupted. Tap Resume to continue.");notifyLatest();ensurePausedNotice();
             }
         }
         super.onDestroy();

@@ -327,3 +327,5 @@ Simple mode now shares universal search with Full and Compact, including Android
 - Show authorized chat and contact profile pictures when the source supplies them. No private app databases are read.
 - What's New after updates includes clickable directions, a persistent update log, and guidance for using the built-in Shizuku-compatible engine. External Shizuku remains optional; verify your built-in setup before deciding to remove the external app.
 
+
+- Manual file thaw now waits for the enabled-package readiness signal before handing the original read-only URI to the viewer. Update downloader refreshes a paused notification after Android's notification rate-limit window.

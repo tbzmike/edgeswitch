@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
           package="za.co.edgeswitch.descriptiontest">
-    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36"/>
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="36"/>
     <application android:label="EdgeSwitch description tests"/>
     <instrumentation android:name="za.co.edgeswitch.sidebar.PickerDescriptionInstrumentation"
         android:targetPackage="za.co.edgeswitch.sidebar"/>
