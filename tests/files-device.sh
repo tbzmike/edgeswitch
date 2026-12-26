@@ -252,7 +252,25 @@ a shell am force-stop "$pkg"
 open_panel
 tap Recents
 file_row_xy '▸  EdgeSwitchQALatestFolder' >/dev/null
-file_row_xy 'EdgeSwitchQALatestNew.md' >/dev/null
+# Confirm the actual visible row's lazily populated count and storage path.
+folder_meta=0
+for _ in {1..6}; do
+    if dump | python3 -c '
+import sys,xml.etree.ElementTree as E
+root=E.parse(sys.stdin); parents={child:parent for parent in root.iter() for child in parent}
+for node in root.iter("node"):
+    if node.get("text")!="▸  EdgeSwitchQALatestFolder":continue
+    for label in parents[node]:
+        v=label.get("text","")
+        if v.startswith("1 item · ") and v.endswith("Internal storage / Download"): sys.exit(0)
+sys.exit(1)
+';then folder_meta=1;break;fi
+    sleep .35
+done
+[[ "$folder_meta" == 1 ]] || { echo "Newest folder metadata/count was not visible" >&2; false; }
+# The folder was created after the newer document and older file, so its
+# actual row must come first. The nested file can tie the folder's timestamp.
+file_order '▸  EdgeSwitchQALatestFolder' EdgeSwitchQALatestNew.md EdgeSwitchQALatestOlder.txt
 file_row_tap '▸  EdgeSwitchQALatestFolder'
 file_row_xy 'EdgeSwitchQANewInside.txt' >/dev/null
 file_row_tap 'EdgeSwitchQANewInside.txt'
