@@ -359,3 +359,9 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 - Screen AI foreground reading becomes the main workflow on Android 14+. First open provides a visible permission setup for supported apps; Android Accessibility authorization is still required. After authorization a tap reads the current permitted visible text automatically; direct Summary and Ask about screen use that text for review. Manual entry stays available as a fallback.
 - Optional one-time supported-app scope, or retain individual-app permission. Secure windows, identified sensitive apps, password fields, keyboards and lock screens remain excluded. Nothing is read in the background; no cloud request is sent without review. Android 11–13 retain selected/shared/manual text.
+
+## 1.0.89
+
+- Screen AI uses an action-first panel for captured text: summary, writer, chat, read aloud, extract, save, flashcards and custom actions are directly accessible. The text editor is optional and can be revealed for review. Extra tools include translation, explanation and cloud extraction.
+- My Info Vault saves optional reusable writing context privately, with individually selected items included in the reviewed request. Original starter custom prompts can be used or saved; imported JSON stays user-controlled.
+- Save reviewed AI results to the private reading queue. Explicitly saved conversations can be opened, resumed, updated, or deleted. No automatic screen/chat storage, cloud calls, or background reading.
