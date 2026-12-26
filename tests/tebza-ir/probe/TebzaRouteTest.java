@@ -45,6 +45,9 @@ public class TebzaRouteTest extends Instrumentation {
         require(a!=null,"Missing route "+exact);
         // Use real Android UI activity context, not a forced shell start of the publisher.
         checkpoint("Opening "+exact);
+        // Simulate a user who already completed initial setup, so its delayed onboarding cannot steal focus.
+        GettingStarted.store(c).edit().putBoolean(GettingStarted.SEEN,true).commit();
+        WhatsNew.seen(c);
         c.startActivity(new Intent().setClassName(c.getPackageName(),c.getPackageName()+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));
         long visible=SystemClock.elapsedRealtime()+15000;
         boolean foreground=false;
