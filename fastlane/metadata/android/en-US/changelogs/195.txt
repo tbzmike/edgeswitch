@@ -1,1 +1,2 @@
 Hide shortcut controls on the panel without removing searchable, launchable shortcuts, including frozen apps.
+Files Recents now lists recently created, downloaded and modified accessible files and folders before first open.

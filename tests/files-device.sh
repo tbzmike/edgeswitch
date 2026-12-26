@@ -57,6 +57,7 @@ a install -r --no-incremental "$2"
 a install -r --no-incremental "$3"
 a shell pm clear "$pkg"
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+a shell appops set --uid "$pkg" MANAGE_EXTERNAL_STORAGE deny
 a shell pm disable-user --user 0 "$handler"
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
@@ -94,6 +95,19 @@ done
 waitxy 'Alpha.md' >/dev/null
 a shell dumpsys uri_grants > diagnostics/files-uri-grants.txt || true
 panel
+# Recents is current storage metadata, not merely opening history. The fixture has never been opened.
+tap Recents
+waitxy '5 recent items' >/dev/null
+dump | python3 -c '
+import sys,xml.etree.ElementTree as ET
+names=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
+assert names.index("Audio.mp3")<names.index("Subnote.md")<names.index("Zeta.txt")<names.index("Alpha.md")<names.index("▸  Clips"),names
+'
+tap '▸  Clips'
+waitxy 'Subnote.md' >/dev/null
+tap Up
+waitxy 'Alpha.md' >/dev/null
+echo 'PASS: fresh SAF files and exact nested folder appear by real modified timestamps before any file is opened.'
 tap 'Type: All'
 tap 'Audio'
 waitxy 'Audio.mp3' >/dev/null
@@ -175,7 +189,9 @@ waitxy 'Alpha QA note*' >/dev/null
 floating
 tap 'Back to files'
 tap Recents
-waitxy '2 recent files' >/dev/null
+waitxy '5 recent items' >/dev/null
+tap 'Opened history'
+waitxy '2 opened files' >/dev/null
 dump | python3 -c '
 import sys,xml.etree.ElementTree as ET
 names=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
@@ -198,7 +214,9 @@ echo 'PASS: independent secure floating Files window moved and resized, preserve
 a shell am force-stop "$pkg"
 open_panel
 tap Recents
-waitxy '2 recent files' >/dev/null
+waitxy '5 recent items' >/dev/null
+tap 'Opened history'
+waitxy '2 opened files' >/dev/null
 dump | python3 -c '
 import sys,xml.etree.ElementTree as ET
 names=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
@@ -207,9 +225,43 @@ assert names.index("Subnote.md")<names.index("Alpha.md"),names
 tap Defaults
 tap 'Forget chosen folder'
 tap Recents
-waitxy 'No recent files*' >/dev/null
+waitxy 'Allow storage access or choose a folder to see recent files.' >/dev/null
 if xy 'Subnote.md';then echo 'Revoked recent file remains visible' >&2;false;fi
-tap 'Clear recents'
+tap 'Opened history'
+waitxy 'No opened files*' >/dev/null
+tap 'Clear history'
 tap 'Clear recent history'
-waitxy 'No recent files*' >/dev/null
-echo 'PASS: recent file history is deduplicated, persisted newest-first, hidden when the grant is revoked, and clearable.'
+waitxy 'No opened files*' >/dev/null
+echo 'PASS: opened history remains deduplicated, persisted newest-first, hidden when the grant is revoked, and clearable.'
+
+# Existing shared-storage opt-in, explicitly granted only to the disposable emulator.
+a shell appops set --uid "$pkg" MANAGE_EXTERNAL_STORAGE allow
+a shell mkdir -p /sdcard/Download /sdcard/Documents
+a shell 'printf "Existing file" > /sdcard/Download/EdgeSwitchQALatestOlder.txt'
+sleep 2
+a shell 'printf "# New QA document" > /sdcard/Documents/EdgeSwitchQALatestNew.md'
+sleep 2
+a shell mkdir -p /sdcard/Download/EdgeSwitchQALatestFolder
+a shell 'printf "Inside the new folder" > /sdcard/Download/EdgeSwitchQALatestFolder/EdgeSwitchQANewInside.txt'
+a shell am force-stop "$pkg"
+open_panel
+tap Recents
+waitxy '▸  EdgeSwitchQALatestFolder' >/dev/null
+waitxy 'EdgeSwitchQALatestNew.md' >/dev/null
+tap '▸  EdgeSwitchQALatestFolder'
+waitxy 'EdgeSwitchQANewInside.txt' >/dev/null
+tap 'EdgeSwitchQANewInside.txt'
+waitxy 'Inside the new folder*' >/dev/null
+tap 'Back to files'
+tap Recents
+tap 'Opened history'
+waitxy 'EdgeSwitchQANewInside.txt' >/dev/null
+tap 'Clear history'
+tap 'Clear recent history'
+waitxy 'No opened files*' >/dev/null
+a shell test -f /sdcard/Download/EdgeSwitchQALatestFolder/EdgeSwitchQANewInside.txt
+a shell test -f /sdcard/Documents/EdgeSwitchQALatestNew.md
+tap 'Latest files & folders'
+waitxy '▸  EdgeSwitchQALatestFolder' >/dev/null
+waitxy 'EdgeSwitchQALatestNew.md' >/dev/null
+echo 'PASS: newly created shared storage folders and files appear without opening, exact nested file opens, clearing history leaves real files and latest entries intact.'

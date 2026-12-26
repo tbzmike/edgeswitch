@@ -69,6 +69,16 @@ final class FilesCatalog {
 
     static Result query(Context context,Uri tree,Uri directory,String search,Kind filter,
                         Order order,boolean ascending,CancellationSignal cancellation) {
+        return scan(context,tree,directory,search,filter,order,ascending,cancellation,false);
+    }
+
+    /** On-demand metadata catalogue for Recents. Includes folders, never opens file bytes. */
+    static Result recent(Context context,Uri tree,CancellationSignal cancellation) {
+        return scan(context,tree,null,"",Kind.ALL,Order.MODIFIED,false,cancellation,true);
+    }
+
+    private static Result scan(Context context,Uri tree,Uri directory,String search,Kind filter,
+                        Order order,boolean ascending,CancellationSignal cancellation,boolean recent) {
         validateTree(tree);
         String start=DocumentsContract.getTreeDocumentId(tree);
         if(directory!=null) {
@@ -79,12 +89,13 @@ final class FilesCatalog {
                 throw new IllegalArgumentException("Directory outside selected tree");
             start=DocumentsContract.getDocumentId(directory);
         }
+        final String rootId=start;
         final String needle=fold(search==null?"":search.trim());
         final ArrayList<Entry> rows=new ArrayList<>();
         final ContentResolver resolver=context.getContentResolver();
         final Row[] current={null};
         final boolean[] providerPartial={false};
-        boolean limited=FileWalk.walk(start,!needle.isEmpty(),MAX_DOCUMENTS,MAX_FOLDERS,
+        boolean limited=FileWalk.walk(start,recent||!needle.isEmpty(),MAX_DOCUMENTS,MAX_FOLDERS,
                 ()->{if(cancellation!=null)cancellation.throwIfCanceled();},
                 (parent,visitor)->{
                     Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parent);
@@ -108,6 +119,10 @@ final class FilesCatalog {
                                     dir?-1:number(cursor,size,false),number(cursor,modified,true));
                             if(!visitor.visit(fileId,shown,dir)) break;
                         }
+                    } catch(android.os.OperationCanceledException canceled){throw canceled;}
+                    catch(RuntimeException unavailable){
+                        if(!recent||rootId.equals(parent))throw unavailable;
+                        providerPartial[0]=true;
                     } finally { current[0]=null; }
                 },(id,name,dir,path)->{
                     if(!fold(name).contains(needle)) return;

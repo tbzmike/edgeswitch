@@ -62,7 +62,7 @@ final class FilePanel extends LinearLayout {
     private String term="";
     private FilesCatalog.Kind kind=FilesCatalog.Kind.ALL;
     private FilesCatalog.Order order=FilesCatalog.Order.NAME;
-    private boolean ascending=true,favorites,recents,checkingSavedFolder;
+    private boolean ascending=true,favorites,recents,openedHistory,checkingSavedFolder;
     private final LinearLayout controls;
     private final ListView list;
     private final UndoBanner favoriteUndo;
@@ -70,7 +70,7 @@ final class FilePanel extends LinearLayout {
     private final LinearLayout detailContent;
     private final EditText field;
     private EditText chooserEditor;
-    private final TextView location,status,type,sort,direction,favoritesButton,recentsButton,clearRecents;
+    private final TextView location,status,type,sort,direction,favoritesButton,recentsButton,historyMode,clearRecents;
     private int view=BROWSER;
     private FilesOpener.File openFile;
     private CheckBox chooserRemember;
@@ -144,12 +144,13 @@ final class FilePanel extends LinearLayout {
         path.addView(home,new LayoutParams(buttonPixels(38),buttonPixels(38)));
         add(path,"Up",this::navigateUp);
         favoritesButton=action("Favorites",()->{
-            hideIme(); favorites=!favorites;recents=false;browse();
+            hideIme(); favorites=!favorites;recents=false;openedHistory=false;browse();
         });
         // Keep the breadcrumb free of wide controls on narrow or resized windows.
-        recentsButton=action("Recents",()->{hideIme(); recents=!recents; favorites=false; browse();});
-        clearRecents=action("Clear recents",()->{
-            showDetail(MENU,"Clear recent files?");
+        recentsButton=action("Recents",()->{hideIme(); recents=!recents; favorites=false;openedHistory=false;browse();});
+        historyMode=action("Opened history",()->{hideIme();openedHistory=!openedHistory;browse();});
+        clearRecents=action("Clear history",()->{
+            showDetail(MENU,"Clear opened-file history? Files are not deleted.");
             option("Clear recent history",()->{FileRecents.clear(ctx);browse();});
             option("Cancel",this::browse);
         });
@@ -157,9 +158,12 @@ final class FilePanel extends LinearLayout {
         history.addView(favoritesButton,new LayoutParams(0,buttonPixels(38),1));
         LayoutParams recentParams=new LayoutParams(0,buttonPixels(38),1);recentParams.setMarginStart(dp(4));
         history.addView(recentsButton,recentParams);
-        LayoutParams clearParams=new LayoutParams(0,buttonPixels(38),1);clearParams.setMarginStart(dp(4));
-        history.addView(clearRecents,clearParams);
         controls.addView(history,new LayoutParams(-1,-2));
+        LinearLayout recentOptions=row();
+        recentOptions.addView(historyMode,new LayoutParams(0,buttonPixels(38),1));
+        LayoutParams clearParams=new LayoutParams(0,buttonPixels(38),1);clearParams.setMarginStart(dp(4));
+        recentOptions.addView(clearRecents,clearParams);
+        controls.addView(recentOptions,new LayoutParams(-1,-2));
 
         location=Ui.label(c,"",12,colors.sub);
         location.setSingleLine(true);
@@ -244,6 +248,7 @@ final class FilePanel extends LinearLayout {
         Bundle b=new Bundle();
         b.putBoolean("favorites",favorites);
         b.putBoolean("recents",recents);
+        b.putBoolean("opened_history",openedHistory);
         if(tree!=null) {
             b.putString("tree",tree.toString());
             ArrayList<String> paths=new ArrayList<>();
@@ -266,6 +271,7 @@ final class FilePanel extends LinearLayout {
         if(b==null)return;
         favorites=b.getBoolean("favorites");
         recents=!favorites&&b.getBoolean("recents");
+        openedHistory=recents&&b.getBoolean("opened_history");
         if(tree==null || !tree.toString().equals(b.getString("tree"))) return;
         ArrayList<String> paths=b.getStringArrayList("paths"),labels=b.getStringArrayList("names");
         if(paths!=null && labels!=null && paths.size()==labels.size()&&paths.size()<=100) {
@@ -289,7 +295,7 @@ final class FilePanel extends LinearLayout {
     void refresh(){cached=null;browse();}
     boolean back() {
         if(view==PREVIEW || view==CHOOSER || view==MENU) { browse(); return true; }
-        if(favorites||recents){favorites=false;recents=false;browse();return true;}
+        if(favorites||recents){favorites=false;recents=false;openedHistory=false;browse();return true;}
         if(!term.isEmpty()){ term="";field.setText("");browse();return true; }
         if(folders.size()>1){navigateUp();return true;}
         return false;
@@ -341,7 +347,7 @@ final class FilePanel extends LinearLayout {
     private void navigateUp(){
         hideIme();
         checkingSavedFolder=false;
-        if(favorites||recents) {favorites=false;recents=false;}
+        if(favorites||recents) {favorites=false;recents=false;openedHistory=false;}
         else if(!term.isEmpty()){term="";field.setText("");}
         else if(folders.size()>1){folders.remove(folders.size()-1);names.remove(names.size()-1);}
         browse();
@@ -369,8 +375,10 @@ final class FilePanel extends LinearLayout {
         direction.setContentDescription(ascending?"Ascending; switch to descending":"Descending; switch to ascending");
         favoritesButton.setText(favorites?"Back to files":"Favorites");
         recentsButton.setText(recents?"Back to files":"Recents");
-        clearRecents.setVisibility(recents?VISIBLE:GONE);
-        location.setText(recents?"Recent files":favorites?"Favorites":String.join(" / ",names));
+        controls.getChildAt(3).setVisibility(recents?VISIBLE:GONE);
+        historyMode.setText(openedHistory?"Latest files & folders":"Opened history");
+        clearRecents.setVisibility(recents&&openedHistory?VISIBLE:GONE);
+        location.setText(recents?(openedHistory?"Opened history":"Latest files & folders"):favorites?"Favorites":String.join(" / ",names));
         controls.getChildAt(0).setVisibility(favorites||recents?GONE:VISIBLE);
         controls.getChildAt(1).setVisibility(favorites||recents?GONE:VISIBLE);
         if(recents){ browseRecents();return; }
@@ -484,13 +492,13 @@ final class FilePanel extends LinearLayout {
         option("Choose folder",host::pickFolder);
         if(tree!=null)option(backLabel(),this::browse);
         else {
-            option("Recents",()->{recents=true;favorites=false;browse();});
+            option("Recents",()->{recents=true;openedHistory=false;favorites=false;browse();});
             if(!FileFavorites.list(ctx).isEmpty())option("Favorites",()->{favorites=true;recents=false;browse();});
         }
     }
 
     private void switchStorage(Uri newTree,String title) {
-        tree=newTree;folders.clear();names.clear();cached=null;favorites=false;recents=false;
+        tree=newTree;folders.clear();names.clear();cached=null;favorites=false;recents=false;openedHistory=false;
         if(newTree!=null){folders.add(rootOf(newTree));names.add(title);}
         checkingSavedFolder=false;
         term="";field.setText("");
@@ -560,29 +568,40 @@ final class FilePanel extends LinearLayout {
     }
 
     private void browseRecents() {
-        status.setText("Checking recent files…");
+        final boolean history=openedHistory;
+        status.setText(history?"Checking opened history…":"Finding latest files and folders…");
         long token=revision;
         CancellationSignal signal=new CancellationSignal();cancellation=signal;
         work=worker.submit(()->{
             try {
-                List<FileRecents.Recent> recent=FileRecents.visible(ctx,signal);
+                FileRecents.Latest latest=history?null:FileRecents.latest(ctx,signal);
+                List<FileRecents.Recent> recent=history?FileRecents.visible(ctx,signal):latest.rows;
                 post(()->{
                     if(closed||token!=revision)return;
                     list.setAdapter(new RecentRows(recent));
-                    status.setText(recent.isEmpty()?"No recent files. Recently opened accessible files appear here."
-                            :recent.size()+(recent.size()==1?" recent file":" recent files"));
+                    if(history)status.setText(recent.isEmpty()?"No opened files. Opened accessible files appear here."
+                            :recent.size()+(recent.size()==1?" opened file":" opened files"));
+                    else{
+                        status.setText(!latest.hasAccess?"Allow storage access or choose a folder to see recent files."
+                                :recent.isEmpty()?"No dated files or folders found."
+                                :recent.size()+(recent.size()==1?" recent item":" recent items"));
+                        if(latest.limited)status.append(" · Partial results");
+                    }
                 });
             }catch(android.os.OperationCanceledException canceled){/* No longer displaying Recents. */}
+            catch(RuntimeException unavailable){post(()->{
+                if(!closed&&token==revision)status.setText("Couldn’t read recent files. Check Storage or tap Refresh.");
+            });}
         });
     }
     private void recentActions(FileRecents.Recent item){
         showDetail(MENU,item.document.name);
-        option("Open with",()->openRecent(item,true));
-        option("Remove from recents",()->{FileRecents.remove(ctx,item);browse();});
+        option(item.document.directory?"Open folder":"Open with",()->openRecent(item,!item.document.directory));
+        if(item.history)option("Remove from opened history",()->{FileRecents.remove(ctx,item);browse();});
         option("Back to recents",this::browse);
     }
     private void openRecent(FileRecents.Recent item,boolean forceChooser) {
-        showDetail(MENU,"Opening recent file…");
+        showDetail(MENU,"Opening recent item…");
         final long token=revision;
         final CancellationSignal signal=new CancellationSignal();cancellation=signal;
         work=worker.submit(()->{
@@ -591,12 +610,17 @@ final class FilePanel extends LinearLayout {
                 post(()->{
                     if(closed||token!=revision)return;
                     if(entry==null){
-                        status.setText("This recent file is no longer available.");
-                        option("Remove from recents",()->{FileRecents.remove(ctx,item);browse();});
+                        status.setText("This recent item is no longer available.");
+                        if(item.history)option("Remove from opened history",()->{FileRecents.remove(ctx,item);browse();});
                         option("Back to recents",this::browse);return;
                     }
                     if(!item.document.tree.equals(tree))switchStorage(item.document.tree,FilesFolders.title(item.document.tree));
-                    recents=true;favorites=false;
+                    if(entry.directory){
+                        // Navigate into the exact folder; unlike a file preview, leave Recents.
+                        while(folders.size()>1){folders.remove(folders.size()-1);names.remove(names.size()-1);}
+                        recents=false;openedHistory=false;
+                    }else {recents=true;openedHistory=item.history;}
+                    favorites=false;
                     openEntry(entry,forceChooser);
                 });
             }catch(android.os.OperationCanceledException canceled){/* Closed or changed page. */}
@@ -887,8 +911,9 @@ final class FilePanel extends LinearLayout {
         @Override public View getView(int i,View recycled,ViewGroup parent){
             FileRow row=recycled instanceof FileRow?(FileRow)recycled:new FileRow();
             FileRecents.Recent item=getItem(i);
-            row.name.setText(item.document.name);
-            row.meta.setText("Opened "+dates.format(new Date(item.opened))+" · "+FilesFolders.title(item.document.tree));
+            row.name.setText((item.document.directory?"▸  ":"")+item.document.name);
+            row.meta.setText((item.history?"Opened ":"Latest ")+dates.format(new Date(item.opened))+" · "+FilesFolders.title(item.document.tree)
+                    +(item.path.isEmpty()?"":" / "+item.path)+(item.document.directory?" · Folder":""));
             row.meta.setVisibility(VISIBLE);
             return row;
         }

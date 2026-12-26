@@ -316,3 +316,5 @@ Simple mode now shares universal search with Full and Compact, including Android
 ## 1.0.81
 
 - Hide app shortcuts from panel tiles and the unfiltered view without hiding valid shortcut search results. Tap a result to enable a frozen app and launch its exact published shortcut. Applies to Full, Compact and Simple.
+
+- Files Recents lists newly created/downloaded/modified accessible files and folders, ordered newest first, without needing to open them first. Opened history remains separate, and storage access permissions are respected.

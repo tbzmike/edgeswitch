@@ -3,6 +3,9 @@
 
 **Panel shortcut visibility:** the shortcuts button beside the panel header controls shows or hides app shortcuts in Full, Compact and Simple modes. The same preference is in Settings → Show app shortcuts on panel; hiding shortcuts removes their inline panel controls and unfiltered shortcut rows, but all valid shortcuts remain searchable and launchable (including frozen apps). Saved pins and freeze state are unchanged.
 
+
+**Files Recents:** See recently created, downloaded or modified files and folders in shared storage and folders you've granted access to, even if you haven't opened them in EdgeSwitch. Recents scans on demand with a bounded search, and a separate opened history preserves your previously used files. Android storage permissions still apply.
+
 ## New in 1.0.77
 
 - Floating calculator opens with a simple keypad; expand scientific functions with one key. Swipe right for the independent second calculator, left to return. Pull down on the display for scrollable history, and tap a row to edit its full calculation and update that same row on equals.

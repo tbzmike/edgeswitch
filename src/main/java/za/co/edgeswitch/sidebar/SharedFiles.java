@@ -1,6 +1,7 @@
 package za.co.edgeswitch.sidebar;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.CancellationSignal;
@@ -8,16 +9,20 @@ import android.os.Environment;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Path;
+import java.nio.file.LinkOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 
 /** On-demand, bounded, read-only access to Android shared storage volumes. */
 final class SharedFiles {
@@ -84,6 +89,19 @@ final class SharedFiles {
         } catch(IOException|SecurityException gone){return null;}
     }
     static FilesCatalog.Result query(Context c,Uri tree,Uri dir,String search,CancellationSignal signal) {
+        return scan(c,tree,dir,search,signal,false);
+    }
+    /** Latest accessible entries: bounded filesystem walk plus MediaStore's indexed file candidates. */
+    static FilesCatalog.Result recent(Context c,Uri tree,CancellationSignal signal){
+        Volume volume=volume(c,tree);
+        if(volume==null)throw new IllegalStateException("Storage unavailable");
+        FilesCatalog.Result walked=scan(c,tree,DocumentsContract.buildDocumentUriUsingTree(tree,"/"),"",signal,true);
+        Map<Uri,FilesCatalog.Entry> entries=new LinkedHashMap<>();
+        for(FilesCatalog.Entry entry:walked.entries)entries.put(entry.uri,entry);
+        addIndexed(c,volume,entries,signal);
+        return new FilesCatalog.Result(new ArrayList<>(entries.values()),walked.limited);
+    }
+    private static FilesCatalog.Result scan(Context c,Uri tree,Uri dir,String search,CancellationSignal signal,boolean recent){
         Volume volume=volume(c,tree);
         File start=document(c,dir);
         if(volume==null||start==null||!start.isDirectory())throw new IllegalArgumentException("Storage unavailable");
@@ -93,10 +111,18 @@ final class SharedFiles {
         List<FilesCatalog.Entry> result=new ArrayList<>();
         File[] current={null};
         boolean[] partial={false};
-        boolean limited=FileWalk.walk(startId,!needle.isEmpty(),5000,500,signal::throwIfCanceled,(id,visit)->{
+        boolean limited=FileWalk.walk(startId,recent||!needle.isEmpty(),5000,500,signal::throwIfCanceled,(id,visit)->{
             File parent=resolve(volume,id);
             if(parent==null)return;
             try(DirectoryStream<Path> children=Files.newDirectoryStream(parent.toPath())){
+                // For a latest-items walk, queue common public locations first.
+                // The existing shared-path boundary and overall traversal caps still apply.
+                if(recent&&id.equals("/"))for(String key:new String[]{"Download","Downloads","Documents","DCIM","Pictures","Movies","Music","Recordings"}){
+                    File candidate=resolve(volume,key);
+                    if(candidate==null||!candidate.isDirectory())continue;
+                    signal.throwIfCanceled();current[0]=candidate;
+                    if(!visit.visit(key,candidate.getName(),true))return;
+                }
                 for(Path path:children) {
                     signal.throwIfCanceled();
                     File file=path.toFile();
@@ -115,11 +141,53 @@ final class SharedFiles {
             if(!name.toLowerCase(java.util.Locale.ROOT).contains(needle))return;
             Uri uri=DocumentsContract.buildDocumentUriUsingTree(volume.tree(),key);
             File file=current[0];
-            long time=file.lastModified();
+            long time=recent?freshness(file):file.lastModified();
             result.add(new FilesCatalog.Entry(uri,name,mime(file),path,directory?-1:file.length(),
                     time>0?time:-1,directory));
         });
         return new FilesCatalog.Result(result,limited||partial[0]);
+    }
+    private static long freshness(File file){
+        long timestamp=file.lastModified();
+        try {
+            BasicFileAttributes attrs=Files.readAttributes(file.toPath(),BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+            timestamp=Math.max(timestamp,attrs.creationTime().toMillis());
+        }catch(IOException|RuntimeException unavailable){/* Filesystem may not expose creation time. */}
+        return timestamp>0?timestamp:-1;
+    }
+
+    /** MediaStore improves discovery when the bounded walk has not reached a new media/download file.
+     *  Its index never grants file access: only exact canonical, readable shared-volume paths survive. */
+    private static void addIndexed(Context c,Volume volume,Map<Uri,FilesCatalog.Entry> entries,CancellationSignal signal){
+        if(!permitted())return;
+        String name="primary".equals(volume.id)?MediaStore.VOLUME_EXTERNAL_PRIMARY:volume.id.toLowerCase(Locale.ROOT);
+        String[] columns={MediaStore.MediaColumns.RELATIVE_PATH,MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.DATE_MODIFIED,MediaStore.MediaColumns.DATE_ADDED};
+        for(String order:new String[]{MediaStore.MediaColumns.DATE_MODIFIED,MediaStore.MediaColumns.DATE_ADDED})
+        try(Cursor cursor=c.getContentResolver().query(MediaStore.Files.getContentUri(name),columns,null,null,
+                order+" DESC",signal)){
+            if(cursor==null)return;
+            int count=0;
+            while(count++<500&&cursor.moveToNext()){
+                signal.throwIfCanceled();
+                String relative=cursor.getString(0),label=cursor.getString(1);
+                if(label==null||label.isEmpty()||label.contains("/")||label.indexOf(0)>=0)continue;
+                String path=relative==null?"":relative;
+                if(!path.isEmpty()&&!path.endsWith("/"))path+="/";
+                String key=path+label;
+                File file=resolve(volume,key);
+                if(file==null||!file.isFile()||!file.canRead())continue;
+                Uri uri=DocumentsContract.buildDocumentUriUsingTree(volume.tree(),key);
+                long time=freshness(file);
+                long modified=cursor.getLong(2),added=cursor.getLong(3);
+                if(modified>0&&modified<Long.MAX_VALUE/1000)time=Math.max(time,modified*1000);
+                if(added>0&&added<Long.MAX_VALUE/1000)time=Math.max(time,added*1000);
+                FilesCatalog.Entry before=entries.get(uri);
+                if(before==null||time>before.modified)entries.put(uri,new FilesCatalog.Entry(uri,file.getName(),mime(file),
+                        path.endsWith("/")?path.substring(0,path.length()-1):path,file.length(),time,false));
+            }
+        }catch(android.os.OperationCanceledException canceled){throw canceled;}
+        catch(RuntimeException unavailable){/* Index unavailable: direct metadata walk remains. */}
     }
     static String mime(File file){
         return file.isDirectory()?DIRECTORY:FilesCatalog.concreteMime(file.getName(),null);
