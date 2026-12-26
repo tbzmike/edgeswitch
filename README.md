@@ -1,6 +1,12 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.89
+
+- Screen AI uses an action-first panel for captured text: summary, writer, chat, read aloud, extract, save, flashcards and custom actions are directly accessible. The text editor is optional and can be revealed for review. Extra tools include translation, explanation and cloud extraction.
+- My Info Vault saves optional reusable writing context privately, with individually selected items included in the reviewed request. Original starter custom prompts can be used or saved; imported JSON stays user-controlled.
+- Save reviewed AI results to the private reading queue. Explicitly saved conversations can be opened, resumed, updated, or deleted. No automatic screen/chat storage, cloud calls, or background reading.
+
 ## New in 1.0.88
 
 - Screen AI foreground reading becomes the main workflow on Android 14+. First open provides a visible permission setup for supported apps; Android Accessibility authorization is still required. After authorization a tap reads the current permitted visible text automatically; direct Summary and Ask about screen use that text for review. Manual entry stays available as a fallback.

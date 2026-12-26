@@ -93,6 +93,12 @@ public final class ScreenAiSettingsActivity extends Activity {
                     library.clearTemplates();library.clearCards();
                     android.widget.Toast.makeText(this,"AI prompts and flashcards cleared.",android.widget.Toast.LENGTH_SHORT).show();
                 }).show());
+        action("Clear My Info Vault",()->new AlertDialog.Builder(this).setTitle("Clear all private vault items?")
+                .setMessage("Only local reusable context is deleted. No cloud data or other app data is affected.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{new ScreenAiCloudLibrary(this).clearVault();android.widget.Toast.makeText(this,"Vault cleared.",android.widget.Toast.LENGTH_SHORT).show();}).show());
+        action("Clear saved conversations",()->new AlertDialog.Builder(this).setTitle("Clear saved Screen AI conversations?")
+                .setMessage("Deletes only explicitly saved local conversations.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{new ScreenAiCloudLibrary(this).clearChats();android.widget.Toast.makeText(this,"Saved conversations cleared.",android.widget.Toast.LENGTH_SHORT).show();}).show());
         action("Back",this::finish);
     }
     private Switch toggle(String title,boolean on){

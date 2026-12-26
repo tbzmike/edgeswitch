@@ -93,23 +93,49 @@ public final class ScreenAiActivity extends Activity {
         text.setSaveEnabled(false);text.setFilters(new InputFilter[]{new InputFilter.LengthFilter(ScreenAiPrivacy.MAX_TEXT)});
         text.setMinLines(3);text.setMaxLines(7);text.setGravity(Gravity.TOP|Gravity.START);
         text.setText(initial);
-        Ui.place(this,body,text,8);
-        if(!initial.isEmpty()&&source!=null)grid(body,"Summarize screen",()->withText(value->ScreenAiCloudSheet.open(this,value,"summary",null)),
-                "Ask about screen",()->withText(value->ScreenAiCloudSheet.open(this,value,"chat",null)));
-        grid(body,"Read aloud",()->withText(value->speech.speak(value,status::setText)),"Stop audio",()->{
-            speech.close();status.setText("Playback stopped.");
-        });
-        grid(body,"Smart extract",()->withText(this::extract),"Copy text",()->withText(value->copy(this,value,status)));
-        grid(body,"Save",()->save(false),"Read later",()->save(true));
-        grid(body,"Library",()->open(ScreenAiLibraryActivity.class),"Settings",()->open(ScreenAiSettingsActivity.class));
+        final boolean capturedScreen=!initial.isEmpty()&&source!=null;
+        if(capturedScreen){
+            TextView preview=Ui.action(this,"View / edit captured screen text",false,colors);
+            preview.setOnClickListener(v->{
+                boolean visible=text.getVisibility()==View.VISIBLE;
+                text.setVisibility(visible?View.GONE:View.VISIBLE);
+                preview.setText(visible?"View / edit captured screen text":"Hide captured screen text");
+            });
+            Ui.place(this,body,preview,4);
+            text.setVisibility(View.GONE);
+            Ui.place(this,body,text,5);
+            grid(body,"AI Summary",()->cloudAction("summary"),"AI Writer",()->cloudAction("writer-menu"));
+            grid(body,"Chat Screen",()->cloudAction("chat"),"Read aloud",()->withText(value->speech.speak(value,status::setText)));
+            grid(body,"Smart extract",()->withText(this::extract),"Save content",()->save(false));
+            grid(body,"Create flashcards",()->cloudAction("flashcards"),"Custom actions",()->cloudAction("custom-menu"));
+            grid(body,"Stop audio",()->{speech.close();status.setText("Playback stopped.");},"Copy text",()->withText(value->copy(this,value,status)));
+            grid(body,"Library",()->open(ScreenAiLibraryActivity.class),"Settings",()->open(ScreenAiSettingsActivity.class));
+        }else {
+            Ui.place(this,body,text,8);
+            grid(body,"Read aloud",()->withText(value->speech.speak(value,status::setText)),"Stop audio",()->{speech.close();status.setText("Playback stopped.");});
+            grid(body,"Smart extract",()->withText(this::extract),"Copy text",()->withText(value->copy(this,value,status)));
+            grid(body,"Save",()->save(false),"Read later",()->save(true));
+            grid(body,"Library",()->open(ScreenAiLibraryActivity.class),"Settings",()->open(ScreenAiSettingsActivity.class));
+        }
+        LinearLayout more=new LinearLayout(this);more.setOrientation(LinearLayout.VERTICAL);
+        more.setVisibility(capturedScreen?View.GONE:View.VISIBLE);
+        if(capturedScreen){
+            TextView expand=Ui.action(this,"More Screen AI tools",false,colors);
+            expand.setOnClickListener(v->{boolean shown=more.getVisibility()==View.VISIBLE;
+                more.setVisibility(shown?View.GONE:View.VISIBLE);expand.setText(shown?"More Screen AI tools":"Hide extra tools");});
+            Ui.place(this,body,expand,5);
+            grid(more,"AI Smart Extract",()->cloudAction("extract"),"Translate screen",()->cloudAction("translate"));
+            grid(more,"Explain screen",()->cloudAction("explain-screen"),"Read later",()->save(true));
+        }
+        grid(more,"My Info Vault",()->ScreenAiCloudSheet.open(this,"","vault",null),"Review flashcards",()->ScreenAiCloudSheet.open(this,"","study",null));
+        TextView chats=Ui.action(this,"Saved conversations",false,colors);chats.setOnClickListener(v->ScreenAiCloudSheet.open(this,"","saved-chats",null));Ui.place(this,more,chats,5);
         TextView cloud=Ui.action(this,"Cloud AI · optional",false,colors);
         cloud.setOnClickListener(v->{
             if(speech!=null)speech.close();
-            // Cloud sheet independently refuses sensitive/oversized input,
-            // permits empty text for writing, and requires exact preview consent.
             ScreenAiCloudSheet.open(this,text.getText().toString(),null,null);
         });
-        Ui.place(this,body,cloud,6);
+        Ui.place(this,more,cloud,6);
+        Ui.place(this,body,more,4);
         results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);Ui.place(this,body,results,4);
         TextView note=Ui.label(this,"Local actions remain on-device. Optional Cloud AI is separate and requires explicit review before any request.",12,colors.sub);
         Ui.place(this,body,note,8);
@@ -118,6 +144,10 @@ public final class ScreenAiActivity extends Activity {
         int width=Math.min(getResources().getDisplayMetrics().widthPixels-Ui.dp(this,22),Ui.dp(this,390));
         int height=Math.min(getResources().getDisplayMetrics().heightPixels-Ui.dp(this,44),Ui.dp(this,590));
         getWindow().setLayout(Math.max(Ui.dp(this,200),width),Math.max(Ui.dp(this,210),height));
+    }
+    private void cloudAction(String action){
+        if(speech!=null)speech.close();
+        withText(value->ScreenAiCloudSheet.open(this,value,action,null));
     }
     private void readScreen(){
         if(!ScreenAiController.unlocked(this)||!ScreenAiPrefs.enabled(this)){finish();return;}

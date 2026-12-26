@@ -124,6 +124,13 @@ capture(){
   fi
   a shell input tap $pos
   sleep 4.5
+  waitfor focus "$pkg"
+  if coords 'View / edit captured screen text' >/dev/null; then
+    tap 'View / edit captured screen text'
+  fi
+}
+collapse_preview(){
+  if coords 'Hide captured screen text' >/dev/null; then tap 'Hide captured screen text'; fi
 }
 close_result(){ tap 'Close Screen AI';sleep .5; }
 no_worker(){
@@ -249,6 +256,7 @@ if (( api>=34 )) && [[ "${SCREEN_AI_OPT_OUT_ONLY:-0}" != 1 ]]; then
   waitfor text_in_app 'Captured visible text only'
   waitfor text_in_app 'ES FIRST FOREGROUND READER'
   echo 'PASS: actual first foreground capture'
+  collapse_preview
   tap 'Smart extract';waitfor text_in_app 'validated items'
   # TTS may have no installed offline language on bare AVD. The stop/close must
   # clean any initialized engine regardless; do not claim audible playback.
@@ -275,7 +283,8 @@ if (( api>=34 )) && [[ "${SCREEN_AI_OPT_OUT_ONLY:-0}" != 1 ]]; then
   capture;waitfor text_in_app 'ES UNLISTED FOREGROUND MARKER';close_result
   start_fixture web
   capture;waitfor text_in_app 'ES WEB ARTICLE';waitfor text_in_app 'The synthetic library opens at noon on Friday.'
-  waitfor coords 'Summarize screen';waitfor coords 'Ask about screen';close_result
+  collapse_preview
+  waitfor coords 'AI Summary';waitfor coords 'AI Writer';waitfor coords 'Chat Screen';waitfor coords 'Create flashcards';waitfor coords 'Custom actions';waitfor coords 'Smart extract';waitfor coords 'Save content';close_result
   # Wide scope still refuses an explicitly protected window and leaves no worker.
   start_fixture secure
   capture;waitfor secure_denied;absent_in_app 'ES PRIVATE FIXTURE MARKER';close_result
