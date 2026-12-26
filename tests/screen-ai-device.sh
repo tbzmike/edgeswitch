@@ -240,7 +240,7 @@ else
 fi
 # Explicit selected/shared text remains useful without capture permission.
 a shell am start -a android.intent.action.PROCESS_TEXT -t text/plain -n "$pkg/.ScreenAiShare" \
-  --es android.intent.extra.PROCESS_TEXT 'Synthetic selected text' >/dev/null
+  --es android.intent.extra.PROCESS_TEXT "'Synthetic selected text'" >/dev/null
 waitfor text_in_app 'Synthetic selected text'
 close_result
 a shell input keyevent KEYCODE_SLEEP
