@@ -108,7 +108,12 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         close(owner);
         ScreenAiCloudSheet sheet=new ScreenAiCloudSheet(owner,selectedText,insertion,client);
         OPEN.put(owner,sheet);
-        if(mode!=null&&ScreenAiCloudPolicy.MODES.contains(mode)&&!"visual".equals(mode)&&!"transcribe".equals(mode)){
+        if("writer-menu".equals(mode))sheet.writerMenu();
+        else if("custom-menu".equals(mode))sheet.templatePage();
+        else if("vault".equals(mode))sheet.vaultPage();
+        else if("study".equals(mode))sheet.reviewCard(0,false,false);
+        else if("explain-screen".equals(mode)){sheet.mode="custom";sheet.prompt="Explain this screen clearly in plain language. Distinguish facts from uncertainty.";sheet.edit();}
+        else if(mode!=null&&ScreenAiCloudPolicy.MODES.contains(mode)&&!"visual".equals(mode)&&!"transcribe".equals(mode)){
             sheet.mode=mode;sheet.edit();
         }else sheet.menu();
         sheet.show();
@@ -229,8 +234,49 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         two("Chat",()->choose("chat"),"Smart extract",()->choose("extract"));
         two("Create flashcards",()->choose("flashcards"),"Custom prompt",()->choose("custom"));
         two("Prompt library",this::templatePage,"Review flashcards",()->reviewCard(0,false,false));
+        button("My Info Vault",false,this::vaultPage);
         label("Visual assistance and audio transcription are unavailable until separately configured and verified, with a safe media preview.",13,colors.sub);
         button("Cloud AI settings",false,this::settingsPage);
+    }
+    private void writerMenu(){
+        page("AI Writer","Use the current screen as context. Review the actual text and instructions before sending.");
+        two("Write / draft",()->choose("writer"),"Rewrite / fix grammar",()->choose("grammar"));
+        two("Contextual reply",()->choose("reply"),"Create post",()->choose("post"));
+        two("Translate",()->choose("translate"),"My Info Vault",this::vaultPage);
+        button("All actions",false,this::menu);
+    }
+    private void vaultPage(){
+        page("My Info Vault","Save reusable context privately on this phone. No automatic sharing. Avoid private credentials and sensitive account data.");
+        List<ScreenAiCloudLibrary.VaultEntry> items=library.vault();
+        if(items.isEmpty())label("Nothing saved. Add your role, preferred tone, project details or sign-off.",14,colors.sub);
+        for(ScreenAiCloudLibrary.VaultEntry item:items){
+            label(item.label,14,colors.accent);plain(item.value);
+            two("Edit",()->editVault(item),"Delete",()->{
+                page("Delete vault item?","This removes the selected private item.");
+                plain(item.label);button("Delete",true,()->{library.deleteVault(item.id);vaultPage();});button("Cancel",false,this::vaultPage);
+            });
+        }
+        button("Add vault item",true,()->editVault(null));button("All actions",false,this::menu);
+    }
+    private void editVault(ScreenAiCloudLibrary.VaultEntry item){
+        page(item==null?"New vault item":"Edit vault item","Only you decide what is stored and included in a writing request.");
+        EditText name=field("Label",item==null?"":item.label,96,false,false);
+        EditText value=field("Reusable context",item==null?"":item.value,1024,true,false);
+        button("Save locally",true,()->{
+            if(library.editVault(item==null?null:item.id,name.getText().toString().trim(),value.getText().toString().trim()))vaultPage();
+            else say("Could not save. Check content and length.");
+        });button("Cancel",false,this::vaultPage);
+    }
+    private void includeVault(EditText instructions){
+        List<ScreenAiCloudLibrary.VaultEntry> items=library.vault();
+        if(items.isEmpty()){say("No vault items. Add them in My Info Vault.");return;}
+        String[] titles=new String[items.size()];boolean[] checked=new boolean[items.size()];
+        for(int i=0;i<items.size();i++)titles[i]=items.get(i).label;
+        new android.app.AlertDialog.Builder(owner).setTitle("Include selected context in this draft")
+                .setMultiChoiceItems(titles,checked,(d,i,on)->checked[i]=on)
+                .setNegativeButton("Cancel",null).setPositiveButton("Insert into review",(d,w)->{
+                    for(int i=0;i<items.size();i++)if(checked[i])append(instructions,items.get(i).label+": "+items.get(i).value);
+                }).show();
     }
     private void choose(String next){mode=next;prompt="";language="";edit();}
     private void edit(){
@@ -242,6 +288,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         if("reply".equals(mode)||"writer".equals(mode)||"post".equals(mode)||"grammar".equals(mode)){
             two("Friendly tone",()->append(instructions,"Friendly tone."),"Professional tone",()->append(instructions,"Professional tone."));
             two("Short and direct",()->append(instructions,"Short and direct."),"Formal tone",()->append(instructions,"Formal tone."));
+            button("Include My Info Vault",false,()->includeVault(instructions));
         }
         CheckBox carry=new CheckBox(owner);
         carry.setText("Include previous chat turns");carry.setTextColor(colors.text);
@@ -435,6 +482,13 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         if("text".equals(r.kind)){
             plain(r.text);
             button("Copy reviewed draft",true,()->copy(r.text));
+            button("Save reviewed result",false,()->{
+                page("Save AI result locally?","Only the reviewed answer is saved. No cloud backup or automatic storage.");
+                plain(r.text);button("Save result",true,()->{
+                    boolean saved=new ScreenAiLibrary(owner).save(r.text,"Screen AI · "+title(mode),false,true);
+                    resultPage("");say(saved?"Saved to Read later.":"Could not save.");
+                });button("Cancel",false,()->resultPage(""));
+            });
             if(insertion!=null&&("reply".equals(mode)||"writer".equals(mode)||"grammar".equals(mode)||"translate".equals(mode)||"post".equals(mode)))
                 button("Insert draft in verified field (never Send)",false,()->{
                     page("Confirm insertion","This replaces text only in the same independently verified field; no Send or publish action.");
@@ -509,6 +563,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
             public void onTextChanged(CharSequence s,int start,int before,int count){render.run();}
             public void afterTextChanged(Editable e){}
         });render.run();
+        button("Starter actions",false,this::starterActions);
         button("New prompt",true,()->editTemplate(null));
         two("Export JSON",this::exportPage,"Import JSON",this::importPage);
         button("Back to actions",false,this::menu);
@@ -516,6 +571,34 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     private void renderPrompts(EditText search,LinearLayout rows){
         // Trigger the same bounded filter/list renderer after changing order.
         search.setText(search.getText().toString());
+    }
+    private void starterActions(){
+        page("Starter actions","Original, editable instructions. Tap an action to review its prompt or save it to your own prompt library.");
+        String[][] recipes={
+            {"Explain simply","Explain the content in plain language. Define unfamiliar terms and preserve the meaning."},
+            {"Key takeaways","Give the most important points in a concise list, then one useful takeaway."},
+            {"Action items","Extract tasks, deadlines and owners that are explicitly supported by the text."},
+            {"Study guide","Create a short study outline, key terms and three practice questions."},
+            {"Compare options","Identify the options, tradeoffs and missing evidence. Do not invent facts."},
+            {"Check claims","List important claims and indicate which need independent verification. Do not claim to have searched the web."},
+            {"Extract dates","Find dates and times and include their context. Mark any uncertain relative dates."},
+            {"Explain an error","Describe the error in simple terms and suggest safe next steps."},
+            {"Professional rewrite","Rewrite the selected text professionally without changing facts."},
+            {"Shorten text","Remove repetition and preserve the important information."},
+            {"Friendly reply","Draft a considerate reply grounded in the visible context. Do not send it."},
+            {"Translate to English","Translate faithfully into English, preserving names and formatting."},
+            {"Translate to Sepedi","Translate faithfully into Sepedi, preserving names and formatting."},
+            {"Reading questions","Generate thoughtful questions a reader could ask about the content."},
+            {"Summarize a document","Give a brief overview and list any decisions, requirements or deadlines."},
+            {"Spot suspicious claims","Point out possible scam or misleading claims. Do not make definitive allegations without evidence."}
+        };
+        for(String[] recipe:recipes){
+            label(recipe[0],14,colors.accent);
+            two("Use",()->{mode="custom";prompt=recipe[1];language="";edit();},"Save action",()->{
+                boolean saved=library.editTemplate(null,recipe[0],"✦",recipe[1]);say(saved?"Saved to your actions.":"Could not save.");
+            });
+        }
+        button("Back to prompt library",false,this::templatePage);
     }
     private void confirmDeleteTemplate(ScreenAiCloudLibrary.Template t){
         page("Delete prompt?","Only this saved reusable instruction is removed.");

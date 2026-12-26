@@ -24,13 +24,14 @@ final class ScreenAiCloudLibrary {
             this.id=id;this.name=name;this.icon=icon;this.prompt=prompt;
         }
     }
-    private final AtomicFile templates,cards;
+    private final AtomicFile templates,cards,vault;
     ScreenAiCloudLibrary(Context c){this(c.getNoBackupFilesDir());}
     // A separate directory allows fixtures to verify actual atomic storage
     // without reading or mutating the user's production library.
     ScreenAiCloudLibrary(File directory){
         templates=new AtomicFile(new File(directory,"screen_ai_prompts.json"));
         cards=new AtomicFile(new File(directory,"screen_ai_flashcards.json"));
+        vault=new AtomicFile(new File(directory,"screen_ai_info_vault.json"));
     }
     private static JSONArray read(AtomicFile file,int limit)throws Exception{
         if(!file.getBaseFile().exists())return new JSONArray();
@@ -179,6 +180,53 @@ final class ScreenAiCloudLibrary {
             return rows.removeIf(p->p.first.equals(card.first)&&p.second.equals(card.second))&&writeCards(rows);
         }catch(Exception unavailable){return false;}
     }
+    static final class VaultEntry{
+        final String id,label,value;
+        VaultEntry(String id,String label,String value){this.id=id;this.label=label;this.value=value;}
+    }
+    static boolean validVault(String label,String value){
+        return ScreenAiCloudPolicy.output(label,96)&&ScreenAiCloudPolicy.output(value,1024)
+                &&ScreenAiCloudPolicy.safe(label)&&ScreenAiCloudPolicy.safe(value);
+    }
+    private List<VaultEntry> readVault()throws Exception{
+        JSONArray rows=read(vault,60000);
+        if(rows.length()>30)throw new JSONException("Too many vault items");
+        List<VaultEntry> out=new ArrayList<>();java.util.Set<String> ids=new java.util.HashSet<>();
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            String id=ScreenAiCloudProtocol.string(row,"id"),label=ScreenAiCloudProtocol.string(row,"label"),value=ScreenAiCloudProtocol.string(row,"value");
+            if(!ScreenAiCloudProtocol.keys(row,"id","label","value")||!ScreenAiCloudPolicy.uuid(id)
+                    ||!ids.add(id)||!validVault(label,value))throw new JSONException("Invalid vault item");
+            out.add(new VaultEntry(id,label,value));
+        }
+        return out;
+    }
+    synchronized List<VaultEntry> vault(){try{return readVault();}catch(Exception unavailable){return new ArrayList<>();}}
+    private boolean writeVault(List<VaultEntry> items)throws Exception{
+        if(items.size()>30)return false;
+        JSONArray rows=new JSONArray();
+        for(VaultEntry entry:items){
+            if(!validVault(entry.label,entry.value))return false;
+            rows.put(new JSONObject().put("id",entry.id).put("label",entry.label).put("value",entry.value));
+        }
+        return write(vault,rows,60000);
+    }
+    synchronized boolean editVault(String id,String label,String value){
+        if(!validVault(label,value))return false;
+        try{
+            List<VaultEntry> items=readVault();
+            if(id==null){items.add(new VaultEntry(UUID.randomUUID().toString(),label,value));return writeVault(items);}
+            for(int i=0;i<items.size();i++)if(items.get(i).id.equals(id)){
+                items.set(i,new VaultEntry(id,label,value));return writeVault(items);
+            }
+        }catch(Exception unavailable){}
+        return false;
+    }
+    synchronized boolean deleteVault(String id){
+        try{List<VaultEntry> items=readVault();return items.removeIf(v->v.id.equals(id))&&writeVault(items);}
+        catch(Exception unavailable){return false;}
+    }
+    synchronized void clearVault(){vault.delete();}
     synchronized void clearCards(){cards.delete();}
     synchronized void clearTemplates(){templates.delete();}
     /** Local partial reveal; no model-generated claim. */
