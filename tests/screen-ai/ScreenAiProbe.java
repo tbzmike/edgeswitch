@@ -37,6 +37,7 @@ public final class ScreenAiProbe extends Instrumentation {
         try{
             String mode=args.getString("mode","defaults");
             boolean semantic=semantic(c);
+            int actualApi=Integer.parseInt(args.getString("api",Integer.toString(Build.VERSION.SDK_INT)));
             ComponentName service=new ComponentName(c.getPackageName(),c.getPackageName()+".ScreenAiAccessService");
             ComponentName alias=new ComponentName(c.getPackageName(),c.getPackageName()+".ScreenAiShare");
             if("defaults".equals(mode)){
@@ -50,9 +51,16 @@ public final class ScreenAiProbe extends Instrumentation {
                 call("ScreenAiPrefs","apps",new Class[]{Context.class,Set.class},c,Collections.singleton("za.co.edgeswitch.screenfixture"));
                 c.getSharedPreferences("sidebar",Context.MODE_PRIVATE).edit().putBoolean("keyboard_on_launch",false).commit();
                 require(enabled(c),"tools opted in");
-                require(capture(c)==(Build.VERSION.SDK_INT>=34),"secure API available only 34+");
+                require(capture(c)==(actualApi>=34),"secure API available only 34+; actual="+actualApi+" permitted="+capture(c));
                 require(c.getPackageManager().getComponentEnabledSetting(alias)==PackageManager.COMPONENT_ENABLED_STATE_ENABLED,"share enabled explicitly");
                 require(call("ScreenAiAccessService","current",new Class[]{})==null&&dormant(),"no automatic capture or service start");
+            }else if("persisted".equals(mode)){
+                require(enabled(c),"tools opt-in persisted across independent process start");
+                require(capture(c)==(actualApi>=34),"capture consent persisted");
+                Set<?> allowed=(Set<?>)call("ScreenAiPrefs","allowed",new Class[]{Context.class},c);
+                require(allowed.contains("za.co.edgeswitch.screenfixture"),"allowlist persisted");
+                require(c.getPackageManager().getComponentEnabledSetting(alias)==PackageManager.COMPONENT_ENABLED_STATE_ENABLED,"share entry still authorized");
+                require(dormant(),"no automatic capture");
             }else if("library".equals(mode)){
                 Constructor<?> constructor=cls("ScreenAiLibrary").getDeclaredConstructor(Context.class);constructor.setAccessible(true);
                 Object library=constructor.newInstance(c);

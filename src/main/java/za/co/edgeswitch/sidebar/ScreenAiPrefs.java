@@ -17,15 +17,22 @@ final class ScreenAiPrefs {
     static boolean enabled(Context c){return prefs(c).getBoolean(ENABLE,false);}
     static boolean captureAllowed(Context c){return Build.VERSION.SDK_INT>=34&&enabled(c)&&prefs(c).getBoolean(CAPTURE,false);}
     static Set<String> allowed(Context c){return new HashSet<>(prefs(c).getStringSet(APPS,java.util.Collections.emptySet()));}
-    static void apps(Context c,Set<String> list){prefs(c).edit().putStringSet(APPS,new HashSet<>(list)).apply();}
+    static void apps(Context c,Set<String> list){
+        // Permission choices must survive an abrupt process exit. If storage fails,
+        // do not retain an in-memory allowlist that wasn't durably approved.
+        if(!prefs(c).edit().putStringSet(APPS,new HashSet<>(list)).commit())
+            prefs(c).edit().remove(APPS).commit();
+    }
     static void enable(Context c,boolean on){
-        prefs(c).edit().putBoolean(ENABLE,on).apply();
+        boolean persisted=prefs(c).edit().putBoolean(ENABLE,on).commit();
+        if(on&&!persisted){on=false;prefs(c).edit().putBoolean(ENABLE,false).commit();}
         set(c,new ComponentName(c.getPackageName(),c.getPackageName()+".ScreenAiShare"),on);
         if(!on)capture(c,false);
     }
     static void capture(Context c,boolean on){
         boolean granted=on&&enabled(c)&&Build.VERSION.SDK_INT>=34;
-        prefs(c).edit().putBoolean(CAPTURE,granted).apply();
+        boolean persisted=prefs(c).edit().putBoolean(CAPTURE,granted).commit();
+        if(granted&&!persisted){granted=false;prefs(c).edit().putBoolean(CAPTURE,false).commit();}
         if(!granted){ScreenAiController.cancel();ScreenAiAccessService.disableCurrent();}
         set(c,new ComponentName(c,ScreenAiAccessService.class),granted);
     }

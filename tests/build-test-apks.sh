@@ -64,9 +64,9 @@ if [[ "${TEST_CONTACT_AVATARS:-0}" == 1 ]]; then
         tests/contact-index/ContactIndexDeviceTest.java
 fi
 if [[ "${TEST_SCREEN_AI:-0}" == 1 ]]; then
-    build_test tests/screen-ai/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-screen-ai-fixture.apk \
+    TEST_D8_MIN_API=28 build_test tests/screen-ai/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-screen-ai-fixture.apk \
         tests/screen-ai/fixture/Reader.java
-    build_test tests/screen-ai/AndroidManifest.xml "$ANDROID_JAR" build/emulator-screen-ai-probe.apk \
+    TEST_D8_MIN_API=28 build_test tests/screen-ai/AndroidManifest.xml "$ANDROID_JAR" build/emulator-screen-ai-probe.apk \
         tests/screen-ai/ScreenAiProbe.java
 fi
 if [[ "${TEST_SAVED_ENABLE:-0}" == 1 ]]; then

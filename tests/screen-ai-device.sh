@@ -19,7 +19,7 @@ restore(){
   else a shell settings put secure accessibility_enabled "$previous_enabled" >/dev/null || true; fi
 }
 trap restore EXIT
-trap 'dump > diagnostics/screen-ai.xml || true; a logcat -d > diagnostics/screen-ai-log.txt || true' ERR
+trap 'echo "Screen AI preflight failed at line $LINENO: $BASH_COMMAND" >&2; dump > diagnostics/screen-ai.xml || true; a shell dumpsys accessibility > diagnostics/screen-ai-accessibility.txt || true; a shell dumpsys activity services "$pkg" > diagnostics/screen-ai-services.txt || true; a logcat -d > diagnostics/screen-ai-log.txt || true' ERR
 a install -r --no-incremental build/emulator-app.apk
 a install -r --no-incremental build/emulator-screen-ai-fixture.apk
 a install -r --no-incremental build/emulator-screen-ai-probe.apk
@@ -27,18 +27,10 @@ a shell pm clear "$pkg" >/dev/null
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
-probe(){ a shell am instrument -w -e mode "$1" "$instrument" | tee "diagnostics/screen-ai-$1.txt" | grep -F "PASS: Screen AI synthetic probe $1"; }
-probe defaults
-probe setup
-probe library
-if (( api>=34 )); then
-  service="$pkg/.ScreenAiAccessService"
-  if [[ $previous == null || -z $previous ]]; then combined="$service"; else combined="$previous:$service"; fi
-  a shell settings put secure enabled_accessibility_services "$combined"
-  a shell settings put secure accessibility_enabled 1
-fi
-a shell am start -W -a "$pkg.action.START_SIDEBAR" -n "$pkg/.StartSidebarActivity" >/dev/null
-a shell am start -W -n "$fixture/.Reader" --es mode plain >/dev/null
+probe(){
+  a shell am instrument -w -e api "$api" -e mode "$1" "$instrument" | tee "diagnostics/screen-ai-$1.txt"
+  grep -Fq "PASS: Screen AI synthetic probe $1" "diagnostics/screen-ai-$1.txt"
+}
 waitfor(){ for _ in {1..15}; do if "$@"; then return; fi; sleep .35; done; return 1; }
 handle(){
   local pos
@@ -92,10 +84,26 @@ capture(){
       # synthetic activity from the system rather than drawing a fake preview.
       a shell dumpsys activity activities | grep -F "$fixture/.Reader" >/dev/null
     }
-    grep -Fq 'Screen AI · read visible text and use local tools' <<<"$xml"
+    if ! grep -Fq 'Screen AI · read visible text and use local tools' <<<"$xml";then
+      printf '%s' "$xml" > diagnostics/screen-ai-missing-entry.xml
+      echo "Screen AI optional control not visible after persisted opt-in" >&2
+      return 1
+    fi
     a exec-out screencap -p > "diagnostics/screen-ai-entry-api$api.png"
   fi
-  tap 'Screen AI · read visible text and use local tools'
+  # UIAutomator hierarchy dumps can suppress other accessibility services
+  # temporarily. Find stable coordinates before the capture and allow the real
+  # opt-in service to reconnect, then do not run UIAutomator during the one-shot.
+  local pos
+  pos=$(coords 'Screen AI · read visible text and use local tools') || return 1
+  if (( api>=34 ));then
+    # Do not invoke UIAutomator after finding coordinates and before capture.
+    waitfor bound_service
+    sleep .4
+    a shell dumpsys accessibility > diagnostics/screen-ai-accessibility-before.txt
+  fi
+  a shell input tap $pos
+  sleep 4.5
 }
 close_result(){ tap 'Close Screen AI';sleep .5; }
 no_worker(){
@@ -108,9 +116,43 @@ no_ai_foreground(){
   a shell dumpsys activity services "$pkg" | python3 -c '
 import re,sys
 for service in re.split(r"\n\s*\*?\s*ServiceRecord\{",sys.stdin.read()):
- if "ScreenAi" in service.splitlines()[0] and re.search(r"isForeground=true",service):
+ if service.strip() and "ScreenAi" in service.splitlines()[0] and re.search(r"isForeground=true",service):
   sys.exit(1)'
 }
+bound_service(){ a shell dumpsys activity services "$pkg" | grep -F '.ScreenAiAccessService}' >/dev/null; }
+no_ai_service(){ ! a shell dumpsys activity services "$pkg" | grep -F '.ScreenAiAccessService}' >/dev/null; }
+no_ai_notification(){
+  a shell dumpsys notification | python3 -c '
+import re,sys
+for record in re.split(r"\n\s*NotificationRecord\(",sys.stdin.read()):
+ if "za.co.edgeswitch.sidebar" in record[:500] and re.search(r"screen.?ai",record,re.I):
+  sys.exit(1)'
+}
+start_reader(){
+  a shell am start -W -a "$pkg.action.START_SIDEBAR" -n "$pkg/.StartSidebarActivity" >/dev/null
+  a shell am start -W -n "$fixture/.Reader" --es mode plain >/dev/null
+}
+# First exercise the normal sidebar with the feature genuinely disabled, not only a
+# host predicate. The original AI semantic button must still be present.
+probe defaults
+start_reader
+waitfor handle;waitfor panel_open
+waitfor coords 'AI semantic search off. Hold to refresh all search indexes.'
+! coords 'Screen AI · read visible text and use local tools'
+waitfor no_ai_service;waitfor no_worker;no_ai_foreground;no_ai_notification
+a shell am force-stop "$pkg"
+probe setup
+probe library
+probe persisted
+echo "Verified fresh-process durable opt-in and capture permission on API $api"
+if (( api>=34 )); then
+  service="$pkg/.ScreenAiAccessService"
+  if [[ $previous == null || -z $previous ]]; then combined="$service"; else combined="$previous:$service"; fi
+  a shell settings put secure enabled_accessibility_services "$combined"
+  a shell settings put secure accessibility_enabled 1
+fi
+start_reader
+waitfor no_worker;no_ai_foreground;no_ai_notification
 secure_denied(){ text_in_app 'Android did not verify this window' || text_in_app 'No permitted foreground app'; }
 password_denied(){ text_in_app 'No safe, readable text' || text_in_app 'No permitted foreground app'; }
 if (( api>=34 )); then
@@ -121,7 +163,7 @@ if (( api>=34 )); then
   # TTS may have no installed offline language on bare AVD. The stop/close must
   # clean any initialized engine regardless; do not claim audible playback.
   tap 'Read aloud';tap 'Stop audio';waitfor text_in_app 'Playback stopped.'
-  close_result;waitfor no_worker;no_ai_foreground
+  close_result;waitfor no_worker;no_ai_foreground;no_ai_notification
   a shell am force-stop "$fixture"
   a shell am start -W -n "$fixture/.Reader" --es mode second >/dev/null
   capture;waitfor text_in_app 'ES SECOND FOREGROUND READER'
@@ -136,7 +178,7 @@ if (( api>=34 )); then
   ! text_in_app 'ES DUMMY PASSWORD FIXTURE';close_result
   a shell am start -W -a android.settings.SETTINGS >/dev/null
   capture;waitfor text_in_app 'No permitted foreground app'
-  close_result;waitfor no_worker;no_ai_foreground
+  close_result;waitfor no_worker;no_ai_foreground;no_ai_notification
   echo 'PASS: same foreground app, secure/password/system window exclusion, and one-shot worker cleanup'
 else
   capture synthetic-preview;waitfor text_in_app 'Android 11–13';! text_in_app 'ES FIRST FOREGROUND READER';close_result
@@ -152,5 +194,6 @@ sleep .5
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 probe off
+waitfor no_ai_service;waitfor no_worker;no_ai_foreground;no_ai_notification
 restore
 echo 'PASS: disabled/opted-in/no background, selected text, screen-off, private library, semantic toggle retained'
