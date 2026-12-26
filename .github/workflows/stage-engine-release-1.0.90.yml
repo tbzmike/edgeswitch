@@ -1,7 +1,7 @@
 name: Stage final unsigned production EdgeSwitch 1.0.90
 on:
   push:
-    branches: [stage/tebza-shortcuts-1.0.90]
+    branches: [stage/tebza-live-refresh-1.0.90]
 permissions:
   contents: read
 jobs:

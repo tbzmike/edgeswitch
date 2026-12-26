@@ -4,7 +4,7 @@
 ## New in 1.0.90
 
 - Tebza IR (formerly Pulse IR) publisher integration: search each named saved remote, saved scene, device category, and publisher-provided settings and features. Exact remote IDs are revalidated after thawing; they open their actual saved remote, not a generic app page. No Android dynamic shortcut-count cap for live provider results.
-- Refresh app shortcuts, or hold AI to include the current publisher index when rebuilding semantic search. No periodic provider polling. Existing Android-host and pinned shortcuts remain supported.
+- Opening the panel refreshes only the accessible Tebza IR publisher on demand, so newly saved IR and Android TV remotes appear without a full refresh. Refresh app shortcuts or hold AI to include all publisher routes in the semantic index. No background or periodic provider polling. Existing Android-host and pinned shortcuts remain supported.
 
 ## New in 1.0.89
 

@@ -62,12 +62,14 @@ final class PulseLinks {
         }catch(android.os.OperationCanceledException e){throw e;}
         catch(RuntimeException unavailable){return null;}
     }
-    static void add(Context c,String owner,Map<String,SearchAction> out,CancellationSignal cancel){
+    static boolean add(Context c,String owner,Map<String,SearchAction> out,CancellationSignal cancel){
+        if(owner==null)owner=SavedShortcuts.owner(c,PKG,java.util.Collections.emptyMap());
         Map<String,SearchAction> rows=read(c,owner,cancel);
-        if(rows==null)return;
+        if(rows==null)return false;
         SavedShortcuts.prunePublisherRoutes(c,PKG,rows.keySet());
         // Authoritative publisher rows outrank Android aliases and cached dynamic IDs.
         out.putAll(rows);
+        return true;
     }
     static SearchAction exact(Context c,String owner,String id){
         if(!publishedId(PKG,id))return null;

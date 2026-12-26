@@ -1805,7 +1805,10 @@ public final class SidebarService extends Service {
             if(catalog==null&&!initialRequested) {
                 initialRequested=true;
                 refreshData(false);
-            } else applySelectedIconPack();
+            } else {
+                applySelectedIconPack();
+                refreshRemotePublisherOnOpen();
+            }
         };
     }
 
@@ -2080,6 +2083,53 @@ public final class SidebarService extends Service {
             });
         });
         renderList();
+    }
+
+    /** One narrow publisher query per open panel. No periodic work, model load or app wake after dismissal. */
+    private void refreshRemotePublisherOnOpen() {
+        final Panel owner=panel;
+        if(owner==null||query!=null||!ManualData.interactive(this)||SemanticRefreshService.busy())return;
+        ManualData.Snapshot previous=ManualData.current;
+        if(previous.catalog==null)return;
+        final int ticket=++generation,revision=ManualData.reserve();
+        final CancellationSignal signal=new CancellationSignal();
+        refreshSignal=signal;
+        query=foregroundWorker().submit(()->{
+            ManualData.Snapshot result=null;
+            try{
+                Catalog catalog=refreshRemotePublisherCatalog(getApplicationContext(),previous.catalog,signal);
+                if(catalog!=null)result=new ManualData.Snapshot(catalog,previous.contacts,previous.iconKey,previous.icons,previous.contactIssue);
+            }catch(OperationCanceledException ignored){return;}
+            catch(RuntimeException unavailable){Log.d("EdgeSwitch","Optional remote publisher refresh unavailable");}
+            final ManualData.Snapshot refreshed=result;
+            main.post(()->{
+                if(destroyed||panel!=owner||ticket!=generation||signal.isCanceled()||!ManualData.interactive(this))return;
+                query=null;refreshSignal=null;
+                if(refreshed==null)return;
+                if(!ManualData.isCurrentRevision(revision))return;
+                ManualData.commit(this,revision,refreshed);
+                adoptSnapshot();renderList();
+            });
+        });
+    }
+
+    static Catalog refreshRemotePublisherCatalog(Context c,Catalog previous,CancellationSignal signal){
+        if(previous==null)return null;
+        Map<String,SearchAction> current=new java.util.LinkedHashMap<>();
+        if(!PulseLinks.add(c,previous.labels.get(PulseLinks.PKG),current,signal))return null;
+        signal.throwIfCanceled();
+        Map<String,SearchAction> valid=ShortcutSearch.clean(c,current);
+        SavedShortcuts.rememberDurable(c,valid);
+        List<Entry> rows=new ArrayList<>();
+        for(Entry row:previous.items){
+            signal.throwIfCanceled();
+            SearchAction a=row.action;
+            if(a==null||a.savedPin||!PulseLinks.publishedId(a.packageName,a.shortcutId()))rows.add(row);
+        }
+        for(SearchAction action:valid.values())rows.add(new Entry(action,false));
+        Collator collator=Collator.getInstance();
+        rows.sort((a,b)->{int cmp=collator.compare(a.label,b.label);return cmp==0?a.key.compareTo(b.key):cmp;});
+        return new Catalog(rows,previous.labels,previous.deepSettings,previous.appFeatures,false);
     }
 
     private void refreshPublishedShortcuts() {
