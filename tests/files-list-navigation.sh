@@ -4,27 +4,44 @@
 file_scroll() {
     local coords
     coords=$(dump | python3 -c '
-import sys,re,xml.etree.ElementTree as E
+import sys,re,hashlib,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
     if n.get("class")=="android.widget.ListView" and n.get("scrollable")=="true":
         l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
         if b-t>60 and r>l:
             x=(l+r)//2; y1=t+(b-t)*3//4; y2=t+(b-t)//4
             if sys.argv[1]=="backward": y1,y2=y2,y1
-            print(x,y1,x,y2);break
+            signature=hashlib.sha1(str([(v.get("text"),v.get("bounds")) for v in n.iter("node") if v.get("text")]).encode()).hexdigest()
+            print(x,y1,x,y2,signature);break
 else:sys.exit(1)
 ' "$1" 2>/dev/null) || return 1
-    a shell input swipe $coords 450
+    local x1 y1 x2 y2 signature
+    read -r x1 y1 x2 y2 signature <<< "$coords"
+    if [[ ${file_track_viewport:-0} == 1 ]]; then
+        if [[ $signature == "$file_previous_viewport" ]]; then
+            (( file_same_viewport+=1 ))
+            [[ $file_same_viewport -lt 2 ]] || return 1
+        else
+            file_same_viewport=0
+        fi
+        file_previous_viewport=$signature
+    fi
+    a shell input swipe "$x1" "$y1" "$x2" "$y2" 450
     sleep .35
 }
 file_row_xy() {
-    local p direction _
+    local p direction _ file_track_viewport=1 file_previous_viewport='' file_same_viewport=0
     for _ in {1..2}; do
         if p=$(xy "$1"); then echo "$p";return;fi
         sleep .35
     done
-    for direction in forward backward; do
-        for _ in {1..8}; do
+    # Recents commonly resumes with the first row partly clipped by a saved
+    # scroll position. Return toward the top before searching later rows.
+    # Two-line metadata makes each viewport contain fewer rows; allow enough
+    # overlapping gestures to traverse a complete small fixture in each direction.
+    for direction in backward forward; do
+        file_previous_viewport=''; file_same_viewport=0
+        for _ in {1..20}; do
             file_scroll "$direction" || break
             if p=$(xy "$1"); then echo "$p";return;fi
         done
