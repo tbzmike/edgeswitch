@@ -31,6 +31,7 @@ public class Routes extends Activity {
                     rows.addRow(new Object[]{"remote-"+id,name,"TV","pulseir://open/"+id});
                 }
                 rows.addRow(new Object[]{"remote-scene-a1","Movie night","Scene","pulseir://open/scene-a1"});
+                rows.addRow(new Object[]{"remote-tv-a1-b2","Bedroom Android TV","Android TV","pulseir://open/tv-a1-b2"});
             }
             return rows;
         }

@@ -12,8 +12,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class TebzaRouteTest extends Instrumentation {
     static final String PKG="za.co.tbzmike.pulseir";
     static final Uri URI=Uri.parse("content://"+PKG+".links/items");
-    Context c; UiAutomation ui;
-    public void onCreate(Bundle b){super.onCreate(b);start();}
+    Context c; UiAutomation ui; boolean real;
+    public void onCreate(Bundle b){super.onCreate(b);real=b!=null&&"yes".equals(b.getString("real"));start();}
     private void require(boolean ok,String why){if(!ok)throw new AssertionError(why);}
     private List<SearchAction> entries(){
         return ShortcutSearch.forApp(c,PKG,"Tebza IR fixture");
@@ -34,16 +34,26 @@ public class TebzaRouteTest extends Instrumentation {
         for(int i=0;i<n.getChildCount();i++)if(contains(n.getChild(i),text))return true;
         return false;
     }
-    private void open(SearchAction a,String exact)throws Exception{
+    private void checkpoint(String message){Bundle b=new Bundle();b.putString("stream","\nCHECK: "+message+"\n");sendStatus(1,b);}
+    private void open(SearchAction a,String exact)throws Exception{openExpected(a,exact,"Exact route: "+exact);}
+    private void openExpected(SearchAction a,String exact,String expected)throws Exception{
         require(a!=null,"Missing route "+exact);
         // Use real Android UI activity context, not a forced shell start of the publisher.
-        Activity screen=startActivitySync(new Intent().setClassName(c.getPackageName(),c.getPackageName()+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        AtomicBoolean opened=new AtomicBoolean();
-        runOnMainSync(()->opened.set(a.open(screen)));
-        require(opened.get(),"App rejected exact "+exact);
+        checkpoint("Opening "+exact);
+        c.startActivity(new Intent().setClassName(c.getPackageName(),c.getPackageName()+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        long visible=SystemClock.elapsedRealtime()+15000;
+        boolean foreground=false;
+        while(SystemClock.elapsedRealtime()<visible){
+            if(java.util.Arrays.stream(shell("dumpsys activity activities").split("\\n")).anyMatch(line->(line.contains("mResumedActivity")||line.contains("topResumedActivity"))&&line.contains(c.getPackageName()))){foreground=true;break;}
+            AccessibilityNodeInfo node=ui.getRootInActiveWindow();
+            if(node!=null&&c.getPackageName().contentEquals(node.getPackageName())){foreground=true;break;}
+            SystemClock.sleep(250);
+        }
+        require(foreground,"EdgeSwitch did not become foreground");
+        require(a.open(c),"App rejected exact "+exact);
         long until=SystemClock.elapsedRealtime()+15000;
         while(SystemClock.elapsedRealtime()<until){
-            if(contains(ui.getRootInActiveWindow(),"Exact route: "+exact))return;
+            if(contains(ui.getRootInActiveWindow(),expected))return;
             SystemClock.sleep(200);
         }
         throw new AssertionError("Publisher did not display exact "+exact);
@@ -52,12 +62,33 @@ public class TebzaRouteTest extends Instrumentation {
         Bundle out=new Bundle();c=getTargetContext();ui=getUiAutomation();
         int code=Activity.RESULT_CANCELED;
         try{
+            checkpoint("Reading publisher rows");
             List<SearchAction> rows=entries();
-            require(rows.stream().filter(a->PulseLinks.remote(a.packageName,a.shortcutId())).count()==101,"Expected all 100 remotes and one scene, no dynamic cap");
+            checkpoint("Read "+rows.size()+" rows");
+            if(real){
+                require(rows.stream().filter(a->PulseLinks.remote(a.packageName,a.shortcutId())).count()==101,"Actual publisher must expose all 100 IR names and one Android TV");
+                SearchAction ir=byId(rows,"remote-50000"),tv=null;
+                for(SearchAction a:rows)if("Bedroom Android TV".equals(a.label)&&a.shortcutId().startsWith("remote-tv-"))tv=a;
+                require(ir!=null&&"Samsung Smart".equals(ir.label)&&tv!=null,"Actual publisher omitted named IR or Android TV");
+                Map<ActivityInfo,String> launchers=new LinkedHashMap<>();
+                Intent launch=c.getPackageManager().getLaunchIntentForPackage(PKG);
+                require(launch!=null&&launch.getComponent()!=null,"Actual remote launcher missing");
+                ActivityInfo launcher=c.getPackageManager().getActivityInfo(launch.getComponent(),PackageManager.GET_META_DATA);
+                launchers.put(launcher,"Tebza IR");
+                List<SearchAction> catalog=ShortcutSearch.collect(c,launchers,new CancellationSignal(),true);
+                require(byId(catalog,ir.shortcutId())!=null&&byId(catalog,tv.shortcutId())!=null,"Actual shared search catalog missing IR or Android TV");
+                openExpected(ir,"pulseir://open/50000","Samsung Smart");
+                String tvUri=tv.publicIntent().getDataString();
+                openExpected(tv,tvUri,"192.0.2.1");
+                out.putString("stream","\nPASS: actual public remote APK saved 100 named IR remotes and Android TV, both visible in shared search and exact foreground launch.\n");
+                code=Activity.RESULT_OK;return;
+            }
+            require(rows.stream().filter(a->PulseLinks.remote(a.packageName,a.shortcutId())).count()==102,"Expected all 100 IR remotes, Android TV and one scene, no dynamic cap");
             require(byId(rows,"remote-99999")==null,"Invalid URI exposed");
             require("Samsung Smart".equals(byId(rows,"remote-50000").label),"Saved exact name lost");
             require(!byId(rows,"remote-50001").label.equals(byId(rows,"remote-50002").label),"Same-name remotes collapsed");
             require(byId(rows,"feature-Haptics")!=null,"Granular setting missing");
+            require("Bedroom Android TV".equals(byId(rows,"remote-tv-a1-b2").label),"Saved Android TV missing");
             Map<ActivityInfo,String> launchers=new LinkedHashMap<>();
             ActivityInfo info=c.getPackageManager().getActivityInfo(new ComponentName(PKG,PKG+".Routes"),PackageManager.GET_META_DATA);
             launchers.put(info,"Tebza IR fixture");
@@ -67,6 +98,8 @@ public class TebzaRouteTest extends Instrumentation {
             open(byId(catalog,"remote-50099"),"pulseir://open/50099");
             open(byId(catalog,"feature-Haptics"),"pulseir://feature/Haptics");
             open(byId(catalog,"remote-scene-a1"),"pulseir://open/scene-a1");
+            open(byId(catalog,"remote-tv-a1-b2"),"pulseir://open/tv-a1-b2");
+            checkpoint("Android TV exact route opened");
             c.getContentResolver().call(URI,"rename",null,null);
             require("Lounge Samsung".equals(byId(entries(),"remote-50000").label),"Rename not refreshed");
             SearchAction cached=SavedShortcuts.find(c,ShortcutSearch.key(PKG,"remote-50000"));
@@ -85,7 +118,7 @@ public class TebzaRouteTest extends Instrumentation {
             require(!cached.open(c),"Deleted route launched");
             require(byId(entries(),"remote-50000")==null,"Deleted remote remains visible");
             require(SavedShortcuts.find(c,cached.key)==null,"Deleted cache retained");
-            out.putString("stream","\nPASS: 100 named remotes, scene, setting, duplicate names, exact Android launches, renamed/deleted route, frozen cache and thaw-before-open.\n");
+            out.putString("stream","\nPASS: 100 named IR remotes, Android TV, scene, setting, duplicate names, exact Android launches, renamed/deleted route, frozen cache and thaw-before-open.\n");
             code=Activity.RESULT_OK;
         }catch(Throwable ex){out.putString("stream","\nFAIL: "+android.util.Log.getStackTraceString(ex));}
         finally{try{shell("pm enable --user 0 "+PKG);}catch(Exception ignored){}finish(code,out);}
