@@ -11,7 +11,7 @@ keytool -genkeypair -storetype PKCS12 -keystore "$temp/fixture.p12" -storepass a
 cert=$(keytool -list -v -keystore "$temp/fixture.p12" -storepass android | awk '/SHA256:/{print tolower($2);exit}' | tr -d :)
 [[ "$cert" =~ ^[a-f0-9]{64}$ ]]
 cp -a src third-party build.sh "$temp/"
-sed -i 's/versionCode="194" android:versionName="1.0.80"/versionCode="193" android:versionName="1.0.79"/' "$temp/src/main/AndroidManifest.xml"
+sed -i 's/versionCode="195" android:versionName="1.0.81"/versionCode="194" android:versionName="1.0.80"/' "$temp/src/main/AndroidManifest.xml"
 sed -i "s/1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227/$cert/" "$temp/src/main/java/za/co/edgeswitch/sidebar/UpdateInstaller.java"
 # Build independent test copy using the already verified dependencies.
 (cd "$temp"; SHIZUKU_AAR_DIR="$root/build/shizuku" DHIZUKU_AAR_FILE="$root/build/dhizuku/dhizuku.aar" ZXING_CORE_JAR="$root/build/core-3.5.3.jar" ORT_AAR_FILE="$root/build/onnxruntime/ort.aar" bash build.sh)

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-apk=dist/EdgeSwitch-1.0.80.apk
+apk=dist/EdgeSwitch-1.0.81.apk
 sha=$(sha256sum "$apk" | awk '{print $1}')
 adb install --no-streaming build/previous.apk
-adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=193 '
+adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=194 '
 adb push "$apk" /data/local/tmp/edgeswitch-new.apk
 adb shell sha256sum /data/local/tmp/edgeswitch-new.apk | grep -F "$sha"
 size=$(stat -c%s "$apk")
@@ -11,5 +11,5 @@ session=$(adb shell pm install-create -r -S "$size" | sed -n 's/.*\[\([0-9]*\)\]
 test -n "$session"
 adb shell pm install-write -S "$size" "$session" base.apk /data/local/tmp/edgeswitch-new.apk | grep Success
 adb shell pm install-commit "$session" | grep Success
-adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=194 '
-echo "PASS: original-signed 1.0.79 upgraded to exact signed 1.0.80 through Android PackageInstaller session."
+adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=195 '
+echo "PASS: original-signed 1.0.80 upgraded to exact signed 1.0.81 through Android PackageInstaller session."

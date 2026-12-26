@@ -51,7 +51,7 @@ wait_armed(){ for _ in {1..50}; do if a shell logcat -d -s EdgeHonorWatchdog:I |
 start_engine(){ local path abi; path=$(a shell pm path "$pkg"|head -1|tr -d '\r');path=${path#package:};abi=$(a shell getprop ro.product.cpu.abi|tr -d '\r'); [[ "$abi" == x86_64 || "$abi" == x86 ]]; a shell "${path%/*}/lib/$abi/libporter.so"; }
 # Start the real user-authorized, non-root embedded engine. No compatibility
 # package or separately installed Shizuku is required for the watchdog.
-python3 embedded-engine/smoke.py "dist/EdgeSwitch-1.0.80.apk" unused unused --release --own-only
+python3 embedded-engine/smoke.py "dist/EdgeSwitch-1.0.81.apk" unused unused --release --own-only
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 settings
 findxy 'Sidebar is off' >/dev/null

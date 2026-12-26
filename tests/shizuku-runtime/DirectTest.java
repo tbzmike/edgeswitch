@@ -1351,10 +1351,11 @@ public final class DirectTest extends Instrumentation {
         // This test also runs alone on a newly provisioned emulator.
         shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
         boolean oldCompact=prefs.getBoolean("compact_panel",false),oldSimple=prefs.getBoolean("simple_panel",false);
+        boolean oldShortcutVisibility=prefs.getBoolean("panel_show_app_shortcuts",true);
         final String shortcut="Vaultmarker · Edge Test App shortcut";
         try{
             leaveSmartPanel();
-            prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false).commit();
+            prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false).putBoolean("panel_show_app_shortcuts",true).commit();
             for(int mode=0;mode<3;mode++){
                 shell("pm disable-user --user 0 "+FIXTURE);
                 require(shell("pm list packages -d").contains("package:"+FIXTURE),"Fixture not frozen for mode "+mode);
@@ -1395,6 +1396,20 @@ public final class DirectTest extends Instrumentation {
                             &&description(ui.getRootInActiveWindow(),"Show app shortcuts")!=null
                             &&description(ui.getRootInActiveWindow(),shortcut)==null,15000);
                 }
+                // Hiding card buttons must not affect the actual searchable result,
+                // even when the exact publisher package is still frozen.
+                tapPublishedResult("Vaultmarker","shortcut:"+FIXTURE+":fixture-vault");
+                awaitShortcut("static-exact",".ExactShortcutActivity");
+                require(!prefs.getBoolean("panel_show_app_shortcuts",true),"Launching hidden shortcut toggled visibility");
+                status("PASS: hidden card shortcut remained searchable and launched exact frozen target, mode "+mode);
+                leaveSmartPanel();
+                shell("pm disable-user --user 0 "+FIXTURE);
+                require(shell("pm list packages -d").contains("package:"+FIXTURE),"Fixture not frozen again");
+                openSmartPanel();
+                settleSearchKeyboard();
+                setSearch("Edge Test App");
+                awaitRadio("hidden controls stay hidden after exact search launch",()->description(ui.getRootInActiveWindow(),"Show app shortcuts")!=null
+                        &&description(ui.getRootInActiveWindow(),shortcut)==null,15000);
                 tapCurrentAccessibleControl("Show app shortcuts");
                 awaitRadio("shortcut controls restored in current mode",()->prefs.getBoolean("panel_show_app_shortcuts",true)
                         &&description(ui.getRootInActiveWindow(),"Hide app shortcuts")!=null
@@ -1422,7 +1437,7 @@ public final class DirectTest extends Instrumentation {
             awaitHandoffText("Compact mode");
             leaveSmartPanel();
         }finally{
-            prefs.edit().putBoolean("compact_panel",oldCompact).putBoolean("simple_panel",oldSimple).commit();
+            prefs.edit().putBoolean("compact_panel",oldCompact).putBoolean("simple_panel",oldSimple).putBoolean("panel_show_app_shortcuts",oldShortcutVisibility).commit();
         }
         status("PASS: actual inline frozen shortcut launched its exact target in Full, Compact and Simple; cyclic mode selection and bottom search verified.");
     }

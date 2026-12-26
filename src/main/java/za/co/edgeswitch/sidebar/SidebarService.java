@@ -2808,9 +2808,15 @@ public final class SidebarService extends Service {
     // Never query every package on binding a row or manufacture a shortcut intent.
     private List<Entry> quickCatalog;
     private Map<String,List<SearchAction>> quickGroups=java.util.Collections.emptyMap();
+    private boolean availablePanelAction(SearchAction action){
+        return action==null||action.contact||action.shortcutId()==null
+                ||!SavedShortcuts.suppressed(this,action);
+    }
     private boolean showPanelAction(SearchAction action){
-        if(action==null||action.contact||action.shortcutId()==null)return true;
-        return PanelPreferences.showAppShortcuts(prefs)&&!SavedShortcuts.suppressed(this,action);
+        // The display preference hides shortcuts on the unfiltered shelf only.
+        // Search keeps exact publisher routes, subject to normal validation.
+        return availablePanelAction(action)&&(action==null||action.contact||action.shortcutId()==null
+                ||!searchKey.isEmpty()||PanelPreferences.showAppShortcuts(prefs));
     }
     private Map<String,List<SearchAction>> shortcutGroups(){
         if(!PanelPreferences.showAppShortcuts(prefs))return java.util.Collections.emptyMap();
@@ -2821,7 +2827,7 @@ public final class SidebarService extends Service {
         java.util.Set<String> unique=new java.util.HashSet<>(),labels=new java.util.HashSet<>();
         for(Entry row:catalog){
             SearchAction action=row.action;
-            if(action==null||action.contact||action.shortcutId()==null||!showPanelAction(action)||!unique.add(action.key)
+            if(action==null||action.contact||action.shortcutId()==null||!availablePanelAction(action)||!unique.add(action.key)
                     ||ShortcutMenuPolicy.sameName(action.label,action.owner)
                     ||!labels.add(ShortcutMenuPolicy.group(action.packageName,action.label)))continue;
             List<SearchAction> shortcuts=groups.computeIfAbsent(action.packageName,k->new ArrayList<>());
@@ -2966,7 +2972,7 @@ public final class SidebarService extends Service {
                 boolean runningReady=runningSearchRequested&&!watchingRecentTasks&&recentSnapshotKnown&&runningSearchVisible();
                 boolean showUndo=FreezeControls.undoEnabled(this);
                 if(catalog!=null) for (Entry app : catalog) {
-                    if(!showPanelAction(app.action))continue;
+                    if(!availablePanelAction(app.action))continue;
                     if(!showUndo&&app.action!=null&&app.action.bulkAction()==FreezerBulkAction.UNDO)continue;
                     boolean settings=app.page!=null||app.appPage!=null&&!needle.isEmpty();
                     if(smartSearch.mode==SmartSearchScope.Mode.SETTINGS&&!settings)continue;
@@ -3028,7 +3034,7 @@ public final class SidebarService extends Service {
                     for(Entry app:visible){seen.add(app.key);if(app.name!=null)seenPackages.add(app.name.getPackageName());}
                     java.util.Map<String,Entry> appsByPackage=new java.util.HashMap<>(),byKey=new java.util.HashMap<>();
                     for(Entry app:catalog){
-                        if(!showPanelAction(app.action))continue;
+                        if(!availablePanelAction(app.action))continue;
                         if(smartSearch.mode==SmartSearchScope.Mode.SETTINGS&&app.page==null&&app.appPage==null)continue;
                         if(!showUndo&&app.action!=null&&app.action.bulkAction()==FreezerBulkAction.UNDO)continue;
                         if(app.name!=null)appsByPackage.putIfAbsent(app.name.getPackageName(),app);

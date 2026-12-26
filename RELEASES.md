@@ -312,3 +312,7 @@ Simple mode now shares universal search with Full and Compact, including Android
 - One persistent Show/Hide app shortcuts button across Full, Compact and Simple panel modes, with matching searchable settings and rollback/backup support. Hide only app shortcut controls/results, not apps, Android settings or contacts.
 - Validate publisher shortcut identity and launchability, remove duplicates and suppress unavailable shortcuts instead of offering repeated repair screens. Thaw first through the chosen provider and open only the exact authorized target.
 - Built-in Files can open as a floating window and includes a Recents view of files actually used.
+
+## 1.0.81
+
+- Hide app shortcuts from panel tiles and the unfiltered view without hiding valid shortcut search results. Tap a result to enable a frozen app and launch its exact published shortcut. Applies to Full, Compact and Simple.

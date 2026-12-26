@@ -435,7 +435,7 @@ public final class MainActivity extends Activity {
         Ui.pressMotion(arrangement);
         Ui.place(this,staging,arrangement,8);
         showAppShortcuts=new Switch(this);
-        showAppShortcuts.setText("Show app shortcuts on panel");
+        showAppShortcuts.setText("Show app shortcuts on panel (search unchanged)");
         showAppShortcuts.setTextColor(colors.text);
         showAppShortcuts.setMinHeight(Ui.dp(this,48));
         showAppShortcuts.setChecked(PanelPreferences.showAppShortcuts(Ui.prefs(this)));
@@ -586,7 +586,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(arrangement,1); finder.add(arrangement,1,"Panel arrangement",
                 "search results bottom to top top to bottom search bar move position keyboard close buttons",
                 target->arrangement.performClick());
-        sectionByView.put(showAppShortcuts,1); finder.add(showAppShortcuts,1,"Show app shortcuts on panel","hide shortcuts show shortcuts full compact simple button tiles");
+        sectionByView.put(showAppShortcuts,1); finder.add(showAppShortcuts,1,"Show app shortcuts on panel (search unchanged)","hide shortcuts show shortcuts full compact simple button tiles");
         sectionByView.put(rowLayout,1); finder.add(rowLayout,1,"Panel row layout","recents app icon right green dot split floating row style",target->rowLayout.performClick());
         sectionByView.put(archive,4); finder.add(archive,4,"Notification import & archive","notification history local archive",target->archive.performClick());
         sectionByView.put(liveNotifications,4); finder.add(liveNotifications,4,"Live notification capture",

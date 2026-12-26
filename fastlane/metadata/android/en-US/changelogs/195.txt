@@ -1,0 +1,1 @@
+Hide shortcut controls on the panel without removing searchable, launchable shortcuts, including frozen apps.

@@ -1,7 +1,7 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
-**Panel shortcut visibility:** the shortcuts button beside the panel header controls shows or hides app shortcuts in Full, Compact and Simple modes. The same preference is in Settings → Show app shortcuts on panel; hiding shortcuts does not delete saved pins or change app freeze state.
+**Panel shortcut visibility:** the shortcuts button beside the panel header controls shows or hides app shortcuts in Full, Compact and Simple modes. The same preference is in Settings → Show app shortcuts on panel; hiding shortcuts removes their inline panel controls and unfiltered shortcut rows, but all valid shortcuts remain searchable and launchable (including frozen apps). Saved pins and freeze state are unchanged.
 
 ## New in 1.0.77
 
