@@ -18,9 +18,13 @@ const result=(content='Synthetic result',usage={prompt_tokens:80,completion_toke
 const db=new PGlite();
 await db.exec('create role anon;create role authenticated;create role service_role;');
 await db.exec(mig);
+const legacyId=crypto.randomUUID();
+await db.query("insert into screen_ai_private.requests values($1,$2,'complete',100,20,to_char(now() at time zone 'UTC','YYYY-MM-DD'),to_char(now() at time zone 'UTC','YYYY-MM'),now()+interval '2 days')",[uid,legacyId]);
+await db.exec("insert into screen_ai_private.counters values('preserve:old-day',20,now()+interval '2 days');update screen_ai_private.config set daily_calls=50,monthly_calls=1000,minute_tokens=4000");
+await db.exec(await readFile(new URL('../supabase/migrations/20261226010000_screen_ai_rolling.sql',import.meta.url),'utf8'));
 async function query(cmd){return (await db.query('select public.screen_ai_quota_v1($1::jsonb) as value',[JSON.stringify(cmd)])).rows[0].value;}
 async function fresh(){
-  await db.exec('truncate screen_ai_private.requests,screen_ai_private.counters;update screen_ai_private.config set enabled=true,billing_stop=false,global_day=100000,global_month=2800000,user_day=20000,minute_tokens=6000,daily_calls=300,monthly_calls=8000');
+  await db.exec('truncate screen_ai_private.requests,screen_ai_private.counters,screen_ai_private.dispatches;update screen_ai_private.config set enabled=true,billing_stop=false,global_day=100000,global_month=2800000,user_day=20000,minute_tokens=6500,minute_calls=8,daily_calls=80,monthly_calls=2240');
   calls=[];
 }
 const h=makeHandler({timeoutMs:200});
@@ -36,6 +40,16 @@ test('migration uses real PostgreSQL roles, default disabled and no public RPC o
   assert.equal((await query({action:'login',rateKey:'a'.repeat(43)})).code,'QUOTA_UNAVAILABLE');
   const r=await db.query("select has_function_privilege('anon','public.screen_ai_quota_v1(jsonb)','execute') anon,has_function_privilege('authenticated','public.screen_ai_quota_v1(jsonb)','execute') auth,has_function_privilege('service_role','public.screen_ai_quota_v1(jsonb)','execute') svc,has_table_privilege('anon','screen_ai_private.requests','select') tab");
   assert.deepEqual(r.rows[0],{anon:false,auth:false,svc:true,tab:false});
+});
+test('rolling migration preserves old ledger, lower caps and role ACLs',async()=>{
+ const cfg=(await db.query("select enabled,daily_calls,monthly_calls,minute_tokens,minute_calls from screen_ai_private.config")).rows[0];
+ assert.deepEqual(cfg,{enabled:false,daily_calls:50,monthly_calls:1000,minute_tokens:4000,minute_calls:8});
+ assert.equal((await db.query('select charge from screen_ai_private.requests where id=$1',[legacyId])).rows[0].charge,20);
+ assert.equal((await db.query("select n from screen_ai_private.counters where k='preserve:old-day'")).rows[0].n,20);
+ assert.equal((await db.query('select held from screen_ai_private.dispatches where id=$1',[legacyId])).rows[0].held,100);
+ assert.equal((await db.query("select has_table_privilege('service_role','screen_ai_private.dispatches','select') v")).rows[0].v,false);
+ for(const bad of ['daily_calls=81','monthly_calls=2241','minute_tokens=6501','minute_calls=9'])
+   await assert.rejects(db.exec('update screen_ai_private.config set '+bad));
 });
 test('guard off before reading content and no Groq calls',async()=>{
  await fresh();const e=env();for(const key of ['SCREEN_AI_ENABLED','SCREEN_AI_PUBLIC_KEY','GROQ_ZDR_CONFIRMED','FREE_PLANS_CONFIRMED']){const x=await h(post('session',{inviteCode:invite}),{...e,[key]:'0'});assert.equal(x.status,503);}assert.equal(calls.length,0);
@@ -115,5 +129,46 @@ test('provider errors & deadline do not retry; quota failure prevents inference'
  const a=await h(post('assist',payload(),t),e);assert.equal(a.status,504);assert.equal(calls.length,1);
  await fresh();e=env();t=await token(e);const b=await h(post('assist',payload(),t),{...e,QUOTA:async()=>new Response('{}',{status:503})});assert.equal(b.status,503);assert.equal(calls.length,0);
 });
+async function sim(held,i=0){
+ const user='u_simulate_'+String(i).padStart(12,'0');
+ await db.exec("delete from screen_ai_private.counters where k like 'gate:reserve-attempt:%'");
+ const x={uid:user,id:crypto.randomUUID(),held};
+ assert.ok((await query({action:'reserve',...x})).ok);
+ assert.ok((await query({action:'dispatch',...x})).ok);
+ assert.ok((await query({action:'settle',...x,outcome:'success',charge:1})).ok);
+}
+test('rolling dispatch 8-call cap survives fixed-minute reset; no ninth provider call',async()=>{
+ await fresh();for(let i=0;i<8;i++)await sim(500,i);
+ await db.exec("update screen_ai_private.dispatches set dispatched_at=now()-interval '59 seconds',closed_at=now()-interval '59 seconds';delete from screen_ai_private.counters where k like 'gate:reserve-attempt:%'");
+ const e=env(),t=await token(e),p=payload(),r=await h(post('assist',p,t),e);
+ assert.equal(r.status,429);assert.equal((await r.json()).error.code,'RATE_LIMIT');assert.equal(calls.length,0);
+ assert.equal((await db.query('select count(*)::int n from screen_ai_private.dispatches')).rows[0].n,8);
+ assert.equal((await db.query('select status from screen_ai_private.requests where id=$1',[p.requestId])).rows[0].status,'cancelled');
+ await db.exec("update screen_ai_private.dispatches set closed_at=now()-interval '71 seconds'");
+ assert.equal((await h(post('assist',payload(),t),e)).status,200);assert.equal(calls.length,1);
+});
+test('rolling tokens remain fully held across minute reset and older active dispatch',async()=>{
+ await fresh();await sim(4000);await sim(2000,1);
+ await db.exec("update screen_ai_private.dispatches set dispatched_at=now()-interval '61 seconds',closed_at=now()-interval '61 seconds';delete from screen_ai_private.counters where k like 'gate:reserve-attempt:%'");
+ const e=env(),t=await token(e);assert.equal((await h(post('assist',payload(),t),e)).status,429);assert.equal(calls.length,0);
+ await db.exec("update screen_ai_private.dispatches set dispatched_at=now()-interval '120 seconds',closed_at=null");
+ assert.equal((await h(post('assist',payload(),t),e)).status,429);assert.equal(calls.length,0);
+ await db.exec("update screen_ai_private.dispatches set closed_at=now()-interval '71 seconds'");
+ assert.equal((await h(post('assist',payload(),t),e)).status,200);assert.equal(calls.length,1);
+});
+test('80 shared daily admissions deny next HTTP inference',async()=>{
+ await fresh();
+ for(let i=0;i<80;i++){
+   await db.exec("update screen_ai_private.dispatches set closed_at=now()-interval '71 seconds'");
+   await sim(100,i%4);
+ }
+ await db.exec("update screen_ai_private.dispatches set closed_at=now()-interval '71 seconds';delete from screen_ai_private.counters where k like 'gate:reserve-attempt:%'");
+ const e=env(),t=await token(e),r=await h(post('assist',payload(),t),e);
+ assert.equal(r.status,429);assert.equal((await r.json()).error.code,'QUOTA_EXHAUSTED');assert.equal(calls.length,0);
+});
+test('expired dispatch receipt cannot start provider',async()=>{
+ await fresh();const e=env(),t=await token(e),real=e.QUOTA;
+ e.QUOTA=async(cmd,signal)=>{const r=await real(cmd,signal);return cmd.action==='dispatch'?new Response(JSON.stringify({...await r.json(),dispatchBeforeMs:Date.now()-1000})):r;};
+ assert.equal((await h(post('assist',payload(),t),e)).status,503);assert.equal(calls.length,0);
+});
 test.after(async()=>await db.close());
-

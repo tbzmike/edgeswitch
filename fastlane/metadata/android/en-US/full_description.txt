@@ -17,4 +17,4 @@ Optional web and email routing handles links Android sends to EdgeSwitch. It can
 
 Optional Search history keeps submitted web and phone queries locally beyond the Recents limit. It does not record typing, is off by default, and can be cleared from Settings.
 
-Optional Screen AI is off by default. It supports typed, selected and shared text, offline read aloud, validated extraction and private Read later. Android 14+ can optionally read permitted foreground text after an explicit request and Android protection check. Cloud generation is disabled and unconfigured; no background inference or media uploads.
+Optional Screen AI is off by default. It supports typed, selected and shared text, offline read aloud, validated extraction and private Read later. Android 14+ can optionally read permitted foreground text after an explicit request and Android protection check. Separate private invitation-only cloud text pilot uses Groq through Supabase with explicit request preview and consent; off by default, shared free allowance rather than public unrestricted access. No background inference, media uploads or automatic sending.

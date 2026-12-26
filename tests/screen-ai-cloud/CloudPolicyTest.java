@@ -13,7 +13,10 @@ final class CloudPolicyTest {
     }
     private static List<ScreenAiCloudPolicy.Turn> none(){return Collections.emptyList();}
     public static void main(String[] args){
-        check(!ScreenAiCloudConfig.configured(),"No deployed endpoint may be bundled");
+        // This configured release validates the exact compiled public connection shape without networking.
+        check(ScreenAiCloudConfig.configured()&&ScreenAiCloudConfig.origin().equals(ScreenAiCloudConfig.HTTPS_ORIGIN)
+                &&ScreenAiCloudConfig.gatewayKey().equals(ScreenAiCloudConfig.PUBLIC_GATEWAY_KEY),"Canonical configured private pilot");
+        check(ScreenAiCloudPolicy.origin("").isEmpty()&&ScreenAiCloudPolicy.gatewayKey("").isEmpty(),"Blank configuration remains disabled");
         check(!ScreenAiCloudConfig.VISION_PROVIDER_VERIFIED&&!ScreenAiCloudConfig.AUDIO_PROVIDER_VERIFIED,"Media flags need explicit review");
         String host="https://aaaaaaaaaaaaaaaaaaaa.supabase.co";
         String base=host+"/functions/v1/screen-ai", other="https://bbbbbbbbbbbbbbbbbbbb.supabase.co/functions/v1/screen-ai";
@@ -105,6 +108,6 @@ final class CloudPolicyTest {
         wav.putInt(40,30000);
         check(!ScreenAiCloudMedia.audio("audio/wav",wav.array()),"Reject duration/header mismatch");
         check(!ScreenAiCloudMedia.allowed("visual")&&!ScreenAiCloudMedia.allowed("transcribe"),"Media gate closed regardless of input");
-        System.out.println("PASS: default-disabled endpoint/media, exact text modes, privacy, UTF-8/history bounds, full consent preview, HTTPS validation and media header checks.");
+        System.out.println("PASS: configured private pilot, blank/invalid endpoint guards, disabled media, exact text modes, privacy, UTF-8/history bounds, full consent preview, HTTPS validation and media header checks.");
     }
 }

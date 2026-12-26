@@ -38,8 +38,13 @@ assert client.index('ScreenAiCloudPolicy.requestUrl(ScreenAiCloudConfig.origin()
 assert 'session.access(origin)' in client and 'destination.equals(requested)' in client
 assert 'expected.equals(headers)' in client and 'setRequestProperty("X-EdgeSwitch-Session",session)' in client
 assert 'setRequestProperty("Authorization"' not in client
-assert 'PUBLIC_GATEWAY_KEY=""' in (p/'ScreenAiCloudConfig.java').read_text()
-assert 'HTTPS_ORIGIN=""' in (p/'ScreenAiCloudConfig.java').read_text()
+# Configured release: validate only the canonical public credentials, never print them.
+import re
+config=(p/'ScreenAiCloudConfig.java').read_text()
+assert re.search(r'HTTPS_ORIGIN="https://[a-z0-9]{20}\.supabase\.co/functions/v1/screen-ai";',config)
+assert re.search(r'PUBLIC_GATEWAY_KEY="sb_publishable_[A-Za-z0-9_-]{16,241}";',config)
+assert 'prefs.getBoolean(ENABLE,false)' in (p/'ScreenAiCloudSheet.java').read_text()
+assert 'new ScreenAiCloudClient()' not in Path('tests/screen-ai-cloud/CloudMockTest.java').read_text()
 assert 'getNoBackupFilesDir()' in (p/'ScreenAiCloudLibrary.java').read_text()
 assert 'Send to cloud AI' in (p/'ScreenAiCloudSheet.java').read_text()
 for prohibited in ('getPrimaryClip(', 'HttpURLConnection','OkHttpClient','WorkManager','AlarmManager',

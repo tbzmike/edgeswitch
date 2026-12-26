@@ -48,7 +48,7 @@ public final class WhatsNewActivity extends Activity {
             heading("Screen AI · optional offline tools",19);
             info("Open Screen AI settings and enable Show Screen AI tools in the sidebar. The separate Screen AI action appears in Full, Compact and Simple. Enter text, use Android selection or Share, then read aloud with an installed offline voice, extract information to copy or save text to Read later.");
             info("On Android 14+, optionally enable Read permitted foreground screens, approve the separate Android Accessibility service and individually allow apps. A tap reads only the current permitted screen after Android's protection check. Android 11–13 use manual, selected or shared text.");
-            info("Cloud AI remains disabled, with no configured provider. Local prompts and flashcards can be managed; cloud generation, image/audio upload and automatic sending are unavailable. Screen AI is distinct from the AI semantic search toggle, and does not run background reading or inference.");
+            info("Cloud AI text pilot uses Groq through Supabase. It is separately off by default and requires a private invitation; review and consent for each request. Local prompts and flashcards are available. Cloud text actions include summary, writing, translation, chat, extraction and generated flashcards. No unrestricted public access, image/audio uploads or automatic sending. Screen AI is distinct from semantic search and never runs background reading or inference.");
         }
         if("1.0.83".equals(version)){
             heading("Faster, cleaner Files",19);

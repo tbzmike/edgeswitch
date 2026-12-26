@@ -181,7 +181,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     private void menu(){
         response=null;
         page("Screen AI · Cloud tools",client.configured()
-                ?"Review exactly what leaves your phone. Cloud AI is optional and never runs on its own."
+                ?"Private invitation-only text pilot. Review exactly what leaves your phone for Groq via Supabase. Cloud AI is optional and never runs on its own."
                 :"Cloud provider is not configured. No network requests are possible. Offline prompt and flashcard libraries are available.");
         two("Summary",()->choose("summary"),"Write",()->choose("writer"));
         two("Grammar / rewrite",()->choose("grammar"),"Reply",()->choose("reply"));
@@ -246,7 +246,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     }
     private void append(EditText e,String value){e.append((e.length()==0?"":"\n")+value);}
     private void consent(ScreenAiCloudPolicy.Draft request){
-        page("Review before sending","This exact text and instructions will leave your phone for the configured cloud operator. Private or sensitive content must not be submitted. Cloud inference may count toward a shared allowance, even if cancelled.");
+        page("Review before sending","This exact text and instructions will leave your phone for Groq inference through the EdgeSwitch Supabase function. Private or sensitive content must not be submitted. Cloud inference may count toward a shared allowance, even if cancelled.");
         plain(request.preview());
         if(!client.configured())say("Unavailable: no operator-approved provider is configured.");
         else if(!enabled())say("Cloud AI is off.");
@@ -272,7 +272,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     private void settingsPage(){
         page("Cloud AI settings",client.configured()?"The operator-approved HTTPS endpoint is "+ScreenAiCloudConfig.origin()
                 :"Not configured. There is no active provider or endpoint in this build.");
-        label("No automatic capture, upload, provider fallback, polling or background refresh. Selected requests only. A cloud operator receives only content explicitly reviewed and sent; operational metadata may be retained. Not an unlimited free service.",14,colors.sub);
+        label("No automatic capture, upload, provider fallback, polling or background refresh. Selected requests only. Groq receives only content explicitly reviewed and sent through Supabase. Inference Zero Data Retention is enabled for the pilot; normal network metadata such as IP, approximate location, device user agent, request timing and status can be retained. Invitation-only shared free allowance, not an unlimited free service.",14,colors.sub);
         CheckBox cloud=new CheckBox(owner);cloud.setText("Allow cloud AI");
         cloud.setTextColor(colors.text);cloud.setChecked(enabled());cloud.setEnabled(client.configured());
         cloud.setOnCheckedChangeListener((v,on)->{

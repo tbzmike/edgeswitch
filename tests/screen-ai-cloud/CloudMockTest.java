@@ -48,10 +48,12 @@ public final class CloudMockTest extends Instrumentation {
         return new ScreenAiCloudPolicy.Draft(mode,"Synthetic lesson","Explain the main idea.","translate".equals(mode)?"English":"",history);
     }
     private static void test()throws Exception{
-        ScreenAiCloudClient production=new ScreenAiCloudClient();
-        require(!production.configured(),"Production cloud disabled");
-        try{production.signIn("synthetic_invitation_code_for_fixture",true,new ScreenAiCloudClient.Control());throw new AssertionError("Disabled production login accepted");}
-        catch(ScreenAiCloudClient.Failure expected){require(expected.status==503,"Disabled production login refused before networking");}
+        // Configuration inspection only. NEVER construct or submit via real HTTPS transport in tests.
+        require(ScreenAiCloudConfig.configured(),"Canonical configured private pilot");
+        ScreenAiCloudClient disabled=new ScreenAiCloudClient("","",(o,r,h,b,x,y)->{throw new AssertionError("Disabled transport contacted");});
+        require(!disabled.configured(),"Blank config remains disabled");
+        try{disabled.signIn("synthetic_invitation_code_for_fixture",true,new ScreenAiCloudClient.Control());throw new AssertionError("Disabled login accepted");}
+        catch(ScreenAiCloudClient.Failure expected){require(expected.status==503,"Disabled login refused before networking");}
         final int[] calls={0};
         final String approved="https://aaaaaaaaaaaaaaaaaaaa.supabase.co/functions/v1/screen-ai";
         final String other="https://bbbbbbbbbbbbbbbbbbbb.supabase.co/functions/v1/screen-ai";

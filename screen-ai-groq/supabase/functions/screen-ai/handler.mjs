@@ -68,7 +68,16 @@ async function execute(request,env,uid,input,timeoutMs){
   if(request.signal?.aborted){
     await quota(env,{action:'abandon',uid,id});throw cancelled();
   }
-  await quota(env,{action:'dispatch',uid,id});
+  // If SQL denies or admission is ambiguous, never invoke Groq.
+  try{
+    const started=performance.now();
+    const admission=await quota(env,{action:'dispatch',uid,id});
+    if(!Number.isSafeInteger(admission.dispatchBeforeMs)||Date.now()>admission.dispatchBeforeMs||performance.now()-started>5000)
+      throw new Fault(503,'QUOTA_UNAVAILABLE','The usage guard admission expired. No inference started.');
+  }catch(e){
+    try{await quota(env,{action:'abandon',uid,id});}catch{/* Keep the reservation, fail closed. */}
+    throw e;
+  }
   // Between dispatch and actual call this final cancellation check is best effort.
   // A cancellation arriving from another Worker can race with a started AI.run.
   if(request.signal?.aborted){await quota(env,{action:'abandon',uid,id});throw cancelled();}
@@ -140,5 +149,3 @@ export function makeHandler({timeoutMs=55000,now=()=>Date.now()}={}){
   };
 }
 export default {fetch:makeHandler()};
-
-

@@ -65,7 +65,7 @@ public final class ScreenAiSettingsActivity extends Activity {
                 action("Choose apps allowed to be read ("+ScreenAiPrefs.allowed(this).size()+")",this::chooseApps);
                 line("Automatic capture is denied for every app until explicitly allowed here. Identified sensitive/system apps are never offered. Remove an app any time.");
             }else line("Android 11–13: manual and Android selected/shared text are supported. On-screen reading is unavailable because this Android version cannot reliably verify protected windows.");
-            line("Only explicit user actions may copy or save. Saved text is private and excluded from Android backup. OTP and identified credentials are refused. Optional Cloud AI has its own opt-in and exact request preview; the provider is not configured in this build.");
+            line("Only explicit user actions may copy or save. Saved text is private and excluded from Android backup. OTP and identified credentials are refused. Optional Cloud AI uses a private invitation-only Groq/Supabase text pilot, with separate opt-in and exact per-request preview. No background inference or public unrestricted access.");
         }else line("Screen AI is off. No Screen AI service, capture worker, speech engine, or background operation is started.");
         action("Clear Screen AI saved library",()->new AlertDialog.Builder(this).setTitle("Delete all saved Screen AI text?")
                 .setMessage("This clears only the Screen AI library and read-later queue. Other EdgeSwitch history and files remain unchanged.")

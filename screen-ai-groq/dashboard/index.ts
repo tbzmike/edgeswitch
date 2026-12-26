@@ -426,7 +426,18 @@ async function execute(request, env, uid, input, timeoutMs) {
     await quota(env, { action: "abandon", uid, id });
     throw cancelled();
   }
-  await quota(env, { action: "dispatch", uid, id });
+  try {
+    const started = performance.now();
+    const admission = await quota(env, { action: "dispatch", uid, id });
+    if (!Number.isSafeInteger(admission.dispatchBeforeMs) || Date.now() > admission.dispatchBeforeMs || performance.now() - started > 5e3)
+      throw new Fault(503, "QUOTA_UNAVAILABLE", "The usage guard admission expired. No inference started.");
+  } catch (e) {
+    try {
+      await quota(env, { action: "abandon", uid, id });
+    } catch {
+    }
+    throw e;
+  }
   if (request.signal?.aborted) {
     await quota(env, { action: "abandon", uid, id });
     throw cancelled();
