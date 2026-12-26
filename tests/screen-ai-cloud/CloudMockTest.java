@@ -48,18 +48,36 @@ public final class CloudMockTest extends Instrumentation {
         return new ScreenAiCloudPolicy.Draft(mode,"Synthetic lesson","Explain the main idea.","translate".equals(mode)?"English":"",history);
     }
     private static void test()throws Exception{
-        require(!new ScreenAiCloudClient().configured(),"Production cloud disabled");
+        ScreenAiCloudClient production=new ScreenAiCloudClient();
+        require(!production.configured(),"Production cloud disabled");
+        try{production.signIn("synthetic_invitation_code_for_fixture",true,new ScreenAiCloudClient.Control());throw new AssertionError("Disabled production login accepted");}
+        catch(ScreenAiCloudClient.Failure expected){require(expected.status==503,"Disabled production login refused before networking");}
         final int[] calls={0};
-        ScreenAiCloudClient mock=new ScreenAiCloudClient("https://fixture.invalid",(origin,route,token,bytes,control,timeout)->{
+        final String approved="https://aaaaaaaaaaaaaaaaaaaa.supabase.co/functions/v1/screen-ai";
+        final String other="https://bbbbbbbbbbbbbbbbbbbb.supabase.co/functions/v1/screen-ai";
+        final String publicKey="sb_publishable_SYNTHETIC_FIXTURE_ONLY";
+        final String privateSession="synthetic_fixture_token_for_mock_only";
+        ScreenAiCloudClient unapproved=new ScreenAiCloudClient("https://evil.invalid/functions/v1/screen-ai",publicKey,(o,r,t,b,x,y)->{throw new AssertionError("Unapproved destination contacted");});
+        require(!unapproved.configured(),"Unapproved destination disabled");
+        try{unapproved.signIn("synthetic_invitation_code_for_fixture",true,new ScreenAiCloudClient.Control());throw new AssertionError("Unapproved destination accepted");}
+        catch(ScreenAiCloudClient.Failure expected){require(expected.status==503,"Unapproved login blocked");}
+        ScreenAiCloudClient noGateway=new ScreenAiCloudClient(approved,"",(o,r,h,b,x,y)->{throw new AssertionError("Unconfigured gateway contacted");});
+        require(!noGateway.configured(),"Missing gateway credential disables cloud");
+        try{noGateway.signIn("synthetic_invitation_code_for_fixture",true,new ScreenAiCloudClient.Control());throw new AssertionError("Missing gateway credential used");}
+        catch(ScreenAiCloudClient.Failure expected){require(expected.status==503,"Missing gateway blocked");}
+        ScreenAiCloudClient mock=new ScreenAiCloudClient(approved,publicKey,(origin,route,headers,bytes,control,timeout)->{
             calls[0]++;control.check();
-            require("https://fixture.invalid".equals(origin),"Exact approved origin");
+            require(approved.equals(origin),"Exact approved origin");
+            require((approved+route).equals(ScreenAiCloudPolicy.requestUrl(approved,origin,route)),"Exact function request path");
+            require(publicKey.equals(headers.get("apikey"))&&!headers.containsKey("Authorization"),"Public gateway header only");
             JSONObject request=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+            require(!request.toString().contains(publicKey)&&!request.toString().contains(privateSession),"Credentials not put in request body");
             if("/v1/session".equals(route)){
-                require(token==null&&ScreenAiCloudProtocol.keys(request,"inviteCode"),"Invitation schema");
-                return new ScreenAiCloudClient.WireResponse(200,new JSONObject().put("accessToken","synthetic_fixture_token_for_mock_only")
+                require(headers.size()==1&&!headers.containsKey("X-EdgeSwitch-Session")&&ScreenAiCloudProtocol.keys(request,"inviteCode"),"Invitation schema and no private session");
+                return new ScreenAiCloudClient.WireResponse(200,new JSONObject().put("accessToken",privateSession)
                         .put("expiresIn",900).toString());
             }
-            require("synthetic_fixture_token_for_mock_only".equals(token),"Authenticated request");
+            require(headers.size()==2&&privateSession.equals(headers.get("X-EdgeSwitch-Session")),"Private session in dedicated header only");
             if("/v1/cancel".equals(route)){
                 require(ScreenAiCloudProtocol.keys(request,"requestId"),"Cancel sends no screen content");
                 return new ScreenAiCloudClient.WireResponse(200,new JSONObject().put("state","cancelled").toString());
@@ -72,7 +90,7 @@ public final class CloudMockTest extends Instrumentation {
             if("flashcards".equals(kind))content=new JSONObject().put("cards",new JSONArray().put(new JSONObject().put("front","Question?").put("back","Answer.")));
             if("chat".equals(mode))require(request.getJSONArray("history").length()==1,"Explicitly previewed history");
             return new ScreenAiCloudClient.WireResponse(200,new JSONObject().put("requestId",request.getString("requestId"))
-                    .put("kind",kind).put("result",content).put("usage",new JSONObject().put("chargedNeurons",9).put("estimated",false)).toString());
+                    .put("kind",kind).put("result",content).put("usage",new JSONObject().put("chargedNeurons",0).put("estimated",true)).toString());
         });
         ScreenAiCloudClient.Control c=new ScreenAiCloudClient.Control();
         try{mock.signIn("synthetic_invitation_code_for_fixture",false,c);throw new AssertionError("Sign in without consent");}
@@ -80,7 +98,11 @@ public final class CloudMockTest extends Instrumentation {
         ScreenAiCloudClient.Session session=mock.signIn("synthetic_invitation_code_for_fixture",true,c);
         require(session.ready(),"Short-lived in-memory session");
         try{
+            ScreenAiCloudClient anotherProject=new ScreenAiCloudClient(other,publicKey,(o,r,t,b,x,y)->{throw new AssertionError("Session credential leaked across projects");});
             ScreenAiCloudPolicy.Draft summary=draft("summary",Collections.emptyList());
+            try{anotherProject.assist(session,summary,summary.requestId(),true,c);throw new AssertionError("Cross-project credential accepted");}
+            catch(ScreenAiCloudClient.Failure expected){require(expected.status==401,"Cross-project session refused");}
+            anotherProject.cancel(session,summary.requestId(),c);
             try{mock.assist(session,summary,summary.requestId(),false,c);throw new AssertionError("Submit without consent");}
             catch(org.json.JSONException expected){require(calls[0]==1,"No transport before confirmed preview");}
             for(String mode:ScreenAiCloudPolicy.MODES){
@@ -88,23 +110,23 @@ public final class CloudMockTest extends Instrumentation {
                 List<ScreenAiCloudPolicy.Turn> history="chat".equals(mode)?Collections.singletonList(new ScreenAiCloudPolicy.Turn("user","Older synthetic question")):Collections.emptyList();
                 ScreenAiCloudPolicy.Draft d=draft(mode,history);
                 ScreenAiCloudProtocol.Result r=mock.assist(session,d,d.requestId(),true,new ScreenAiCloudClient.Control());
-                require(!r.plain().isEmpty()&&r.neurons==9,"Validated result");
+                require(!r.plain().isEmpty()&&r.neurons==0&&r.estimated,"Validated result");
             }
             int before=calls[0];ScreenAiCloudClient.Control stopped=new ScreenAiCloudClient.Control();stopped.cancel();
             try{mock.assist(session,summary,summary.requestId(),true,stopped);throw new AssertionError("Stopped request submitted");}
             catch(InterruptedException expected){require(calls[0]==before,"Cancellation gate");}
             mock.cancel(session,summary.requestId(),new ScreenAiCloudClient.Control());
             JSONObject invalid=new JSONObject().put("requestId",summary.requestId()).put("kind","extract").put("result","bad")
-                    .put("usage",new JSONObject().put("chargedNeurons",9).put("estimated",false));
+                    .put("usage",new JSONObject().put("chargedNeurons",0).put("estimated",true));
             try{ScreenAiCloudProtocol.result(invalid,summary.requestId(),"summary");throw new AssertionError("Wrong response identity/kind accepted");}
             catch(org.json.JSONException expected){}
-            ScreenAiCloudClient fail=new ScreenAiCloudClient("https://fixture.invalid",(o,r,t,b,x,y)->{
+            ScreenAiCloudClient fail=new ScreenAiCloudClient(approved,publicKey,(o,r,t,b,x,y)->{
                 calls[0]++;return new ScreenAiCloudClient.WireResponse(429,"{}");
             });
             before=calls[0];
             try{fail.assist(session,summary,summary.requestId(),true,new ScreenAiCloudClient.Control());throw new AssertionError("Quota error not surfaced");}
             catch(ScreenAiCloudClient.Failure expected){require(expected.status==429&&calls[0]==before+1,"No retry on quota error");}
         }finally{session.close();}
-        require(!session.ready()&&session.access()==null,"Token erased on close");
+        require(!session.ready()&&session.access(approved)==null,"Token erased on close");
     }
 }

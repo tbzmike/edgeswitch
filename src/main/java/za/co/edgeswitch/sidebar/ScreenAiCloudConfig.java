@@ -1,12 +1,16 @@
 package za.co.edgeswitch.sidebar;
 
-/** Empty by design: operator must review/configure and publish a verified HTTPS origin.
+/** Empty by design: operator must review/configure and publish a verified Supabase HTTPS function prefix.
+ * Format: https://<20-character-project-ref>.supabase.co/functions/v1/screen-ai
  * No user-supplied endpoint or provider credentials are accepted. */
 final class ScreenAiCloudConfig {
     static final String HTTPS_ORIGIN="";
+    // Public Supabase project key only; never a service_role, secret or provider key.
+    static final String PUBLIC_GATEWAY_KEY="";
     static final boolean VISION_PROVIDER_VERIFIED=false;
     static final boolean AUDIO_PROVIDER_VERIFIED=false;
     private ScreenAiCloudConfig(){}
     static String origin(){return ScreenAiCloudPolicy.origin(HTTPS_ORIGIN);}
-    static boolean configured(){return !origin().isEmpty();}
+    static String gatewayKey(){return ScreenAiCloudPolicy.gatewayKey(PUBLIC_GATEWAY_KEY);}
+    static boolean configured(){return !origin().isEmpty()&&!gatewayKey().isEmpty();}
 }

@@ -15,10 +15,52 @@ final class CloudPolicyTest {
     public static void main(String[] args){
         check(!ScreenAiCloudConfig.configured(),"No deployed endpoint may be bundled");
         check(!ScreenAiCloudConfig.VISION_PROVIDER_VERIFIED&&!ScreenAiCloudConfig.AUDIO_PROVIDER_VERIFIED,"Media flags need explicit review");
-        for(String invalid:new String[]{"http://test.invalid","https://user@host.invalid","https://host.invalid/a","https://host.invalid?x=y","https://host.invalid#x",
-                "https://localhost","https://127.0.0.1","https://host.LOCAL","https://host.invalid:80"})
-            check(ScreenAiCloudPolicy.origin(invalid).isEmpty(),"Unsafe origin "+invalid);
-        check("https://pilot.invalid".equals(ScreenAiCloudPolicy.origin("https://pilot.invalid:443/")),"HTTPS fixed origin");
+        String host="https://aaaaaaaaaaaaaaaaaaaa.supabase.co";
+        String base=host+"/functions/v1/screen-ai", other="https://bbbbbbbbbbbbbbbbbbbb.supabase.co/functions/v1/screen-ai";
+        for(String invalid:new String[]{null,"","http://aaaaaaaaaaaaaaaaaaaa.supabase.co/functions/v1/screen-ai",
+                "https://user@aaaaaaaaaaaaaaaaaaaa.supabase.co/functions/v1/screen-ai","https://host.invalid",host,
+                host+":443/functions/v1/screen-ai",host+":80/functions/v1/screen-ai",
+                base+"/",base+"?key=anything",base+"#fragment",base+"%2f",base+"/../other",
+                host+"/functions/v1/../screen-ai",host+"/functions/v1/%73creen-ai",
+                host+"/functions//v1/screen-ai",host+"/functions/v1/screen-ai%2e%2e",
+                "https://aaaaaaaaaaaaaaaaaaaa.supabase.co.evil.invalid/functions/v1/screen-ai",
+                "https://aaaaaaaaaaaaaaaaaaaa.supabase.co@evil.invalid/functions/v1/screen-ai",
+                "https://AAAAAAAAAAAAAAAAAAAA.supabase.co/functions/v1/screen-ai",
+                "https://aaaaaaaaaaaaaaaaaaa.supabase.co/functions/v1/screen-ai",
+                "https://aaa.aaaaaaaaaaaaaaaaaaaa.supabase.co/functions/v1/screen-ai",
+                "https://127.0.0.1/functions/v1/screen-ai","https://host.local/functions/v1/screen-ai"})
+            check(ScreenAiCloudPolicy.origin(invalid).isEmpty(),"Unsafe function prefix");
+        check(base.equals(ScreenAiCloudPolicy.origin(base)),"Canonical Supabase HTTPS function prefix");
+        for(String route:new String[]{"/v1/session","/v1/assist","/v1/cancel"}){
+            check((base+route).equals(ScreenAiCloudPolicy.requestUrl(base,base,route)),"Exact request path "+route);
+            check(ScreenAiCloudPolicy.requestUrl(base,other,route).isEmpty(),"Different valid project is not approved");
+            check(ScreenAiCloudPolicy.requestUrl("",base,route).isEmpty(),"Disabled config cannot create destination");
+            check(ScreenAiCloudPolicy.requestUrl(base,"https://evil.invalid",route).isEmpty(),"Unapproved host");
+        }
+        for(String route:new String[]{null,"","//evil.invalid","/v1/assist?x=1","/v1/assist#x",
+                "/v1/../session","/v1/%2e%2e/assist","/v1/assist/","/v1/Assist","https://evil.invalid/v1/session"})
+            check(ScreenAiCloudPolicy.requestUrl(base,base,route).isEmpty(),"Unsafe route");
+        String publicKey="sb_publishable_SYNTHETIC_FIXTURE_ONLY",session="synthetic_private_session_fixture";
+        for(String invalid:new String[]{null,"","sb_secret_SYNTHETIC_SERVICE_ROLE","gsk_Synthetic_Groq_key",
+                "eyJhbGciOiJIUzI1NiJ9.synthetic.jwt","sb_publishable_short","sb_publishable_"+new String(new char[256]).replace((char)0,'x'),
+                publicKey+(char)13+(char)10+"Injected: header",publicKey+" ",session})
+            check(ScreenAiCloudPolicy.gatewayKey(invalid).isEmpty(),"Reject non-public or malformed credentials");
+        check(publicKey.equals(ScreenAiCloudPolicy.gatewayKey(publicKey)),"Public key format");
+        java.util.Map<String,String> signIn=ScreenAiCloudPolicy.gatewayHeaders(base,base,"/v1/session",publicKey,null);
+        check(signIn!=null&&signIn.size()==1&&publicKey.equals(signIn.get("apikey")),"Sign-in has only public gateway key");
+        for(String route:new String[]{"/v1/assist","/v1/cancel"}){
+            java.util.Map<String,String> headers=ScreenAiCloudPolicy.gatewayHeaders(base,base,route,publicKey,session);
+            check(headers!=null&&headers.size()==2&&publicKey.equals(headers.get("apikey"))
+                    &&session.equals(headers.get("X-EdgeSwitch-Session"))&&!headers.containsKey("Authorization"),"Separated credentials");
+            check(ScreenAiCloudPolicy.gatewayHeaders(base,other,route,publicKey,session)==null,"No credentials to different project");
+            check(ScreenAiCloudPolicy.gatewayHeaders("",base,route,publicKey,session)==null,"Blank origin disables headers");
+            check(ScreenAiCloudPolicy.gatewayHeaders(base,base,route,"",session)==null,"Blank gateway key disables headers");
+            check(ScreenAiCloudPolicy.gatewayHeaders(base,base,route,publicKey,null)==null,"No private session refused");
+            check(ScreenAiCloudPolicy.gatewayHeaders(base,base,route,publicKey,publicKey)==null,"Public gateway key cannot stand in for private session");
+            check(ScreenAiCloudPolicy.gatewayHeaders(base,base,route,publicKey,session+(char)13+(char)10+"Injected: test")==null,"Header injection refused");
+        }
+        check(ScreenAiCloudPolicy.gatewayHeaders(base,base,"/v1/session",publicKey,session)==null,"Private token never sent on sign in");
+        check(ScreenAiCloudPolicy.gatewayHeaders(base,base,"/v1/assist?key=secret",publicKey,session)==null,"No route/query credential leak");
         for(String mode:ScreenAiCloudPolicy.MODES){
             boolean media="visual".equals(mode)||"transcribe".equals(mode);
             ScreenAiCloudPolicy.Draft d=draft(mode,"A synthetic lesson","Summarize the main idea.",

@@ -7,6 +7,8 @@ pkg=za.co.edgeswitch.sidebar
 fixture=za.co.edgeswitch.screenfixture
 unlisted=za.co.edgeswitch.unlistedfixture
 instrument=za.co.edgeswitch.screenaitest/za.co.edgeswitch.sidebar.ScreenAiProbe
+registration_instrument=za.co.edgeswitch.screenaitest/za.co.edgeswitch.sidebar.ScreenAiRegistrationProbe
+source_fixture=$fixture
 [[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 api=$(a shell getprop ro.build.version.sdk | tr -d '\r')
 mkdir -p diagnostics
@@ -32,6 +34,14 @@ a shell wm dismiss-keyguard
 probe(){
   a shell am instrument -w -e api "$api" -e mode "$1" "$instrument" | tee "diagnostics/screen-ai-$1.txt"
   grep -Fq "PASS: Screen AI synthetic probe $1" "diagnostics/screen-ai-$1.txt"
+}
+registration_probe(){
+  # A self-targeted probe must never force-stop EdgeSwitch while Android is
+  # registering its enabled accessibility service. Give PackageMonitor time
+  # to process broadcasts on heavily loaded fresh emulators.
+  timeout 120 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w "$registration_instrument" |
+    tee diagnostics/screen-ai-installed.txt
+  grep -Fxq "PASS: Screen AI exact AccessibilityManager registration" diagnostics/screen-ai-installed.txt
 }
 waitfor(){ for _ in {1..30}; do if "$@"; then return; fi; sleep .6; done; return 1; }
 handle(){
@@ -154,6 +164,7 @@ start_fixture(){
   a shell am force-stop "$target"
   a shell am start -n "$target/za.co.edgeswitch.screenfixture.Reader" --es mode "$1" >/dev/null
   waitfor focus "$target"
+  source_fixture=$target
 }
 start_reader(){
   start_fixture plain
@@ -186,11 +197,13 @@ probe setup
 probe library
 probe persisted
 echo "Verified fresh-process durable opt-in and capture permission on API $api"
+# Leave the real app alive, not stopped by the previous instrumentation.
+start_reader
 if (( api>=34 )); then
   # Android 16 observed PACKAGE_CHANGED delivery after the first grant.
   # Wait until the OS itself lists the newly enabled service before writing
   # synthetic emulator accessibility authorization.
-  probe installed
+  registration_probe
   service="$pkg/.ScreenAiAccessService"
   old_service="$pkg/.ForegroundEnableService"
   if [[ $previous == null || -z $previous ]]; then combined="$old_service:$service"; else combined="$previous:$old_service:$service"; fi
@@ -208,14 +221,14 @@ if (( api>=34 )); then
   if ! waitfor bound_service;then
     current=$(a shell settings get secure enabled_accessibility_services | tr -d '\r')
     if [[ "$current" != *"$service"* ]];then
-      probe installed
+      registration_probe
       a shell settings put secure enabled_accessibility_services "$combined"
       a shell settings put secure accessibility_enabled 1
       waitfor bound_service
     else echo 'Service enabled but not bound' >&2;exit 1;fi
   fi
 fi
-start_reader
+waitfor focus "$source_fixture"
 waitfor no_worker;no_ai_foreground;no_ai_notification
 secure_denied(){ text_in_app 'Android did not verify this window' || text_in_app 'No permitted foreground app'; }
 password_denied(){ text_in_app 'No safe, readable text' || text_in_app 'No permitted foreground app'; }
@@ -266,7 +279,7 @@ if (( api>=34 )); then
   # Disabling the PROCESS_TEXT alias may close the originating task immediately
   # on Android 16. Either the off settings page or exact source restoration is
   # legitimate; prove the real permission/service and panel state below.
-  off_or_source(){ text_in_app 'Screen AI is off.' || focus "$fixture"; }
+  off_or_source(){ text_in_app 'Screen AI is off.' || focus "$source_fixture"; }
   waitfor off_or_source
   waitfor no_ai_service
   no_enabled_service(){
@@ -280,7 +293,7 @@ if (( api>=34 )); then
   waitfor no_worker;no_ai_foreground;no_ai_notification
   echo 'PASS: actual user opt-out disabled the live Accessibility service and its Android authorization'
   if focus "$pkg";then a shell input keyevent KEYCODE_BACK;fi
-  waitfor focus "$fixture"
+  waitfor focus "$source_fixture"
   open_panel
   waitfor coords 'AI semantic search off. Hold to refresh all search indexes.'
   absent_in_app 'Screen AI · read visible text and use local tools'

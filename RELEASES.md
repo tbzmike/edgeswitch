@@ -339,4 +339,4 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 - Optional Screen AI: native preview, manual/selected/shared text, offline read aloud, validated extraction, private Save and Read later. Separate opt-in from semantic phone search.
 - Android 14+ only: explicit one-shot capture in individually allowed foreground apps, with Android secure-window check. Android 11–13 use text entry, selection or Share. No background reading; deliberate stop and permission revocation are respected.
-- Optional cloud pilot is unconfigured and disabled: the native preview/consent and protocol, personal prompt library and local flashcard review are implemented; no live inference provider, media upload or automatic sending. Local tools work offline.
+- Optional cloud pilot is unconfigured and disabled: the native preview/consent and protocol, personal prompt library and local flashcard review are implemented; private invite-only Groq/Supabase source prototype, no configured endpoint or live inference, media upload or automatic sending. Local tools work offline.

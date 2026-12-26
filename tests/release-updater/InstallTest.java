@@ -33,7 +33,7 @@ public final class InstallTest extends Instrumentation {
                 byte[] b=new byte[65536];for(int n;(n=in.read(b))!=-1;){sha.update(b,0,n);out.write(b,0,n);}
             }
             StringBuilder digest=new StringBuilder();for(byte b:sha.digest())digest.append(String.format(Locale.ROOT,"%02x",b&255));
-            c.getSharedPreferences("verified_update",0).edit().clear().putString("tag","v1.0.83")
+            c.getSharedPreferences("verified_update",0).edit().clear().putString("tag","v1.0.84")
                     .putString("name","EdgeSwitch-1.0.84.apk").putLong("size",apk.length())
                     .putString("sha",digest.toString()).putString("phase","Verified and ready")
                     .putString("token",java.util.UUID.randomUUID().toString()).commit();

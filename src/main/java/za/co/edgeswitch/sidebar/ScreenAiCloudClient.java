@@ -10,6 +10,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONObject;
@@ -40,7 +41,7 @@ final class ScreenAiCloudClient {
     }
     /** Test-only transport injection; production constructor always uses compiled origin and native TLS. */
     interface Transport {
-        WireResponse post(String origin,String route,String token,byte[] body,Control control,int timeout) throws Exception;
+        WireResponse post(String origin,String route,Map<String,String> headers,byte[] body,Control control,int timeout) throws Exception;
     }
     static final class Control {
         private final AtomicBoolean stopped=new AtomicBoolean();
@@ -65,24 +66,27 @@ final class ScreenAiCloudClient {
     static final class Session implements AutoCloseable {
         private char[] token;
         private final long expires;
-        Session(ScreenAiCloudProtocol.Auth auth){token=auth.token.toCharArray();expires=SystemClock.elapsedRealtime()+auth.seconds*1000L;}
+        private final String destination;
+        Session(ScreenAiCloudProtocol.Auth auth,String destination){token=auth.token.toCharArray();this.destination=destination;expires=SystemClock.elapsedRealtime()+auth.seconds*1000L;}
         synchronized boolean ready(){return token!=null&&SystemClock.elapsedRealtime()+5000<expires;}
-        synchronized String access(){return ready()?new String(token):null;}
+        synchronized String access(String requested){return ready()&&destination.equals(requested)?new String(token):null;}
         @Override public synchronized void close(){if(token!=null){Arrays.fill(token,'\0');token=null;}}
     }
-    private final String origin;
+    private final String origin,gatewayKey;
     private final Transport transport;
-    ScreenAiCloudClient(){this(ScreenAiCloudConfig.origin(),ScreenAiCloudClient::httpsPost);}
-    ScreenAiCloudClient(String approvedTestOrigin,Transport mock){
-        origin=ScreenAiCloudPolicy.origin(approvedTestOrigin);transport=mock;
+    ScreenAiCloudClient(){this(ScreenAiCloudConfig.origin(),ScreenAiCloudConfig.gatewayKey(),ScreenAiCloudClient::httpsPost);}
+    ScreenAiCloudClient(String approvedTestOrigin,String publicGatewayKey,Transport mock){
+        origin=ScreenAiCloudPolicy.origin(approvedTestOrigin);gatewayKey=ScreenAiCloudPolicy.gatewayKey(publicGatewayKey);transport=mock;
     }
-    boolean configured(){return !origin.isEmpty();}
+    boolean configured(){return !origin.isEmpty()&&!gatewayKey.isEmpty();}
     private JSONObject post(String route,String token,JSONObject request,Control control,int timeout)throws Exception{
         if(!configured())throw new Failure(503);
+        Map<String,String> headers=ScreenAiCloudPolicy.gatewayHeaders(origin,origin,route,gatewayKey,token);
+        if(headers==null)throw new Failure(401);
         control.check();
         byte[] body=request.toString().getBytes(StandardCharsets.UTF_8);
         try{
-            WireResponse response=transport.post(origin,route,token,body,control,timeout);
+            WireResponse response=transport.post(origin,route,headers,body,control,timeout);
             control.check();
             if(response==null||response.status!=200)throw new Failure(response==null?0:response.status);
             if(response.body==null||ScreenAiCloudPolicy.bytes(response.body)>128*1024)throw new Failure(502);
@@ -91,23 +95,26 @@ final class ScreenAiCloudClient {
     }
     Session signIn(String code,boolean reviewed,Control control)throws Exception{
         if(!reviewed)throw new Failure(400);
-        return new Session(ScreenAiCloudProtocol.auth(post("/v1/session",null,ScreenAiCloudProtocol.login(code),control,20000)));
+        return new Session(ScreenAiCloudProtocol.auth(post("/v1/session",null,ScreenAiCloudProtocol.login(code),control,20000)),origin);
     }
     ScreenAiCloudProtocol.Result assist(Session session,ScreenAiCloudPolicy.Draft draft,String id,boolean reviewed,Control control)throws Exception{
-        String token=session==null?null:session.access();
+        String token=session==null?null:session.access(origin);
         if(token==null)throw new Failure(401);
         return ScreenAiCloudProtocol.result(post("/v1/assist",token,
                 ScreenAiCloudProtocol.request(draft,id,reviewed),control,69000),id,draft.mode);
     }
     /** Optional, best effort on an explicit Stop. No retry/polling and no selected text. */
     void cancel(Session session,String id,Control control)throws Exception{
-        String token=session==null?null:session.access();
+        String token=session==null?null:session.access(origin);
         if(token!=null)post("/v1/cancel",token,ScreenAiCloudProtocol.cancel(id),control,3000);
     }
-    private static WireResponse httpsPost(String origin,String route,String token,byte[] body,Control control,int timeout)throws Exception{
-        if(!("/v1/session".equals(route)||"/v1/assist".equals(route)||"/v1/cancel".equals(route))
-                ||!origin.equals(ScreenAiCloudConfig.origin())||origin.isEmpty())throw new Failure(503);
-        HttpsURLConnection http=(HttpsURLConnection)new URL(origin+route).openConnection();
+    private static WireResponse httpsPost(String origin,String route,Map<String,String> headers,byte[] body,Control control,int timeout)throws Exception{
+        String destination=ScreenAiCloudPolicy.requestUrl(ScreenAiCloudConfig.origin(),origin,route);
+        if(destination.isEmpty()||headers==null)throw new Failure(503);
+        Map<String,String> expected=ScreenAiCloudPolicy.gatewayHeaders(ScreenAiCloudConfig.origin(),origin,route,
+                ScreenAiCloudConfig.gatewayKey(),headers.get("X-EdgeSwitch-Session"));
+        if(expected==null||!expected.equals(headers))throw new Failure(401);
+        HttpsURLConnection http=(HttpsURLConnection)new URL(destination).openConnection();
         control.attach(http);
         try{
             http.setInstanceFollowRedirects(false);http.setUseCaches(false);
@@ -115,7 +122,9 @@ final class ScreenAiCloudClient {
             http.setRequestMethod("POST");http.setDoOutput(true);http.setFixedLengthStreamingMode(body.length);
             http.setRequestProperty("Content-Type","application/json; charset=utf-8");
             http.setRequestProperty("Accept","application/json");http.setRequestProperty("Cache-Control","no-store");
-            if(token!=null)http.setRequestProperty("Authorization","Bearer "+token);
+            http.setRequestProperty("apikey",expected.get("apikey"));
+            String session=expected.get("X-EdgeSwitch-Session");
+            if(session!=null)http.setRequestProperty("X-EdgeSwitch-Session",session);
             control.check();
             try(OutputStream stream=http.getOutputStream()){stream.write(body);}
             control.check();

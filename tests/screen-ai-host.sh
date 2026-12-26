@@ -34,6 +34,11 @@ for name in cloud_names-{'ScreenAiCloudClient.java'}:
     assert 'HttpURLConnection' not in (p/name).read_text(), name
 client=(p/'ScreenAiCloudClient.java').read_text()
 assert 'setInstanceFollowRedirects(false)' in client and 'setUseCaches(false)' in client
+assert client.index('ScreenAiCloudPolicy.requestUrl(ScreenAiCloudConfig.origin(),origin,route)') < client.index('new URL(destination).openConnection()') < client.index('setInstanceFollowRedirects(false)') < client.index('setRequestProperty("apikey"')
+assert 'session.access(origin)' in client and 'destination.equals(requested)' in client
+assert 'expected.equals(headers)' in client and 'setRequestProperty("X-EdgeSwitch-Session",session)' in client
+assert 'setRequestProperty("Authorization"' not in client
+assert 'PUBLIC_GATEWAY_KEY=""' in (p/'ScreenAiCloudConfig.java').read_text()
 assert 'HTTPS_ORIGIN=""' in (p/'ScreenAiCloudConfig.java').read_text()
 assert 'getNoBackupFilesDir()' in (p/'ScreenAiCloudLibrary.java').read_text()
 assert 'Send to cloud AI' in (p/'ScreenAiCloudSheet.java').read_text()

@@ -376,7 +376,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         final ScreenAiCloudProtocol.Result r=response;
         if(r==null){menu();return;}
         page("Review AI result","AI can be wrong. Review before copying, saving, or inserting. Nothing is sent or posted. "+
-                (r.estimated?"Estimated":"Reported")+" charged neurons: "+r.neurons+(note.isEmpty()?"":" · "+note));
+                "Cloud request counts toward the shared pilot allowance. Token usage and pricing are not reported by the app."+(note.isEmpty()?"":" · "+note));
         if("text".equals(r.kind)){
             plain(r.text);
             button("Copy reviewed draft",true,()->copy(r.text));

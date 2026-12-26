@@ -8,6 +8,7 @@ adb shell appops set za.co.edgeswitch.sidebar REQUEST_INSTALL_PACKAGES allow
 adb shell mkdir -p /sdcard/Download
 adb push build/emulator-update-target.apk /sdcard/Download/edgeswitch-install-target.apk
 mkdir -p diagnostics
+trap 'adb logcat -d > diagnostics/update-installer-logcat.txt || true; adb shell dumpsys package za.co.edgeswitch.sidebar > diagnostics/update-installer-package.txt || true; adb shell dumpsys activity activities > diagnostics/update-installer-activities.txt || true' ERR
 # Actual successful update terminates the target process/instrumentation, as Android intends.
 adb shell am instrument -w za.co.edgeswitch.updaterinstalltest/za.co.edgeswitch.updatertest.InstallTest | tee diagnostics/update-installer.txt || true
 grep -F 'PASS: Android displayed installation confirmation after verified in-app installer.' diagnostics/update-installer.txt

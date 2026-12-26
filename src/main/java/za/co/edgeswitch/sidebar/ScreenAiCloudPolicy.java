@@ -1,10 +1,11 @@
 package za.co.edgeswitch.sidebar;
 
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -32,18 +33,41 @@ final class ScreenAiCloudPolicy {
         }
         return true;
     }
+    /** Only the canonical Supabase project-host function prefix is accepted. No normalising,
+     * decoding, trailing slash, custom domain, explicit port, userinfo, or arbitrary path. */
+    private static final Pattern SUPABASE_BASE=Pattern.compile(
+            "https://[a-z0-9]{20}\\.supabase\\.co/functions/v1/screen-ai");
     static String origin(String value){
-        if(value==null||value.isEmpty()||value.length()>256)return "";
-        try{
-            URI uri=new URI(value);
-            String host=uri.getHost();
-            if(!"https".equals(uri.getScheme())||host==null||!host.matches("(?i)[a-z0-9][a-z0-9.-]*[a-z0-9]")
-                    ||!host.contains(".")||host.matches("[0-9.]+")||host.toLowerCase(java.util.Locale.ROOT).endsWith(".local")||uri.getRawUserInfo()!=null
-                    ||uri.getPort()!=-1&&uri.getPort()!=443
-                    ||uri.getRawQuery()!=null||uri.getRawFragment()!=null
-                    ||uri.getRawPath()!=null&&!uri.getRawPath().isEmpty()&&!"/".equals(uri.getRawPath()))return "";
-            return "https://"+host.toLowerCase(java.util.Locale.ROOT);
-        }catch(Exception malformed){return "";}
+        return value!=null&&SUPABASE_BASE.matcher(value).matches()?value:"";
+    }
+    static boolean route(String route){
+        return "/v1/session".equals(route)||"/v1/assist".equals(route)||"/v1/cancel".equals(route);
+    }
+    /** Check the actual production-configured destination again before constructing any URL
+     * or attaching session credentials. Test-only transports cannot change this allowlist. */
+    static String requestUrl(String approved,String requested,String route){
+        String base=origin(approved);
+        return !base.isEmpty()&&base.equals(requested)&&route(route)?base+route:"";
+    }
+    /** Public modern project key only. Legacy JWT, secret/service-role and provider
+     * credentials cannot be accidentally shipped through this configuration path. */
+    static String gatewayKey(String value){
+        return value!=null&&value.length()<=256&&value.matches("sb_publishable_[A-Za-z0-9_-]{16,242}")?value:"";
+    }
+    static boolean sessionToken(String token){
+        return token!=null&&token.length()>=24&&token.length()<=4096&&token.matches("[A-Za-z0-9._~-]+");
+    }
+    /** Header construction is bound to the exact approved HTTPS function route.
+     * The public project key is gateway admission only, not caller authentication.
+     * Private invite-session token never appears in Authorization, apikey, URL or body. */
+    static Map<String,String> gatewayHeaders(String approved,String requested,String route,String key,String token){
+        if(requestUrl(approved,requested,route).isEmpty()||gatewayKey(key).isEmpty())return null;
+        final boolean sessionRoute="/v1/session".equals(route);
+        if(sessionRoute?token!=null:!sessionToken(token)||key.equals(token)||token.startsWith("sb_publishable_")||token.startsWith("sb_secret_"))return null;
+        Map<String,String> headers=new LinkedHashMap<>();
+        headers.put("apikey",key);
+        if(!sessionRoute)headers.put("X-EdgeSwitch-Session",token);
+        return Collections.unmodifiableMap(headers);
     }
     static boolean invite(String code){return code!=null&&code.matches("[A-Za-z0-9_-]{24,128}");}
     static boolean uuid(String id){return id!=null&&id.matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");}
