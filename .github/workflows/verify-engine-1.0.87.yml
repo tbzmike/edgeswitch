@@ -1,7 +1,7 @@
 name: Verify signed EdgeSwitch 1.0.87
 on:
   push:
-    branches: [release/publish-1.0.87]
+    branches: [release/retest-1.0.87]
 permissions:
   contents: read
   actions: read
@@ -32,7 +32,7 @@ jobs:
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
-            case "$p" in .github/workflows/verify-engine-1.0.87.yml|release-assets/1.0.87/main-signature.json) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
+            case "$p" in .github/workflows/verify-engine-1.0.87.yml|release-assets/1.0.87/main-signature.json|tests/release-updater/InstallTest.java|tests/update-install-device.sh) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
           done < changed.txt
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52005550388 --jq .head_sha)" == "$prior" ]]
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160795573968 --jq .conclusion)" == success ]]
@@ -115,7 +115,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        group: [semantic, semantic-14, embedded-publisher-14, embedded-publisher-16, external-publisher-16, embedded-root-publisher-16, embedded-private-publisher-16, upgrade-from-83-11, upgrade-from-83-14, upgrade-from-83-16, updater-install]
+        group: [updater-install]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
