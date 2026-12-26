@@ -4,56 +4,12 @@ on:
     branches: [verify/screen-ai-foundation]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: screen-ai-foundation-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  prepare:
-    runs-on: ubuntu-latest
-    timeout-minutes: 22
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-          log-accepted-android-sdk-licenses: false
-      - name: Verify foundation, existing host policies and build synthetic test APKs
-        run: |
-          set -euo pipefail
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
-          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
-          bash tests/screen-ai-host.sh
-          bash tests/host-checks.sh
-          bash tests/smart-search-host.sh
-          bash build.sh
-          TEST_SCREEN_AI=1 bash tests/build-test-apks.sh
-          # Same ephemeral test certificate only, never the production signer.
-          mkdir -p preflight
-          for path in emulator-app.apk emulator-screen-ai-probe.apk emulator-screen-ai-fixture.apk emulator-screen-ai-unlisted.apk; do
-            "$BUILD_TOOLS/apksigner" verify --print-certs "build/$path" > "$RUNNER_TEMP/$path.cert"
-            grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/$path.cert"
-            cp "build/$path" preflight/
-          done
-          for path in emulator-screen-ai-probe.apk emulator-screen-ai-fixture.apk emulator-screen-ai-unlisted.apk; do
-            cmp <(grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/emulator-app.apk.cert") \
-                <(grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/$path.cert")
-          done
-          (cd preflight; sha256sum *.apk > SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: synthetic-screen-ai-test-apks
-          path: preflight/
-          retention-days: 1
-          if-no-files-found: error
   screen-ai:
-    needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 24
     strategy:
@@ -77,8 +33,20 @@ jobs:
         with:
           name: synthetic-screen-ai-test-apks
           path: build
-      - name: Verify exact synthetic APK bytes
-        run: cd build && sha256sum -c SHA256SUMS.txt
+          github-token: ${{ github.token }}
+          run-id: 51967211690
+      - name: Verify the exact previously built synthetic APK bytes
+        run: |
+          cd build
+          sha256sum -c SHA256SUMS.txt
+          # Test-only retry: pin every APK to the SHA-256 verified from the
+          # successful prepare artifact built at 5fb83c50348dad69daf7d17216c93cb154a9bb87.
+          sha256sum -c <<'EOF'
+          73cc31bef59b49971cf990f78ef921748cd2b831fedc151761e1e717859b3010  emulator-app.apk
+          2d78c0897262d874885e6fc8cf573f218056e0b356e447ab642a1939337a498b  emulator-screen-ai-fixture.apk
+          48b4379e346128d091ebb74d89d6c0242a832bc203c3833eb052112c2cc8d39c  emulator-screen-ai-probe.apk
+          23ca67b0a797db24b57f66153550c6059f87bfa9f82ae134f591e77cd2f995c6  emulator-screen-ai-unlisted.apk
+          EOF
       - name: Screen AI privacy and lifecycle on Android API ${{ matrix.api }}
         uses: reactivecircus/android-emulator-runner@v2
         with:

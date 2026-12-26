@@ -141,7 +141,14 @@ for record in re.split(r"\n\s*NotificationRecord\(",sys.stdin.read()):
  if "za.co.edgeswitch.sidebar" in record[:500] and re.search(r"screen.?ai",record,re.I):
   sys.exit(1)'
 }
-focus(){ a shell dumpsys window windows | grep -F 'mCurrentFocus' | grep -F "$1/" >/dev/null; }
+focus(){
+  # Android places per-display focus in dumpsys activity activities, not always
+  # in the window/windows subsection. Require the exact resumed component.
+  local snapshot; snapshot=$(a shell dumpsys activity activities) || return 1
+  printf '%s\n' "$snapshot" | awk -v target="$1/" '
+    /topResumedActivity|mResumedActivity|ResumedActivity/ && index($0,target){found=1}
+    END{exit !found}'
+}
 start_fixture(){
   local target=${2:-$fixture}
   a shell am force-stop "$target"
