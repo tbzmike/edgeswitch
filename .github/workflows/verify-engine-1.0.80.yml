@@ -1,7 +1,7 @@
-name: Retest verified EdgeSwitch 1.0.80 Files
+name: Retest verified EdgeSwitch 1.0.80 freezer
 on:
   push:
-    branches: [stage/files-retest-1.0.80]
+    branches: [stage/freezer-retest-1.0.80]
 permissions:
   contents: read
   actions: read
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [file-manager-14, file-manager-16]
+        group: [dhizuku-14, embedded-freezer16]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,8 +46,12 @@ jobs:
           if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || sudo modprobe kvm_amd || true; fi
           test -c /dev/kvm
           sudo chmod 666 /dev/kvm
-      - name: Actual floating Files and Recents
+      - name: Actual offline Dhizuku and freezer
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+          TEST_RELEASE_ENGINE: "1"
+          TEST_EMBEDDED_ENGINE: ${{ startsWith(matrix.group, 'embedded') && '1' || '0' }}
         with:
           api-level: ${{ endsWith(matrix.group, '14') && '34' || '36' }}
           disable-linux-hw-accel: false
@@ -55,7 +59,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
-          script: bash tests/files-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk
+          script: bash embedded-engine/release-test.sh "$GROUP"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
