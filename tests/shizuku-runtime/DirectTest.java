@@ -574,7 +574,7 @@ public final class DirectTest extends Instrumentation {
         cached.put(new org.json.JSONObject().put("pkg",FIXTURE).put("id","fixture-feed")
                 .put("label","Feedmarker").put("type","shortcut"));
         prefs.edit().putString("user_captured_shortcuts",cached.toString()).commit();
-        String visibility=PanelPreferences.showAppShortcuts(prefs)?"Hide app shortcuts":"Show app shortcuts";
+        String visibility=prefs.getBoolean("panel_show_app_shortcuts",true)?"Hide app shortcuts":"Show app shortcuts";
         awaitRadio("dedicated shortcut refresh control",()->{
             AccessibilityNodeInfo node=description(ui.getRootInActiveWindow(),visibility);
             return node!=null&&node.isVisibleToUser()&&node.isLongClickable()&&node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK);
