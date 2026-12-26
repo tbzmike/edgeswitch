@@ -22,6 +22,12 @@ final class SearchAction {
     final boolean savedPin;
     final boolean appFeature;
     String publisherSource="";
+    private android.net.Uri contactPhoto;
+    private int declaredIcon;
+    SearchAction withContactPhoto(android.net.Uri lookup){contactPhoto=lookup;return this;}
+    SearchAction withDeclaredIcon(int icon){declaredIcon=icon;return this;}
+    android.net.Uri contactPhoto(){return contactPhoto;}
+    int declaredIcon(){return declaredIcon;}
 
     private SearchAction(String key,String label,String owner,String detail,String packageName,
                          Intent intent,String shortcutId,UserHandle user,String exactMime,boolean contact,boolean savedPin) {

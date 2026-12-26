@@ -103,6 +103,14 @@ with zipfile.ZipFile(p/'unsigned-unaligned.apk','a',zipfile.ZIP_DEFLATED) as z:
                 entry=zipfile.ZipInfo('lib/'+name[4:],(1980,1,1,0,0,0))
                 entry.create_system=3;entry.external_attr=0o100644 <<16
                 z.writestr(entry,ort.read(name),compress_type=zipfile.ZIP_STORED)
+    entry = zipfile.ZipInfo('assets/edgeswitch-releases.md', (1980,1,1,0,0,0))
+    entry.create_system = 3
+    entry.external_attr = 0o100644 << 16
+    z.writestr(entry,pathlib.Path('RELEASES.md').read_bytes())
+    entry = zipfile.ZipInfo('assets/edgeswitch-public-releases.md', (1980,1,1,0,0,0))
+    entry.create_system = 3
+    entry.external_attr = 0o100644 << 16
+    z.writestr(entry,pathlib.Path('docs/public-release-history.md').read_bytes())
     for name in ('LICENSE','ThirdPartyNotices.txt'):
         entry=zipfile.ZipInfo('assets/licenses/onnxruntime-'+name,(1980,1,1,0,0,0))
         entry.create_system=3;entry.external_attr=0o100644 <<16

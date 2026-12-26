@@ -65,6 +65,7 @@ final class ShortcutSearch {
                 if(event!=XmlPullParser.START_TAG||p.getDepth()!=2||!"shortcut".equals(p.getName())) continue;
                 String id=p.getAttributeValue(ANDROID,"shortcutId");
                 int labelId=p.getAttributeResourceValue(ANDROID,"shortcutShortLabel",0);
+                int iconId=p.getAttributeResourceValue(ANDROID,"icon",0);
                 boolean enabled=p.getAttributeBooleanValue(ANDROID,"enabled",true);
                 Intent candidate=null;
                 int intents=0;
@@ -85,7 +86,7 @@ final class ShortcutSearch {
                 if(candidate.getSelector()!=null||(frozen?!potentialRoute(c,candidate):SearchAction.resolve(c,candidate,null)==null)) continue;
                 String label=resources.getText(labelId).toString().trim();
                 if(!label.isEmpty())
-                    result.putIfAbsent(key,SearchAction.shortcut(key,label,owner,a.packageName,id,candidate));
+                    result.putIfAbsent(key,SearchAction.shortcut(key,label,owner,a.packageName,id,candidate).withDeclaredIcon(iconId));
             }
         }
     }

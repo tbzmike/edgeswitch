@@ -53,6 +53,14 @@ elif [[ -n "${TEST_APP_TO_RESIGN:-}" ]]; then sign "$TEST_APP_TO_RESIGN" build/e
 fi
 build_test tests/fixture/src/main/AndroidManifest.xml "$ANDROID_JAR" build/emulator-fixture.apk \
     tests/fixture/src/main/java/za/co/edgeswitch/testfixture/*.java
+if [[ "${TEST_SETTINGS_PROBE:-0}" == 1 ]]; then
+    build_test tests/settings-probe/src/main/AndroidManifest.xml "$ANDROID_JAR" build/emulator-settings-probe.apk \
+        tests/settings-probe/src/main/java/za/co/edgeswitch/settingsprobe/Probe.java
+fi
+if [[ "${TEST_CONTACT_AVATARS:-0}" == 1 ]]; then
+    build_test tests/contact-index/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-contact-avatars.apk \
+        tests/contact-index/ContactIndexDeviceTest.java
+fi
 if [[ "${TEST_SAVED_ENABLE:-0}" == 1 ]]; then
     build_test tests/shizuku-runtime/AndroidManifest.xml "$ANDROID_JAR" build/emulator-saved-enable.apk \
         tests/shizuku-runtime/DirectTest.java

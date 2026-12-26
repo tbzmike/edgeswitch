@@ -22,9 +22,10 @@ import java.util.Map;
 public final class PanelNotifications extends NotificationListenerService {
     private static final String ENABLED="panel_notification_previews";
     private static final int PREVIEW_MAX=8;
-    private static WeakReference<PanelNotifications> listener=new WeakReference<>(null);
+    private static volatile WeakReference<PanelNotifications> listener=new WeakReference<>(null);
     private static Runnable visiblePanel;
-    private boolean connected;
+    private static java.util.function.Consumer<String> visibleAvatars;
+    private volatile boolean connected;
 
     private static ComponentName component(Context c){return new ComponentName(c,PanelNotifications.class);}
     private static android.content.SharedPreferences prefs(Context c){
@@ -48,26 +49,37 @@ public final class PanelNotifications extends NotificationListenerService {
         }catch(RuntimeException unavailable){
             if(on)prefs(c).edit().putBoolean(ENABLED,false).apply();
             return false;
-        }finally{changed();}
+        }finally{changed();avatarsChanged(null);}
     }
 
     // Listener callbacks and the panel use the main thread. Unregister on panel close.
     static void observe(Runnable callback){visiblePanel=callback;}
     static void forget(Runnable callback){if(visiblePanel==callback)visiblePanel=null;}
+    static void observeAvatars(java.util.function.Consumer<String> callback){visibleAvatars=callback;}
+    static void forgetAvatars(java.util.function.Consumer<String> callback){if(visibleAvatars==callback)visibleAvatars=null;}
+    private static void avatarsChanged(String key){if(visibleAvatars!=null)visibleAvatars.accept(key);}
     private static void changed(){if(visiblePanel!=null)visiblePanel.run();}
+    private void avatarChanged(StatusBarNotification row){
+        // Invalidate the identity even when a previous non-group notification
+        // was changed to group/secret or removed. Never read secret content.
+        if(row==null||getPackageName().equals(row.getPackageName())||!Process.myUserHandle().equals(row.getUser()))return;
+        Notification n=row.getNotification();
+        if(n!=null&&n.getShortcutId()!=null)
+            avatarsChanged(ShortcutSearch.key(row.getPackageName(),n.getShortcutId()));
+    }
     @Override public void onListenerConnected(){
         connected=true;
         listener=new WeakReference<>(this);
-        changed();
+        changed();avatarsChanged(null);
     }
     @Override public void onListenerDisconnected(){disconnected();}
     @Override public void onDestroy(){disconnected();super.onDestroy();}
     private void disconnected(){
         connected=false;
-        if(listener.get()==this){listener.clear();changed();}
+        if(listener.get()==this){listener.clear();changed();avatarsChanged(null);}
     }
-    @Override public void onNotificationPosted(StatusBarNotification n){changed();}
-    @Override public void onNotificationRemoved(StatusBarNotification n){changed();}
+    @Override public void onNotificationPosted(StatusBarNotification n){changed();avatarChanged(n);}
+    @Override public void onNotificationRemoved(StatusBarNotification n){changed();avatarChanged(n);}
 
     static boolean readable(Context c){
         PowerManager power=c.getSystemService(PowerManager.class);
@@ -93,6 +105,34 @@ public final class PanelNotifications extends NotificationListenerService {
         for(StatusBarNotification item:active)
             if(eligible(item,c.getPackageName())!=null)counts.merge(item.getPackageName(),1,Integer::sum);
         return counts;
+    }
+    /** An exact Android conversation shortcut may expose its sender's picture.
+     * Never associate an avatar by a display name, or use arbitrary chat data.
+     * Group conversation avatars belong to the shortcut itself, not a sender. */
+    static android.graphics.drawable.Icon conversationAvatar(Context c,String pkg,String shortcutId){
+        if(pkg==null||shortcutId==null)return null;
+        StatusBarNotification[] rows=active(c);
+        if(rows==null)return null;
+        long newest=-1;
+        android.graphics.drawable.Icon best=null;
+        for(StatusBarNotification row:rows){
+            if(row==null||!pkg.equals(row.getPackageName()))continue;
+            Notification n=eligible(row,c.getPackageName());
+            if(n==null||!shortcutId.equals(n.getShortcutId())||row.getPostTime()<newest)continue;
+            try{
+                Bundle extras=n.extras;
+                if(extras==null||extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION,true))continue;
+                List<Notification.MessagingStyle.Message> messages=Notification.MessagingStyle.Message
+                        .getMessagesFromBundleArray(extras.getParcelableArray(Notification.EXTRA_MESSAGES));
+                for(int i=messages.size()-1;i>=0;i--){
+                    android.app.Person sender=messages.get(i).getSenderPerson();
+                    if(sender!=null&&sender.getIcon()!=null){
+                        best=sender.getIcon();newest=row.getPostTime();break;
+                    }
+                }
+            }catch(RuntimeException unavailable){/* Provider can withdraw access. */}
+        }
+        return best;
     }
     static final class Preview {
         final long at;

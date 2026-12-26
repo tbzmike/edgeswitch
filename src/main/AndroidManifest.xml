@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="195" android:versionName="1.0.81">
+    package="za.co.edgeswitch.sidebar" android:versionCode="196" android:versionName="1.0.82">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -73,6 +73,7 @@
         <intent><action android:name="android.settings.DATE_SETTINGS" /></intent>
         <intent><action android:name="android.settings.DEVICE_INFO_SETTINGS" /></intent>
         <intent><action android:name="android.settings.DISPLAY_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.EMERGENCY_SETTINGS" /></intent>
         <intent><action android:name="android.settings.INPUT_METHOD_SETTINGS" /></intent>
         <intent><action android:name="android.settings.INTERNAL_STORAGE_SETTINGS" /></intent>
         <intent><action android:name="android.settings.LOCALE_SETTINGS" /></intent>
@@ -154,6 +155,11 @@
         <activity android:name=".HandleTorchActivity" android:exported="false" android:taskAffinity=""
             android:excludeFromRecents="true" android:theme="@style/SearchSessionTheme" />
         <activity android:name=".FeatureHelpActivity" android:exported="false" />
+        <activity android:name=".WhatsNewActivity" android:exported="false" />
+        <activity android:name=".ReleaseLogActivity" android:exported="false" />
+        <receiver android:name=".WhatsNewReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
         <activity android:name=".SidebarWidgetsActivity" android:exported="false"
             android:launchMode="singleTask" android:taskAffinity="za.co.edgeswitch.sidebar.widgets"
             android:excludeFromRecents="true" android:theme="@style/FilePickerTheme" />
@@ -181,6 +187,7 @@
         <service android:name=".UpdateDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <receiver android:name=".UpdateInstallReceiver" android:exported="false" />
         <activity android:name=".AppDescriptionsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <service android:name=".SemanticRefreshService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity android:name=".SemanticSetupActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
         <service android:name=".ForegroundEnableService" android:exported="true"
             android:label="@string/foreground_enable_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

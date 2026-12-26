@@ -37,17 +37,22 @@ final class SemanticCache {
         }
     }
     static void save(File file,Map<String,Row> rows) throws IOException,InterruptedException{
+        save(file,rows,SemanticWork.NONE,SemanticWork.NONE);
+    }
+    static void save(File file,Map<String,Row> rows,SemanticWork graphProgress,SemanticWork writeProgress) throws IOException,InterruptedException{
         if(rows.size()>MAX)throw new IOException("Index limit");
-        SemanticVectorIndex graph=index(rows);graph.build();
+        SemanticVectorIndex graph=index(rows);graph.build(graphProgress);
         File tmp=new File(file.getParentFile(),file.getName()+".new");
         try{
             try(FileOutputStream stream=new FileOutputStream(tmp);
                 DataOutputStream out=new DataOutputStream(new BufferedOutputStream(stream))){
                 out.writeInt(MAGIC);out.writeInt(rows.size());
+                int written=0;
                 for(Row r:rows.values()){
-                    if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+                    writeProgress.step(written++,rows.size());
                     out.writeUTF(r.pkg);out.write(r.digest);for(float x:r.vector)out.writeFloat(x);
                 }
+                writeProgress.step(written,rows.size());
                 graph.writeGraph(out);
                 out.flush();stream.getFD().sync();
             }
@@ -63,8 +68,12 @@ final class SemanticCache {
     static float[] encodeDescription(SemanticEncoder encoder,String text) throws Exception{
         // Approximate word budgeting so useful later sections can contribute. Maximum four
         // 80-word chunks; each is bounded by the model's own WordPiece token limit.
+        return encodeDescription(encoder,text,SemanticWork.NONE);
+    }
+    static float[] encodeDescription(SemanticEncoder encoder,String text,SemanticWork progress) throws Exception{
         String[] words=text.split("\\s+");float[] result=new float[SemanticEncoder.DIM];
         for(int start=0;start<Math.min(words.length,320);start+=80){
+            progress.step(start,Math.min(words.length,320));
             StringBuilder chunk=new StringBuilder();
             for(int i=start;i<Math.min(start+80,words.length);i++)chunk.append(words[i]).append(' ');
             float[] vector=encoder.encode(chunk.toString());

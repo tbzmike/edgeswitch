@@ -40,9 +40,17 @@ for mode in full compact simple; do
   a shell am force-stop "$pkg"
   a shell am instrument -w -e mode "$mode" "$instrument" | grep -F "PASS: selected $mode panel"
   a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
+  tap_search 'AI'
+  waittext 'AI semantic search off'
   tap_search 'Search phone'
   a shell input text 'turn%sa%spicture%sof%spaperwork%sinto%sa%sdigital%sfile'
+  sleep 3
+  xml=$(dump)
+  if grep -Fq 'Fixture Text Reader' <<<"$xml"; then echo "AI-off still returned semantic fixture in $mode" >&2; exit 1; fi
+  tap_search 'AI'
+  waittext 'AI semantic search on'
   waittext 'Fixture Text Reader'
+  echo "PASS: $mode AI toggle removes and restores meaning search without changing the query"
   if [[ $mode == full || $mode == simple ]]; then waittext 'Meaning match'; fi
   echo "PASS: $mode finds frozen app by meaning, not literal words"
   a shell am force-stop "$pkg"

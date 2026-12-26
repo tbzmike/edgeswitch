@@ -10,6 +10,7 @@ import android.widget.Toast;
 public final class OpenSearchActivity extends Activity {
     static final String ACTION = "za.co.edgeswitch.sidebar.action.OPEN_SEARCH";
     static final String SESSION_ID = "launcher_search_session";
+    static final String SHOW_RECENTS = "show_recents";
     static final LauncherSearchSession SESSION = new LauncherSearchSession();
     private boolean dispatched;
     private long sessionId;
@@ -43,7 +44,8 @@ public final class OpenSearchActivity extends Activity {
                 return;
             }
             startForegroundService(new Intent(this,SidebarService.class).setAction(ACTION)
-                    .putExtra(SESSION_ID, sessionId));
+                    .putExtra(SESSION_ID, sessionId)
+                    .putExtra(SHOW_RECENTS,getIntent().getBooleanExtra(SHOW_RECENTS,false)));
         } catch (RuntimeException e) {
             Toast.makeText(this,"Could not open EdgeSwitch search.",Toast.LENGTH_SHORT).show();
             leave();

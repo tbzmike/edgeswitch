@@ -1,0 +1,113 @@
+package za.co.edgeswitch.sidebar;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.WindowInsets;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** Release guide with explicit links to existing settings and panel entry points. */
+public final class WhatsNewActivity extends Activity {
+    private Ui.Palette colors;
+    private LinearLayout body;
+    private TextView engineTip;
+    @Override protected void attachBaseContext(Context base){super.attachBaseContext(Ui.themedContext(base));}
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);
+        colors=new Ui.Palette(this);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(colors.bg);
+        body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        int pad=Ui.dp(this,20);body.setPadding(pad,pad,pad,pad);
+        if(Build.VERSION.SDK_INT>=30)scroll.setOnApplyWindowInsetsListener((v,insets)->{
+            android.graphics.Insets safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            body.setPadding(pad+safe.left,pad+safe.top,pad+safe.right,pad+safe.bottom);return insets;
+        });else scroll.setFitsSystemWindows(true);
+        scroll.addView(body);
+        String version=WhatsNew.version(this);
+        heading("What's new in EdgeSwitch "+version,26);
+        info("Try the changes directly from the guide. You can return to What's new or Update log from EdgeSwitch Settings anytime.");
+        button("Done",true,this::finish);
+        button("Update log · all documented releases",false,()->startActivity(new Intent(this,ReleaseLogActivity.class)));
+        if(externalShizukuInstalled()){
+            info("Separate Shizuku detected. Consider switching to our built-in engine. Test the built-in engine first before removing your separate manager.");
+            button("Set up built-in engine",false,()->EmbeddedEngineEntry.open(this));
+        }
+        // Add a version-specific guide to this activity whenever a new release is prepared.
+        // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.82".equals(version)){
+            heading("Universal Recents",19);
+            info("Open a search result, including a setting, feature or app-published shortcut. Find it again in Recents in Full, Compact or Simple. Tap it to reopen the exact supported action.");
+            button("Open Recents",false,()->panel(true));
+            heading("Deeper Android settings and native icons",19);
+            info("Search for a device setting such as Private DNS, TalkBack or Extra dim. Results depend on what your ROM exposes and Android allows this app to open. Available system icons are used instead of invented icons.");
+            button("Open Search phone",false,()->panel(false));
+            heading("AI · smart semantic search",19);
+            info("Tap AI in any panel mode to toggle meaning-based search. Touch and hold AI to refresh the available phone catalog, descriptions and shortcuts and build the semantic/HNSW indexes in the background. The notification shows progress and allows Pause, Resume or Stop. Android must allow notifications for those controls to appear.");
+            button("Open panel AI button",false,()->panel(false));
+            button("Smart semantic search settings",false,()->startActivity(new Intent(this,SemanticSetupActivity.class)));
+            heading("Contact and chat avatars",19);
+            info("Where Android exposes an authorized contact or conversation image, EdgeSwitch can show it. Enable Search contacts if you want to find saved contacts; some messaging apps publish conversation shortcuts or notification images. EdgeSwitch does not read private app databases.");
+            button("Search contacts settings",false,()->settings("Search contacts"));
+            button("Panel notification previews settings",false,()->settings("Panel notification previews"));
+        }
+        heading("Release notes",19);
+        boolean found=false;
+        for(ReleaseLog.Entry notes:WhatsNew.log(this))if(notes.version.equals(version)){
+            info(notes.body);found=true;
+        }
+        if(!found)info("No local notes were supplied for this version. Previous documented changes are available in Update log.");
+        heading("Built-in Shizuku-compatible engine",19);
+        engineTip=info("");
+        info("Open Built-in privileged engine. Choose Start via Wireless debugging (Android 11+), follow Android's pairing and network authorization, or choose the optional root method if your device is rooted. Verify the status says Running and test an app action. To allow other Shizuku-compatible apps to connect, turn on Shizuku compatibility → Allow other apps to use EdgeSwitch, confirm the bundled component and approve each requesting app individually. Rootless ADB startup after reboot still needs Android's authorized connection. Stop or Disable built-in engine remains available.");
+        button("Open built-in engine",false,()->EmbeddedEngineEntry.open(this));
+        button("Help & tutorials",false,()->startActivity(new Intent(this,FeatureHelpActivity.class)));
+        button("Done",true,this::finish);
+        setContentView(scroll);scroll.requestApplyInsets();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        WhatsNew.seen(this);
+        if(engineTip!=null){
+            boolean external=externalShizukuInstalled();
+            engineTip.setText(external
+                    ?"A separate Shizuku manager is installed. If you prefer the built-in engine, stop the external service yourself, start and test the built-in engine first, then consider uninstalling the separate manager. Android cannot install the compatibility component alongside another app with its package name. Keep external Shizuku if you prefer; EdgeSwitch never uninstalls it for you."
+                    :"The optional engine is included in the main EdgeSwitch package in supported builds. No separate Shizuku download is required for EdgeSwitch's own privileged actions; third-party compatibility may require the bundled component.");
+        }
+    }
+    private boolean externalShizukuInstalled(){
+        // The bundled compatibility companion uses the legacy Shizuku package name and the
+        // same signing certificate as this app. Do not recommend removing our own companion.
+        final String legacy="moe.shizuku.privileged.api";
+        try{
+            getPackageManager().getPackageInfo(legacy,0);
+            return getPackageManager().checkSignatures(getPackageName(),legacy)!=PackageManager.SIGNATURE_MATCH;
+        }catch(PackageManager.NameNotFoundException|RuntimeException absent){return false;}
+    }
+    private void panel(boolean recents){
+        if(!Settings.canDrawOverlays(this)){
+            startActivity(new Intent(this,GettingStartedActivity.class));
+            return;
+        }
+        startActivity(new Intent(this,OpenSearchActivity.class).setAction(OpenSearchActivity.ACTION)
+                .putExtra(OpenSearchActivity.SHOW_RECENTS,recents));
+    }
+    private void settings(String target){
+        startActivity(new Intent(this,MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(WhatsNew.DESTINATION,target));
+    }
+    private void heading(String value,int size){
+        TextView text=Ui.label(this,value,size,colors.text);Ui.emphasize(text);
+        text.setAccessibilityHeading(true);Ui.place(this,body,text,size>20?0:18);
+    }
+    private TextView info(String value){TextView t=Ui.label(this,value,15,colors.sub);Ui.place(this,body,t,6);return t;}
+    private void button(String value,boolean primary,Runnable action){
+        TextView t=Ui.action(this,value,primary,colors);t.setOnClickListener(v->action.run());Ui.place(this,body,t,8);
+    }
+}

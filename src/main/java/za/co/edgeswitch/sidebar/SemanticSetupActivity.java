@@ -9,8 +9,11 @@ import java.util.*;
 import java.io.*;
 
 public final class SemanticSetupActivity extends Activity {
-    private TextView status,build,buildPhone,mode,clear;private Switch enabled,phoneEnabled,tagsEnabled;private Thread worker;private SemanticModels files;
-    private boolean destroyed=false;
+    private TextView status,build,buildPhone,mode,clear,backgroundRefresh;private Switch enabled,phoneEnabled,tagsEnabled,masterEnabled;private Thread worker;private SemanticModels files;
+    private boolean destroyed=false,rendering;
+    private static boolean setupIndexing;
+    static boolean indexing(){return setupIndexing;}
+    private final Runnable refreshState=()->{if(!destroyed&&status!=null)render();};
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);files=new SemanticModels(this);Ui.Palette colors=new Ui.Palette(this);
         ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
@@ -18,10 +21,16 @@ public final class SemanticSetupActivity extends Activity {
         scroll.setFitsSystemWindows(true);scroll.addView(body);setContentView(scroll);
         Ui.place(this,body,Ui.label(this,"Smart semantic search",24,colors.text),8);
         Ui.place(this,body,Ui.label(this,"Find apps by meaning using saved descriptions, including frozen apps. Optional phone settings, features and tag meaning matches are also available. Existing exact search remains first. Your query and app descriptions stay on this phone.",15,colors.text),8);
-        Ui.place(this,body,Ui.label(this,"Optional one-time 23 MB English MiniLM model download. Reuse the same model for all search types. Build the app index after downloading descriptions; phone features and tags need no app descriptions. No automatic indexing, root or Shizuku needed.",14,colors.sub),8);
+        Ui.place(this,body,Ui.label(this,"Optional one-time 23 MB English MiniLM model download. Reuse the same model for all search types. Build the app index after downloading descriptions; phone features and tags need no app descriptions. No automatic indexing, root or Shizuku needed. Tap AI in any panel to toggle meaning search; hold AI for a background refresh.",14,colors.sub),8);
+        masterEnabled=new Switch(this);masterEnabled.setText("AI master search");masterEnabled.setTextColor(colors.text);
+        masterEnabled.setChecked(SemanticModels.panelEnabled(this));
+        masterEnabled.setOnCheckedChangeListener((v,on)->{
+            if(!rendering&&on!=SemanticModels.panelEnabled(this)){SemanticModels.togglePanel(this);render();}
+        });
+        Ui.place(this,body,masterEnabled,8);
         enabled=new Switch(this);enabled.setText("Enable semantic app search");enabled.setTextColor(colors.text);
         enabled.setChecked(Ui.prefs(this).getBoolean(SemanticModels.ENABLE,false));enabled.setEnabled(files.ready()&&files.indexed());
-        enabled.setOnCheckedChangeListener((v,on)->Ui.prefs(this).edit().putBoolean(SemanticModels.ENABLE,on).apply());
+        enabled.setOnCheckedChangeListener((v,on)->setOption(SemanticModels.ENABLE,on));
         Ui.place(this,body,enabled,8);
         phoneEnabled=option(body,colors,"Include phone features and settings",SemanticModels.FEATURES);
         tagsEnabled=option(body,colors,"Include saved tags by meaning",SemanticModels.TAGS);
@@ -30,9 +39,14 @@ public final class SemanticSetupActivity extends Activity {
         build=Ui.action(this,"Download model / build index",true,colors);build.setOnClickListener(v->start(false));Ui.place(this,body,build,8);
         buildPhone=Ui.action(this,"Build phone features / tags index",false,colors);
         buildPhone.setOnClickListener(v->start(true));Ui.place(this,body,buildPhone,8);
+        backgroundRefresh=Ui.action(this,"Refresh all indexes in background",false,colors);
+        backgroundRefresh.setOnClickListener(v->startBackground());
+        
+        Ui.place(this,body,backgroundRefresh,8);
         Ui.place(this,body,Ui.label(this,"Refresh the phone search catalog before building phone features. Rebuild this index after adding or editing tags. Settings routes remain subject to device support. Contact tags keep normal literal search.",13,colors.sub),8);
         clear=Ui.action(this,"Delete semantic model and index",false,colors);
         clear.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Delete semantic search files?").setMessage("Normal app search and saved descriptions will remain.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{
+            if(SemanticRefreshService.busy()||indexing())return;
             Ui.prefs(this).edit().putBoolean(SemanticModels.ENABLE,false).putBoolean(SemanticModels.FEATURES,false).putBoolean(SemanticModels.TAGS,false).putLong(SemanticModels.CHANGED,System.currentTimeMillis()).apply();
             files.index().delete();files.features().delete();files.tags().delete();files.model().delete();files.vocabulary().delete();render();
         }).show());Ui.place(this,body,clear,8);
@@ -41,21 +55,47 @@ public final class SemanticSetupActivity extends Activity {
     private Switch option(LinearLayout body,Ui.Palette colors,String text,String pref){
         Switch toggle=new Switch(this);toggle.setText(text);toggle.setTextColor(colors.text);
         toggle.setChecked(Ui.prefs(this).getBoolean(pref,false));
-        toggle.setOnCheckedChangeListener((v,on)->Ui.prefs(this).edit().putBoolean(pref,on).apply());
+        toggle.setOnCheckedChangeListener((v,on)->setOption(pref,on));
         Ui.place(this,body,toggle,8);return toggle;
     }
+    private void startBackground(){
+        if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=
+                android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},82);return;
+        }
+        if(SemanticRefreshService.begin(this))status.setText("Refresh requested. Pause, resume or stop in notifications.");
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request==82&&results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)startBackground();
+    }
+    private void setOption(String key,boolean on){
+        if(rendering)return;
+        android.content.SharedPreferences.Editor edit=Ui.prefs(this).edit().putBoolean(key,on);
+        if(on)edit.putBoolean(SemanticModels.PANEL,true);
+        edit.apply();
+        rendering=true;masterEnabled.setChecked(SemanticModels.panelEnabled(this));rendering=false;
+    }
+    @Override protected void onStart(){super.onStart();SemanticRefreshService.observe(refreshState);render();}
     private void render(){
-        boolean busy=worker!=null,ready=files.ready()&&files.indexed();enabled.setEnabled(!busy&&ready);
+        rendering=true;
+        boolean busy=worker!=null||SemanticRefreshService.busy(),ready=files.ready()&&files.indexed();enabled.setEnabled(!busy&&ready);
+        masterEnabled.setChecked(SemanticModels.panelEnabled(this));
         enabled.setChecked(ready&&Ui.prefs(this).getBoolean(SemanticModels.ENABLE,false));
-        build.setText(busy?"Cancel indexing":files.ready()?"Build / update search index":"Download model / build index");
+        build.setEnabled(!SemanticRefreshService.busy());
+        buildPhone.setEnabled(!SemanticRefreshService.busy());
+        backgroundRefresh.setEnabled(!busy);
+        build.setText(worker!=null?"Cancel indexing":files.ready()?"Build / update search index":"Download model / build index");
         boolean phoneReady=files.ready()&&files.features().isFile(),tagReady=files.ready()&&files.tags().isFile();
         phoneEnabled.setEnabled(!busy&&phoneReady);tagsEnabled.setEnabled(!busy&&tagReady);
         phoneEnabled.setChecked(phoneReady&&Ui.prefs(this).getBoolean(SemanticModels.FEATURES,false));
         tagsEnabled.setChecked(tagReady&&Ui.prefs(this).getBoolean(SemanticModels.TAGS,false));
-        buildPhone.setText(busy?"Cancel indexing":"Build phone features / tags index");
+        buildPhone.setText(worker!=null?"Cancel indexing":"Build phone features / tags index");
         clear.setEnabled(!busy);mode.setEnabled(!busy);
         mode.setText("Vector search: "+Ui.prefs(this).getString(SemanticModels.MODE,"Auto"));
-        if(!busy)status.setText(files.ready()?"App descriptions: "+(files.indexed()?"ready":"not indexed")+" · Phone features: "+(phoneReady?"ready":"not indexed")+" · Tags: "+(tagReady?"ready":"not indexed"):"Semantic model not downloaded.");
+        if(SemanticRefreshService.busy())status.setText("AI refresh running in background. See notifications for progress and controls.");
+        else if(!busy)status.setText(files.ready()?"App descriptions: "+(files.indexed()?"ready":"not indexed")+" · Phone features: "+(phoneReady?"ready":"not indexed")+" · Tags: "+(tagReady?"ready":"not indexed"):"Semantic model not downloaded.");
+        rendering=false;
     }
     private void chooseMode(){
         String[] modes={"Auto","Exact","HNSW"};
@@ -66,6 +106,8 @@ public final class SemanticSetupActivity extends Activity {
     }
     private void start(boolean phone){
         if(worker!=null){worker.interrupt();status.setText("Cancelling after the current operation…");return;}
+        if(SemanticRefreshService.busy()||indexing()){status.setText("Another semantic indexing operation is running.");return;}
+        setupIndexing=true;
         worker=new Thread(()->{
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             String result;
@@ -108,7 +150,7 @@ public final class SemanticSetupActivity extends Activity {
             }catch(InterruptedException cancelled){result="Cancelled. Previous index and downloaded model retained.";}
             catch(Exception|LinkageError failure){result="Could not build index: "+(failure.getMessage()==null?failure.getClass().getSimpleName():failure.getMessage());}
             final String message=result;
-            runOnUiThread(()->{worker=null;if(!destroyed){render();status.setText(message);}});
+            runOnUiThread(()->{worker=null;setupIndexing=false;if(!destroyed){render();status.setText(message);}});
         },"EdgeSwitch semantic setup");worker.start();render();
     }
     private int buildCorpus(File file,Map<String,String> corpus,SemanticEncoder encoder,String label)throws Exception{
@@ -127,6 +169,6 @@ public final class SemanticSetupActivity extends Activity {
         return next.size();
     }
     private void progress(String text){runOnUiThread(()->{if(!destroyed)status.setText(text);});}
-    @Override protected void onStop(){super.onStop();if(worker!=null)worker.interrupt();}
+    @Override protected void onStop(){SemanticRefreshService.unobserve(refreshState);super.onStop();if(worker!=null)worker.interrupt();}
     @Override protected void onDestroy(){destroyed=true;if(worker!=null)worker.interrupt();super.onDestroy();}
 }

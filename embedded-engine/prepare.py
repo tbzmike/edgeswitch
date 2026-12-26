@@ -172,6 +172,8 @@ with zipfile.ZipFile(ort) as z:
             target.write_bytes(z.read(name))
 ort.unlink()
 licenses=ui/"src/main/assets/licenses";licenses.mkdir(parents=True,exist_ok=True)
+shutil.copy2(ROOT/"RELEASES.md",ui/"src/main/assets/edgeswitch-releases.md")
+shutil.copy2(ROOT/"docs/public-release-history.md",ui/"src/main/assets/edgeswitch-public-releases.md")
 for name in ("LICENSE","ThirdPartyNotices.txt"):
     shutil.copy2(ROOT/"third-party/onnxruntime"/name,licenses/("onnxruntime-"+name))
 # Default launcher remains EdgeSwitch, never the engine's dashboard. Existing activities keep theme.

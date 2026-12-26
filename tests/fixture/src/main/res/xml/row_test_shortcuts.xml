@@ -6,7 +6,7 @@
             android:targetClass="za.co.edgeswitch.testfixture.FixtureActivity" />
     </shortcut>
     <shortcut android:shortcutId="fixture-vault" android:enabled="true"
-        android:shortcutShortLabel="@string/row_test_vault">
+        android:shortcutShortLabel="@string/row_test_vault" android:icon="@drawable/row_test_vault_icon">
         <intent android:action="za.co.edgeswitch.testfixture.OPEN_STATIC"
             android:targetPackage="za.co.edgeswitch.testfixture"
             android:targetClass="za.co.edgeswitch.testfixture.ExactShortcutActivity">
@@ -14,7 +14,7 @@
         </intent>
     </shortcut>
     <shortcut android:shortcutId="fixture-vault-duplicate" android:enabled="true"
-        android:shortcutShortLabel="@string/row_test_vault">
+        android:shortcutShortLabel="@string/row_test_vault" android:icon="@drawable/row_test_vault_icon">
         <intent android:action="za.co.edgeswitch.testfixture.OPEN_STATIC"
             android:targetPackage="za.co.edgeswitch.testfixture"
             android:targetClass="za.co.edgeswitch.testfixture.ExactShortcutActivity">

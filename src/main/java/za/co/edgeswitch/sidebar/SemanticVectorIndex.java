@@ -60,11 +60,12 @@ final class SemanticVectorIndex {
             list.subList(cap,list.size()).clear();
         }
     }
-    void build() throws InterruptedException{
-        if(levels.size()==vectors.length)return;
+    void build() throws InterruptedException{build(SemanticWork.NONE);}
+    void build(SemanticWork work) throws InterruptedException{
+        if(levels.size()==vectors.length){work.step(vectors.length,vectors.length);return;}
         levels.clear();entry=-1;top=-1;Random random=new Random(73);
         for(int n=0;n<vectors.length;n++){
-            if(Thread.currentThread().isInterrupted()){levels.clear();entry=-1;top=-1;throw new InterruptedException();}
+            try{work.step(n,vectors.length);}catch(InterruptedException cancelled){levels.clear();entry=-1;top=-1;throw cancelled;}
             int highest=0;while(highest<MAX_LEVEL&&random.nextDouble()<1.0/M)highest++;
             ArrayList<ArrayList<Integer>> node=new ArrayList<>();for(int l=0;l<=highest;l++)node.add(new ArrayList<>());
             levels.add(node);
@@ -84,6 +85,7 @@ final class SemanticVectorIndex {
             }
             if(highest>top){top=highest;entry=n;}
         }
+        work.step(vectors.length,vectors.length);
     }
     void writeGraph(DataOutputStream out) throws IOException{
         out.writeInt(entry);out.writeInt(top);out.writeInt(levels.size());

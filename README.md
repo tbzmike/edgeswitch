@@ -1,6 +1,14 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.82
+
+- Universal Recents across Full, Compact and Simple modes: recently opened apps, valid app shortcuts, phone settings, features, contacts and other supported results remain available under the existing history preferences. Hiding inline app shortcuts does not hide explicitly opened recent results.
+- Device-specific Android settings and icons: discover the actual installed ROM's supported and accessible settings routes, including deeper settings offered by its Settings app. Android-protected private screens are not bypassed.
+- **AI** button on every panel: tap to toggle smart semantic search; long-press to refresh apps, descriptions, settings, features and shortcuts and rebuild the local semantic/HNSW indexes. The notification shows progress and provides Pause, Resume and Stop. Existing index remains usable during refresh; no permanent indexing service when idle.
+- Show authorized chat and contact profile pictures when the source supplies them. No private app databases are read.
+- What's New after updates includes clickable directions, a persistent update log, and guidance for using the built-in Shizuku-compatible engine. External Shizuku remains optional; verify your built-in setup before deciding to remove the external app.
+
 **Panel shortcut visibility:** the shortcuts button beside the panel header controls shows or hides app shortcuts in Full, Compact and Simple modes. The same preference is in Settings → Show app shortcuts on panel; hiding shortcuts removes their inline panel controls and unfiltered shortcut rows, but all valid shortcuts remain searchable and launchable (including frozen apps). Saved pins and freeze state are unchanged.
 
 

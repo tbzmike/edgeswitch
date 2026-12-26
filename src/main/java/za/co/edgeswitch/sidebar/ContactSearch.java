@@ -132,7 +132,7 @@ final class ContactSearch {
             for(String key:order) {
                 SearchAction row=actions.get(key);
                 if(row!=null) result.add(new Result(row,0));
-                if(result.size()>=MAX_ACTIONS) break;
+                if(result.size()>=RecentLimit.MAX) break;
             }
             return result;
         }
@@ -215,7 +215,8 @@ final class ContactSearch {
 
     private static void addIndexed(IndexPerson p,String kind,String detail,String appLabel,
                                    String pkg,String scope,Intent intent,String mime) {
-        p.routes.add(new KnownRoute(SearchAction.contact(p.key(kind),p.name,detail,appLabel,pkg,intent,mime),scope));
+        p.routes.add(new KnownRoute(SearchAction.contact(p.key(kind),p.name,detail,appLabel,pkg,intent,mime)
+                .withContactPhoto(Contacts.getLookupUri(p.id,p.lookup)),scope));
     }
 
     private static Map<String,String> contactScopes(Map<String,String> apps) {

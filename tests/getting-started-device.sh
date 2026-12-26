@@ -18,7 +18,7 @@ xy(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 needle=sys.argv[1].casefold()
 for n in E.parse(sys.stdin).iter("node"):
- if n.get("class")=="android.widget.EditText" and needle not in ("search edgeswitch settings","find a tutorial","search phone"):
+ if n.get("class")=="android.widget.EditText" and needle not in ("search edgeswitch settings","find a tutorial","search phone","search update log"):
   continue
  values=(n.get("text","").casefold(),n.get("content-desc","").casefold())
  if any(v==needle or needle.endswith("*") and v.startswith(needle[:-1]) for v in values):
@@ -69,19 +69,50 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell wm size 1080x2400
 
-# Existing installations aren't interrupted after a signed app update.
+# Existing installations see the actual one-time update guide, never fresh-install onboarding.
 a install --no-incremental "$1"
 a install --no-incremental -r "$2"
 start
-findxy 'Sidebar is off' >/dev/null
+findxy "What's new in EdgeSwitch 1.0.82" >/dev/null
 absent 'Welcome to EdgeSwitch'
-echo 'PASS: signed upgrade opened existing Settings without showing onboarding.'
+tap 'Update log · all documented releases'
+findxy 'Search update log' >/dev/null
+tap 'Search update log'
+sleep .5
+a shell input text 1.0.75
+a shell input keyevent KEYCODE_BACK
+tap 'v1.0.75 (2026-12-25)'
+findxy 'Corrected installed/running service release identity*' >/dev/null
+tap Back
+findxy "What's new in EdgeSwitch 1.0.82" >/dev/null
+a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
+tap 'Open Recents'
+findxy 'Search phone' >/dev/null
+# Actual panel is visible and not blocked by the update how-to activity.
+a shell dumpsys window windows | grep -F 'EdgeSwitch panel}'
+tap Close
+findxy "What's new in EdgeSwitch 1.0.82" >/dev/null
+tap Done
+findxy 'Sidebar is off' >/dev/null
+reset
+findxy 'Sidebar is off' >/dev/null
+absent "What's new in EdgeSwitch 1.0.82"
+# Settings search keeps the update log and latest guide available after dismissal.
+tap 'Search EdgeSwitch settings'
+sleep .5
+a shell input text 'Update%slog'
+a shell input keyevent KEYCODE_BACK
+tap 'Update log'
+findxy 'Search update log' >/dev/null
+tap Back
+echo 'PASS: signed upgrade announced once, browsed an actual historical release, opened the real Recents panel, and reopened the persistent log from Settings.'
 a uninstall "$pkg"
 a install --no-incremental "$2"
 
 # Fresh install: initial screen doesn't grant access. Skip warns and remembers.
 start
 findxy 'Welcome to EdgeSwitch' >/dev/null
+absent "What's new in EdgeSwitch 1.0.82"
 findxy 'Allow display over other apps' >/dev/null
 tap 'Skip all tutorials'
 tap 'Skip setup for now'

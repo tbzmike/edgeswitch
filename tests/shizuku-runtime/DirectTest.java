@@ -506,6 +506,9 @@ public final class DirectTest extends Instrumentation {
     // Select the actual indexed result, not its identical search-field text.
     private void tapPublishedResult(String label,String exactKey)throws Exception{
         openSmartPanel();setSearch(label);
+        tapExactResult(exactKey);
+    }
+    private void tapExactResult(String exactKey)throws Exception{
         awaitRadio("actual result key "+exactKey,()->{
             AtomicBoolean present=new AtomicBoolean(false);
             runOnMainSync(()->{
@@ -1436,10 +1439,116 @@ public final class DirectTest extends Instrumentation {
             awaitRadio("Full selected",()->!prefs.getBoolean("simple_panel",false)&&!prefs.getBoolean("compact_panel",false),8000);
             awaitHandoffText("Compact mode");
             leaveSmartPanel();
+            verifyUniversalRecentRows();
         }finally{
             prefs.edit().putBoolean("compact_panel",oldCompact).putBoolean("simple_panel",oldSimple).putBoolean("panel_show_app_shortcuts",oldShortcutVisibility).commit();
         }
         status("PASS: actual inline frozen shortcut launched its exact target in Full, Compact and Simple; cyclic mode selection and bottom search verified.");
+    }
+
+    private List<String> resultKeys(){
+        List<String> keys=new java.util.ArrayList<>();
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(findSearch(root)==null)continue;
+                android.widget.ListView rows=panelList(root);
+                if(rows==null||rows.getAdapter()==null)continue;
+                for(int i=0;i<rows.getCount();i++)try{
+                    Object row=rows.getItemAtPosition(i);
+                    java.lang.reflect.Field field=row.getClass().getDeclaredField("key");
+                    field.setAccessible(true);keys.add((String)field.get(row));
+                }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+                break;
+            }
+        });
+        return keys;
+    }
+
+    private boolean actualPublisherIcon(String exactKey){
+        AtomicBoolean present=new AtomicBoolean(false);
+        runOnMainSync(()->{
+            for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(findSearch(root)==null)continue;
+                android.widget.ListView rows=panelList(root);
+                if(rows==null||rows.getAdapter()==null)continue;
+                for(int i=0;i<rows.getChildCount();i++)try{
+                    int at=rows.getFirstVisiblePosition()+i;
+                    Object entry=rows.getItemAtPosition(at);
+                    java.lang.reflect.Field key=entry.getClass().getDeclaredField("key");
+                    key.setAccessible(true);
+                    if(!exactKey.equals(key.get(entry)))continue;
+                    View view=rows.getChildAt(i);
+                    java.lang.reflect.Field icon=view.getClass().getDeclaredField("icon");
+                    icon.setAccessible(true);
+                    android.graphics.drawable.Drawable d=((android.widget.ImageView)icon.get(view)).getDrawable();
+                    if(d instanceof android.graphics.drawable.BitmapDrawable){
+                        android.graphics.Bitmap b=((android.graphics.drawable.BitmapDrawable)d).getBitmap();
+                        int pixel=b.getPixel(b.getWidth()/2,b.getHeight()/2);
+                        present.set(android.graphics.Color.blue(pixel)>200&&android.graphics.Color.red(pixel)<70
+                                &&android.graphics.Color.green(pixel)<120);
+                    }
+                    return;
+                }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+                // Scroll the exact recent into the real viewport if needed.
+                for(int i=0;i<rows.getCount();i++)try{
+                    Object entry=rows.getItemAtPosition(i);
+                    java.lang.reflect.Field key=entry.getClass().getDeclaredField("key");key.setAccessible(true);
+                    if(exactKey.equals(key.get(entry))){rows.setSelection(i);break;}
+                }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+            }
+        });
+        return present.get();
+    }
+
+    private boolean settingsTop(){
+        try{
+            for(String line:shell("dumpsys activity activities").split("\n"))
+                if(line.contains("topResumedActivity")&&line.contains("com.android.settings"))return true;
+        }catch(Exception denied){return false;}
+        return false;
+    }
+    private void verifyUniversalRecentRows() throws Exception{
+        final String appShortcut="shortcut:"+FIXTURE+":fixture-vault";
+        final String setting="settings:display";
+        final String previousPins=prefs.getString("pins","");
+        final int previousTab=prefs.getInt("tab",2);
+        final boolean previousLive=prefs.getBoolean("live_recents_enabled",false);
+        try{
+            prefs.edit().putString("pins","").putInt("tab",1).putBoolean("live_recents_enabled",false)
+                    .putBoolean("panel_show_app_shortcuts",false).commit();
+            tapPublishedResult("display",setting);
+            awaitRadio("actual Android Display settings opened",()->prefs.getString("recent","").startsWith(setting)
+                    &&settingsTop(),15000);
+            leaveSmartPanel();
+            for(int mode=0;mode<3;mode++){
+                prefs.edit().putBoolean("compact_panel",mode==1).putBoolean("simple_panel",mode==2).commit();
+                shell("pm disable-user --user 0 "+FIXTURE);
+                openSmartPanel();setSearch("");settleSearchKeyboard();
+                awaitRadio("opened setting and shortcut in recent results, mode "+mode,()->{
+                    List<String> keys=resultKeys();
+                    return keys.contains(setting)&&keys.contains(appShortcut)
+                            &&keys.indexOf(setting)<keys.indexOf(appShortcut);
+                },20000);
+                awaitRadio("actual blue publisher icon instead of green launcher icon",()->actualPublisherIcon(appShortcut),15000);
+                tapExactResult(appShortcut);
+                awaitShortcut("static-exact",".ExactShortcutActivity");
+                require(prefs.getString("recent","").startsWith(appShortcut),"Reopening exact shortcut did not move it to newest");
+                leaveSmartPanel();
+                openSmartPanel();setSearch("");settleSearchKeyboard();
+                awaitRadio("recent chronology changed after actual shortcut launch",()->{
+                    List<String> keys=resultKeys();
+                    return keys.contains(appShortcut)&&keys.contains(setting)&&keys.indexOf(appShortcut)<keys.indexOf(setting);
+                },20000);
+                tapExactResult(setting);
+                awaitRadio("actual settings route reopened from Recent",()->prefs.getString("recent","").startsWith(setting)
+                        &&settingsTop(),15000);
+                leaveSmartPanel();
+                status("PASS: real opened Settings and frozen exact shortcut in Recents, chronology, native publisher icon, mode "+mode);
+            }
+        }finally{
+            prefs.edit().putString("pins",previousPins).putInt("tab",previousTab)
+                    .putBoolean("live_recents_enabled",previousLive).commit();
+        }
     }
 
     private android.graphics.Rect runningCard(String label,boolean checkStyle){

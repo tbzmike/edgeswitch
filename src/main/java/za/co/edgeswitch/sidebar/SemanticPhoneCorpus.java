@@ -9,7 +9,9 @@ final class SemanticPhoneCorpus {
     private static final int MAX=5000;
     private SemanticPhoneCorpus(){}
     static Map<String,String> features(Context context) {
-        SidebarService.Catalog catalog=SidebarService.buildCatalog(context,true);
+        return features(SidebarService.buildCatalog(context,true));
+    }
+    static Map<String,String> features(SidebarService.Catalog catalog){
         Map<String,String> items=new LinkedHashMap<>();
         // Device settings first; the catalog only includes routes available on this phone.
         for(SidebarService.Entry e:catalog.items) if(e.page!=null) {
@@ -24,6 +26,9 @@ final class SemanticPhoneCorpus {
         for(SidebarService.Entry e:catalog.items) if(e.action!=null&&!e.action.contact&&e.action.bulkAction()==null){
             items.putIfAbsent(e.key,e.label+". "+e.action.detail);
             if(items.size()>=MAX)break;
+        }
+        for(SidebarService.Entry e:catalog.items) if(e.appPage!=null&&items.size()<MAX){
+            items.putIfAbsent(e.key,e.label+". "+e.appPage.title+". "+String.join(". ",e.appPage.triggers));
         }
         return items;
     }

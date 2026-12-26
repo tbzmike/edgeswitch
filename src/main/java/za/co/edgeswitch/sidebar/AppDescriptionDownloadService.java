@@ -111,6 +111,9 @@ public final class AppDescriptionDownloadService extends Service {
                 &&channel.getImportance()!=NotificationManager.IMPORTANCE_NONE;
     }
     static void begin(Context context,DescriptionScope scope){
+        if(SemanticRefreshService.busy()||AppDescriptionsActivity.clearingDescriptions()){
+            android.widget.Toast.makeText(context,"AI index refresh or description clearing is running.",android.widget.Toast.LENGTH_SHORT).show();return;
+        }
         context.startForegroundService(new Intent(context,AppDescriptionDownloadService.class)
                 .setAction(START).putExtra(SCOPE,scope.ordinal()));
     }
@@ -138,7 +141,7 @@ public final class AppDescriptionDownloadService extends Service {
         if(intent==null){stopSelf(startId);return START_NOT_STICKY;}
         String action=intent.getAction();
         if(START.equals(action)){
-            if(owner==null&&active!=null){
+            if(owner==null&&(active!=null||SemanticRefreshService.busy()||AppDescriptionsActivity.clearingDescriptions())){
                 // A cancelled request from the old service is still closing its socket.
                 stopSelf(startId);
             }else if(owner==null)startDownload(DescriptionScope.selected(intent.getIntExtra(SCOPE,-1)));

@@ -18,14 +18,28 @@ final class SystemPages {
         final boolean developer;
         final String indexRoute, preferenceKey, routeDetail;
         final String[] actions, aliases;
+        final String iconPackage;
+        final int iconResource;
         Page(String id,String title,String feature,String parent,boolean developer,String[] actions,String[] aliases) {
             this(id,title,feature,parent,developer,actions,aliases,null,null,null);
         }
         Page(String id,String title,String feature,String parent,boolean developer,String[] actions,
              String[] aliases,String route,String key,String detail) {
+            this(id,title,feature,parent,developer,actions,aliases,route,key,detail,null,0);
+        }
+        Page(String id,String title,String feature,String parent,boolean developer,String[] actions,
+             String[] aliases,String route,String key,String detail,String iconPackage,int iconResource) {
             this.id=id;this.title=title;this.feature=feature;this.parent=parent;this.developer=developer;
             this.actions=actions;this.aliases=aliases;this.indexRoute=route;this.preferenceKey=key;
-            this.routeDetail=detail;
+            this.routeDetail=detail;this.iconPackage=iconPackage;this.iconResource=iconResource;
+        }
+        Page withIcon(String pkg,int resource){
+            return new Page(id,title,feature,parent,developer,actions,aliases,indexRoute,preferenceKey,
+                    routeDetail,pkg,resource);
+        }
+        Page withAliases(String[] aliases){
+            return new Page(id,title,feature,parent,developer,actions,aliases,indexRoute,preferenceKey,
+                    routeDetail,iconPackage,iconResource);
         }
     }
 
@@ -67,6 +81,7 @@ final class SystemPages {
         page("storage","Storage",null,Settings.ACTION_INTERNAL_STORAGE_SETTINGS,"internal storage","space","disk"),
         page("location","Location",null,Settings.ACTION_LOCATION_SOURCE_SETTINGS,"gps","location settings"),
         page("security","Security",null,Settings.ACTION_SECURITY_SETTINGS,"security settings"),
+        page("emergency","Safety and emergency",null,"android.settings.EMERGENCY_SETTINGS","emergency settings","sos","safety settings"),
         page("privacy","Privacy",null,Settings.ACTION_PRIVACY_SETTINGS,"privacy settings"),
         page("accessibility","Accessibility",null,Settings.ACTION_ACCESSIBILITY_SETTINGS,"accessibility settings"),
         page("keyboard","Keyboard & input",null,Settings.ACTION_INPUT_METHOD_SETTINGS,"keyboard","input method","ime","typing"),
@@ -193,7 +208,7 @@ final class SystemPages {
         return systemActivity(context,request);
     }
 
-    private static Intent systemActivity(Context context,Intent original) {
+    static Intent systemActivity(Context context,Intent original) {
         PackageManager pm=context.getPackageManager();
         int flags=PackageManager.MATCH_DEFAULT_ONLY|PackageManager.MATCH_SYSTEM_ONLY;
         ResolveInfo resolved=pm.resolveActivity(original,flags);

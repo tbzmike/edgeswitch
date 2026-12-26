@@ -140,6 +140,11 @@ final class SettingsFinder {
         index.add(new Row(parent,tab,label,words,open,available));
     }
     void finish(){setExpanded(openMask);refresh();}
+    void openNamed(String name){
+        for(Row row:index)if(row.name.equals(name)&&row.available.getAsBoolean()){
+            select(row);return;
+        }
+    }
     boolean back(){
         if(search.length()==0)return false;
         clearSearch();return true;

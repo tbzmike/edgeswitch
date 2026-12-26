@@ -20,7 +20,8 @@ public final class AppDescriptionsActivity extends Activity {
     private static final int NOTIFICATION_PERMISSION=41;
     private TextView status,current,counts,download,pause,stop,clear,report;
     private ProgressBar progress;
-    private boolean clearing;
+    private static boolean clearing;
+    static boolean clearingDescriptions(){return clearing;}
     private DescriptionScope pendingScope;
     private final Runnable renderDownload=this::renderDownload;
 
@@ -145,7 +146,7 @@ public final class AppDescriptionsActivity extends Activity {
     }
 
     private void chooseScope(){
-        if(clearing||AppDescriptionDownloadService.busy())return;
+        if(clearing||AppDescriptionDownloadService.busy()||SemanticRefreshService.busy())return;
         String[] labels=new String[DescriptionScope.values().length];
         for(DescriptionScope scope:DescriptionScope.values())labels[scope.ordinal()]=scope.label;
         int[] choice={DescriptionScope.BOTH.ordinal()};
@@ -172,7 +173,7 @@ public final class AppDescriptionsActivity extends Activity {
         startDownload(scope);
     }
     private void startDownload(DescriptionScope scope){
-        if(clearing||AppDescriptionDownloadService.busy())return;
+        if(clearing||AppDescriptionDownloadService.busy()||SemanticRefreshService.busy())return;
         if(!AppDescriptionDownloadService.notificationsAllowed(this)){
             new AlertDialog.Builder(this).setTitle("Allow download notifications")
                     .setMessage("EdgeSwitch uses the download notification to show progress and let you pause or stop from outside the app.")
@@ -240,7 +241,7 @@ public final class AppDescriptionsActivity extends Activity {
     }
 
     private void clearDescriptions(){
-        if(clearing||AppDescriptionDownloadService.busy())return;
+        if(clearing||AppDescriptionDownloadService.busy()||SemanticRefreshService.busy())return;
         clearing=true;
         renderDownload();
         new Thread(()->{

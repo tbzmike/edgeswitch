@@ -18,6 +18,11 @@ public final class SemanticDescriptionInstrumentation extends Instrumentation {
         Activity activity=null;
         try{
             Context app=getTargetContext();
+            if("ai-refresh".equals(mode)){
+                verifyAiRefresh(app);
+                result.putString("stream","PASS: actual AI long press starts background catalog + semantic + HNSW refresh; notification pause/resume/stop survives panel dismissal; all previous index bytes survive Stop; offline refresh installs all three new indexes.\n");
+                finish(Activity.RESULT_OK,result);return;
+            }
             if(!"setup".equals(mode)){
                 int panel="simple".equals(mode)?PanelModes.SIMPLE:"compact".equals(mode)?PanelModes.COMPACT:PanelModes.FULL;
                 android.content.SharedPreferences.Editor edit=Ui.prefs(app).edit();
@@ -89,6 +94,131 @@ public final class SemanticDescriptionInstrumentation extends Instrumentation {
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){result.putString("stream",failure.toString());finish(Activity.RESULT_CANCELED,result);}
         finally{if(activity!=null){final Activity a=activity;runOnMainSync(a::finish);}}
+    }
+    private void verifyAiRefresh(Context app)throws Exception{
+        // The script disables emulator Wi-Fi and mobile data to verify the
+        // offline route without relying on third-party store availability.
+        android.net.ConnectivityManager cm=app.getSystemService(android.net.ConnectivityManager.class);
+        android.net.NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());
+        if(caps!=null&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+            throw new AssertionError("Expected offline emulator");
+        SemanticModels files=new SemanticModels(app);files.verify();
+        File[] indexes={files.index(),files.features(),files.tags()};
+        byte[][] previous=new byte[indexes.length][];
+        for(int i=0;i<indexes.length;i++)previous[i]=java.nio.file.Files.readAllBytes(indexes[i].toPath());
+        // Start with deliberately absent all-app descriptions in the existing
+        // fixture index. The next full scan must build all app names and actual features.
+        Ui.prefs(app).edit().putBoolean(SemanticModels.PANEL,false).commit();
+        android.content.SharedPreferences.Editor edit=Ui.prefs(app).edit();
+        PanelModes.write(edit,PanelModes.FULL);edit.commit();
+        openAiPanel(app);
+        clickPanel("AI",true);
+        assertNoticeAction(app,"Pause").actionIntent.send();
+        assertNoticeAction(app,"Resume");
+        closeAiPanel();
+        // The AI job is independent of the panel; invoke the exact PendingIntents
+        // carried by the Android notifications, not service methods or faked state.
+        assertNoticeAction(app,"Resume").actionIntent.send();
+        assertNoticeAction(app,"Pause").actionIntent.send();
+        assertNoticeAction(app,"Resume");
+        assertNoticeAction(app,"Stop").actionIntent.send();
+        awaitNotice(app,SemanticRefreshService.RESULT_ID,"AI index refresh ended",30000);
+        for(int i=0;i<indexes.length;i++)if(!Arrays.equals(previous[i],java.nio.file.Files.readAllBytes(indexes[i].toPath())))
+            throw new AssertionError("Stop replaced a previous index: "+indexes[i]);
+        if(SemanticModels.panelEnabled(app))throw new AssertionError("Explicit refresh turned AI search on");
+        openAiPanel(app);clickPanel("AI",true);
+        assertNoticeAction(app,"Pause");
+        closeAiPanel();
+        Notification done=awaitNotice(app,SemanticRefreshService.RESULT_ID,"AI index refresh complete",480000);
+        if(!String.valueOf(done.extras.getCharSequence(Notification.EXTRA_TEXT)).startsWith("100%"))
+            throw new AssertionError("Completion did not show exact 100%");
+        if(SemanticModels.panelEnabled(app))throw new AssertionError("Background rebuild enabled optional meaning search");
+        SemanticCache.Loaded apps=SemanticCache.load(files.index()),features=SemanticCache.load(files.features()),tags=SemanticCache.load(files.tags());
+        if(apps.rows.size()<=2||!apps.rows.containsKey("za.co.edgeswitch.filehandler")||!apps.index.graphLoaded())
+            throw new AssertionError("Refreshed full app catalog missing frozen fixture or HNSW");
+        if(!features.rows.containsKey("settings:bluetooth")||!features.index.graphLoaded())
+            throw new AssertionError("Refreshed system features/HNSW missing");
+        if(!tags.rows.containsKey("automobile repair and maintenance")||!tags.index.graphLoaded())
+            throw new AssertionError("Refreshed tags/HNSW missing");
+        if(SemanticRefreshService.busy())throw new AssertionError("Worker stayed active after completion");
+    }
+    private void openAiPanel(Context app){
+        startActivitySync(new Intent(app,OpenSearchActivity.class).setAction(OpenSearchActivity.ACTION)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        awaitPanel("AI");
+    }
+    private void closeAiPanel(){
+        clickPanel("Close",false);
+    }
+    private void awaitPanel(String label){
+        long deadline=android.os.SystemClock.elapsedRealtime()+25000;
+        while(android.os.SystemClock.elapsedRealtime()<deadline){
+            boolean[] found={false};
+            runOnMainSync(()->found[0]=panelControl(label)!=null);
+            if(found[0])return;
+            android.os.SystemClock.sleep(100);
+        }
+        throw new AssertionError("Panel control unavailable "+label);
+    }
+    private void clickPanel(String label,boolean hold){
+        awaitPanel(label);
+        runOnMainSync(()->{
+            android.view.View button=panelControl(label);
+            if(button==null||!(hold?button.performLongClick():button.performClick()))
+                throw new AssertionError("Cannot trigger panel control "+label);
+        });
+    }
+    private android.view.View panelControl(String label){
+        for(android.view.View window:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+            android.view.View result=findPanelControl(window,label);if(result!=null)return result;
+        }
+        return null;
+    }
+    private static android.view.View findPanelControl(android.view.View v,String label){
+        if(v instanceof TextView&&v.isShown()&&v.isClickable()&&v.isEnabled()&&label.contentEquals(((TextView)v).getText()))return v;
+        if(v instanceof android.view.ViewGroup){
+            android.view.ViewGroup group=(android.view.ViewGroup)v;
+            for(int i=0;i<group.getChildCount();i++){
+                android.view.View found=findPanelControl(group.getChildAt(i),label);if(found!=null)return found;
+            }
+        }
+        return null;
+    }
+    private Notification.Action assertNoticeAction(Context c,String label)throws Exception{
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        long deadline=android.os.SystemClock.elapsedRealtime()+25000;
+        while(android.os.SystemClock.elapsedRealtime()<deadline){
+            for(android.service.notification.StatusBarNotification item:nm.getActiveNotifications()){
+                Notification n=item.getNotification();
+                if(item.getId()!=SemanticRefreshService.NOTIFICATION_ID||n.actions==null)continue;
+                for(Notification.Action action:n.actions)if(label.contentEquals(action.title)){
+                    int progress=n.extras.getInt(Notification.EXTRA_PROGRESS,-1);
+                    if(progress<0||progress>=100||n.extras.getInt(Notification.EXTRA_PROGRESS_MAX)!=100)
+                        throw new AssertionError("Missing counted progress");
+                    return action;
+                }
+            }
+            android.os.SystemClock.sleep(40);
+        }
+        throw new AssertionError("Notification "+label+" unavailable");
+    }
+    private Notification awaitNotice(Context c,int id,String title,long timeout)throws Exception{
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        long deadline=android.os.SystemClock.elapsedRealtime()+timeout;
+        String last="";
+        while(android.os.SystemClock.elapsedRealtime()<deadline){
+            for(android.service.notification.StatusBarNotification item:nm.getActiveNotifications()){
+                Notification notification=item.getNotification();
+                if(item.getId()==id){
+                    last=String.valueOf(notification.extras.getCharSequence(Notification.EXTRA_TEXT));
+                    if(title.contentEquals(notification.extras.getCharSequence(Notification.EXTRA_TITLE)))return notification;
+                    if(title.equals("AI index refresh complete")&&"AI index refresh ended".contentEquals(notification.extras.getCharSequence(Notification.EXTRA_TITLE)))
+                        throw new AssertionError(last);
+                }
+            }
+            android.os.SystemClock.sleep(100);
+        }
+        throw new AssertionError("Missing "+title+": "+last);
     }
     private void verifyLifecycle(Context app)throws Exception{
         android.content.SharedPreferences prefs=Ui.prefs(app);

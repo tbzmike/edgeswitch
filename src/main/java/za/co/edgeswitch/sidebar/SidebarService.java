@@ -125,6 +125,7 @@ public final class SidebarService extends Service {
     private static long lastFullSearchRefresh=-1;
     private boolean watchingRecentTasks,recentSnapshotKnown;
     private final Runnable recentTaskRefresh=this::refreshRecentTasks;
+    private ResultAvatars resultAvatars;
     private final Map<String,SearchAction> publisherRecents=new java.util.LinkedHashMap<>();
     private TextView recentSummary, recentUsageAccess, closeAllApps;
     private boolean probingWindows, triedWindowProbe, triedPixelProbe, windowFloatingReady, windowPopupReady, windowMiniatureReady, windowSplitReady;
@@ -304,12 +305,16 @@ public final class SidebarService extends Service {
             renderList();
         } else if (ContactSearch.OPT_IN.equals(key)&&!ContactSearch.allowed(this)) {
             ManualData.clearContacts();
+            if(resultAvatars!=null)resultAvatars.clear();
             if(panel!=null) {updateContactSearch();renderList();}
         } else if(AppDescriptions.MAIN_SEARCH.equals(key)||SemanticModels.ENABLE.equals(key)
                 ||SemanticModels.FEATURES.equals(key)||SemanticModels.TAGS.equals(key)
-                ||SemanticModels.MODE.equals(key)||SemanticModels.CHANGED.equals(key)) {
+                ||SemanticModels.MODE.equals(key)||SemanticModels.CHANGED.equals(key)||SemanticModels.PANEL.equals(key)) {
             clearDescriptionIndex();
-            if(panel!=null)renderList();
+            if(SemanticModels.CHANGED.equals(key)&&panel!=null){
+                adoptSnapshot();tagSnapshot=tags.snapshot();updateContactSearch();
+            }
+            if(panel!=null){panel.updateAiButton();renderList();}
         } else if(RecentTaskSnapshot.ENABLED.equals(key)||RecentTaskSnapshot.ROOT_ALLOWED.equals(key)||RecentTaskSnapshot.SHIZUKU_ALLOWED.equals(key)){
             closeRunningIcons();
             reevaluateIdle();
@@ -529,6 +534,7 @@ public final class SidebarService extends Service {
             return sidebarRestartMode();
         }
         boolean openSearch = intent != null && OpenSearchActivity.ACTION.equals(intent.getAction());
+        boolean openGuideRecents=openSearch&&intent.getBooleanExtra(OpenSearchActivity.SHOW_RECENTS,false);
         boolean fromFiles = intent != null && OPEN_FILES.equals(intent.getAction());
         boolean fromArchive = intent != null && OPEN_FROM_ARCHIVE.equals(intent.getAction());
         boolean fromUsage = intent != null && OPEN_USAGE.equals(intent.getAction());
@@ -549,7 +555,7 @@ public final class SidebarService extends Service {
             return sidebarRestartMode();
         }
         if (running || (searchOnly && openSearch)) {
-            if (openSearch && attachLauncherSearch(searchId)) showPanel(true);
+            if (openSearch && attachLauncherSearch(searchId)) showLauncherPanel(openGuideRecents);
             else if (searchOnly && launcherSearchId == 0&&floatingFiles==null) stopSelfResult(startId);
             return sidebarRestartMode();
         }
@@ -606,7 +612,8 @@ public final class SidebarService extends Service {
             }
             if (searchOnly) {
                 if(standaloneFiles)openFloatingFiles(filesState);
-                else showPanel(openSearch && !fromFiles);
+                else if(openSearch)showLauncherPanel(openGuideRecents);
+                else showPanel(false);
                 if(fromFiles&&!standaloneFiles) restoreFiles(filesState);
                 if(fromArchive) {
                 showArchive(archiveState);
@@ -1225,6 +1232,18 @@ public final class SidebarService extends Service {
         }
     }
 
+    private void showLauncherPanel(boolean recents){
+        showPanel(!recents);
+        if(recents&&panel!=null){
+            panel.suppressLaunchKeyboard=true;
+            if(hasViewer())leaveViewer();
+            if(filesPanel!=null)leaveFiles();
+            if(recentTab!=null)recentTab.performClick();
+            hideKeyboard();
+            panel.requestFocus();
+        }
+    }
+
     private void showPanel(boolean forceKeyboard) { showPanel(forceKeyboard,false); }
 
     private void showPanel(boolean forceKeyboard, boolean fromHandle) {
@@ -1553,6 +1572,28 @@ public final class SidebarService extends Service {
         shortcutVisibilitySize.setMarginStart(dp(panelAppearance.floatingCards()?5:4));
         frame.quickLinks.addView(frame.shortcutVisibility,shortcutVisibilitySize);
         frame.updateShortcutVisibilityButton();
+        TextView ai=PanelButtonSize.action(windowContext,"AI",false,colors);
+        ai.setSingleLine(true);
+        ai.setPadding(0,0,0,0);
+        ai.setOnClickListener(v->{
+            boolean on=SemanticModels.togglePanel(this);
+            frame.updateAiButton();
+            clearSemanticSearch();renderList();
+            SemanticModels models=new SemanticModels(this);
+            Toast.makeText(this,!on?"AI search off":models.ready()&&models.indexed()?
+                    "AI search on":"AI search on. Hold AI to build the search index.",Toast.LENGTH_SHORT).show();
+        });
+        ai.setOnLongClickListener(v->{
+            if(SemanticRefreshService.begin(this))
+                Toast.makeText(this,"AI refresh requested. Pause, resume or stop in notifications.",Toast.LENGTH_SHORT).show();
+            return true;
+        });
+        Ui.pressMotion(ai);
+        LinearLayout.LayoutParams aiSize=new LinearLayout.LayoutParams(buttonHeight,buttonHeight);
+        aiSize.setMarginStart(dp(panelAppearance.floatingCards()?5:4));
+        frame.quickLinks.addView(ai,aiSize);
+        frame.aiButton=ai;
+        frame.updateAiButton();
         frame.simpleRefresh=PanelButtonSize.action(windowContext,"↻",false,colors);
         frame.simpleRefresh.setContentDescription("Refresh EdgeSwitch data");
         frame.simpleRefresh.setTooltipText("Refresh apps and shortcuts");
@@ -1739,7 +1780,7 @@ public final class SidebarService extends Service {
         // Focus only after the content and the compact search field have been
         // laid out, and after any entrance animation completes.
         if(showKeyboard)frame.reveal(() -> {
-            if(panel==frame&&search!=null&&filesPanel==null&&!hasViewer())frame.openKeyboardOnce(search);
+            if(panel==frame&&!frame.suppressLaunchKeyboard&&search!=null&&filesPanel==null&&!hasViewer())frame.openKeyboardOnce(search);
         });
         // The window can paint its cached content before starting background refresh and probes.
         frame.openWork=()->{
@@ -1850,7 +1891,7 @@ public final class SidebarService extends Service {
     private void restoreMainTab(Panel frame){
         int saved=prefs.getInt("tab",2);
         restoreRunning=saved==RUNNING_TAB;
-        selected=frame.simple?2:frame.compact||restoreRunning?1:AppOrder.safeTab(saved);
+        selected=frame.simple||frame.compact||restoreRunning?1:AppOrder.safeTab(saved);
         if(frame.simple)restoreRunning=false;
     }
 
@@ -2014,6 +2055,7 @@ public final class SidebarService extends Service {
                     clearDescriptionIndex();
                 }
                 adoptSnapshot();
+                if(resultAvatars!=null)resultAvatars.clear();
                 updateContactSearch();
                 renderList();
                 if(fromKeyboard) Log.d("EdgeSwitch","Search data refreshed for keyboard");
@@ -2704,6 +2746,10 @@ public final class SidebarService extends Service {
 
     private Entry notificationPreviewEntry;
     private LinearLayout notificationPreviewBody;
+    private final java.util.function.Consumer<String> onAvatarChanged=key->{
+        if(resultAvatars!=null&&resultAvatars.invalidate(key)&&list!=null&&list.getAdapter() instanceof Rows)
+            ((Rows)list.getAdapter()).notifyDataSetChanged();
+    };
     private final Runnable refreshNotificationBadges=this::updateNotificationBadges;
     private final Runnable onPanelNotificationsChanged=()->{
         main.removeCallbacks(refreshNotificationBadges);
@@ -2774,6 +2820,7 @@ public final class SidebarService extends Service {
     private void setPanelRows(Rows rows){
         if(PanelNotifications.enabled(this)){
             PanelNotifications.observe(onPanelNotificationsChanged);
+            PanelNotifications.observeAvatars(onAvatarChanged);
             rows.readNotificationBadges();
         }
         final RecentSwipeList owner=list;
@@ -2816,7 +2863,7 @@ public final class SidebarService extends Service {
         // The display preference hides shortcuts on the unfiltered shelf only.
         // Search keeps exact publisher routes, subject to normal validation.
         return availablePanelAction(action)&&(action==null||action.contact||action.shortcutId()==null
-                ||!searchKey.isEmpty()||PanelPreferences.showAppShortcuts(prefs));
+                ||!searchKey.isEmpty()||selected==1||PanelPreferences.showAppShortcuts(prefs));
     }
     private Map<String,List<SearchAction>> shortcutGroups(){
         if(!PanelPreferences.showAppShortcuts(prefs))return java.util.Collections.emptyMap();
@@ -2840,6 +2887,43 @@ public final class SidebarService extends Service {
         quickCatalog=null;quickGroups=java.util.Collections.emptyMap();
     }
 
+    /** Exact recent identities, shared by all three presentations. Never fold a
+     * settings, contact or publisher action into its destination app. */
+    private List<Entry> recentRows(){
+        List<String> order=AppOrder.decode(prefs.getString("recent",""));
+        Map<String,Entry> byKey=new HashMap<>();
+        if(catalog!=null)for(Entry row:catalog)byKey.putIfAbsent(row.key,row);
+        if(ContactSearch.allowed(this))for(ContactSearch.Result row:ManualData.current.contacts.recent(order))
+            byKey.put(row.action.key,new Entry(row.action));
+        List<Entry> visible=new ArrayList<>();
+        Set<String> seen=new java.util.HashSet<>();
+        int limit=AppLaunch.recentLimit(prefs);
+        for(String key:order){
+            Entry row=byKey.get(key);
+            // A current valid catalog route is preferred over the transient
+            // publisher cache. Suppressed shortcuts must not come back here.
+            if(row==null&&publisherRecents.containsKey(key))row=new Entry(publisherRecents.get(key));
+            if(row!=null&&availablePanelAction(row.action)&&seen.add(key)){
+                if(row.action!=null&&row.action.bulkAction()==FreezerBulkAction.UNDO&&!FreezeControls.undoEnabled(this))continue;
+                visible.add(row);
+            }
+            if(visible.size()>=limit)break;
+        }
+        for(WebRecents.Item item:WebRecents.read(this)){
+            Entry row=new Entry(item);
+            if(seen.add(row.key))visible.add(row);
+        }
+        // Stable sort preserves saved order for equal or unknown timestamps.
+        if(visible.size()>1){
+            Map<Entry,Long> times=new HashMap<>();
+            for(Entry row:visible)times.put(row,recentStamp(row));
+            visible.sort((a,b)->Long.compare(times.get(b),times.get(a)));
+        }
+        if(visible.size()>limit)visible.subList(limit,visible.size()).clear();
+        return visible;
+    }
+
+    private Set<String> simpleRecentKeys=java.util.Collections.emptySet();
     private void renderSimple(){
         clearSemanticSearch();
         panel.panelProfile.setVisibility(View.GONE);
@@ -2847,38 +2931,51 @@ public final class SidebarService extends Service {
         panel.updateCompactVisibility();
         panel.pinUndo.setAvailable(true);
         updatePanelBackButton();
-        clearArchiveLookup();clearWebFallback();hideRecentUsageAccess();clearRecentDurations();
-        selected=2;pinnedFolderId=null;
+        clearArchiveLookup();clearWebFallback();
+        selected=1;pinnedFolderId=null;
         List<String> pins=AppOrder.decode(prefs.getString("pins",""));
-        List<Entry> visible=new ArrayList<>();
+        List<Entry> visible=recentRows();
+        List<Entry> actualRecents=new ArrayList<>(visible);
+        simpleRecentKeys=new java.util.HashSet<>();
+        for(Entry row:actualRecents)simpleRecentKeys.add(row.key);
         if(catalog!=null){
-            java.util.Set<String> seen=new java.util.HashSet<>();
+            // Keep Simple's useful pinned and app shelves around the same
+            // recents used by Full and Compact. No recent result is replaced by
+            // the owning app. An app can still have its ordinary launcher card.
+            Set<String> seen=new java.util.HashSet<>();
+            for(Entry row:visible)if(row.name!=null)seen.add(row.name.getPackageName());
             Map<String,Integer> priority=new HashMap<>();
             int order=0;
             for(String pin:pins){
                 String pkg=priorityPackage(pin);
                 if(pkg!=null&&!priority.containsKey(pkg))priority.put(pkg,order++);
             }
-            for(String recent:AppOrder.decode(prefs.getString("recent",""))){
-                String pkg=priorityPackage(recent);
-                if(pkg!=null&&!priority.containsKey(pkg))priority.put(pkg,order++);
-            }
+            List<Entry> shelf=new ArrayList<>();
             for(Entry e:catalog){
-                if(e.name==null)continue;
-                String pkg=e.name.getPackageName();
-                if(!seen.add(pkg))continue;
-                visible.add(e);
+                if(e.name!=null&&seen.add(e.name.getPackageName()))shelf.add(e);
             }
             Collator names=Collator.getInstance();
-            visible.sort((a,b)->{
+            shelf.sort((a,b)->{
                 int prioritized=Integer.compare(priority.getOrDefault(a.name.getPackageName(),Integer.MAX_VALUE),
                         priority.getOrDefault(b.name.getPackageName(),Integer.MAX_VALUE));
                 return prioritized!=0?prioritized:names.compare(displayName(a),displayName(b));
             });
+            // Retain the established pinned-app prefix; the actual
+            // recent rows retain chronology after that prefix.
+            int prefix=0;
+            while(prefix<shelf.size()&&priority.containsKey(shelf.get(prefix).name.getPackageName()))prefix++;
+            visible.addAll(0,shelf.subList(0,prefix));
+            shelf.subList(0,prefix).clear();
+            visible.addAll(shelf);
         }
         list.setVisibility(View.VISIBLE);
         empty.setVisibility(visible.isEmpty()?View.VISIBLE:View.GONE);
         empty.setText(catalog==null?"Loading apps…":"No apps found. Tap Refresh.");
+        // Duration lookup for actual recents only, not arbitrary shelf apps.
+        syncRecentDurations(actualRecents);
+        // Do not crowd the narrow Simple panel with an extra permission
+        // prompt. When already authorized, recent durations still appear.
+        hideRecentUsageAccess();
         setPanelRows(new Rows(visible,pins,false));
         syncRecentTasks();
         if(panelAppearanceDirty&&!hasPanelSubpage()){
@@ -2893,8 +2990,8 @@ public final class SidebarService extends Service {
 
     private void renderList() {
         if (panel == null) return;
-        // Simple is only a presentation of the empty-query app shelf. All typed
-        // queries share the exact same catalog, filters, ranking, history and web fallback.
+        // Simple uses the same recents and search catalog, with its app shelf after
+        // recents when the query is empty.
         if(panel.simple&&searchKey.isEmpty()&&!inSplitPicker()&&filesPanel==null&&!hasViewer()){renderSimple();return;}
         panel.panelProfile.setVisibility(View.GONE);
         boolean folderScope=!panel.compact&&selected==0&&searchKey.isEmpty()&&!inSplitPicker()
@@ -3047,7 +3144,7 @@ public final class SidebarService extends Service {
                             if(match!=null&&seenPackages.add(pkg)&&seen.add(match.key)){visible.add(match);only.add(match.key);}
                         }else if(result.startsWith(SemanticPhoneCorpus.FEATURE)&&semanticFeatures){
                             Entry match=byKey.get(result.substring(SemanticPhoneCorpus.FEATURE.length()));
-                            if(match!=null&&(match.page!=null||match.action!=null&&!match.action.contact&&match.action.bulkAction()==null)&&seen.add(match.key)){
+                            if(match!=null&&(match.page!=null||match.appPage!=null||match.action!=null&&!match.action.contact&&match.action.bulkAction()==null)&&seen.add(match.key)){
                                 visible.add(match);only.add(match.key);
                             }
                         }else if(result.startsWith(SemanticPhoneCorpus.TAG)&&semanticTags&&count<12){
@@ -3070,34 +3167,19 @@ public final class SidebarService extends Service {
                 for (Entry app : catalog) if (app.disabled) visible.add(app);
             } else if (selected == 4) {
                 for (Entry app : catalog) if (app.page != null) visible.add(app);
+            } else if(selected==1){
+                // Merged below, even if the app snapshot is still loading.
             } else {
-                java.util.Collection<String> order = selected == 0
-                        ? folder==null?pins:folder.keys : AppOrder.decode(prefs.getString("recent",""));
-                Map<String,Entry> byKey = new HashMap<>();
-                for (Entry a : catalog) byKey.put(a.key,a);
-                if(selected==1&&ContactSearch.allowed(this)) for (ContactSearch.Result result:contactMatches)
-                    byKey.put(result.action.key,new Entry(result.action));
-                int limit=selected==1?AppLaunch.recentLimit(prefs):Integer.MAX_VALUE;
-                for (String key : order) {
-                    Entry app = byKey.get(key);
-                    if(selected==1 && publisherRecents.containsKey(key)) app=new Entry(publisherRecents.get(key));
-                    if (app != null&&showPanelAction(app.action)) visible.add(app);
-                    if(visible.size()>=limit)break;
+                java.util.Collection<String> order=folder==null?pins:folder.keys;
+                Map<String,Entry> byKey=new HashMap<>();
+                for(Entry a:catalog)byKey.put(a.key,a);
+                for(String key:order){
+                    Entry app=byKey.get(key);
+                    if(app!=null&&showPanelAction(app.action))visible.add(app);
                 }
             }
         }
-        if(searchKey.isEmpty()&&selected==1){
-            List<WebRecents.Item> history=WebRecents.read(this);
-            for(WebRecents.Item item:history)visible.add(new Entry(item));
-            // Stable sort preserves existing order for equal or unknown timestamps.
-            if(!history.isEmpty()){
-                Map<Entry,Long> times=new HashMap<>();
-                for(Entry entry:visible)times.put(entry,recentStamp(entry));
-                visible.sort((a,b)->Long.compare(times.get(b),times.get(a)));
-            }
-            int limit=AppLaunch.recentLimit(prefs);
-            if(visible.size()>limit)visible.subList(limit,visible.size()).clear();
-        }
+        if(searchKey.isEmpty()&&selected==1)visible.addAll(recentRows());
         visible.removeIf(entry->!showPanelAction(entry.action));
         int profilePrefix=0;
         if(folder==null&&profileAffectsSelection()&&catalog!=null&&bluetoothRules!=null){
@@ -4763,6 +4845,9 @@ public final class SidebarService extends Service {
 
     private void closePanelWithoutStopping() {
         PanelNotifications.forget(onPanelNotificationsChanged);
+        PanelNotifications.forgetAvatars(onAvatarChanged);
+        if(resultAvatars!=null){resultAvatars.close();resultAvatars=null;}
+        simpleRecentKeys=java.util.Collections.emptySet();
         main.removeCallbacks(refreshNotificationBadges);
         closeRunningIcons();
         dismissGeneration++;
@@ -5065,7 +5150,8 @@ public final class SidebarService extends Service {
         private EditText pendingEditor;
         private long keyboardDeadline;
         private int keyboardAttempts;
-        private TextView keyboardButton,dismissButton,modeButton,archiveTimestamp,clearSearch,compactTitle,simpleRefresh,shortcutVisibility;
+        private boolean suppressLaunchKeyboard;
+        private TextView keyboardButton,dismissButton,modeButton,archiveTimestamp,clearSearch,compactTitle,simpleRefresh,shortcutVisibility,aiButton;
         private LinearLayout quickLinks,compactTabs,runningControls;
         private TextView compactRecent,compactRunning;
         private android.widget.Switch autoLinks;
@@ -5345,6 +5431,19 @@ public final class SidebarService extends Service {
             setControlGlyph(shortcutVisibility,show?R.drawable.ic_app_shortcuts:R.drawable.ic_app_shortcuts_hidden);
             shortcutVisibility.setContentDescription(action);
             shortcutVisibility.setTooltipText(action);
+        }
+
+        private void updateAiButton(){
+            if(aiButton==null)return;
+            boolean on=SemanticModels.panelEnabled(SidebarService.this);
+            aiButton.setSelected(on);
+            int ink=on?colors.onAccent:colors.text;
+            aiButton.setTextColor(ink);
+            Ui.ripple(aiButton,Ui.styled(windowContext,on?colors.accent:colors.surface,
+                    panelAppearance.radius(18),colors.outline,panelAppearance.style),ink);
+            aiButton.setPadding(0,0,0,0);
+            String label="AI semantic search "+(on?"on":"off")+". Hold to refresh all search indexes.";
+            aiButton.setContentDescription(label);aiButton.setTooltipText(label);
         }
 
         private void syncRunningControlRow(){
@@ -5898,7 +5997,7 @@ public final class SidebarService extends Service {
             boolean disabled=currentlyDisabled(e);
             row.bindShortcuts(appShortcuts,e,disabled);
             long launched=selected==1&&!pickingSplit&&searchKey.isEmpty()
-                    ?recentStamp(e):0;
+                    &&(!simple||simpleRecentKeys.contains(e.key))?recentStamp(e):0;
             String launchTime=formatRecentLaunch(launched);
             row.launchTime.setText(launchTime.replace('\n',' '));
             row.launchTime.setContentDescription(launchTime.isEmpty()?null
@@ -5986,7 +6085,9 @@ public final class SidebarService extends Service {
             }
             if(d==null) d=nativeIcon(e);
             row.icon.setImageDrawable(d);
-            row.icon.setContentDescription(e.name==null?null:(disabled?"Frozen icon: ":"App icon: ")+label);
+            row.icon.setContentDescription(e.name==null&&e.page==null?null:(disabled?"Frozen icon: ":e.page!=null?"Settings icon: ":"App icon: ")+label);
+            if(resultAvatars==null)resultAvatars=new ResultAvatars(SidebarService.this);
+            resultAvatars.bind(row.icon,e.action,d);
             if(disabled) row.icon.setColorFilter(PanelPreferences.FROZEN_FILTER);
             else row.icon.clearColorFilter();
             boolean setting = e.page != null||e.web!=null||e.phoneHistory;
@@ -6026,6 +6127,23 @@ public final class SidebarService extends Service {
 
     private Drawable nativeIcon(Entry entry) {
         PackageManager pm=getPackageManager();
+        if(entry.page!=null){
+            Drawable deviceIcon=SystemSettingsIndex.nativeIcon(windowContext,entry.page);
+            if(deviceIcon!=null)return deviceIcon;
+        }
+        if(entry.action!=null&&entry.action.appFeature){
+            try{
+                Intent route=entry.action.publicIntent();
+                ComponentName component=route==null?null:route.getComponent();
+                if(component!=null){
+                    ActivityInfo info=pm.getActivityInfo(component,AppLaunch.MATCH_INACTIVE);
+                    if(info.icon!=0){
+                        Drawable nativeFeature=pm.getDrawable(info.packageName,info.icon,info.applicationInfo);
+                        if(nativeFeature!=null)return nativeFeature;
+                    }
+                }
+            }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){}
+        }
         String pkg=entry.name!=null?entry.name.getPackageName()
                 :entry.infoPackage!=null?entry.infoPackage
                 :entry.action!=null?entry.action.packageName:null;

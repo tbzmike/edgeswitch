@@ -205,6 +205,12 @@ public final class MainActivity extends Activity {
         TextView gettingStarted=Ui.action(this,"Getting started · permissions & tutorials",false,colors);
         gettingStarted.setOnClickListener(v->startActivity(new Intent(this,GettingStartedActivity.class)));
         Ui.place(this,staging,gettingStarted,8);
+        TextView whatsNew=Ui.action(this,"What's new",false,colors);
+        whatsNew.setOnClickListener(v->startActivity(new Intent(this,WhatsNewActivity.class)));
+        Ui.place(this,staging,whatsNew,8);
+        TextView updateLog=Ui.action(this,"Update log",false,colors);
+        updateLog.setOnClickListener(v->startActivity(new Intent(this,ReleaseLogActivity.class)));
+        Ui.place(this,staging,updateLog,8);
         TextView featureHelp=Ui.action(this,"Help & tutorials",false,colors);
         featureHelp.setOnClickListener(v->startActivity(new Intent(this,FeatureHelpActivity.class)));
         Ui.place(this,staging,featureHelp,8);
@@ -536,6 +542,12 @@ public final class MainActivity extends Activity {
         sectionByView.put(gettingStarted,0);
         finder.add(gettingStarted,0,"Getting started","first install permissions tutorials skip quick tips onboarding",
                 target->gettingStarted.performClick());
+        sectionByView.put(whatsNew,5);
+        finder.add(whatsNew,5,"What's new","latest release update changes new features instructions",
+                target->whatsNew.performClick());
+        sectionByView.put(updateLog,5);
+        finder.add(updateLog,5,"Update log","release notes history changelog version changes",
+                target->updateLog.performClick());
         sectionByView.put(featureHelp,0);
         finder.add(featureHelp,0,"Help & tutorials","guide manual feature tutorials help learn instructions",
                 target->featureHelp.performClick());
@@ -660,7 +672,26 @@ public final class MainActivity extends Activity {
         }
         finder.finish();
         setContentView(page);
-        if(b==null)GettingStarted.maybeOpen(this);
+        if(b==null){
+            if(!showGuideDestination(getIntent())){
+                if(!WhatsNew.maybeOpen(this))GettingStarted.maybeOpen(this);
+            }
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);setIntent(intent);
+        showGuideDestination(intent);
+    }
+
+    // Only reveal known controls; an incoming intent cannot grant a permission or change a preference.
+    private boolean showGuideDestination(Intent intent){
+        if(intent==null||finder==null)return false;
+        String target=intent.getStringExtra(WhatsNew.DESTINATION);
+        if(!"Search contacts".equals(target)&&!"Panel notification previews".equals(target))return false;
+        intent.removeExtra(WhatsNew.DESTINATION);
+        finder.openNamed(target);
+        return true;
     }
 
     private void showWindowSupport(){

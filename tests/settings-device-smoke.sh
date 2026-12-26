@@ -17,6 +17,8 @@ else
   printf '%s\n' "$raw"
 fi
 grep -q 'EdgeSwitch SystemPages probe passed' <<<"$raw"
+grep -Eq 'deep_counts=fresh=[1-9][0-9]*, preferences=[1-9][0-9]*, native_icons=[1-9][0-9]*, restored=[1-9][0-9]*' <<<"$raw"
+grep -Eq 'deep_target=.+[|][A-Za-z0-9_.]+/[A-Za-z0-9_.$]+' <<<"$raw" 
 for page in wifi bluetooth apps nfc app-info; do
   line=$(sed -n "s/^INSTRUMENTATION_RESULT: route_$page=//p" <<<"$raw")
   if [[ $page == nfc && -z $line ]]; then echo 'NFC skipped: not exposed by this emulator'; continue; fi
