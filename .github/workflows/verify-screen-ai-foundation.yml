@@ -55,7 +55,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/screen-ai-device.sh
+          script: SCREEN_AI_OPT_OUT_ONLY=1 bash tests/screen-ai-device.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

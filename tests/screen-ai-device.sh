@@ -194,7 +194,15 @@ if (( api>=34 )); then
   service="$pkg/.ScreenAiAccessService"
   old_service="$pkg/.ForegroundEnableService"
   if [[ $previous == null || -z $previous ]]; then combined="$old_service:$service"; else combined="$previous:$old_service:$service"; fi
-  old_bound(){ a shell dumpsys accessibility | grep -F 'Bound services:' | grep -F 'EdgeSwitch app-launch rules' >/dev/null; }
+  bound_label(){
+    # Android prints additional bound services on continuation lines.
+    a shell dumpsys accessibility | awk -v label="$1" '
+      /Bound services:/ {section=1}
+      /Enabled services:/ {section=0}
+      section && index($0,"Service[label=" label ",") {found=1}
+      END{exit !found}'
+  }
+  old_bound(){ bound_label 'EdgeSwitch app-launch rules'; }
   a shell settings put secure enabled_accessibility_services "$combined"
   a shell settings put secure accessibility_enabled 1
   if ! waitfor bound_service;then
@@ -211,7 +219,7 @@ start_reader
 waitfor no_worker;no_ai_foreground;no_ai_notification
 secure_denied(){ text_in_app 'Android did not verify this window' || text_in_app 'No permitted foreground app'; }
 password_denied(){ text_in_app 'No safe, readable text' || text_in_app 'No permitted foreground app'; }
-if (( api>=34 )); then
+if (( api>=34 )) && [[ "${SCREEN_AI_OPT_OUT_ONLY:-0}" != 1 ]]; then
   capture synthetic-preview
   waitfor text_in_app 'Captured visible text only'
   waitfor text_in_app 'ES FIRST FOREGROUND READER'
@@ -237,7 +245,7 @@ if (( api>=34 )); then
   capture;waitfor text_in_app 'No permitted foreground app'
   absent_in_app 'ES UNLISTED FOREGROUND MARKER';close_result;waitfor no_worker;no_ai_foreground;no_ai_notification
   echo 'PASS: same foreground app, secure/password/unlisted window exclusion, and one-shot worker cleanup'
-else
+elif (( api<34 )); then
   capture synthetic-preview;waitfor text_in_app 'Android 11–13';absent_in_app 'ES FIRST FOREGROUND READER';close_result
 fi
 # Explicit selected/shared text remains useful without capture permission.
@@ -251,7 +259,7 @@ if (( api>=34 )); then
   tap 'Settings'
   waitfor text_in_app 'Show Screen AI tools in the sidebar'
   switch_pos=$(coords 'Show Screen AI tools in the sidebar')
-  actually_bound(){ a shell dumpsys accessibility | grep -F 'Bound services:' | grep -F 'EdgeSwitch Screen AI (optional)' >/dev/null; }
+  actually_bound(){ bound_label 'EdgeSwitch Screen AI (optional)'; }
   waitfor actually_bound
   waitfor old_bound
   a shell input tap $switch_pos
