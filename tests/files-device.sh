@@ -84,7 +84,13 @@ for _ in {1..12}; do
 done
 [[ -n "$chosen" ]]
 a shell input tap $chosen
-tap 'Allow'
+confirmed=0
+for _ in {1..10}; do
+    if p=$(xy Allow); then a shell input tap $p; confirmed=1; break; fi
+    if p=$(fixture_picker_ready); then a shell input tap $p; fi
+    sleep .6
+done
+[[ "$confirmed" == 1 ]]
 waitxy 'Alpha.md' >/dev/null
 a shell dumpsys uri_grants > diagnostics/files-uri-grants.txt || true
 panel
