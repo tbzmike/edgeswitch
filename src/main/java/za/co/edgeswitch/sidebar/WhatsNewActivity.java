@@ -40,7 +40,12 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
-        if("1.0.82".equals(version)){
+        if("1.0.83".equals(version)){
+            heading("Faster, cleaner Files",19);
+            info("Browse large directories with progressively loaded rows. Tap Storage to choose an accessible folder, the search icon to search, or Files options for sort/filter, refresh and floating/full screen. Recents groups recently changed files by date. Visible thumbnails and counts load as you browse.");
+            button("Open Files",false,()->startActivity(new Intent(this,FilesActivity.class)));
+        }
+        if("1.0.82".equals(version)||"1.0.83".equals(version)){
             heading("Universal Recents",19);
             info("Open a search result, including a setting, feature or app-published shortcut. Find it again in Recents in Full, Compact or Simple. Tap it to reopen the exact supported action.");
             button("Open Recents",false,()->panel(true));

@@ -8,12 +8,12 @@ import java.util.List;
 public final class ReleaseLogTest {
     private static void expect(boolean ok,String message){if(!ok)throw new AssertionError(message);}
     public static void main(String[] args)throws Exception{
-        expect(!ReleaseLog.shouldShow(100,100,196,0),"fresh install must retain onboarding");
-        expect(ReleaseLog.shouldShow(100,200,196,0),"first actual update announces");
-        expect(ReleaseLog.shouldShow(100,200,196,195),"next installed version announces");
-        expect(!ReleaseLog.shouldShow(100,200,196,196),"same version does not repeat");
-        expect(!ReleaseLog.shouldShow(100,200,195,196),"downgrade is not a new version");
-        expect(!ReleaseLog.shouldShow(0,200,196,0),"unknown first install not guessed");
+        expect(!ReleaseLog.shouldShow(100,100,197,0),"fresh install must retain onboarding");
+        expect(ReleaseLog.shouldShow(100,200,197,0),"first actual update announces");
+        expect(ReleaseLog.shouldShow(100,200,197,196),"next installed version announces");
+        expect(!ReleaseLog.shouldShow(100,200,197,197),"same version does not repeat");
+        expect(!ReleaseLog.shouldShow(100,200,196,197),"downgrade is not a new version");
+        expect(!ReleaseLog.shouldShow(0,200,197,0),"unknown first install not guessed");
         List<ReleaseLog.Entry> publicNotes=ReleaseLog.parse("# archive\n## v1.0.9 (date)\n## What's new\nNew9\n# Details\nMore9\n## v1.0.11 (date)\nNew11\n",true);
         List<ReleaseLog.Entry> sourceNotes=ReleaseLog.parse("## 1.0.9\nAdded source9\n# Publishing\nDon't display this\n## 0.1.3 (private test)\nOther\n",false);
         List<ReleaseLog.Entry> merged=ReleaseLog.merge(publicNotes,sourceNotes);

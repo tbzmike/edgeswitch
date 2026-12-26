@@ -62,13 +62,15 @@ tap Favorites
 tap 'EdgeSwitchQA.txt'
 waitxy 'Download QA note*' >/dev/null
 tap 'Back to favorites'
-tap 'Back to files'
+tap Browse
 tap Up
+tap 'Search files'
 tap 'Search files and folders'
 a shell input text SharedNote
-a shell input keyevent KEYCODE_ENTER
+tap Search
 tap 'SharedNote.md'
 waitxy 'Shared storage read-only QA*' >/dev/null
+tap 'Files options'
 tap 'Full screen'
 waitxy 'Shared storage read-only QA*' >/dev/null
 tap 'Back to floating Files'

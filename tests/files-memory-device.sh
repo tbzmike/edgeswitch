@@ -50,10 +50,13 @@ open_panel
 tap '▸  Documents'
 tap '▸  ResumeFolder'
 waitxy Small.txt >/dev/null
+tap 'Files options'
 tap 'Type: All'
 tap Documents
+tap 'Files options'
 tap 'Sort: Name'
 tap Size
+tap 'Files options'
 tap 'Ascending; switch to descending'
 waitxy Large.txt >/dev/null
 order(){
@@ -65,28 +68,36 @@ assert "Excluded.mp3" not in t, t
 '
 }
 order
+tap 'Search files'
 tap 'Search files and folders'
 a shell input text Large
-a shell input keyevent KEYCODE_ENTER
+tap Search
 waitxy Large.txt >/dev/null
 if xy Small.txt; then echo "Search still shows an unmatched file"; exit 1; fi
 a shell am force-stop "$pkg"
 open_panel
 waitxy 'Internal storage / Documents / ResumeFolder' >/dev/null
+tap 'Files options'
 waitxy 'Type: Documents' >/dev/null
 waitxy 'Sort: Size' >/dev/null
 waitxy 'Descending; switch to ascending' >/dev/null
+a shell input keyevent KEYCODE_BACK
 order
 tap 'Storage home'
 waitxy 'Internal storage' >/dev/null
+tap 'Files options'
 waitxy 'Type: Documents' >/dev/null
 waitxy 'Sort: Size' >/dev/null
 waitxy 'Descending; switch to ascending' >/dev/null
+a shell input keyevent KEYCODE_BACK
 a shell am force-stop "$pkg"
 open_panel
 waitxy 'Internal storage' >/dev/null
+tap 'Files options'
 waitxy 'Type: Documents' >/dev/null
+a shell input keyevent KEYCODE_BACK
 echo 'PASS: reopened at the saved folder with filter and descending sort; the search query was not restored; Storage home kept filter and sort.'
+tap 'Files options'
 tap 'Type: Documents'
 tap All
 tap '▸  Documents'

@@ -23,9 +23,10 @@ final class FileRecents {
         final long opened;
         final boolean history;
         final String path;
-        Recent(FileFavorites.Favorite document,long opened){this(document,opened,true,"");}
-        Recent(FileFavorites.Favorite document,long time,boolean history,String path){
-            this.document=document;this.opened=time;this.history=history;this.path=path;
+        final FilesCatalog.Entry entry;
+        Recent(FileFavorites.Favorite document,long opened){this(document,opened,true,"",null);}
+        Recent(FileFavorites.Favorite document,long time,boolean history,String path,FilesCatalog.Entry entry){
+            this.document=document;this.opened=time;this.history=history;this.path=path;this.entry=entry;
         }
     }
     static final class Latest {
@@ -104,7 +105,7 @@ final class FileRecents {
                     signal.throwIfCanceled();
                     if(entry.modified<=0)continue; // No timestamp, no honest recent classification.
                     if(candidates++>=LIMIT*2)break; // Bound cross-root merge storage, preserve latest for dedup.
-                    Recent item=new Recent(FileFavorites.from(root,entry),entry.modified,false,entry.path);
+                    Recent item=new Recent(FileFavorites.from(root,entry),entry.modified,false,entry.path,entry);
                     String key=identity(item.document);
                     Recent before=found.get(key);
                     if(before==null||item.opened>before.opened)found.put(key,item);
@@ -145,7 +146,7 @@ final class FileRecents {
         for(Recent row:stored(c)){
             signal.throwIfCanceled();
             FilesCatalog.Entry live=resolve(c,row,signal);
-            if(live!=null) result.add(new Recent(FileFavorites.from(row.document.tree,live),row.opened));
+            if(live!=null) result.add(new Recent(FileFavorites.from(row.document.tree,live),row.opened,true,live.path,live));
         }
         return result;
     }

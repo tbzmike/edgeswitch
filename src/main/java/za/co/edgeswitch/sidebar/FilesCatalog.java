@@ -22,7 +22,23 @@ import java.util.regex.Pattern;
 final class FilesCatalog {
     enum Kind { ALL,FOLDERS,IMAGES,VIDEOS,AUDIO,DOCUMENTS,OTHER }
     enum Order { NAME,SIZE,MODIFIED }
-    private static final int MAX_DOCUMENTS=5000, MAX_FOLDERS=500;
+    private static final int MAX_DOCUMENTS=200000, SEARCH_DOCUMENTS=100000, RECENT_DOCUMENTS=5000, MAX_FOLDERS=500;
+    interface Progress { void page(List<Entry> entries); }
+    /** First small result page promptly, then throttled snapshots on the existing worker. */
+    static final class Pages {
+        private final Progress progress;
+        private long last=System.nanoTime();
+        private int lastSize,published;
+        Pages(Progress progress){this.progress=progress;}
+        void found(List<Entry> rows){
+            if(progress==null||published>=12)return;
+            long now=System.nanoTime();int size=rows.size();
+            if((published==0&&(size>=32||now-last>=200_000_000L))
+                    ||(published>0&&size-lastSize>=256&&now-last>=750_000_000L)){
+                published++;last=now;lastSize=size;progress.page(new ArrayList<>(rows));
+            }
+        }
+    }
     private static final String GENERIC="application/octet-stream";
     private static final Pattern MIME=Pattern.compile("[-+.a-z0-9]+/[-+.a-z0-9]+");
     private static final String[] COLUMNS={
@@ -69,16 +85,20 @@ final class FilesCatalog {
 
     static Result query(Context context,Uri tree,Uri directory,String search,Kind filter,
                         Order order,boolean ascending,CancellationSignal cancellation) {
-        return scan(context,tree,directory,search,filter,order,ascending,cancellation,false);
+        return query(context,tree,directory,search,filter,order,ascending,cancellation,null);
+    }
+    static Result query(Context context,Uri tree,Uri directory,String search,Kind filter,
+                        Order order,boolean ascending,CancellationSignal cancellation,Progress progress) {
+        return scan(context,tree,directory,search,filter,order,ascending,cancellation,false,progress);
     }
 
     /** On-demand metadata catalogue for Recents. Includes folders, never opens file bytes. */
     static Result recent(Context context,Uri tree,CancellationSignal cancellation) {
-        return scan(context,tree,null,"",Kind.ALL,Order.MODIFIED,false,cancellation,true);
+        return scan(context,tree,null,"",Kind.ALL,Order.MODIFIED,false,cancellation,true,null);
     }
 
     private static Result scan(Context context,Uri tree,Uri directory,String search,Kind filter,
-                        Order order,boolean ascending,CancellationSignal cancellation,boolean recent) {
+                        Order order,boolean ascending,CancellationSignal cancellation,boolean recent,Progress progress) {
         validateTree(tree);
         String start=DocumentsContract.getTreeDocumentId(tree);
         if(directory!=null) {
@@ -95,7 +115,8 @@ final class FilesCatalog {
         final ContentResolver resolver=context.getContentResolver();
         final Row[] current={null};
         final boolean[] providerPartial={false};
-        boolean limited=FileWalk.walk(start,recent||!needle.isEmpty(),MAX_DOCUMENTS,MAX_FOLDERS,
+        final Pages pages=new Pages(progress);
+        boolean limited=FileWalk.walk(start,recent||!needle.isEmpty(),recent?RECENT_DOCUMENTS:needle.isEmpty()?MAX_DOCUMENTS:SEARCH_DOCUMENTS,MAX_FOLDERS,
                 ()->{if(cancellation!=null)cancellation.throwIfCanceled();},
                 (parent,visitor)->{
                     Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parent);
@@ -131,6 +152,7 @@ final class FilesCatalog {
                     if(filter!=Kind.ALL&&filter!=kind) return;
                     rows.add(new Entry(DocumentsContract.buildDocumentUriUsingTree(tree,id),
                             name,data.mime,path,data.size,data.modified,dir));
+                    pages.found(rows);
                 });
         rows.sort(comparator(order,ascending));
         if(cancellation!=null)cancellation.throwIfCanceled();

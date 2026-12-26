@@ -12,10 +12,10 @@ mkdir -p diagnostics
 adb shell am instrument -w za.co.edgeswitch.updaterinstalltest/za.co.edgeswitch.updatertest.InstallTest | tee diagnostics/update-installer.txt || true
 grep -F 'PASS: Android displayed installation confirmation after verified in-app installer.' diagnostics/update-installer.txt
 for _ in $(seq 1 45); do
-    if adb shell dumpsys package za.co.edgeswitch.sidebar | grep -q 'versionCode=196 '; then break; fi
+    if adb shell dumpsys package za.co.edgeswitch.sidebar | grep -q 'versionCode=197 '; then break; fi
     sleep 2
 done
-adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=196 '
+adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=197 '
 adb shell am instrument -w -e verify yes za.co.edgeswitch.updaterinstalltest/za.co.edgeswitch.updatertest.InstallTest | tee -a diagnostics/update-installer.txt
-grep -F 'PASS: installation completed to version 196 and existing app data survived.' diagnostics/update-installer.txt
+grep -F 'PASS: installation completed to version 197 and existing app data survived.' diagnostics/update-installer.txt
 ! grep -q '^FAIL:' diagnostics/update-installer.txt

@@ -1,6 +1,11 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.83
+
+- Files has a simpler, responsive Browse/Recents/Favorites interface with storage and folder breadcrumbs, collapsible search, sort/filter options, file/folder counts, and a compact floating/fullscreen route.
+- Large directories load progressively and recycle visible rows. Folder counts and accessible image, PDF and APK thumbnails load on demand. Rows show file size, modified timestamps and file-type icons; Recents groups by date without needing to open files first. Storage and folder permissions remain unchanged; Files remains read-only.
+
 ## New in 1.0.82
 
 - Universal Recents across Full, Compact and Simple modes: recently opened apps, valid app shortcuts, phone settings, features, contacts and other supported results remain available under the existing history preferences. Hiding inline app shortcuts does not hide explicitly opened recent results.

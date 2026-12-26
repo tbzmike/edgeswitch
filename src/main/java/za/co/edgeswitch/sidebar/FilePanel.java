@@ -51,6 +51,10 @@ final class FilePanel extends LinearLayout {
     private final Ui.Palette colors;
     private final Host host;
     private final ExecutorService worker=Executors.newSingleThreadExecutor(r->new Thread(r,"EdgeSwitch-files"));
+    private final java.util.concurrent.ThreadPoolExecutor rowWorker=new java.util.concurrent.ThreadPoolExecutor(2,2,15,java.util.concurrent.TimeUnit.SECONDS,
+            new java.util.concurrent.ArrayBlockingQueue<>(24),r->new Thread(r,"EdgeSwitch-file-rows"),new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+    private final java.util.Set<CancellationSignal> rowSignals=new java.util.HashSet<>();
+    private final FileRowDetails rowDetails;
     private final ArrayList<Uri> folders=new ArrayList<>();
     private final ArrayList<String> names=new ArrayList<>();
     private Future<?> work;
@@ -62,15 +66,16 @@ final class FilePanel extends LinearLayout {
     private String term="";
     private FilesCatalog.Kind kind=FilesCatalog.Kind.ALL;
     private FilesCatalog.Order order=FilesCatalog.Order.NAME;
-    private boolean ascending=true,favorites,recents,openedHistory,checkingSavedFolder;
-    private final LinearLayout controls;
+    private boolean ascending=true,favorites,recents,openedHistory,checkingSavedFolder,searchExpanded;
+    private final LinearLayout controls,queryRow,recentOptions;
     private final ListView list;
     private final UndoBanner favoriteUndo;
     private final ScrollView detail;
     private final LinearLayout detailContent;
     private final EditText field;
     private EditText chooserEditor;
-    private final TextView location,status,type,sort,direction,favoritesButton,recentsButton,historyMode,clearRecents;
+    private final TextView location,status,browseButton,favoritesButton,recentsButton,historyMode,clearRecents,moreButton,searchButton,countCaption;
+    private final boolean full;
     private int view=BROWSER;
     private FilesOpener.File openFile;
     private CheckBox chooserRemember;
@@ -79,7 +84,7 @@ final class FilePanel extends LinearLayout {
     private FilesCatalog.Result cached;
 
     FilePanel(Context c,Ui.Palette colors,Host host,boolean full,Bundle state) {
-        super(c);ctx=c;this.colors=colors;this.host=host;
+        super(c);ctx=c;this.colors=colors;this.host=host;this.full=full;rowDetails=new FileRowDetails(c);rowWorker.allowCoreThreadTimeOut(true);
         setOrientation(VERTICAL);
         Bundle saved=FilesViewMemory.load(c);
         Uri wanted=Uri.parse((state==null?saved:state).getString("tree",""));
@@ -93,22 +98,27 @@ final class FilePanel extends LinearLayout {
         restoreOptions(saved);
         restore(state==null?saved:state);
         checkingSavedFolder=state==null&&folders.size()>1;
+        searchExpanded=!term.isEmpty();
         LinearLayout top=row();
-        TextView folder=action("Storage",this::storage);
-        top.addView(folder,new LayoutParams(0,buttonPixels(38),1));
-        add(top,"Defaults",this::defaults);
+        top.setPadding(dp(2),dp(3),dp(2),dp(3));
+        top.setBackground(Ui.shape(c,colors.panel,14));
+        TextView folder=toolbarIcon("☰","Storage",this::storage);
+        top.addView(folder,new LayoutParams(dp(42),dp(46)));
+        TextView title=Ui.label(c,"Files",20,colors.text);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        LinearLayout titleBox=new LinearLayout(c);titleBox.setOrientation(VERTICAL);titleBox.setPadding(dp(8),0,0,0);
+        countCaption=Ui.label(c,"",11,colors.sub);countCaption.setSingleLine(true);countCaption.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titleBox.addView(title,new LayoutParams(-1,-2));titleBox.addView(countCaption,new LayoutParams(-1,-2));
+        top.addView(titleBox,new LayoutParams(0,-2,1));
+        searchButton=toolbarIcon("⌕","Search files",this::toggleSearch);
+        top.addView(searchButton,new LayoutParams(dp(44),dp(46)));
+        moreButton=toolbarIcon("⋮","Files options",this::fileOptions);
+        top.addView(moreButton,new LayoutParams(dp(42),dp(46)));
         addView(top,new LayoutParams(-1,-2));
-        if(!full) {
-            LinearLayout windows=row();
-            windows.addView(action("Full screen",()->host.fullscreen(state())),new LayoutParams(0,buttonPixels(38),1));
-            LayoutParams floatParams=new LayoutParams(0,buttonPixels(38),1);floatParams.setMarginStart(dp(4));
-            windows.addView(action("Floating window",()->host.floating(state())),floatParams);
-            addView(windows,new LayoutParams(-1,-2));
-        }
         controls=new LinearLayout(c);
         controls.setOrientation(VERTICAL);
         addView(controls,new LayoutParams(-1,-2));
-        LinearLayout query=row();
+        queryRow=row();
+        LinearLayout query=queryRow;
         field=new EditText(c);
         field.setSingleLine(true);
         field.setTextColor(colors.text);
@@ -128,26 +138,20 @@ final class FilePanel extends LinearLayout {
         query.addView(field,new LayoutParams(0,dp(42),1));
         add(query,"Search",this::submitSearch);
         controls.addView(query);
-        LinearLayout filtering=row();
-        type=action("",this::types);
-        sort=action("",this::sorts);
-        direction=action("",()->{ascending=!ascending; browse();});
-        filtering.addView(type,new LayoutParams(0,buttonPixels(38),1));
-        filtering.addView(sort,new LayoutParams(0,buttonPixels(38),1));
-        filtering.addView(direction,new LayoutParams(buttonPixels(49),buttonPixels(38)));
-        controls.addView(filtering);
         LinearLayout path=row();
-        TextView home=action("⌂",this::storageHome);
+        TextView home=toolbarIcon("⌂","Storage home",this::storageHome);
         home.setTextSize(20);
         home.setContentDescription("Storage home");
         home.setTooltipText("Storage home");
         path.addView(home,new LayoutParams(buttonPixels(38),buttonPixels(38)));
-        add(path,"Up",this::navigateUp);
+        TextView up=toolbarIcon("‹","Up",this::navigateUp);
+        path.addView(up,new LayoutParams(dp(38),dp(40)));
+        browseButton=action("Browse",()->{hideIme();favorites=false;recents=false;openedHistory=false;browse();});
         favoritesButton=action("Favorites",()->{
-            hideIme(); favorites=!favorites;recents=false;openedHistory=false;browse();
+            hideIme(); favorites=true;recents=false;openedHistory=false;browse();
         });
         // Keep the breadcrumb free of wide controls on narrow or resized windows.
-        recentsButton=action("Recents",()->{hideIme(); recents=!recents; favorites=false;openedHistory=false;browse();});
+        recentsButton=action("Recents",()->{hideIme(); recents=true; favorites=false;openedHistory=false;browse();});
         historyMode=action("Opened history",()->{hideIme();openedHistory=!openedHistory;browse();});
         clearRecents=action("Clear history",()->{
             showDetail(MENU,"Clear opened-file history? Files are not deleted.");
@@ -155,11 +159,13 @@ final class FilePanel extends LinearLayout {
             option("Cancel",this::browse);
         });
         LinearLayout history=row();
-        history.addView(favoritesButton,new LayoutParams(0,buttonPixels(38),1));
+        history.addView(browseButton,new LayoutParams(0,buttonPixels(38),1));
+        LayoutParams favoriteParams=new LayoutParams(0,buttonPixels(38),1);favoriteParams.setMarginStart(dp(4));
+        history.addView(favoritesButton,favoriteParams);
         LayoutParams recentParams=new LayoutParams(0,buttonPixels(38),1);recentParams.setMarginStart(dp(4));
         history.addView(recentsButton,recentParams);
         controls.addView(history,new LayoutParams(-1,-2));
-        LinearLayout recentOptions=row();
+        recentOptions=row();
         recentOptions.addView(historyMode,new LayoutParams(0,buttonPixels(38),1));
         LayoutParams clearParams=new LayoutParams(0,buttonPixels(38),1);clearParams.setMarginStart(dp(4));
         recentOptions.addView(clearRecents,clearParams);
@@ -291,12 +297,12 @@ final class FilePanel extends LinearLayout {
         catch (IllegalArgumentException ignored) { }
         if(b.containsKey("asc"))ascending=b.getBoolean("asc",true);
     }
-    EditText editor(){ return view==CHOOSER?chooserEditor:view==BROWSER&&!favorites&&!recents?field:null; }
-    void refresh(){cached=null;browse();}
+    EditText editor(){ return view==CHOOSER?chooserEditor:view==BROWSER&&!favorites&&!recents&&searchExpanded?field:null; }
+    void refresh(){cached=null;rowDetails.discard();browse();}
     boolean back() {
         if(view==PREVIEW || view==CHOOSER || view==MENU) { browse(); return true; }
         if(favorites||recents){favorites=false;recents=false;openedHistory=false;browse();return true;}
-        if(!term.isEmpty()){ term="";field.setText("");browse();return true; }
+        if(!term.isEmpty()||searchExpanded){ term="";field.setText("");searchExpanded=false;hideIme();browse();return true; }
         if(folders.size()>1){navigateUp();return true;}
         return false;
     }
@@ -305,6 +311,7 @@ final class FilePanel extends LinearLayout {
         cached=null;
         cancel();
         worker.shutdownNow();
+        rowWorker.shutdownNow();rowDetails.discard();
     }
     private int dp(int n){return Ui.dp(ctx,n);}
     private LinearLayout row(){
@@ -319,6 +326,50 @@ final class FilePanel extends LinearLayout {
         b.setSingleLine(true);
         b.setOnClickListener(v->task.run());
         return b;
+    }
+    private TextView toolbarIcon(String glyph,String description,Runnable task){
+        TextView icon=action(glyph,task);
+        icon.setTextSize(24);icon.setContentDescription(description);icon.setTooltipText(description);
+        icon.setGravity(Gravity.CENTER);icon.setBackground(Ui.shape(ctx,android.graphics.Color.TRANSPARENT,12));
+        return icon;
+    }
+    private void toggleSearch(){
+        if(view!=BROWSER||favorites||recents){
+            favorites=false;recents=false;openedHistory=false;searchExpanded=true;browse();
+        }else{
+            searchExpanded=!searchExpanded;
+            if(!searchExpanded){hideIme();term="";field.setText("");browse();return;}
+            queryRow.setVisibility(VISIBLE);
+        }
+        field.requestFocus();
+        field.post(()->{
+            if(!closed&&field.isShown()){
+                InputMethodManager manager=ctx.getSystemService(InputMethodManager.class);
+                if(manager!=null)manager.showSoftInput(field,InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
+    }
+    private void fileOptions(){
+        android.widget.PopupMenu menu=new android.widget.PopupMenu(ctx,moreButton);
+        java.util.Map<Integer,Runnable> commands=new java.util.LinkedHashMap<>();
+        java.util.function.BiConsumer<String,Runnable> add=(label,task)->{
+            int id=commands.size()+1;commands.put(id,task);
+            menu.getMenu().add(0,id,id,label);
+        };
+        add.accept("Storage",this::storage);
+        add.accept("Refresh files",this::refresh);
+        if(view==BROWSER&&!favorites&&!recents){
+            add.accept("Type: "+kindLabel(kind),this::types);
+            add.accept("Sort: "+orderLabel(order),this::sorts);
+            add.accept(ascending?"Ascending; switch to descending":"Descending; switch to ascending",()->{ascending=!ascending;browse();});
+        }
+        add.accept("Defaults",this::defaults);
+        if(!full){
+            add.accept("Full screen",()->host.fullscreen(state()));
+            add.accept("Floating window",()->host.floating(state()));
+        }
+        menu.setOnMenuItemClickListener(item->{Runnable run=commands.get(item.getItemId());if(run!=null)run.run();return run!=null;});
+        menu.show();
     }
     private void add(LinearLayout parent,String label,Runnable task) {
         LayoutParams p=new LayoutParams(-2,buttonPixels(38));p.setMarginStart(dp(3));
@@ -336,7 +387,7 @@ final class FilePanel extends LinearLayout {
         if(chooserEditor!=null)chooserEditor.clearFocus();
     }
     private void submitSearch(){
-        term=field.getText().toString().trim();
+        term=field.getText().toString().trim();searchExpanded=!term.isEmpty();
         hideIme(); browse();
     }
     private void storageHome(){
@@ -352,8 +403,14 @@ final class FilePanel extends LinearLayout {
         else if(folders.size()>1){folders.remove(folders.size()-1);names.remove(names.size()-1);}
         browse();
     }
+    private void styleTab(TextView tab,boolean active){
+        tab.setBackground(Ui.shape(ctx,active?colors.accent:colors.surface,14));
+        tab.setTextColor(active?colors.onAccent:colors.text);
+    }
     private void cancel(){
         ++revision;
+        for(CancellationSignal rowSignal:rowSignals)rowSignal.cancel();
+        rowSignals.clear();rowWorker.getQueue().clear();
         if(cancellation!=null) { cancellation.cancel();cancellation=null; }
         if(work!=null) {work.cancel(true);work=null;}
         if(fileEnable!=null){fileEnable.close();fileEnable=null;}
@@ -369,22 +426,22 @@ final class FilePanel extends LinearLayout {
         detailContent.removeAllViews();
         list.setVisibility(VISIBLE);
         list.setAdapter(null);
-        type.setText("Type: "+kindLabel(kind));
-        sort.setText("Sort: "+orderLabel(order));
-        direction.setText(ascending?"↑":"↓");
-        direction.setContentDescription(ascending?"Ascending; switch to descending":"Descending; switch to ascending");
-        favoritesButton.setText(favorites?"Back to files":"Favorites");
-        recentsButton.setText(recents?"Back to files":"Recents");
-        controls.getChildAt(3).setVisibility(recents?VISIBLE:GONE);
+        countCaption.setText("");
+        browseButton.setSelected(!favorites&&!recents);
+        favoritesButton.setSelected(favorites);
+        recentsButton.setSelected(recents);
+        styleTab(browseButton,!favorites&&!recents);styleTab(favoritesButton,favorites);styleTab(recentsButton,recents);
+        recentOptions.setVisibility(recents?VISIBLE:GONE);
         historyMode.setText(openedHistory?"Latest files & folders":"Opened history");
         clearRecents.setVisibility(recents&&openedHistory?VISIBLE:GONE);
         location.setText(recents?(openedHistory?"Opened history":"Latest files & folders"):favorites?"Favorites":String.join(" / ",names));
-        controls.getChildAt(0).setVisibility(favorites||recents?GONE:VISIBLE);
-        controls.getChildAt(1).setVisibility(favorites||recents?GONE:VISIBLE);
+        queryRow.setVisibility(!favorites&&!recents&&searchExpanded?VISIBLE:GONE);
         if(recents){ browseRecents();return; }
         if(favorites){
             List<FileFavorites.Favorite> saved=FileFavorites.list(ctx);
             list.setAdapter(new FavoriteRows(saved));
+            int dirs=0;for(FileFavorites.Favorite item:saved)if(item.directory)dirs++;
+            countCaption.setText(counts(dirs,saved.size()-dirs));
             status.setText(saved.isEmpty()?"No favorites. Hold a file or folder to add one."
                     :saved.size()+(saved.size()==1?" favorite":" favorites"));
             return;
@@ -411,21 +468,24 @@ final class FilePanel extends LinearLayout {
             try {
                 if(validateSavedFolder && !SharedFiles.own(myTree) && !isDocumentFolder(dir,signal))
                     throw new IllegalStateException("Saved folder no longer available");
+                FilesCatalog.Progress progress=entries->{
+                    List<FilesCatalog.Entry> page=filterRows(entries,filter,sorting,asc,signal);
+                    post(()->{
+                        if(closed||token!=revision)return;
+                        updateFileRows(page);
+                        status.setText(page.size()+" items · Loading…");
+                    });
+                };
                 FilesCatalog.Result value=reuse!=null?reuse:SharedFiles.own(myTree)
-                        ?SharedFiles.query(ctx,myTree,dir,q,signal)
-                        :FilesCatalog.query(ctx,myTree,dir,q,FilesCatalog.Kind.ALL,FilesCatalog.Order.NAME,true,signal);
-                List<FilesCatalog.Entry> shown=new ArrayList<>();
-                for(FilesCatalog.Entry e:value.entries) {
-                    signal.throwIfCanceled();
-                    if(filter==FilesCatalog.Kind.ALL||e.kind==filter)shown.add(e);
-                }
-                shown.sort(FilesCatalog.comparator(sorting,asc));
+                        ?SharedFiles.query(ctx,myTree,dir,q,signal,progress)
+                        :FilesCatalog.query(ctx,myTree,dir,q,FilesCatalog.Kind.ALL,FilesCatalog.Order.NAME,true,signal,progress);
+                List<FilesCatalog.Entry> shown=filterRows(value.entries,filter,sorting,asc,signal);
                 post(()->{
                     if(closed||token!=revision)return;
                     checkingSavedFolder=false;
                     cached=value;cacheDir=dir;cacheTerm=q;
                     FilesViewMemory.save(ctx,tree,folders,names,kind,order,ascending);
-                    list.setAdapter(new FileRows(shown));
+                    updateFileRows(shown);
                     status.setText(shown.isEmpty()?"No matching files or folders"
                             :shown.size()+" "+(shown.size()==1?"item":"items"));
                     if(value.limited) status.append(" · Partial results");
@@ -440,6 +500,30 @@ final class FilePanel extends LinearLayout {
         });
     }
 
+    private static List<FilesCatalog.Entry> filterRows(List<FilesCatalog.Entry> input,FilesCatalog.Kind filter,
+                        FilesCatalog.Order sorting,boolean ascending,CancellationSignal signal){
+        List<FilesCatalog.Entry> shown=new ArrayList<>(input.size());
+        for(FilesCatalog.Entry row:input){
+            signal.throwIfCanceled();if(filter==FilesCatalog.Kind.ALL||row.kind==filter)shown.add(row);
+        }
+        shown.sort(FilesCatalog.comparator(sorting,ascending));
+        return shown;
+    }
+    private static String counts(int folders,int files){return folders+(folders==1?" folder":" folders")+" · "+files+(files==1?" file":" files");}
+    private void updateFileRows(List<FilesCatalog.Entry> values){
+        int dirs=0;for(FilesCatalog.Entry item:values)if(item.directory)dirs++;
+        countCaption.setText(counts(dirs,values.size()-dirs));
+        if(!(list.getAdapter() instanceof FileRows)){list.setAdapter(new FileRows(values));return;}
+        FileRows adapter=(FileRows)list.getAdapter();
+        int first=list.getFirstVisiblePosition();
+        View topView=list.getChildAt(0);
+        int offset=topView==null?0:topView.getTop();
+        Uri anchor=first>0&&first<adapter.getCount()?adapter.getItem(first).uri:null;
+        adapter.replace(values);
+        if(anchor!=null)for(int i=0;i<values.size();i++)if(anchor.equals(values.get(i).uri)){
+            list.setSelectionFromTop(i,offset);break;
+        }
+    }
     private boolean isDocumentFolder(Uri uri,CancellationSignal signal) {
         String col=android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE;
         try(android.database.Cursor c=ctx.getContentResolver().query(uri,new String[]{col},null,signal)) {
@@ -501,7 +585,7 @@ final class FilePanel extends LinearLayout {
         tree=newTree;folders.clear();names.clear();cached=null;favorites=false;recents=false;openedHistory=false;
         if(newTree!=null){folders.add(rootOf(newTree));names.add(title);}
         checkingSavedFolder=false;
-        term="";field.setText("");
+        term="";searchExpanded=false;field.setText("");
     }
 
     private void defaults() {
@@ -579,6 +663,8 @@ final class FilePanel extends LinearLayout {
                 post(()->{
                     if(closed||token!=revision)return;
                     list.setAdapter(new RecentRows(recent));
+                    int dirs=0;for(FileRecents.Recent item:recent)if(item.document.directory)dirs++;
+                    countCaption.setText(counts(dirs,recent.size()-dirs));
                     if(history)status.setText(recent.isEmpty()?"No opened files. Opened accessible files appear here."
                             :recent.size()+(recent.size()==1?" opened file":" opened files"));
                     else{
@@ -882,22 +968,27 @@ final class FilePanel extends LinearLayout {
         return o==FilesCatalog.Order.NAME?"Name":o==FilesCatalog.Order.SIZE?"Size":"Modified";
     }
     private final class FileRows extends BaseAdapter {
-        private final List<FilesCatalog.Entry> items;
-        private final DateFormat dates=DateFormat.getDateInstance(DateFormat.SHORT);
+        private List<FilesCatalog.Entry> items;
+        private final DateFormat dates=DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT);
         FileRows(List<FilesCatalog.Entry> values){items=values;}
+        void replace(List<FilesCatalog.Entry> values){items=values;notifyDataSetChanged();}
         @Override public int getCount(){return items.size();}
         @Override public FilesCatalog.Entry getItem(int i){return items.get(i);}
-        @Override public long getItemId(int i){return i;}
+        @Override public boolean hasStableIds(){return true;}
+        @Override public long getItemId(int i){
+            String uri=getItem(i).uri.toString();long hash=0xcbf29ce484222325L;
+            for(int k=0;k<uri.length();k++){hash^=uri.charAt(k);hash*=0x100000001b3L;}
+            return hash==Long.MIN_VALUE?Long.MIN_VALUE+1:hash;
+        }
         @Override public View getView(int i,View recycled,ViewGroup parent) {
             FileRow row=recycled instanceof FileRow?(FileRow)recycled:new FileRow();
             FilesCatalog.Entry e=getItem(i);
-            row.name.setText((e.directory?"▸  ":"")+e.name);
             StringBuilder line=new StringBuilder();
             if(e.directory)line.append("Folder");
             else if(e.size>=0) line.append(android.text.format.Formatter.formatShortFileSize(ctx,e.size));
             if(e.modified>0) {if(line.length()>0)line.append(" · ");line.append(dates.format(new Date(e.modified)));}
             if(!term.isEmpty()&&!e.path.isEmpty()){if(line.length()>0)line.append(" · ");line.append(e.path);}
-            row.meta.setText(line);row.meta.setVisibility(line.length()==0?GONE:VISIBLE);
+            row.bind(tree,e,(e.directory?"▸  ":"")+e.name,line.toString(),null);
             return row;
         }
     }
@@ -911,12 +1002,27 @@ final class FilePanel extends LinearLayout {
         @Override public View getView(int i,View recycled,ViewGroup parent){
             FileRow row=recycled instanceof FileRow?(FileRow)recycled:new FileRow();
             FileRecents.Recent item=getItem(i);
-            row.name.setText((item.document.directory?"▸  ":"")+item.document.name);
-            row.meta.setText((item.history?"Opened ":"Latest ")+dates.format(new Date(item.opened))+" · "+FilesFolders.title(item.document.tree)
-                    +(item.path.isEmpty()?"":" / "+item.path)+(item.document.directory?" · Folder":""));
-            row.meta.setVisibility(VISIBLE);
+            String section=recentSection(item.opened);
+            if(i>0&&section.equals(recentSection(saved.get(i-1).opened)))section=null;
+            FilesCatalog.Entry entry=item.entry;
+            if(entry==null)entry=new FilesCatalog.Entry(item.document.uri,item.document.name,item.document.directory?android.provider.DocumentsContract.Document.MIME_TYPE_DIR:FilesCatalog.concreteMime(item.document.name,null),item.path,-1,item.opened,item.document.directory);
+            String secondary=dates.format(new Date(item.opened))+" · "+FilesFolders.title(item.document.tree)
+                    +(item.path.isEmpty()?"":" / "+item.path)+(item.document.directory?" · Folder":"");
+            if(!item.document.directory&&entry.size>=0)secondary=android.text.format.Formatter.formatShortFileSize(ctx,entry.size)+" · "+secondary;
+            row.bind(item.document.tree,entry,(item.document.directory?"▸  ":"")+item.document.name,secondary,section);
             return row;
         }
+    }
+    private String recentSection(long time){
+        java.util.Calendar day=java.util.Calendar.getInstance();
+        day.set(java.util.Calendar.HOUR_OF_DAY,0);day.set(java.util.Calendar.MINUTE,0);
+        day.set(java.util.Calendar.SECOND,0);day.set(java.util.Calendar.MILLISECOND,0);
+        if(time>=day.getTimeInMillis())return "Today";
+        java.util.Calendar week=(java.util.Calendar)day.clone();week.add(java.util.Calendar.DAY_OF_YEAR,-6);
+        if(time>=week.getTimeInMillis())return "This week";
+        day.set(java.util.Calendar.DAY_OF_MONTH,1);
+        if(time>=day.getTimeInMillis())return "This month";
+        return new java.text.SimpleDateFormat("MMMM yyyy",java.util.Locale.getDefault()).format(new Date(time));
     }
     private final class FavoriteRows extends BaseAdapter {
         private final List<FileFavorites.Favorite> saved;
@@ -927,21 +1033,72 @@ final class FilePanel extends LinearLayout {
         @Override public View getView(int i,View recycled,ViewGroup parent) {
             FileRow row=recycled instanceof FileRow?(FileRow)recycled:new FileRow();
             FileFavorites.Favorite item=getItem(i);
-            row.name.setText((item.directory?"▸  ":"")+item.name);
             boolean selected=FilesFolders.allowed(ctx,item.tree);
-            row.meta.setText((item.directory?"Folder":"File")+" · "+FilesFolders.title(item.tree)
-                    +(selected?"":" · Storage unavailable"));
-            row.meta.setVisibility(VISIBLE);
+            FilesCatalog.Entry entry=new FilesCatalog.Entry(item.uri,item.name,item.directory?android.provider.DocumentsContract.Document.MIME_TYPE_DIR:FilesCatalog.concreteMime(item.name,null),"",-1,-1,item.directory);
+            row.bind(selected?item.tree:null,entry,(item.directory?"▸  ":"")+item.name,
+                    (item.directory?"Folder":"File")+" · "+FilesFolders.title(item.tree)+(selected?"":" · Storage unavailable"),null);
             return row;
         }
     }
     private final class FileRow extends LinearLayout {
-        final TextView name,meta;
+        final TextView name,meta,group;
+        final ImageView icon;
+        private CancellationSignal signal;
+        private Future<?> job;
+        private String key,base;
         FileRow(){
-            super(ctx);setOrientation(VERTICAL);setPadding(dp(9),dp(6),dp(9),dp(6));setMinimumHeight(dp(44));
-            name=Ui.label(ctx,"",14,colors.text);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            meta=Ui.label(ctx,"",11,colors.sub);meta.setSingleLine(true);meta.setEllipsize(android.text.TextUtils.TruncateAt.START);
-            addView(name);addView(meta);
+            super(ctx);setOrientation(VERTICAL);setPadding(dp(5),dp(3),dp(5),dp(3));
+            group=Ui.label(ctx,"",13,colors.accent);group.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+            group.setPadding(dp(5),dp(9),0,dp(3));group.setVisibility(GONE);addView(group,new LayoutParams(-1,-2));
+            LinearLayout line=new LinearLayout(ctx);line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setMinimumHeight(dp(56));line.setPadding(dp(7),dp(5),dp(7),dp(5));
+            icon=new ImageView(ctx);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LayoutParams image=new LayoutParams(dp(44),dp(44));image.setMarginEnd(dp(11));line.addView(icon,image);
+            LinearLayout labels=new LinearLayout(ctx);labels.setOrientation(VERTICAL);labels.setGravity(Gravity.CENTER_VERTICAL);
+            name=Ui.label(ctx,"",15,colors.text);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            meta=Ui.label(ctx,"",12,colors.sub);meta.setSingleLine(true);meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            labels.addView(name,new LayoutParams(-1,-2));labels.addView(meta,new LayoutParams(-1,-2));
+            line.addView(labels,new LayoutParams(0,-2,1));addView(line,new LayoutParams(-1,-2));
         }
+        void bind(Uri rowTree,FilesCatalog.Entry entry,String title,String secondary,String section){
+            cancelDecoration();
+            key=FileRowDetails.key(entry);base=secondary;
+            group.setText(section);group.setVisibility(section==null?GONE:VISIBLE);
+            name.setText(title);meta.setText(secondary);meta.setVisibility(secondary.isEmpty()?GONE:VISIBLE);
+            icon.setContentDescription(null);
+            icon.setImageDrawable(FileRowDetails.glyph(ctx,entry.directory,entry.name,entry.mime));
+            if(rowTree==null||!FileRowDetails.wants(entry)||closed)return;
+            FileRowDetails.Result already=rowDetails.cached(key);
+            if(already!=null){apply(already);return;}
+            CancellationSignal task=new CancellationSignal();signal=task;rowSignals.add(task);
+            String expected=key;
+            try{
+                job=rowWorker.submit(()->{
+                    FileRowDetails.Result result=null;
+                    try{result=rowDetails.load(rowTree,entry,task);}catch(android.os.OperationCanceledException ignored){}
+                    catch(RuntimeException unavailable){}
+                    final FileRowDetails.Result ready=result;
+                    post(()->{
+                        rowSignals.remove(task);
+                        if(!closed&&signal==task&&!task.isCanceled()&&expected.equals(key)&&ready!=null)apply(ready);
+                    });
+                });
+            }catch(java.util.concurrent.RejectedExecutionException busy){rowSignals.remove(task);task.cancel();signal=null;}
+        }
+        private void apply(FileRowDetails.Result result){
+            if(result.icon!=null){icon.setImageBitmap(result.icon);icon.setContentDescription(name.getText()+" thumbnail");}
+            if(result.count!=null){
+                String line=base;
+                if(line.equals("Folder"))line="";
+                else if(line.startsWith("Folder · "))line=line.substring(9);
+                else if(line.endsWith(" · Folder"))line=line.substring(0,line.length()-9);
+                meta.setText(result.count+(line.isEmpty()?"":" · "+line));meta.setVisibility(VISIBLE);
+            }
+        }
+        private void cancelDecoration(){
+            if(signal!=null){signal.cancel();rowSignals.remove(signal);signal=null;}
+            if(job!=null){job.cancel(true);if(job instanceof Runnable)rowWorker.remove((Runnable)job);job=null;}
+        }
+        @Override protected void onDetachedFromWindow(){cancelDecoration();super.onDetachedFromWindow();}
     }
 }

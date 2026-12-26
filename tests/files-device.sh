@@ -70,13 +70,13 @@ fixture_picker_ready(){
 import re,sys,xml.etree.ElementTree as E
 nodes=list(E.parse(sys.stdin).iter("node"))
 if any(n.get("text","").casefold()=="open from" for n in nodes):sys.exit(1)
-if not any(n.get("text","")=="Clips" for n in nodes):sys.exit(1)
+if not any(n.get("text","")==sys.argv[1] for n in nodes):sys.exit(1)
 for n in nodes:
  if n.get("text","").casefold()=="use this folder" and n.get("enabled")=="true":
   x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
   if r>x and b>y: print((x+r)//2,(y+b)//2);break
 else:sys.exit(1)
-' 2>/dev/null
+' "${1:-Clips}" 2>/dev/null
 }
 chosen=''
 for _ in {1..12}; do
@@ -110,19 +110,24 @@ waitxy 'Subnote.md' >/dev/null
 tap Up
 waitxy 'Alpha.md' >/dev/null
 echo 'PASS: fresh SAF files and exact nested folder appear by real modified timestamps before any file is opened.'
+tap 'Files options'
 tap 'Type: All'
 tap 'Audio'
 waitxy 'Audio.mp3' >/dev/null
+tap 'Files options'
 tap 'Type: Audio'
 tap 'All'
+tap 'Files options'
 tap 'Sort: Name'
 tap 'Size'
+tap 'Files options'
 tap 'Ascending; switch to descending'
 dump | python3 -c '
 import sys, xml.etree.ElementTree as ET
 texts=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
 assert texts.index("Audio.mp3") < texts.index("Zeta.txt") < texts.index("Alpha.md"), texts
 '
+tap 'Search files'
 tap 'Search files and folders'
 a shell input text 'Subnote'
 tap Search
@@ -130,6 +135,7 @@ tap 'Subnote.md'
 waitxy 'Nested QA note*' >/dev/null
 panel
 echo 'PASS: read-only tree selection, media-type filtering, descending size sort, recursive search and in-panel Markdown preview.'
+tap 'Files options'
 tap 'Full screen'
 waitxy 'Back to floating Files' >/dev/null
 waitxy 'Nested QA note*' >/dev/null
@@ -161,6 +167,7 @@ assert any("READ_ONLY_OK" in t and "# Alpha QA note" in t for t in texts),texts
 '
 a shell input keyevent KEYCODE_HOME
 open_panel
+tap 'Files options'
 tap Defaults
 tap 'Clear all defaults'
 tap 'Alpha.md'
@@ -169,6 +176,7 @@ panel
 echo 'PASS: full-screen round-trip preserves preview; compatible default remembered and cleared.'
 
 # Open the same preview in a real independent overlay, not another sidebar mode.
+tap 'Files options'
 tap 'Floating window'
 waitxy 'Close floating Files' >/dev/null
 waitxy 'Alpha QA note*' >/dev/null
@@ -234,6 +242,7 @@ import sys,xml.etree.ElementTree as ET
 names=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
 assert names.index("Subnote.md")<names.index("Alpha.md"),names
 '
+tap 'Files options'
 tap Defaults
 tap 'Forget chosen folder'
 tap Recents
@@ -277,3 +286,75 @@ tap 'Latest files & folders'
 waitxy '▸  EdgeSwitchQALatestFolder' >/dev/null
 waitxy 'EdgeSwitchQALatestNew.md' >/dev/null
 echo 'PASS: newly created shared storage folders and files appear without opening, exact nested file opens, clearing history leaves real files and latest entries intact.'
+# Real visible-row decorations from the existing authorized shared storage.
+decor=$(mktemp -d)
+trap 'rm -rf "$decor"' EXIT
+python3 - "$decor" <<'DECOR'
+import pathlib,struct,sys,zlib
+root=pathlib.Path(sys.argv[1])
+def chunk(tag,data):
+    return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
+w=h=32
+data=b"".join(b"\0"+bytes((30,160,220))*w for _ in range(h))
+(root/"Decor.png").write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(data))+chunk(b"IEND",b""))
+stream=b"0.2 0.7 0.3 rg\n0 0 72 72 re f\n"
+objects=[b"<< /Type /Catalog /Pages 2 0 R >>",b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Contents 4 0 R /Resources << >> >>",
+         b"<< /Length "+str(len(stream)).encode()+b" >>\nstream\n"+stream+b"endstream"]
+pdf=bytearray(b"%PDF-1.4\n");offsets=[]
+for i,obj in enumerate(objects,1):
+    offsets.append(len(pdf));pdf+=("%d 0 obj\n"%i).encode()+obj+b"\nendobj\n"
+xref=len(pdf);pdf+=b"xref\n0 5\n0000000000 65535 f \n"
+for offset in offsets:pdf+=("%010d 00000 n \n"%offset).encode()
+pdf+=("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"%xref).encode()
+(root/"Decor.pdf").write_bytes(pdf)
+DECOR
+a shell mkdir -p /sdcard/Download/EdgeSwitchDecorQA
+a push "$decor/Decor.png" /sdcard/Download/EdgeSwitchDecorQA/Decor.png
+a push "$decor/Decor.pdf" /sdcard/Download/EdgeSwitchDecorQA/Decor.pdf
+a push "$2" /sdcard/Download/EdgeSwitchDecorQA/Decor.apk
+tap Browse
+tap 'Storage home'
+tap '▸  Download'
+tap '▸  EdgeSwitchDecorQA'
+waitxy 'Decor.png thumbnail' >/dev/null
+waitxy 'Decor.pdf thumbnail' >/dev/null
+waitxy 'Decor.apk thumbnail' >/dev/null
+echo 'PASS: actual visible row image, PDF and APK thumbnails loaded from authorized shared storage.'
+
+
+# A synthetic DocumentsProvider exposes the real 31,831-entry folder size
+# reported by the user, without writing thousands of files to the phone.
+a shell appops set --uid "$pkg" MANAGE_EXTERNAL_STORAGE deny
+a shell am force-stop "$pkg"
+open_panel
+tap 'Choose folder'
+chosen=''
+for _ in {1..12}; do
+    if chosen=$(fixture_picker_ready 'Large nested folder'); then break; fi
+    if p=$(xy 'EdgeSwitch large directory'); then a shell input tap $p
+    elif p=$(xy 'Show roots|Open navigation drawer|Show navigation drawer'); then a shell input tap $p; fi
+    sleep .6
+done
+[[ -n "$chosen" ]]
+a shell input tap $chosen
+confirmed=0
+for _ in {1..10}; do
+    if p=$(xy Allow); then a shell input tap $p; confirmed=1; break; fi
+    if p=$(fixture_picker_ready 'Large nested folder'); then a shell input tap $p; fi
+    sleep .6
+done
+[[ "$confirmed" == 1 ]]
+start=$(date +%s%3N)
+waitxy 'Batch-00000.txt' >/dev/null
+first=$(( $(date +%s%3N)-start ))
+# Select a real visible file even if the full collection is still loading.
+tap 'Batch-00000.txt'
+waitxy 'Large fixture file 00000*' >/dev/null
+opened=$(( $(date +%s%3N)-start-first ))
+tap 'Back to files'
+reload=$(date +%s%3N)
+waitxy '31831 items' >/dev/null
+complete=$(( $(date +%s%3N)-reload ))
+waitxy '1 folder · 31830 files' >/dev/null
+printf 'first_visible_ms=%s\nfirst_visible_to_exact_preview_ms=%s\nfull_directory_reload_ms=%s\n' "$first" "$opened" "$complete" | tee diagnostics/file-large-performance.txt
+echo 'PASS: 31,831-entry directory returns live results, opens an exact file, and completes with every item and correct counts.'

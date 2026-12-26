@@ -50,10 +50,13 @@ public final class FilesActivity extends Activity {
         });
         TextView back=Ui.action(this,"Back to floating Files",false,colors);
         back.setOnClickListener(v->returnPanel());
-        Ui.place(this,root,back,5);
+        LinearLayout windowActions=new LinearLayout(this);windowActions.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        windowActions.addView(back,new LinearLayout.LayoutParams(0,Ui.dp(this,40),1));
         TextView floating=Ui.action(this,"Floating window",false,colors);
         floating.setOnClickListener(v->returnFiles(true));
-        Ui.place(this,root,floating,5);
+        LinearLayout.LayoutParams floatSize=new LinearLayout.LayoutParams(-2,Ui.dp(this,40));floatSize.setMarginStart(Ui.dp(this,6));
+        windowActions.addView(floating,floatSize);
+        Ui.place(this,root,windowActions,5);
         browser=new FilePanel(this,colors,new FilePanel.Host(){
             @Override public void pickFolder(){
                 try {startActivityForResult(FilesFolderPickerActivity.picker(),TREE);}

@@ -329,3 +329,8 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 
 - Manual file thaw now waits for the enabled-package readiness signal before handing the original read-only URI to the viewer. Update downloader refreshes a paused notification after Android's notification rate-limit window.
+
+## 1.0.83
+
+- Files has a simpler, responsive Browse/Recents/Favorites interface with storage and folder breadcrumbs, collapsible search, sort/filter options, file/folder counts, and a compact floating/fullscreen route.
+- Large directories load progressively and recycle visible rows. Folder counts and accessible image, PDF and APK thumbnails load on demand. Rows show file size, modified timestamps and file-type icons; Recents groups by date without needing to open files first. Storage and folder permissions remain unchanged; Files remains read-only.

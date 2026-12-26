@@ -89,6 +89,7 @@ tap 'Remove favorite'
 waitxy '1 favorite' >/dev/null
 tap 'Dismiss undo'
 echo 'PASS: Undo returned the same file favorite to its original position.'
+tap 'Files options'
 tap Defaults
 tap 'Forget chosen folder'
 waitxy 'Choose original folder|Folder · *' >/dev/null

@@ -73,6 +73,7 @@ tap 'Back to files'
 tap Valid.png
 waitxy 'Image preview' >/dev/null
 panel
+tap 'Files options'
 tap 'Full screen'
 waitxy 'Image preview' >/dev/null
 tap 'Back to floating Files'
@@ -81,6 +82,7 @@ panel
 tap 'Open with'
 waitxy 'Open with · Valid.png' >/dev/null
 waitxy 'Clear default for this type' >/dev/null
+tap 'Files options'
 tap 'Full screen'
 waitxy 'Open with · Valid.png' >/dev/null
 tap 'Back to floating Files'

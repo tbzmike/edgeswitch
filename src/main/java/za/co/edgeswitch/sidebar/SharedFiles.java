@@ -89,19 +89,22 @@ final class SharedFiles {
         } catch(IOException|SecurityException gone){return null;}
     }
     static FilesCatalog.Result query(Context c,Uri tree,Uri dir,String search,CancellationSignal signal) {
-        return scan(c,tree,dir,search,signal,false);
+        return query(c,tree,dir,search,signal,null);
+    }
+    static FilesCatalog.Result query(Context c,Uri tree,Uri dir,String search,CancellationSignal signal,FilesCatalog.Progress progress){
+        return scan(c,tree,dir,search,signal,false,progress);
     }
     /** Latest accessible entries: bounded filesystem walk plus MediaStore's indexed file candidates. */
     static FilesCatalog.Result recent(Context c,Uri tree,CancellationSignal signal){
         Volume volume=volume(c,tree);
         if(volume==null)throw new IllegalStateException("Storage unavailable");
-        FilesCatalog.Result walked=scan(c,tree,DocumentsContract.buildDocumentUriUsingTree(tree,"/"),"",signal,true);
+        FilesCatalog.Result walked=scan(c,tree,DocumentsContract.buildDocumentUriUsingTree(tree,"/"),"",signal,true,null);
         Map<Uri,FilesCatalog.Entry> entries=new LinkedHashMap<>();
         for(FilesCatalog.Entry entry:walked.entries)entries.put(entry.uri,entry);
         addIndexed(c,volume,entries,signal);
         return new FilesCatalog.Result(new ArrayList<>(entries.values()),walked.limited);
     }
-    private static FilesCatalog.Result scan(Context c,Uri tree,Uri dir,String search,CancellationSignal signal,boolean recent){
+    private static FilesCatalog.Result scan(Context c,Uri tree,Uri dir,String search,CancellationSignal signal,boolean recent,FilesCatalog.Progress progress){
         Volume volume=volume(c,tree);
         File start=document(c,dir);
         if(volume==null||start==null||!start.isDirectory())throw new IllegalArgumentException("Storage unavailable");
@@ -109,9 +112,10 @@ final class SharedFiles {
         String startId=DocumentsContract.getDocumentId(dir);
         String needle=search.toLowerCase(java.util.Locale.ROOT);
         List<FilesCatalog.Entry> result=new ArrayList<>();
-        File[] current={null};
+        BasicFileAttributes[] current={null};
+        FilesCatalog.Pages pages=new FilesCatalog.Pages(progress);
         boolean[] partial={false};
-        boolean limited=FileWalk.walk(startId,recent||!needle.isEmpty(),5000,500,signal::throwIfCanceled,(id,visit)->{
+        boolean limited=FileWalk.walk(startId,recent||!needle.isEmpty(),recent?5000:needle.isEmpty()?200000:100000,500,signal::throwIfCanceled,(id,visit)->{
             File parent=resolve(volume,id);
             if(parent==null)return;
             try(DirectoryStream<Path> children=Files.newDirectoryStream(parent.toPath())){
@@ -119,18 +123,25 @@ final class SharedFiles {
                 // The existing shared-path boundary and overall traversal caps still apply.
                 if(recent&&id.equals("/"))for(String key:new String[]{"Download","Downloads","Documents","DCIM","Pictures","Movies","Music","Recordings"}){
                     File candidate=resolve(volume,key);
-                    if(candidate==null||!candidate.isDirectory())continue;
-                    signal.throwIfCanceled();current[0]=candidate;
-                    if(!visit.visit(key,candidate.getName(),true))return;
+                    if(candidate==null)continue;
+                    signal.throwIfCanceled();
+                    BasicFileAttributes attrs=attributes(candidate.toPath());
+                    if(attrs==null||!attrs.isDirectory())continue;
+                    current[0]=attrs;if(!visit.visit(key,candidate.getName(),true))return;
                 }
                 for(Path path:children) {
                     signal.throwIfCanceled();
                     File file=path.toFile();
                     String key=id.equals("/")?file.getName():id+"/"+file.getName();
-                    if(resolve(volume,key)==null)continue;
-                    boolean directory=file.isDirectory();
-                    if(!directory&&!file.isFile())continue;
-                    current[0]=file;
+                    // Retain the existing canonical-path boundary for every
+                    // entry. A single no-follow metadata read then replaces
+                    // repeated directory/file/size/timestamp stat calls.
+                    File canonical=resolve(volume,key);if(canonical==null)continue;
+                    BasicFileAttributes attrs=attributes(canonical.toPath());
+                    if(attrs==null||attrs.isSymbolicLink())continue;
+                    boolean directory=attrs.isDirectory();
+                    if(!directory&&!attrs.isRegularFile())continue;
+                    current[0]=attrs;
                     if(!visit.visit(key,file.getName(),directory))break;
                 }
             } catch(IOException|java.nio.file.DirectoryIteratorException|SecurityException error) {
@@ -140,12 +151,18 @@ final class SharedFiles {
         },(key,name,directory,path)->{
             if(!name.toLowerCase(java.util.Locale.ROOT).contains(needle))return;
             Uri uri=DocumentsContract.buildDocumentUriUsingTree(volume.tree(),key);
-            File file=current[0];
-            long time=recent?freshness(file):file.lastModified();
-            result.add(new FilesCatalog.Entry(uri,name,mime(file),path,directory?-1:file.length(),
+            BasicFileAttributes attrs=current[0];
+            long time=attrs.lastModifiedTime().toMillis();
+            if(recent)time=Math.max(time,attrs.creationTime().toMillis());
+            result.add(new FilesCatalog.Entry(uri,name,directory?DIRECTORY:FilesCatalog.concreteMime(name,null),path,directory?-1:attrs.size(),
                     time>0?time:-1,directory));
+            pages.found(result);
         });
         return new FilesCatalog.Result(result,limited||partial[0]);
+    }
+    private static BasicFileAttributes attributes(Path path){
+        try{return Files.readAttributes(path,BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);}
+        catch(IOException|RuntimeException unavailable){return null;}
     }
     private static long freshness(File file){
         long timestamp=file.lastModified();
