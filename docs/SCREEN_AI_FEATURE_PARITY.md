@@ -20,3 +20,9 @@ Reference: Arc for Android's [official product overview](https://arcassistant.ap
 - Android 11–13 support requires a separately authorized system screen-capture route with reliable protection of secure content; do not misstate current Android 14+ text reading support.
 
 Every milestone must be versioned and verified in real Android emulators before release. Physical devices remain separate.
+## Implementation research
+
+- For OCR on FOSS/non-Google ROMs, prefer a source-buildable Apache-licensed Tesseract4Android/Leptonica and a pinned language model, or ONNX-compatible RapidOCR model with verified upstream licenses. Never depend on an always-running service or mandatory Play Services download. [Tesseract4Android](https://github.com/adaptech-cz/Tesseract4Android), [RapidOCR](https://github.com/rapidai/rapidocr). User requests optional dormant resource usage; load and release on explicit OCR only.
+- For cloud visual analysis, the existing Groq provider has documented Qwen3.8 27B image+text inference. Use only a separately verified image endpoint and exact reviewed image preview; quota guard must reserve per-request image tokens before network use and reject oversized/sensitive captures. [Official vision docs](https://console.groq.com/docs/vision).
+- For user-selected existing audio recordings, Groq documents Whisper models and multipart transcription. Keep explicit audio selection, duration/size limits, shared free speech quota with server-side hard stops, and opt-in transcript analysis. Do not intercept live calls or start background recording. [Official speech-to-text docs](https://console.groq.com/docs/speech-to-text).
+- Local chat persistence is implemented behind explicit save in the action-first prepatch; verify and document before claiming feature parity.
