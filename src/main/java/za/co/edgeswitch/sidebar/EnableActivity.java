@@ -402,7 +402,16 @@ public final class EnableActivity extends Activity {
         super.onResume();
         if (waitingForSettings) {
             waitingForSettings = false;
-            if (!openIfReady()) failure("Still disabled. Tap Enable in Android Settings, then return here.");
+            if(chosenFile!=null){
+                // PackageManager can report enabled before Android has
+                // completed the package change and made URI delivery stable.
+                // Reuse the exact same bounded gate as privileged enables.
+                // A recreated Settings handoff may have missed the callback.
+                watchManualFilePackage();
+                setWorking(true);
+                status("Preparing the original file…");
+                finishEnable(true,"Still disabled. Tap Enable in Android Settings, then return here.");
+            }else if (!openIfReady()) failure("Still disabled. Tap Enable in Android Settings, then return here.");
         }
     }
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -530,14 +539,28 @@ public final class EnableActivity extends Activity {
         }
     }
 
+    private void watchManualFilePackage(){
+        if(chosenFile==null||watchingPackage)return;
+        try{watchPackage();}
+        catch(RuntimeException unavailable){
+            // Android Settings must remain available even if this ROM omits
+            // watcher registration. The normal bounded gate still applies.
+            stopWatchingPackage();
+        }
+    }
+
     private void openAppInfo() {
         if (working) return;
         try {
+            // Register before the user can enable the exact viewer. On
+            // foreground return, an already-settled callback avoids a delay.
+            watchManualFilePackage();
             waitingForSettings = true;
             startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.fromParts("package",targetPackage(),null)));
         } catch (RuntimeException ex) {
             waitingForSettings = false;
+            if(chosenFile!=null)stopWatchingPackage();
             failure("Could not open App info. Enable the app from Android Settings.");
         }
     }

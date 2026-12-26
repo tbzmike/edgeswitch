@@ -14,6 +14,8 @@ diag(){
     dump > diagnostics/files-ui.xml || true
     a shell dumpsys window windows > diagnostics/files-windows.txt || true
     a shell logcat -d -s AndroidRuntime:E > diagnostics/files-crashes.txt || true
+    a shell dumpsys activity uri-permissions > diagnostics/files-uri-after-launch.txt || true
+    a shell logcat -d -s ActivityTaskManager:V UriGrantsManagerService:V PackageManager:V > diagnostics/files-handoff.txt || true
 }
 trap diag ERR
 xy(){
@@ -142,11 +144,21 @@ tap 'Enable manually in Android Settings'
 a shell pm enable --user 0 "$handler"
 a shell input keyevent KEYCODE_BACK
 waitxy 'READ_ONLY_OK*' >/dev/null
+dump | python3 -c '
+import sys,xml.etree.ElementTree as ET
+texts=[n.get("text","") for n in ET.parse(sys.stdin).iter("node")]
+assert any("READ_ONLY_OK" in t and "# Nested QA note" in t and "Read-only preview marker" in t for t in texts),texts
+'
 echo 'PASS: disabled compatible reader appears; manual enable resumes EdgeSwitch and opens the same file read-only.'
 a shell input keyevent KEYCODE_HOME
 open_panel
 tap 'Alpha.md'
 waitxy 'READ_ONLY_OK*' >/dev/null
+dump | python3 -c '
+import sys,xml.etree.ElementTree as ET
+texts=[n.get("text","") for n in ET.parse(sys.stdin).iter("node")]
+assert any("READ_ONLY_OK" in t and "# Alpha QA note" in t for t in texts),texts
+'
 a shell input keyevent KEYCODE_HOME
 open_panel
 tap Defaults
