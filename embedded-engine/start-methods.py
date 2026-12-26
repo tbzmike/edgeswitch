@@ -288,7 +288,7 @@ class StartTest(boot.Boot):
             text="\n".join((n.get("text") or "")+" "+(n.get("content-desc") or "") for n in self.ui().iter("node"))
             return re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", text)
         self.until("previous matched service version is visible",
-                   lambda:service_text().count("Version: 1.0.83 (197)")>=2,timeout=60)
+                   lambda:service_text().count("Version: 1.0.84 (198)")>=2,timeout=60)
         old=self.pid(server)
         assert old,"Previous engine must be running prior to upgrade"
         self.shell("input","keyevent","KEYCODE_BACK")
@@ -312,7 +312,7 @@ class StartTest(boot.Boot):
         assert "Could not update EdgeSwitch Engine service" not in service_text(),service_text()
         assert "Service update available" not in service_text(),service_text()
         self.shell("input","keyevent","KEYCODE_BACK")
-        print("PASS: signed 1.0.83 upgraded the running paired ADB engine to matching 1.0.85 without root or re-pairing.",flush=True)
+        print("PASS: signed 1.0.84 upgraded the running paired ADB engine to matching 1.0.85 without root or re-pairing.",flush=True)
 
     def stop_and_verify(self):
         self.home_entry()
