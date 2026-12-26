@@ -13,6 +13,12 @@ public final class Reader extends Activity {
         super.onCreate(state);
         String mode=getIntent().getStringExtra("mode");
         if("secure".equals(mode))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if("web".equals(mode)){
+            android.webkit.WebView page=new android.webkit.WebView(this);
+            page.getSettings().setJavaScriptEnabled(false);
+            page.loadDataWithBaseURL(null,"<html><body><h1>ES WEB ARTICLE</h1><p>The synthetic library opens at noon on Friday.</p><p>Readers can reserve a book at the front desk.</p></body></html>","text/html","utf-8",null);
+            setContentView(page);return;
+        }
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(20,20,20,20);
         TextView title=new TextView(this);title.setTextSize(24);

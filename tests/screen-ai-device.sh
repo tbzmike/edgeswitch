@@ -255,7 +255,19 @@ if (( api>=34 )) && [[ "${SCREEN_AI_OPT_OUT_ONLY:-0}" != 1 ]]; then
   echo 'PASS: password text excluded'
   start_fixture unlisted "$unlisted"
   capture;waitfor text_in_app 'No permitted foreground app'
-  absent_in_app 'ES UNLISTED FOREGROUND MARKER';close_result;waitfor no_worker;no_ai_foreground;no_ai_notification
+  absent_in_app 'ES UNLISTED FOREGROUND MARKER'
+  # Scope can be authorized through the blank preview without hunting in Settings.
+  tap 'Allow supported apps';waitfor text_in_app 'Read the current screen'
+  tap 'Allow supported apps';waitfor focus "$source_fixture"
+  capture;waitfor text_in_app 'ES UNLISTED FOREGROUND MARKER';close_result
+  start_fixture web
+  capture;waitfor text_in_app 'ES WEB ARTICLE';waitfor text_in_app 'The synthetic library opens at noon on Friday.'
+  waitfor coords 'Summarize screen';waitfor coords 'Ask about screen';close_result
+  # Wide scope still refuses an explicitly protected window and leaves no worker.
+  start_fixture secure
+  capture;waitfor secure_denied;absent_in_app 'ES PRIVATE FIXTURE MARKER';close_result
+  waitfor no_worker;no_ai_foreground;no_ai_notification
+  echo 'PASS: actual user-facing supported-app authorization, WebView article automatic capture and contextual AI actions; protected screen remains unreadable'
   echo 'PASS: same foreground app, secure/password/unlisted window exclusion, and one-shot worker cleanup'
 elif (( api<34 )); then
   capture synthetic-preview;waitfor text_in_app 'Android 11–13';absent_in_app 'ES FIRST FOREGROUND READER';close_result
