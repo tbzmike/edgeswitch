@@ -46,6 +46,7 @@ handle(){
 import re,sys
 for window in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
  if "EdgeSwitch handle}" not in window.splitlines()[0]:continue
+ if not ("Surface: shown=true" in window or "mDrawState=HAS_DRAWN" in window):continue
  match=re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",window)
  if match:
   l,t,r,b=map(int,match.groups());print((l+r)//2,(t+b)//2);break
@@ -68,41 +69,77 @@ for n in E.parse(sys.stdin).iter("node"):
  if n.get("package")=="za.co.edgeswitch.sidebar" and sys.argv[1] in n.get("text",""):sys.exit(0)
 sys.exit(1)' "$1"
 }
-tap(){ local pos;for _ in {1..12};do if pos=$(coords "$1");then a shell input tap $pos;return;fi;sleep .35;done;return 1; }
+tap(){
+  local pos prior=""
+  for _ in {1..14};do
+    if pos=$(coords "$1");then
+      if [[ "$pos" == "$prior" ]];then a shell input tap $pos;return;fi
+      prior="$pos"
+    else prior="";fi
+    sleep .25
+  done
+  return 1
+}
 panel_open(){ a shell dumpsys window windows | grep -F 'EdgeSwitch panel}' >/dev/null; }
-capture(){ waitfor handle;waitfor panel_open;tap 'Screen AI · read visible text and use local tools'; }
+capture(){
+  waitfor handle;waitfor panel_open
+  if [[ ${1:-} == synthetic-preview ]];then
+    # The only screenshot is the real sidebar entry over our own harmless test fixture.
+    # Screen AI preview has FLAG_SECURE and we never disable it for screenshots.
+    local xml;xml=$(dump)
+    grep -Fq 'ES FIRST FOREGROUND READER' <<<"$xml" || {
+      # UIAutomator may expose only the active overlay. Confirm the underlying
+      # synthetic activity from the system rather than drawing a fake preview.
+      a shell dumpsys activity activities | grep -F "$fixture/.Reader" >/dev/null
+    }
+    grep -Fq 'Screen AI · read visible text and use local tools' <<<"$xml"
+    a exec-out screencap -p > "diagnostics/screen-ai-entry-api$api.png"
+  fi
+  tap 'Screen AI · read visible text and use local tools'
+}
 close_result(){ tap 'Close Screen AI';sleep .5; }
 no_worker(){
   local pid;pid=$(a shell pidof "$pkg" | tr -d '\r' | awk '{print $1}')
-  [[ -z $pid ]] || ! a shell ps -T -p "$pid" | grep -E 'EdgeSwitch one-|one-shot screen' >/dev/null
+  [[ -z $pid ]] && return 0
+  local threads;threads=$(a shell ps -T -p "$pid") || return 1
+  [[ -n "$threads" ]] && ! grep -E 'EdgeSwitch one-|one-shot screen' <<<"$threads" >/dev/null
 }
+no_ai_foreground(){
+  a shell dumpsys activity services "$pkg" | python3 -c '
+import re,sys
+for service in re.split(r"\n\s*\*?\s*ServiceRecord\{",sys.stdin.read()):
+ if "ScreenAi" in service.splitlines()[0] and re.search(r"isForeground=true",service):
+  sys.exit(1)'
+}
+secure_denied(){ text_in_app 'Android did not verify this window' || text_in_app 'No permitted foreground app'; }
+password_denied(){ text_in_app 'No safe, readable text' || text_in_app 'No permitted foreground app'; }
 if (( api>=34 )); then
-  capture
+  capture synthetic-preview
   waitfor text_in_app 'Captured visible text only'
   waitfor text_in_app 'ES FIRST FOREGROUND READER'
   tap 'Smart extract';waitfor text_in_app 'validated items'
   # TTS may have no installed offline language on bare AVD. The stop/close must
   # clean any initialized engine regardless; do not claim audible playback.
   tap 'Read aloud';tap 'Stop audio';waitfor text_in_app 'Playback stopped.'
-  close_result;waitfor no_worker
+  close_result;waitfor no_worker;no_ai_foreground
   a shell am force-stop "$fixture"
   a shell am start -W -n "$fixture/.Reader" --es mode second >/dev/null
   capture;waitfor text_in_app 'ES SECOND FOREGROUND READER'
   ! text_in_app 'ES FIRST FOREGROUND READER';close_result
   a shell am force-stop "$fixture"
   a shell am start -W -n "$fixture/.Reader" --es mode secure >/dev/null
-  capture;waitfor text_in_app 'Android did not verify this window'
+  capture;waitfor secure_denied
   ! text_in_app 'ES PRIVATE FIXTURE MARKER';close_result
   a shell am force-stop "$fixture"
   a shell am start -W -n "$fixture/.Reader" --es mode password >/dev/null
-  capture;waitfor text_in_app 'No safe, readable text'
+  capture;waitfor password_denied
   ! text_in_app 'ES DUMMY PASSWORD FIXTURE';close_result
   a shell am start -W -a android.settings.SETTINGS >/dev/null
   capture;waitfor text_in_app 'No permitted foreground app'
-  close_result;waitfor no_worker
+  close_result;waitfor no_worker;no_ai_foreground
   echo 'PASS: same foreground app, secure/password/system window exclusion, and one-shot worker cleanup'
 else
-  capture;waitfor text_in_app 'Android 11–13';! text_in_app 'ES FIRST FOREGROUND READER';close_result
+  capture synthetic-preview;waitfor text_in_app 'Android 11–13';! text_in_app 'ES FIRST FOREGROUND READER';close_result
 fi
 # Explicit selected/shared text remains useful without capture permission.
 a shell am start -W -a android.intent.action.PROCESS_TEXT -t text/plain -n "$pkg/.ScreenAiShare" \

@@ -1,0 +1,97 @@
+name: Screen AI foundation preflight (synthetic tests only)
+on:
+  push:
+    branches: [verify/screen-ai-foundation]
+permissions:
+  contents: read
+concurrency:
+  group: screen-ai-foundation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Verify foundation, existing host policies and build synthetic test APKs
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          bash tests/screen-ai-host.sh
+          bash tests/host-checks.sh
+          bash tests/smart-search-host.sh
+          bash build.sh
+          TEST_SCREEN_AI=1 bash tests/build-test-apks.sh
+          # Same ephemeral test certificate only, never the production signer.
+          mkdir -p preflight
+          for path in emulator-app.apk emulator-screen-ai-probe.apk emulator-screen-ai-fixture.apk; do
+            "$BUILD_TOOLS/apksigner" verify --print-certs "build/$path" > "$RUNNER_TEMP/$path.cert"
+            grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/$path.cert"
+            cp "build/$path" preflight/
+          done
+          for path in emulator-screen-ai-probe.apk emulator-screen-ai-fixture.apk; do
+            cmp <(grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/emulator-app.apk.cert") \
+                <(grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/$path.cert")
+          done
+          (cd preflight; sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-screen-ai-test-apks
+          path: preflight/
+          retention-days: 1
+          if-no-files-found: error
+  screen-ai:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 31, 34, 36]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Enable emulator KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-screen-ai-test-apks
+          path: build
+      - name: Verify exact synthetic APK bytes
+        run: cd build && sha256sum -c SHA256SUMS.txt
+      - name: Screen AI privacy and lifecycle on Android API ${{ matrix.api }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/screen-ai-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen-ai-synthetic-evidence-api-${{ matrix.api }}
+          path: diagnostics/
+          retention-days: 5
+          if-no-files-found: warn
