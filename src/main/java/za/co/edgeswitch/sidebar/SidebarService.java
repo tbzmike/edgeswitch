@@ -1253,7 +1253,7 @@ public final class SidebarService extends Service {
     }
 
     private void showPanel(boolean forceKeyboard, boolean fromHandle,PanelCopy keep) {
-        ScreenAiController.cancel();
+        if(ScreenAiPrefs.enabled(this))ScreenAiController.cancel();
         closeRunningIcons();
         if (!ManualData.interactive(this) || !Settings.canDrawOverlays(this)) {
             if (launcherSearchId != 0 || searchOnly) closePanel();
@@ -1605,18 +1605,19 @@ public final class SidebarService extends Service {
         frame.simpleRefresh.setVisibility(frame.simple?View.VISIBLE:View.GONE);
         Ui.place(windowContext,frame,frame.quickLinks,panelAppearance.floatingCards()?5:0);
         // Separate optional action: never changes the existing AI semantic toggle.
-        frame.screenAiButton=PanelButtonSize.action(windowContext,"Screen AI",false,colors);
-        frame.screenAiButton.setMinHeight(dp(36));
-        frame.screenAiButton.setContentDescription("Screen AI · read visible text and use local tools");
-        frame.screenAiButton.setVisibility(running&&!searchOnly&&ScreenAiPrefs.enabled(this)?View.VISIBLE:View.GONE);
-        frame.screenAiButton.setOnClickListener(v->{
-            if(panel!=frame||!running||searchOnly||!ScreenAiPrefs.enabled(this))return;
-            // This explicit tap hands the one-shot request to Screen AI only after
-            // the existing window is removed; ordinary panel dismissal cancels it.
-            closePanelWithoutStopping();
-            ScreenAiController.open(this);
-        });
-        Ui.place(windowContext,frame,frame.screenAiButton,panelAppearance.floatingCards()?5:3);
+        if(running&&!searchOnly&&ScreenAiPrefs.enabled(this)){
+            frame.screenAiButton=PanelButtonSize.action(windowContext,"Screen AI",false,colors);
+            frame.screenAiButton.setMinHeight(dp(36));
+            frame.screenAiButton.setContentDescription("Screen AI · read visible text and use local tools");
+            frame.screenAiButton.setOnClickListener(v->{
+                if(panel!=frame||!running||searchOnly||!ScreenAiPrefs.enabled(this))return;
+                // This explicit tap hands the one-shot request to Screen AI only after
+                // the existing window is removed; ordinary panel dismissal cancels it.
+                closePanelWithoutStopping();
+                ScreenAiController.open(this);
+            });
+            Ui.place(windowContext,frame,frame.screenAiButton,panelAppearance.floatingCards()?5:3);
+        }
         if(panelAppearance.floatingCards()){
             // No full-width filled strip. The title and switch are separate floating pills.
             frame.compactTitle.setBackground(Ui.shape(windowContext,colors.panel,18));
@@ -4858,7 +4859,7 @@ public final class SidebarService extends Service {
     }
 
     private void closePanelWithoutStopping() {
-        ScreenAiController.cancel();
+        if(ScreenAiPrefs.enabled(this))ScreenAiController.cancel();
         PanelNotifications.forget(onPanelNotificationsChanged);
         PanelNotifications.forgetAvatars(onAvatarChanged);
         if(resultAvatars!=null){resultAvatars.close();resultAvatars=null;}

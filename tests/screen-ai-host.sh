@@ -39,7 +39,9 @@ speech=(p/'ScreenAiSpeech.java').read_text()
 assert 'isNetworkConnectionRequired()' in speech and 'tts.shutdown()' in speech
 sidebar=(p/'SidebarService.java').read_text()
 assert 'SemanticModels.togglePanel(this)' in sidebar and 'SemanticRefreshService.begin(this)' in sidebar
-assert 'closePanelWithoutStopping();\n            ScreenAiController.open(this);' in sidebar
+assert 'closePanelWithoutStopping();\n                ScreenAiController.open(this);' in sidebar
+assert 'if(ScreenAiPrefs.enabled(this))ScreenAiController.cancel();' in sidebar
+assert 'if(running&&!searchOnly&&ScreenAiPrefs.enabled(this)){' in sidebar
 assert not any('ScreenAi' in x.attrib.get(A+'name','') for x in root.findall('./application/receiver'))
 print('PASS: default disabled components, independent old accessibility, no background events/worker/telemetry, secure check order, cleanup and existing AI preserved.')
 PY

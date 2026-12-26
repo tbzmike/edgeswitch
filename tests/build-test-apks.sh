@@ -66,6 +66,8 @@ fi
 if [[ "${TEST_SCREEN_AI:-0}" == 1 ]]; then
     TEST_D8_MIN_API=28 build_test tests/screen-ai/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-screen-ai-fixture.apk \
         tests/screen-ai/fixture/Reader.java
+    TEST_D8_MIN_API=28 build_test tests/screen-ai/unlisted/AndroidManifest.xml "$ANDROID_JAR" build/emulator-screen-ai-unlisted.apk \
+        tests/screen-ai/fixture/Reader.java
     TEST_D8_MIN_API=28 build_test tests/screen-ai/AndroidManifest.xml "$ANDROID_JAR" build/emulator-screen-ai-probe.apk \
         tests/screen-ai/ScreenAiProbe.java
 fi

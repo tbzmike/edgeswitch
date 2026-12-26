@@ -2,9 +2,10 @@
 # Synthetic emulator only. Never enable accessibility or inspect content on physical users' devices.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
-a(){ timeout 45 "${ADB:-adb}" -s "${EV:-emulator-5554}" "$@"; }
+a(){ timeout 75 "${ADB:-adb}" -s "${EV:-emulator-5554}" "$@"; }
 pkg=za.co.edgeswitch.sidebar
 fixture=za.co.edgeswitch.screenfixture
+unlisted=za.co.edgeswitch.unlistedfixture
 instrument=za.co.edgeswitch.screenaitest/za.co.edgeswitch.sidebar.ScreenAiProbe
 [[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 api=$(a shell getprop ro.build.version.sdk | tr -d '\r')
@@ -19,9 +20,10 @@ restore(){
   else a shell settings put secure accessibility_enabled "$previous_enabled" >/dev/null || true; fi
 }
 trap restore EXIT
-trap 'echo "Screen AI preflight failed at line $LINENO: $BASH_COMMAND" >&2; dump > diagnostics/screen-ai.xml || true; a shell dumpsys accessibility > diagnostics/screen-ai-accessibility.txt || true; a shell dumpsys activity services "$pkg" > diagnostics/screen-ai-services.txt || true; a logcat -d > diagnostics/screen-ai-log.txt || true' ERR
+trap 'echo "Screen AI preflight failed at line $LINENO: $BASH_COMMAND" >&2; dump > diagnostics/screen-ai.xml || true; a shell dumpsys accessibility > diagnostics/screen-ai-accessibility.txt || true; a shell dumpsys activity services "$pkg" > diagnostics/screen-ai-services.txt || true; a shell dumpsys window windows > diagnostics/screen-ai-windows.txt || true; a shell dumpsys activity activities > diagnostics/screen-ai-activities.txt || true; a shell settings get secure enabled_accessibility_services > diagnostics/screen-ai-enabled-services.txt || true; a logcat -d > diagnostics/screen-ai-log.txt || true' ERR
 a install -r --no-incremental build/emulator-app.apk
 a install -r --no-incremental build/emulator-screen-ai-fixture.apk
+a install -r --no-incremental build/emulator-screen-ai-unlisted.apk
 a install -r --no-incremental build/emulator-screen-ai-probe.apk
 a shell pm clear "$pkg" >/dev/null
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
@@ -31,15 +33,14 @@ probe(){
   a shell am instrument -w -e api "$api" -e mode "$1" "$instrument" | tee "diagnostics/screen-ai-$1.txt"
   grep -Fq "PASS: Screen AI synthetic probe $1" "diagnostics/screen-ai-$1.txt"
 }
-waitfor(){ for _ in {1..15}; do if "$@"; then return; fi; sleep .35; done; return 1; }
+waitfor(){ for _ in {1..30}; do if "$@"; then return; fi; sleep .6; done; return 1; }
 handle(){
   local pos
   pos=$(a shell dumpsys window windows | python3 -c '
 import re,sys
 for window in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
  if "EdgeSwitch handle}" not in window.splitlines()[0]:continue
- if not ("Surface: shown=true" in window or "mDrawState=HAS_DRAWN" in window):continue
- match=re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",window)
+ match=re.search(r"\b(?:frame|mFrame)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",window)
  if match:
   l,t,r,b=map(int,match.groups());print((l+r)//2,(t+b)//2);break
 else:sys.exit(1)
@@ -61,6 +62,15 @@ for n in E.parse(sys.stdin).iter("node"):
  if n.get("package")=="za.co.edgeswitch.sidebar" and sys.argv[1] in n.get("text",""):sys.exit(0)
 sys.exit(1)' "$1"
 }
+absent_in_app(){
+  # Negative assertions must fail on a malformed hierarchy as well as on a
+  # discovered forbidden marker. Plain ! under Bash errexit is not sufficient.
+  dump | python3 -c 'import sys,xml.etree.ElementTree as E
+for n in E.parse(sys.stdin).iter("node"):
+ if n.get("package")!="za.co.edgeswitch.sidebar":continue
+ if any(sys.argv[1] in n.get(key,"") for key in ("text","content-desc")):
+  raise SystemExit("Unexpected Screen AI content/control: "+sys.argv[1])' "$1"
+}
 tap(){
   local pos prior=""
   for _ in {1..14};do
@@ -74,7 +84,7 @@ tap(){
 }
 panel_open(){ a shell dumpsys window windows | grep -F 'EdgeSwitch panel}' >/dev/null; }
 capture(){
-  waitfor handle;waitfor panel_open
+  open_panel
   if [[ ${1:-} == synthetic-preview ]];then
     # The only screenshot is the real sidebar entry over our own harmless test fixture.
     # Screen AI preview has FLAG_SECURE and we never disable it for screenshots.
@@ -119,8 +129,11 @@ for service in re.split(r"\n\s*\*?\s*ServiceRecord\{",sys.stdin.read()):
  if service.strip() and "ScreenAi" in service.splitlines()[0] and re.search(r"isForeground=true",service):
   sys.exit(1)'
 }
-bound_service(){ a shell dumpsys activity services "$pkg" | grep -F '.ScreenAiAccessService}' >/dev/null; }
-no_ai_service(){ ! a shell dumpsys activity services "$pkg" | grep -F '.ScreenAiAccessService}' >/dev/null; }
+bound_service(){ a shell dumpsys activity services "$pkg" | grep -F "$pkg/.ScreenAiAccessService" >/dev/null; }
+no_ai_service(){
+  local services;services=$(a shell dumpsys activity services "$pkg") || return 1
+  ! grep -F "$pkg/.ScreenAiAccessService" <<<"$services" >/dev/null
+}
 no_ai_notification(){
   a shell dumpsys notification | python3 -c '
 import re,sys
@@ -128,17 +141,38 @@ for record in re.split(r"\n\s*NotificationRecord\(",sys.stdin.read()):
  if "za.co.edgeswitch.sidebar" in record[:500] and re.search(r"screen.?ai",record,re.I):
   sys.exit(1)'
 }
+focus(){ a shell dumpsys window windows | grep -F 'mCurrentFocus' | grep -F "$1/" >/dev/null; }
+start_fixture(){
+  local target=${2:-$fixture}
+  a shell am force-stop "$target"
+  a shell am start -n "$target/za.co.edgeswitch.screenfixture.Reader" --es mode "$1" >/dev/null
+  waitfor focus "$target"
+}
 start_reader(){
-  a shell am start -W -a "$pkg.action.START_SIDEBAR" -n "$pkg/.StartSidebarActivity" >/dev/null
-  a shell am start -W -n "$fixture/.Reader" --es mode plain >/dev/null
+  start_fixture plain
+  a shell am start -a "$pkg.action.START_SIDEBAR" -n "$pkg/.StartSidebarActivity" >/dev/null
+  waitfor focus "$fixture"
+}
+open_panel(){
+  local count
+  for count in {1..8};do
+    if panel_open;then return 0;fi
+    if handle;then
+      for _ in {1..6};do
+        sleep .5
+        if panel_open;then return 0;fi
+      done
+    else sleep .6;fi
+  done
+  echo 'Sidebar panel did not open from actual handle' >&2;return 1
 }
 # First exercise the normal sidebar with the feature genuinely disabled, not only a
 # host predicate. The original AI semantic button must still be present.
 probe defaults
 start_reader
-waitfor handle;waitfor panel_open
+open_panel
 waitfor coords 'AI semantic search off. Hold to refresh all search indexes.'
-! coords 'Screen AI · read visible text and use local tools'
+absent_in_app 'Screen AI · read visible text and use local tools'
 waitfor no_ai_service;waitfor no_worker;no_ai_foreground;no_ai_notification
 a shell am force-stop "$pkg"
 probe setup
@@ -146,10 +180,23 @@ probe library
 probe persisted
 echo "Verified fresh-process durable opt-in and capture permission on API $api"
 if (( api>=34 )); then
+  # Android 16 observed PACKAGE_CHANGED delivery after the first grant.
+  # Wait until the OS itself lists the newly enabled service before writing
+  # synthetic emulator accessibility authorization.
+  probe installed
   service="$pkg/.ScreenAiAccessService"
   if [[ $previous == null || -z $previous ]]; then combined="$service"; else combined="$previous:$service"; fi
   a shell settings put secure enabled_accessibility_services "$combined"
   a shell settings put secure accessibility_enabled 1
+  if ! waitfor bound_service;then
+    current=$(a shell settings get secure enabled_accessibility_services | tr -d '\r')
+    if [[ "$current" != *"$service"* ]];then
+      probe installed
+      a shell settings put secure enabled_accessibility_services "$combined"
+      a shell settings put secure accessibility_enabled 1
+      waitfor bound_service
+    else echo 'Service enabled but not bound' >&2;exit 1;fi
+  fi
 fi
 start_reader
 waitfor no_worker;no_ai_foreground;no_ai_notification
@@ -159,38 +206,39 @@ if (( api>=34 )); then
   capture synthetic-preview
   waitfor text_in_app 'Captured visible text only'
   waitfor text_in_app 'ES FIRST FOREGROUND READER'
+  echo 'PASS: actual first foreground capture'
   tap 'Smart extract';waitfor text_in_app 'validated items'
   # TTS may have no installed offline language on bare AVD. The stop/close must
   # clean any initialized engine regardless; do not claim audible playback.
   tap 'Read aloud';tap 'Stop audio';waitfor text_in_app 'Playback stopped.'
   close_result;waitfor no_worker;no_ai_foreground;no_ai_notification
-  a shell am force-stop "$fixture"
-  a shell am start -W -n "$fixture/.Reader" --es mode second >/dev/null
+  start_fixture second
   capture;waitfor text_in_app 'ES SECOND FOREGROUND READER'
-  ! text_in_app 'ES FIRST FOREGROUND READER';close_result
-  a shell am force-stop "$fixture"
-  a shell am start -W -n "$fixture/.Reader" --es mode secure >/dev/null
+  absent_in_app 'ES FIRST FOREGROUND READER';close_result
+  echo 'PASS: second foreground isolated'
+  start_fixture secure
   capture;waitfor secure_denied
-  ! text_in_app 'ES PRIVATE FIXTURE MARKER';close_result
-  a shell am force-stop "$fixture"
-  a shell am start -W -n "$fixture/.Reader" --es mode password >/dev/null
+  absent_in_app 'ES PRIVATE FIXTURE MARKER';close_result
+  echo 'PASS: secure text excluded'
+  start_fixture password
   capture;waitfor password_denied
-  ! text_in_app 'ES DUMMY PASSWORD FIXTURE';close_result
-  a shell am start -W -a android.settings.SETTINGS >/dev/null
+  absent_in_app 'ES DUMMY PASSWORD FIXTURE';close_result
+  echo 'PASS: password text excluded'
+  start_fixture unlisted "$unlisted"
   capture;waitfor text_in_app 'No permitted foreground app'
-  close_result;waitfor no_worker;no_ai_foreground;no_ai_notification
-  echo 'PASS: same foreground app, secure/password/system window exclusion, and one-shot worker cleanup'
+  absent_in_app 'ES UNLISTED FOREGROUND MARKER';close_result;waitfor no_worker;no_ai_foreground;no_ai_notification
+  echo 'PASS: same foreground app, secure/password/unlisted window exclusion, and one-shot worker cleanup'
 else
-  capture synthetic-preview;waitfor text_in_app 'Android 11–13';! text_in_app 'ES FIRST FOREGROUND READER';close_result
+  capture synthetic-preview;waitfor text_in_app 'Android 11–13';absent_in_app 'ES FIRST FOREGROUND READER';close_result
 fi
 # Explicit selected/shared text remains useful without capture permission.
-a shell am start -W -a android.intent.action.PROCESS_TEXT -t text/plain -n "$pkg/.ScreenAiShare" \
+a shell am start -a android.intent.action.PROCESS_TEXT -t text/plain -n "$pkg/.ScreenAiShare" \
   --es android.intent.extra.PROCESS_TEXT 'Synthetic selected text' >/dev/null
 waitfor text_in_app 'Synthetic selected text'
 close_result
 a shell input keyevent KEYCODE_SLEEP
 sleep .5
-! panel_open
+if panel_open;then echo 'Unexpected open panel while screen off' >&2;exit 1;fi
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 probe off

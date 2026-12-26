@@ -6,6 +6,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.SystemClock;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.view.accessibility.AccessibilityManager;
 import android.os.Bundle;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -61,6 +64,18 @@ public final class ScreenAiProbe extends Instrumentation {
                 require(allowed.contains("za.co.edgeswitch.screenfixture"),"allowlist persisted");
                 require(c.getPackageManager().getComponentEnabledSetting(alias)==PackageManager.COMPONENT_ENABLED_STATE_ENABLED,"share entry still authorized");
                 require(dormant(),"no automatic capture");
+                require(c.getPackageManager().getComponentEnabledSetting(service)==(actualApi>=34?PackageManager.COMPONENT_ENABLED_STATE_ENABLED:PackageManager.COMPONENT_ENABLED_STATE_DISABLED),"service consent persisted in PackageManager");
+            }else if("installed".equals(mode)){
+                AccessibilityManager manager=c.getSystemService(AccessibilityManager.class);
+                boolean registered=false;
+                for(int retry=0;retry<40&&!registered;retry++){
+                    for(AccessibilityServiceInfo info:manager.getInstalledAccessibilityServiceList()){
+                        android.content.pm.ServiceInfo si=info.getResolveInfo().serviceInfo;
+                        if(service.equals(new ComponentName(si.packageName,si.name)))registered=true;
+                    }
+                    if(!registered)SystemClock.sleep(500);
+                }
+                require(registered,"Screen AI actually registered in Android AccessibilityManager");
             }else if("library".equals(mode)){
                 Constructor<?> constructor=cls("ScreenAiLibrary").getDeclaredConstructor(Context.class);constructor.setAccessible(true);
                 Object library=constructor.newInstance(c);

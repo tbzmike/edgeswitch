@@ -18,6 +18,7 @@ public final class Reader extends Activity {
         TextView title=new TextView(this);title.setTextSize(24);
         title.setText("secure".equals(mode)?"ES PRIVATE FIXTURE MARKER":
                 "password".equals(mode)?"Password confirmation":
+                "unlisted".equals(mode)?"ES UNLISTED FOREGROUND MARKER":
                 "second".equals(mode)?"ES SECOND FOREGROUND READER":"ES FIRST FOREGROUND READER");
         root.addView(title);
         TextView body=new TextView(this);body.setTextSize(18);
