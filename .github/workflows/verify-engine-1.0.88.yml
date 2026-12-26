@@ -1,7 +1,7 @@
 name: Verify signed EdgeSwitch 1.0.88
 on:
   push:
-    branches: [release/screen-registration-1.0.88]
+    branches: [release/final-screen-1.0.88]
 permissions:
   contents: read
   actions: read
@@ -28,25 +28,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prior=9b24fc628199256f4755b4c39e1c6622b9d97b08
+          prior=7589a84b5306950e850b642b24560784801bfaac
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
-            case "$p" in .github/workflows/verify-engine-1.0.88.yml|release-assets/1.0.88/main-signature.json|tests/release-updater/InstallTest.java|tests/update-install-device.sh|tests/picker-description/SemanticDescriptionInstrumentation.java|tests/semantic-search-device.sh|tests/screen-ai-device.sh|tests/screen-ai/ScreenAiProbe.java) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
+            case "$p" in .github/workflows/verify-engine-1.0.88.yml|release-assets/1.0.88/main-signature.json|tests/release-updater/InstallTest.java|tests/update-install-device.sh|tests/picker-description/SemanticDescriptionInstrumentation.java|tests/semantic-search-device.sh) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
           done < changed.txt
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52006860300 --jq .head_sha)" == "$prior" ]]
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160799747900 --jq .conclusion)" == success ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17934844449/zip" > "$RUNNER_TEMP/unsigned.zip"
-          echo '3d2acac8da6e258b3e195bb7a6c2b5a08e36233f9c5a416d6421d0cf04443dc0  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52012679795 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160818488668 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17937481930/zip" > "$RUNNER_TEMP/unsigned.zip"
+          echo 'e18d235c414b9d687dd86f4f420a65e8918f670e41d8b7e280d317fdf6d4bd7d  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
-          echo '34e89630063e3dab9365bb9c31b587bc491a78c1086cb0de952b89cc90a1df2f  '"$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" | sha256sum -c
-          echo 'bd7a33b78d8e8ac8ee82da9a5f4093aba46b16cc59a0ca39301e356aa5999453  '"$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" | sha256sum -c
+          echo 'b998bc41abd33134ac51e8e288c540335e1318038db3ba7fac8c805b6f9b84a5  '"$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" | sha256sum -c
+          echo '414265e6ee20c40541b93b01e34d482c6e20cf5eea1fec7de359dbb781b54c94  '"$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" | sha256sum -c
           mkdir -p dist build
           python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" dist/EdgeSwitch-1.0.88.apk release-assets/1.0.88/main-signature.json
           cp "$RUNNER_TEMP/unsigned/Compatibility-signed.apk" dist/EdgeSwitch-Compatibility-1.0.88.apk
           cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
           echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  dist/EdgeSwitch-Compatibility-1.0.88.apk' | sha256sum -c
-          echo '489a3e88864669d99dd76ad2c7352107edbf1a3696dd7ca4aee1c56a742a2325  dist/EdgeSwitch-1.0.88.apk' | sha256sum -c
+          echo '2323225951e20514e89f82269ffab95d5769f19841a77dfdb02f0045802e17ca  dist/EdgeSwitch-1.0.88.apk' | sha256sum -c
           unzip -p dist/EdgeSwitch-1.0.88.apk assets/compat/porter-compat.apk | cmp - dist/EdgeSwitch-Compatibility-1.0.88.apk
       - name: Verify release signer, package and create matching archive
         run: |
@@ -103,7 +103,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        group: [screen-ai-ui-14, screen-ai-ui-16]
+        group: [screen-ai-ui-11, screen-ai-ui-14, screen-ai-ui-16, screen-ai-cloud-mock-11, screen-ai-cloud-mock-16, upgrade-from-83-11, upgrade-from-83-14, upgrade-from-83-16, updater-install]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
