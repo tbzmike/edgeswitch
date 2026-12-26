@@ -1,0 +1,60 @@
+package za.co.edgeswitch.sidebar;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.view.inputmethod.InputMethodInfo;
+import android.view.inputmethod.InputMethodManager;
+import java.util.HashSet;
+import java.util.Set;
+
+final class ScreenAiPrefs {
+    private static final String ENABLE="enabled",CAPTURE="capture_consent",APPS="allowed_apps";
+    private ScreenAiPrefs(){}
+    private static SharedPreferences prefs(Context c){return c.getSharedPreferences("screen_ai_controls",Context.MODE_PRIVATE);}
+    static boolean enabled(Context c){return prefs(c).getBoolean(ENABLE,false);}
+    static boolean captureAllowed(Context c){return Build.VERSION.SDK_INT>=34&&enabled(c)&&prefs(c).getBoolean(CAPTURE,false);}
+    static Set<String> allowed(Context c){return new HashSet<>(prefs(c).getStringSet(APPS,java.util.Collections.emptySet()));}
+    static void apps(Context c,Set<String> list){
+        // Permission choices must survive an abrupt process exit. If storage fails,
+        // do not retain an in-memory allowlist that wasn't durably approved.
+        if(!prefs(c).edit().putStringSet(APPS,new HashSet<>(list)).commit())
+            prefs(c).edit().remove(APPS).commit();
+    }
+    static void enable(Context c,boolean on){
+        boolean persisted=prefs(c).edit().putBoolean(ENABLE,on).commit();
+        if(on&&!persisted){on=false;prefs(c).edit().putBoolean(ENABLE,false).commit();}
+        set(c,new ComponentName(c.getPackageName(),c.getPackageName()+".ScreenAiShare"),on);
+        if(!on)capture(c,false);
+    }
+    static void capture(Context c,boolean on){
+        boolean granted=on&&enabled(c)&&Build.VERSION.SDK_INT>=34;
+        boolean persisted=prefs(c).edit().putBoolean(CAPTURE,granted).commit();
+        if(granted&&!persisted){granted=false;prefs(c).edit().putBoolean(CAPTURE,false).commit();}
+        if(!granted){ScreenAiController.cancel();ScreenAiAccessService.disableCurrent();}
+        set(c,new ComponentName(c,ScreenAiAccessService.class),granted);
+    }
+    private static void set(Context c,ComponentName component,boolean on){
+        try{c.getPackageManager().setComponentEnabledSetting(component,on?
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED:PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP);}
+        catch(RuntimeException unavailable){}
+    }
+    static String eligibleLabel(Context c,String pkg){
+        if(pkg==null)return null;
+        PackageManager pm=c.getPackageManager();
+        try{
+            String label=pm.getApplicationInfo(pkg,0).loadLabel(pm).toString();
+            if(ScreenAiPrivacy.sensitivePackage(pkg,label,c.getPackageName()))return null;
+            InputMethodManager ime=c.getSystemService(InputMethodManager.class);
+            if(ime==null)return null;
+            for(InputMethodInfo item:ime.getInputMethodList())if(pkg.equals(item.getPackageName()))return null;
+            return label.length()>100?label.substring(0,100):label;
+        }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return null;}
+    }
+    static String permittedLabel(Context c,String pkg){
+        return captureAllowed(c)&&allowed(c).contains(pkg)?eligibleLabel(c,pkg):null;
+    }
+}

@@ -33,7 +33,7 @@ build_test() {
     java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options \
         -classpath "$classpath" -d "$temp/classes" "$@"
     mapfile -t classes < <(find "$temp/classes" -name '*.class' | sort)
-    local min_api=35
+    local min_api="${TEST_D8_MIN_API:-35}"
     if [[ "$manifest" == tests/picker-description/AndroidManifest.xml ]]; then min_api=34; fi
     "$BUILD_TOOLS/d8" --min-api "$min_api" --lib "$ANDROID_JAR" --output "$temp/dex" "${classes[@]}"
     python3 - "$temp" <<'PY'
@@ -62,6 +62,19 @@ fi
 if [[ "${TEST_CONTACT_AVATARS:-0}" == 1 ]]; then
     build_test tests/contact-index/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-contact-avatars.apk \
         tests/contact-index/ContactIndexDeviceTest.java
+fi
+if [[ "${TEST_SCREEN_AI:-0}" == 1 ]]; then
+    TEST_D8_MIN_API=28 build_test tests/screen-ai/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-screen-ai-fixture.apk \
+        tests/screen-ai/fixture/Reader.java
+    TEST_D8_MIN_API=28 build_test tests/screen-ai/unlisted/AndroidManifest.xml "$ANDROID_JAR" build/emulator-screen-ai-unlisted.apk \
+        tests/screen-ai/fixture/Reader.java
+    TEST_D8_MIN_API=28 build_test tests/screen-ai/AndroidManifest.xml "$ANDROID_JAR" build/emulator-screen-ai-probe.apk \
+        tests/screen-ai/ScreenAiProbe.java
+fi
+if [[ "${TEST_SCREEN_AI_CLOUD:-0}" == 1 ]]; then
+    printf %s android > "$temp/cloud-test-password"
+    SIGNING_KEYSTORE="$temp/test.p12" SIGNING_PASSWORD_FILE="$temp/cloud-test-password" SIGNING_ALIAS=test \
+        bash tests/screen-ai-cloud/build-device.sh
 fi
 if [[ "${TEST_SAVED_ENABLE:-0}" == 1 ]]; then
     build_test tests/shizuku-runtime/AndroidManifest.xml "$ANDROID_JAR" build/emulator-saved-enable.apk \

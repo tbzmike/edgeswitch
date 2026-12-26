@@ -1,6 +1,14 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.84
+
+- **Optional Screen AI**, separate from the existing AI semantic phone-search button. Turn it on in Settings → Screen AI; it adds a Screen AI action to the normal Full, Compact and Simple panels. The tools stay dormant when disabled.
+- On Android 11–13, use manual text entry, selected text or Android Share. Android 14+ can optionally read the visible text of an individually permitted foreground app after an explicit tap and Android's secure-window protection check. No background reading, keylogging or recording. The capture is bounded, private and cancelable; unsupported, secure or detected sensitive screens are refused.
+- Offline tools: read aloud with an installed offline voice, extract supported entities for explicit copying, and save reviewed text to a private searchable Read later library. No automatic message sending, calls, link opening or clipboard reading.
+- Cloud AI is a **disabled, unconfigured pilot**. The local prompt template and flashcard libraries are available; the consent-and-request UI and textual protocol are tested with synthetic mocks only. Cloud summary, rewrite, reply, translation, chat, generated flashcards and other provider-dependent features are not available until a backend is approved/configured. No live provider, hidden network fallback, image/audio upload or background inference.
+- See [Screen AI setup and privacy](docs/SCREEN_AI_FOUNDATION.md).
+
 ## New in 1.0.83
 
 - Files has a simpler, responsive Browse/Recents/Favorites interface with storage and folder breadcrumbs, collapsible search, sort/filter options, file/folder counts, and a compact floating/fullscreen route.

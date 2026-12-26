@@ -1,0 +1,110 @@
+package za.co.edgeswitch.sidebar;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.os.Bundle;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
+import java.util.ArrayList;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Android JSON/transport contract and local library test. In-process synthetic mock only. */
+public final class CloudMockTest extends Instrumentation {
+    private static void require(boolean ok,String reason){if(!ok)throw new AssertionError(reason);}
+    @Override public void onCreate(Bundle b){super.onCreate(b);start();}
+    @Override public void onStart(){
+        final Bundle result=new Bundle();
+        java.io.File isolated=new java.io.File(getTargetContext().getCacheDir(),"screen_ai_fixture_"+java.util.UUID.randomUUID());
+        ScreenAiCloudLibrary library=new ScreenAiCloudLibrary(isolated);
+        try{
+            require(isolated.mkdirs(),"Fixture directory");
+            test();
+            library.clearTemplates();library.clearCards();
+            require(library.editTemplate(null,"Lesson","✦","Explain plainly."),"Save template");
+            require(library.editTemplate(null,"Draft","✎","Reply politely."),"Second template");
+            List<ScreenAiCloudLibrary.Template> templates=library.templates();
+            require(templates.size()==2&&library.moveTemplate(templates.get(1).id,-1),"Reorder prompt");
+            require(library.templates().get(0).name.equals("Draft"),"Order persisted");
+            String exported=library.exportTemplates();
+            require(exported!=null&&library.importTemplates(exported),"Explicit JSON roundtrip");
+            require(!library.importTemplates("{\"version\":1,\"templates\":[{\"name\":\"X\",\"icon\":\"✦\",\"prompt\":\"OTP: 123456\"}]}")
+                    &&library.templates().size()==2,"Failed import preserves originals");
+            List<ScreenAiCloudProtocol.Pair> cards=Collections.singletonList(new ScreenAiCloudProtocol.Pair("What is a noun?","A word that names a person or thing."));
+            require(library.saveCards(cards)&&library.saveCards(cards)&&library.cards().size()==1,"Explicit deduplicated flashcard save");
+            require(!ScreenAiCloudLibrary.hint(cards.get(0).second).equals(cards.get(0).second),"Hint is partial reveal");
+            require(library.deleteCard(cards.get(0))&&library.cards().isEmpty(),"Local study delete");
+            result.putString("stream","\nPASS: Screen AI exact mocked session and all text modes, consent/history, response validation, cancellation, templates/import and private flashcards. No HTTP or provider calls.\n");
+            finish(Activity.RESULT_OK,result);
+        }catch(Throwable failure){
+            // Generic diagnostic, never print raw requests, responses, or tokens.
+            result.putString("stream","\nFAIL: "+failure.getClass().getSimpleName()+
+                    (failure instanceof AssertionError?" · "+failure.getMessage():"")+"\n");
+            finish(Activity.RESULT_CANCELED,result);
+        }finally{library.clearTemplates();library.clearCards();isolated.delete();}
+    }
+    private static ScreenAiCloudPolicy.Draft draft(String mode,List<ScreenAiCloudPolicy.Turn> history){
+        return new ScreenAiCloudPolicy.Draft(mode,"Synthetic lesson","Explain the main idea.","translate".equals(mode)?"English":"",history);
+    }
+    private static void test()throws Exception{
+        require(!new ScreenAiCloudClient().configured(),"Production cloud disabled");
+        final int[] calls={0};
+        ScreenAiCloudClient mock=new ScreenAiCloudClient("https://fixture.invalid",(origin,route,token,bytes,control,timeout)->{
+            calls[0]++;control.check();
+            require("https://fixture.invalid".equals(origin),"Exact approved origin");
+            JSONObject request=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+            if("/v1/session".equals(route)){
+                require(token==null&&ScreenAiCloudProtocol.keys(request,"inviteCode"),"Invitation schema");
+                return new ScreenAiCloudClient.WireResponse(200,new JSONObject().put("accessToken","synthetic_fixture_token_for_mock_only")
+                        .put("expiresIn",900).toString());
+            }
+            require("synthetic_fixture_token_for_mock_only".equals(token),"Authenticated request");
+            if("/v1/cancel".equals(route)){
+                require(ScreenAiCloudProtocol.keys(request,"requestId"),"Cancel sends no screen content");
+                return new ScreenAiCloudClient.WireResponse(200,new JSONObject().put("state","cancelled").toString());
+            }
+            require("/v1/assist".equals(route)&&Boolean.TRUE.equals(request.get("consent"))
+                    &&ScreenAiCloudPolicy.uuid(request.getString("requestId")),"Exact explicit request contract");
+            String mode=request.getString("mode"),kind="extract".equals(mode)||"flashcards".equals(mode)?mode:"text";
+            Object content="Synthetic output.";
+            if("extract".equals(kind))content=new JSONObject().put("fields",new JSONArray().put(new JSONObject().put("label","Topic").put("value","Grammar")));
+            if("flashcards".equals(kind))content=new JSONObject().put("cards",new JSONArray().put(new JSONObject().put("front","Question?").put("back","Answer.")));
+            if("chat".equals(mode))require(request.getJSONArray("history").length()==1,"Explicitly previewed history");
+            return new ScreenAiCloudClient.WireResponse(200,new JSONObject().put("requestId",request.getString("requestId"))
+                    .put("kind",kind).put("result",content).put("usage",new JSONObject().put("chargedNeurons",9).put("estimated",false)).toString());
+        });
+        ScreenAiCloudClient.Control c=new ScreenAiCloudClient.Control();
+        try{mock.signIn("synthetic_invitation_code_for_fixture",false,c);throw new AssertionError("Sign in without consent");}
+        catch(ScreenAiCloudClient.Failure expected){require(calls[0]==0,"Unconsented login did not call transport");}
+        ScreenAiCloudClient.Session session=mock.signIn("synthetic_invitation_code_for_fixture",true,c);
+        require(session.ready(),"Short-lived in-memory session");
+        try{
+            ScreenAiCloudPolicy.Draft summary=draft("summary",Collections.emptyList());
+            try{mock.assist(session,summary,summary.requestId(),false,c);throw new AssertionError("Submit without consent");}
+            catch(org.json.JSONException expected){require(calls[0]==1,"No transport before confirmed preview");}
+            for(String mode:ScreenAiCloudPolicy.MODES){
+                if("visual".equals(mode)||"transcribe".equals(mode))continue;
+                List<ScreenAiCloudPolicy.Turn> history="chat".equals(mode)?Collections.singletonList(new ScreenAiCloudPolicy.Turn("user","Older synthetic question")):Collections.emptyList();
+                ScreenAiCloudPolicy.Draft d=draft(mode,history);
+                ScreenAiCloudProtocol.Result r=mock.assist(session,d,d.requestId(),true,new ScreenAiCloudClient.Control());
+                require(!r.plain().isEmpty()&&r.neurons==9,"Validated result");
+            }
+            int before=calls[0];ScreenAiCloudClient.Control stopped=new ScreenAiCloudClient.Control();stopped.cancel();
+            try{mock.assist(session,summary,summary.requestId(),true,stopped);throw new AssertionError("Stopped request submitted");}
+            catch(InterruptedException expected){require(calls[0]==before,"Cancellation gate");}
+            mock.cancel(session,summary.requestId(),new ScreenAiCloudClient.Control());
+            JSONObject invalid=new JSONObject().put("requestId",summary.requestId()).put("kind","extract").put("result","bad")
+                    .put("usage",new JSONObject().put("chargedNeurons",9).put("estimated",false));
+            try{ScreenAiCloudProtocol.result(invalid,summary.requestId(),"summary");throw new AssertionError("Wrong response identity/kind accepted");}
+            catch(org.json.JSONException expected){}
+            ScreenAiCloudClient fail=new ScreenAiCloudClient("https://fixture.invalid",(o,r,t,b,x,y)->{
+                calls[0]++;return new ScreenAiCloudClient.WireResponse(429,"{}");
+            });
+            before=calls[0];
+            try{fail.assist(session,summary,summary.requestId(),true,new ScreenAiCloudClient.Control());throw new AssertionError("Quota error not surfaced");}
+            catch(ScreenAiCloudClient.Failure expected){require(expected.status==429&&calls[0]==before+1,"No retry on quota error");}
+        }finally{session.close();}
+        require(!session.ready()&&session.access()==null,"Token erased on close");
+    }
+}

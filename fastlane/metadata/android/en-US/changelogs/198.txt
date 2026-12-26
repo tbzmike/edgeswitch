@@ -1,0 +1,1 @@
+Optional Screen AI: offline text preview, read aloud, validated extraction, private Save/Read later. Android 14+ optional permitted foreground text capture; Android 11–13 manual/selected/shared text. Separate opt-in, no background reading. Cloud generation unconfigured and disabled.

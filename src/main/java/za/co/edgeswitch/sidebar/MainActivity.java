@@ -285,6 +285,9 @@ public final class MainActivity extends Activity {
         TextView descriptions=Ui.action(this,"App descriptions",false,colors);
         descriptions.setOnClickListener(v->startActivity(new Intent(this,AppDescriptionsActivity.class)));
         Ui.place(this,staging,descriptions,8);
+        TextView screenAi=Ui.action(this,"Screen AI",false,colors);
+        screenAi.setOnClickListener(v->startActivity(new Intent(this,ScreenAiSettingsActivity.class)));
+        Ui.place(this,staging,screenAi,8);
         TextView enableRules=Ui.action(this,"Enable rules",false,colors);
         enableRules.setOnClickListener(v->startActivity(new Intent(this,EnableRulesActivity.class)));
         Ui.place(this,staging,enableRules,8);
@@ -576,6 +579,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(declaredLinks,3); finder.add(declaredLinks,3,"Supported links","app links domains installed frozen",target->declaredLinks.performClick());
         sectionByView.put(clearFileChoices,3); finder.add(clearFileChoices,3,"Clear Open and Share defaults","remembered file viewer share targets");
         sectionByView.put(descriptions,2); finder.add(descriptions,2,"App descriptions","app stores metadata keywords summaries semantic search HNSW meaning embeddings phone features settings tags",target->descriptions.performClick());
+        sectionByView.put(screenAi,2); finder.add(screenAi,2,"Screen AI","read current screen accessibility offline speech text extract manual paste selected text private saved library read later",target->screenAi.performClick());
         sectionByView.put(enableRules,3); finder.add(enableRules,3,"Enable rules","helper apps games automatically enable",target->enableRules.performClick());
         sectionByView.put(autoFreeze,3); finder.add(autoFreeze,3,"Auto Freeze","defrost freezer frozen exclude screen off",target->autoFreeze.performClick());
         sectionByView.put(batteryOptimization,3); finder.add(batteryOptimization,3,"Battery optimization",

@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="197" android:versionName="1.0.83">
+    package="za.co.edgeswitch.sidebar" android:versionCode="198" android:versionName="1.0.84">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -34,6 +34,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="com.rosan.dhizuku.permission.API" />
     <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <package android:name="com.rosan.dhizuku" />
         <provider android:authorities="com.rosan.dhizuku.server.provider" />
         <intent><action android:name="com.rosan.dhizuku.action.request.permission" /></intent>
@@ -189,6 +190,29 @@
         <activity android:name=".AppDescriptionsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
         <service android:name=".SemanticRefreshService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity android:name=".SemanticSetupActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <!-- Separate opt-in service. Disabled until explicit Screen AI consent. -->
+        <service android:name=".ScreenAiAccessService" android:enabled="false" android:exported="true"
+            android:label="@string/screen_ai_accessibility_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/screen_ai_service" />
+        </service>
+        <activity android:name=".ScreenAiActivity" android:exported="false" android:excludeFromRecents="true"
+            android:theme="@style/FilePickerTheme" android:taskAffinity="" android:enableOnBackInvokedCallback="false" />
+        <activity-alias android:name=".ScreenAiShare" android:targetActivity=".ScreenAiActivity"
+            android:enabled="false" android:exported="true" android:label="Screen AI">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+        <activity android:name=".ScreenAiSettingsActivity" android:exported="false" android:enableOnBackInvokedCallback="false" />
+        <activity android:name=".ScreenAiLibraryActivity" android:exported="false" android:enableOnBackInvokedCallback="false" />
         <service android:name=".ForegroundEnableService" android:exported="true"
             android:label="@string/foreground_enable_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>

@@ -5,7 +5,7 @@ EdgeSwitch adds a small handle to either edge of your Android screen. Keep your 
 • Use light or dark system colors and turn off custom animations with Reduce motion.
 • Find disabled apps that have a launcher screen. Re-enable them through Android Settings, or explicitly opt in to automatic re-enabling on a rooted device.
 
-EdgeSwitch needs permission to draw over other apps. It does not use analytics or an accessibility service. The optional updater checks public GitHub releases. The optional app usage viewer reads Android’s records on demand only after you grant Usage access. It opens Settings screens rather than toggling radios. Available shortcuts depend on the device.
+EdgeSwitch needs permission to draw over other apps. It does not use analytics. Optional accessibility features require explicit Android permission; Screen AI's separately opted-in service receives no accessibility events and reads permitted visible text only after an explicit tap. The optional updater checks public GitHub releases. The optional app usage viewer reads Android’s records on demand only after you grant Usage access. It opens Settings screens rather than toggling radios. Available shortcuts depend on the device.
 
 Optional contact search uses the Android address book on this device and can open phone actions or supported chat contacts. It does not read messages. Search publicly exposed app shortcuts, and manage tags and APK sharing from EdgeSwitch settings.
 
@@ -16,3 +16,5 @@ Optional web search opens results in your chosen engine; optional suggestions se
 Optional web and email routing handles links Android sends to EdgeSwitch. It can use Shizuku first to re-enable a chosen app, then open the exact link or an email draft. It never sends email or reads inboxes. No links or messages are stored by the router; remembered destinations stay on the device.
 
 Optional Search history keeps submitted web and phone queries locally beyond the Recents limit. It does not record typing, is off by default, and can be cleared from Settings.
+
+Optional Screen AI is off by default. It supports typed, selected and shared text, offline read aloud, validated extraction and private Read later. Android 14+ can optionally read permitted foreground text after an explicit request and Android protection check. Cloud generation is disabled and unconfigured; no background inference or media uploads.

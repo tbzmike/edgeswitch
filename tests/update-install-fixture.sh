@@ -13,7 +13,7 @@ cert=$(keytool -list -v -keystore "$temp/fixture.p12" -storepass android | awk '
 cp -a src third-party build.sh RELEASES.md "$temp/"
 mkdir -p "$temp/docs"
 cp -a docs/public-release-history.md "$temp/docs/"
-sed -i 's/versionCode="197" android:versionName="1.0.83"/versionCode="196" android:versionName="1.0.82"/' "$temp/src/main/AndroidManifest.xml"
+sed -i 's/versionCode="198" android:versionName="1.0.84"/versionCode="197" android:versionName="1.0.83"/' "$temp/src/main/AndroidManifest.xml"
 sed -i "s/1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227/$cert/" "$temp/src/main/java/za/co/edgeswitch/sidebar/UpdateInstaller.java"
 # Build independent test copy using the already verified dependencies.
 (cd "$temp"; SHIZUKU_AAR_DIR="$root/build/shizuku" DHIZUKU_AAR_FILE="$root/build/dhizuku/dhizuku.aar" ZXING_CORE_JAR="$root/build/core-3.5.3.jar" ORT_AAR_FILE="$root/build/onnxruntime/ort.aar" bash build.sh)

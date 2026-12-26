@@ -80,8 +80,12 @@ a shell wm size 1080x2400
 a install --no-incremental "$1"
 a install --no-incremental -r "$2"
 start
-findxy "What's new in EdgeSwitch 1.0.83" >/dev/null
+findxy "What's new in EdgeSwitch 1.0.84" >/dev/null
 absent 'Welcome to EdgeSwitch'
+tap 'Open Screen AI settings'
+findxy 'Show Screen AI tools in the sidebar' >/dev/null
+a shell input keyevent KEYCODE_BACK
+findxy "What's new in EdgeSwitch 1.0.84" >/dev/null
 tap 'Update log · all documented releases'
 findxy 'Search update log' >/dev/null
 tap 'Search update log'
@@ -91,19 +95,19 @@ a shell input keyevent KEYCODE_BACK
 tap 'v1.0.75 (2026-12-25)'
 findxy 'Corrected installed/running service release identity*' >/dev/null
 tap Back
-findxy "What's new in EdgeSwitch 1.0.83" >/dev/null
+findxy "What's new in EdgeSwitch 1.0.84" >/dev/null
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 tap 'Open Recents'
 findxy 'Search phone' >/dev/null
 # Actual panel is visible and not blocked by the update how-to activity.
 a shell dumpsys window windows | grep -F 'EdgeSwitch panel}'
 tap Close
-findxy "What's new in EdgeSwitch 1.0.83" >/dev/null
+findxy "What's new in EdgeSwitch 1.0.84" >/dev/null
 tap Done
 findxy 'Sidebar is off' >/dev/null
 reset
 findxy 'Sidebar is off' >/dev/null
-absent "What's new in EdgeSwitch 1.0.83"
+absent "What's new in EdgeSwitch 1.0.84"
 # Settings search keeps the update log and latest guide available after dismissal.
 tap 'Search EdgeSwitch settings'
 sleep .5
@@ -119,7 +123,7 @@ a install --no-incremental "$2"
 # Fresh install: initial screen doesn't grant access. Skip warns and remembers.
 start
 findxy 'Welcome to EdgeSwitch' >/dev/null
-absent "What's new in EdgeSwitch 1.0.83"
+absent "What's new in EdgeSwitch 1.0.84"
 findxy 'Allow display over other apps' >/dev/null
 tap 'Skip all tutorials'
 tap 'Skip setup for now'

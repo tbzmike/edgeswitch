@@ -34,12 +34,22 @@ public final class WhatsNewActivity extends Activity {
         info("Try the changes directly from the guide. You can return to What's new or Update log from EdgeSwitch Settings anytime.");
         button("Done",true,this::finish);
         button("Update log · all documented releases",false,()->startActivity(new Intent(this,ReleaseLogActivity.class)));
+        if("1.0.84".equals(version)){
+            button("Open Screen AI settings",false,()->startActivity(new Intent(this,ScreenAiSettingsActivity.class)));
+            button("Open Recents",false,()->panel(true));
+        }
         if(externalShizukuInstalled()){
             info("Separate Shizuku detected. Consider switching to our built-in engine. Test the built-in engine first before removing your separate manager.");
             button("Set up built-in engine",false,()->EmbeddedEngineEntry.open(this));
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.84".equals(version)){
+            heading("Screen AI · optional offline tools",19);
+            info("Open Screen AI settings and enable Show Screen AI tools in the sidebar. The separate Screen AI action appears in Full, Compact and Simple. Enter text, use Android selection or Share, then read aloud with an installed offline voice, extract information to copy or save text to Read later.");
+            info("On Android 14+, optionally enable Read permitted foreground screens, approve the separate Android Accessibility service and individually allow apps. A tap reads only the current permitted screen after Android's protection check. Android 11–13 use manual, selected or shared text.");
+            info("Cloud AI remains disabled, with no configured provider. Local prompts and flashcards can be managed; cloud generation, image/audio upload and automatic sending are unavailable. Screen AI is distinct from the AI semantic search toggle, and does not run background reading or inference.");
+        }
         if("1.0.83".equals(version)){
             heading("Faster, cleaner Files",19);
             info("Browse large directories with progressively loaded rows. Tap Storage to choose an accessible folder, the search icon to search, or Files options for sort/filter, refresh and floating/full screen. Recents groups recently changed files by date. Visible thumbnails and counts load as you browse.");

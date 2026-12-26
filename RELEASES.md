@@ -334,3 +334,9 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 - Files has a simpler, responsive Browse/Recents/Favorites interface with storage and folder breadcrumbs, collapsible search, sort/filter options, file/folder counts, and a compact floating/fullscreen route.
 - Large directories load progressively and recycle visible rows. Folder counts and accessible image, PDF and APK thumbnails load on demand. Rows show file size, modified timestamps and file-type icons; Recents groups by date without needing to open files first. Storage and folder permissions remain unchanged; Files remains read-only.
+
+## 1.0.84
+
+- Optional Screen AI: native preview, manual/selected/shared text, offline read aloud, validated extraction, private Save and Read later. Separate opt-in from semantic phone search.
+- Android 14+ only: explicit one-shot capture in individually allowed foreground apps, with Android secure-window check. Android 11–13 use text entry, selection or Share. No background reading; deliberate stop and permission revocation are respected.
+- Optional cloud pilot is unconfigured and disabled: the native preview/consent and protocol, personal prompt library and local flashcard review are implemented; no live inference provider, media upload or automatic sending. Local tools work offline.

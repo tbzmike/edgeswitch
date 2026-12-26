@@ -1,0 +1,30 @@
+# Prototype only. Do not deploy or run wrangler dev against remote AI.
+name = "edgeswitch-screen-ai-pilot"
+main = "src/index.mjs"
+compatibility_date = "2026-12-26"
+compatibility_flags = ["enable_request_signal"]
+workers_dev = false
+preview_urls = false
+[observability]
+enabled = false
+[vars]
+SCREEN_AI_ENABLED = "0"
+VISION_ENABLED = "0"
+AUDIO_ENABLED = "0"
+DAILY_NEURONS = "9000"
+MONTHLY_NEURONS = "270000"
+USER_DAILY_NEURONS = "1000"
+GLOBAL_DAILY_CALLS = "2000"
+USER_DAILY_CALLS = "40"
+GLOBAL_MINUTE_CALLS = "40"
+USER_MINUTE_CALLS = "3"
+# SIGNING_SECRET and INVITES_JSON must be provisioned as Worker secrets,
+# not vars, only after separate approved deployment review.
+[ai]
+binding = "AI"
+[[durable_objects.bindings]]
+name = "QUOTA"
+class_name = "QuotaObject"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["QuotaObject"]
