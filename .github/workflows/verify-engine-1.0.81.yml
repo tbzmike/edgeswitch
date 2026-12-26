@@ -1,68 +1,105 @@
-name: Retest exact signed EdgeSwitch 1.0.81 public updater
+name: Package verified EdgeSwitch 1.0.81
 on:
   push:
-    branches: [stage/public-updater-retest-1.0.81]
+    branches: [release/publish-1.0.81]
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: es81-signed-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  regression:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [updater]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Verify same signed APK and matching test fixture
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Verify unsigned production artifact and exact source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prior=9c769d5d77f45ba849b2ab10e5551458af996dbb
+          prior=7088683e7dfe2b3866928228e9d36f96ef7227c2
+          git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
-          while IFS= read -r p; do case "$p" in .github/workflows/verify-engine-1.0.81.yml|tests/update-download-device.sh) ;; *) echo "Unexpected change: $p"; exit 1;; esac; done < changed.txt
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51935626592 --jq .head_sha)" == "$prior" ]]
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160574380137 --jq .conclusion)" == success ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17907771395/zip" > "$RUNNER_TEMP/candidate.zip"
-          echo 'cf7d715de9b8524728eb42e7b4c73812580ddc90b06e0597f62620f1d70d7d8a  '"$RUNNER_TEMP/candidate.zip" | sha256sum -c
-          unzip -q "$RUNNER_TEMP/candidate.zip" -d .
+          while IFS= read -r p; do
+            case "$p" in .github/workflows/verify-engine-1.0.81.yml|release-assets/1.0.81/main-signature.json|tests/update-download-device.sh) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
+          done < changed.txt
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51933503697 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160567667339 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17907250054/zip" > "$RUNNER_TEMP/unsigned.zip"
+          echo '89ee8653578a5540603e5a44a17dd1516428c0fe9fc5e7873e8a7d1dc64147a1  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
+          mkdir -p dist build
+          python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" dist/EdgeSwitch-1.0.81.apk release-assets/1.0.81/main-signature.json
+          cp "$RUNNER_TEMP/unsigned/Compatibility-signed.apk" dist/EdgeSwitch-Compatibility-1.0.81.apk
+          cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
+          echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  dist/EdgeSwitch-Compatibility-1.0.81.apk' | sha256sum -c
           echo '7603c4bcd6c9b2960db37c0974282e06a48cac208bc709ebfbc8218087a9b14c  dist/EdgeSwitch-1.0.81.apk' | sha256sum -c
-          mapfile -t dex < <(unzip -Z1 dist/EdgeSwitch-1.0.81.apk | grep -E '^classes[0-9]*\.dex$')
-          [[ ${#dex[@]} -ge 1 ]]
-          for entry in "${dex[@]}" AndroidManifest.xml resources.arsc; do
-            cmp <(unzip -p dist/EdgeSwitch-1.0.81.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
-          done
-          bash -n tests/files-device.sh
-      - name: Enable KVM
+          unzip -p dist/EdgeSwitch-1.0.81.apk assets/compat/porter-compat.apk | cmp - dist/EdgeSwitch-Compatibility-1.0.81.apk
+      - name: Verify release signer, package and create matching archive
         run: |
-          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          sudo udevadm settle
-          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || sudo modprobe kvm_amd || true; fi
-          test -c /dev/kvm
-          sudo chmod 666 /dev/kvm
-      - name: Verify actual public updater
-        uses: reactivecircus/android-emulator-runner@v2
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for apk in dist/*.apk; do
+            "$tools/apksigner" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+          "$tools/aapt2" dump badging dist/EdgeSwitch-1.0.81.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='195' versionName='1.0.81'" "$RUNNER_TEMP/badging.txt"
+          mapfile -t source < <(git ls-tree --name-only HEAD | grep -vx release-assets)
+          git archive --format=zip --prefix=EdgeSwitch-1.0.81/ -o dist/EdgeSwitch-1.0.81-source.zip HEAD "${source[@]}"
+          unzip -tq dist/EdgeSwitch-1.0.81-source.zip
+          (cd dist; sha256sum EdgeSwitch-1.0.81.apk EdgeSwitch-1.0.81-source.zip > SHA256SUMS.txt)
+      - name: Verify all 42 named regression groups on the exact signed build
         env:
-          GROUP: ${{ matrix.group }}
-          TEST_RELEASE_ENGINE: "1"
-          TEST_EMBEDDED_ENGINE: ${{ startsWith(matrix.group, 'embedded') && '1' || '0' }}
-        with:
-          api-level: ${{ matrix.group == 'watchdog-31' && '31' || '36' }}
-          disable-linux-hw-accel: false
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
-          script: bash embedded-engine/release-test.sh updater
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(git hash-object release-assets/1.0.81/main-signature.json)" == 4a86019b93f709b1d56aba2e1abf850e2e33a4b4 ]]
+          for prior in 9c769d5d77f45ba849b2ab10e5551458af996dbb 764939411694f1ea7c15b02654394d64c8bd0bda 9ca2cd806316ddba2f9755704672ce75440cf97e ed9bd2b7d5e0d43fa915496dc658e7127bd77b8e; do
+            git fetch --depth=1 --no-tags origin "$prior"
+            git diff --name-only "$prior" "$GITHUB_SHA" > "$RUNNER_TEMP/test-only.diff"
+            while IFS= read -r p; do
+              case "$p" in .github/workflows/verify-engine-1.0.81.yml|tests/update-download-device.sh) ;; *) echo "Unexpected source difference: $p"; exit 1;; esac
+            done < "$RUNNER_TEMP/test-only.diff"
+          done
+          python3 - <<'PY'
+          import json, os, subprocess
+          runs = [{"id":51935626592,"sha":"9c769d5d77f45ba849b2ab10e5551458af996dbb","names":["engine-dormancy","prepare","regression (embedded-cards)","regression (embedded-features)","regression (embedded-freezer14)","regression (embedded-freezer16)","regression (embedded-large-freezer)","regression (embedded-publisher-14)","regression (embedded-publisher-16)","regression (embedded-root-freezer)","regression (embedded-root-publisher-16)","regression (external-cards)","regression (external-features)","regression (external-freezer14)","regression (external-publisher-16)","regression (file-manager-14)","regression (file-manager-16)","regression (keyboard-launch-11)","regression (keyboard-launch-14)","regression (keyboard-launch-16)","regression (legacy)","regression (maintenance)","regression (recovery)","regression (root)","regression (semantic)","regression (service-upgrade)","regression (setup)","regression (updater-install)","regression (upgrade-from-76-11)","regression (upgrade-from-76-14)","regression (upgrade-from-76-16)","regression (upgrade-from-80-16)","regression (wireless)","watchdog-compat (30)","watchdog-compat (32)","watchdog-compat (33)","watchdog-compat (34)","watchdog-compat (35)","watchdog-compat (36)"]},{"id":51936805876,"sha":"764939411694f1ea7c15b02654394d64c8bd0bda","names":["regression (embedded-private-publisher-16)"]},{"id":51937542346,"sha":"9ca2cd806316ddba2f9755704672ce75440cf97e","names":["regression (watchdog-31)"]},{"id":51938194894,"sha":"ed9bd2b7d5e0d43fa915496dc658e7127bd77b8e","names":["regression (updater)"]}]
+          repo=os.environ["GITHUB_REPOSITORY"]
+          verified=set()
+          for run in runs:
+              base=f"repos/{repo}/actions/runs/{run['id']}"
+              meta=json.loads(subprocess.check_output(["gh","api",base]))
+              assert meta["head_sha"]==run["sha"] and meta["status"]=="completed",meta
+              result=json.loads(subprocess.check_output(["gh","api",base+"/jobs?per_page=100"]))
+              assert result["total_count"]<=100
+              jobs={j["name"]:j for j in result["jobs"]}
+              for name in run["names"]:
+                  j=jobs.get(name)
+                  assert j and j["status"]=="completed" and j["conclusion"]=="success",(run["id"],name,j)
+                  verified.add("watchdog-compat (31)" if name=="regression (watchdog-31)" else name)
+                  print(f"Verified {name}: run {run['id']} job {j['id']}")
+          assert len(verified)==42,verified
+          print("All 42 required verification groups passed on the exact signed candidate. Dhizuku offline reboot is excluded due to the disclosed Android system limitation.")
+          PY
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: engine-release-test-${{ matrix.group }}
-          path: diagnostics/
-          overwrite: true
+          name: verified-release-files
+          path: |
+            dist/EdgeSwitch-1.0.81.apk
+            dist/EdgeSwitch-1.0.81-source.zip
+            dist/SHA256SUMS.txt
