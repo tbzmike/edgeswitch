@@ -263,7 +263,7 @@ public final class SemanticRefreshService extends Service {
         try{
             job.checkpoint();progress(job,1,"Discovering installed apps, settings and published shortcuts");
             snapshot=ManualData.collect(this,true,job.signal);
-            job.checkpoint();progress(job,8,"Search catalog collected");
+            job.checkpoint();progress(job,8,"Search catalog collected · "+SidebarService.shortcutCount(snapshot.catalog)+" app shortcuts refreshed");
             Map<String,String> apps=appCorpus(snapshot.catalog);
             String descriptionReport=refreshDescriptions(job,apps);
             job.checkpoint();progress(job,40,"Preparing the local semantic model");

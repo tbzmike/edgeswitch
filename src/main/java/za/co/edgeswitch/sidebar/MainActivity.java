@@ -29,6 +29,8 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_RECENTS_SHIZUKU=671, REQUEST_SLEEP_BLUETOOTH=672, REQUEST_HONOR_WATCHDOG=673;
     private boolean requestingRecentShizuku;
     private Thread recentAccessWork;
+    private Thread shortcutRefreshWork;
+    private android.os.CancellationSignal shortcutRefreshSignal;
     private final Shizuku.OnRequestPermissionResultListener recentPermission=(request,grant)->{
         if(request==REQUEST_HONOR_WATCHDOG){
             runOnUiThread(()->{
@@ -451,6 +453,9 @@ public final class MainActivity extends Activity {
         showAppShortcuts.setOnCheckedChangeListener((button,checked)->
                 SettingsRollback.set(this,PanelPreferences.SHOW_APP_SHORTCUTS,checked));
         Ui.place(this,staging,showAppShortcuts,8);
+        TextView shortcutRefresh=Ui.action(this,"Refresh app shortcuts",false,colors);
+        shortcutRefresh.setOnClickListener(v->refreshAppShortcuts(shortcutRefresh));
+        Ui.pressMotion(shortcutRefresh);Ui.place(this,staging,shortcutRefresh,8);
 
         TextView archive=Ui.action(this,"Notification import & archive",false,colors);
         archive.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_FROM_ARCHIVE));
@@ -603,6 +608,7 @@ public final class MainActivity extends Activity {
                 "search results bottom to top top to bottom search bar move position keyboard close buttons",
                 target->arrangement.performClick());
         sectionByView.put(showAppShortcuts,1); finder.add(showAppShortcuts,1,"Show app shortcuts on panel (search unchanged)","hide shortcuts show shortcuts full compact simple button tiles");
+        sectionByView.put(shortcutRefresh,1);finder.add(shortcutRefresh,1,"Refresh app shortcuts","rescan update published shortcuts apps launcher valid",target->shortcutRefresh.performClick());
         sectionByView.put(rowLayout,1); finder.add(rowLayout,1,"Panel row layout","recents app icon right green dot split floating row style",target->rowLayout.performClick());
         sectionByView.put(archive,4); finder.add(archive,4,"Notification import & archive","notification history local archive",target->archive.performClick());
         sectionByView.put(liveNotifications,4); finder.add(liveNotifications,4,"Live notification capture",
@@ -806,9 +812,39 @@ public final class MainActivity extends Activity {
         },"Live Recents Shizuku check");
         recentAccessWork.start();
     }
+    private void refreshAppShortcuts(TextView button){
+        if(shortcutRefreshWork!=null)return;
+        if(SemanticRefreshService.busy()){
+            Toast.makeText(this,"Smart Semantic refresh is already refreshing app shortcuts.",Toast.LENGTH_SHORT).show();return;
+        }
+        final android.os.CancellationSignal signal=new android.os.CancellationSignal();
+        shortcutRefreshSignal=signal;final int revision=ManualData.reserve();
+        final ManualData.Snapshot previous=ManualData.current;
+        button.setText("Refreshing app shortcuts…");button.setEnabled(false);
+        shortcutRefreshWork=new Thread(()->{
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            ManualData.Snapshot result=null;
+            try{result=ManualData.refreshShortcuts(getApplicationContext(),previous,signal);}
+            catch(android.os.OperationCanceledException stopped){return;}
+            catch(RuntimeException ignored){}
+            final ManualData.Snapshot refreshed=result;
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed()||signal.isCanceled())return;
+                shortcutRefreshWork=null;shortcutRefreshSignal=null;
+                button.setText("Refresh app shortcuts");button.setEnabled(true);
+                if(refreshed==null){Toast.makeText(this,"Could not refresh app shortcuts. Try again.",Toast.LENGTH_SHORT).show();return;}
+                if(!ManualData.isCurrentRevision(revision)){Toast.makeText(this,"A newer search refresh is active.",Toast.LENGTH_SHORT).show();return;}
+                ManualData.commit(this,revision,refreshed);
+                Toast.makeText(this,"App shortcuts refreshed · "+SidebarService.shortcutCount(refreshed.catalog),Toast.LENGTH_SHORT).show();
+            });
+        },"EdgeSwitch shortcut refresh");
+        shortcutRefreshWork.start();
+    }
     @Override protected void onDestroy(){
         Shizuku.removeRequestPermissionResultListener(recentPermission);
         if(recentAccessWork!=null)recentAccessWork.interrupt();
+        if(shortcutRefreshSignal!=null)shortcutRefreshSignal.cancel();
+        if(shortcutRefreshWork!=null)shortcutRefreshWork.interrupt();
         super.onDestroy();
     }
     private void checkRecentRoot(){

@@ -1572,6 +1572,7 @@ public final class SidebarService extends Service {
         LinearLayout.LayoutParams shortcutVisibilitySize=new LinearLayout.LayoutParams(buttonHeight,buttonHeight);
         shortcutVisibilitySize.setMarginStart(dp(panelAppearance.floatingCards()?5:4));
         frame.quickLinks.addView(frame.shortcutVisibility,shortcutVisibilitySize);
+        frame.shortcutVisibility.setOnLongClickListener(v->{refreshPublishedShortcuts();return true;});
         frame.updateShortcutVisibilityButton();
         TextView ai=PanelButtonSize.action(windowContext,"AI",false,colors);
         ai.setSingleLine(true);
@@ -2081,11 +2082,70 @@ public final class SidebarService extends Service {
         renderList();
     }
 
+    private void refreshPublishedShortcuts() {
+        final Panel owner=panel;
+        if(owner==null||!ManualData.interactive(this))return;
+        if(SemanticRefreshService.busy()){
+            Toast.makeText(this,"Smart Semantic refresh is already refreshing app shortcuts.",Toast.LENGTH_SHORT).show();return;
+        }
+        cancelRefresh();
+        final int ticket=++generation,revision=ManualData.reserve();
+        final CancellationSignal signal=new CancellationSignal();
+        refreshSignal=signal;
+        owner.shortcutVisibility.setEnabled(false);
+        ManualData.Snapshot previous=ManualData.current;
+        query=foregroundWorker().submit(()->{
+            ManualData.Snapshot result=null;
+            try{result=ManualData.refreshShortcuts(getApplicationContext(),previous,signal);}
+            catch(OperationCanceledException ignored){return;}
+            catch(RuntimeException failure){Log.w("EdgeSwitch","Could not refresh app shortcuts",failure);}
+            final ManualData.Snapshot refreshed=result;
+            main.post(()->{
+                if(destroyed||panel!=owner||ticket!=generation||signal.isCanceled()||!ManualData.interactive(this))return;
+                query=null;refreshSignal=null;owner.shortcutVisibility.setEnabled(true);
+                if(refreshed==null){Toast.makeText(this,"Could not refresh shortcuts. Try again.",Toast.LENGTH_SHORT).show();return;}
+                if(!ManualData.isCurrentRevision(revision)){adoptSnapshot();renderList();return;}
+                ManualData.commit(this,revision,refreshed);
+                adoptSnapshot();if(resultAvatars!=null)resultAvatars.clear();renderList();
+                Toast.makeText(this,"App shortcuts refreshed · "+shortcutCount(refreshed.catalog),Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    static int shortcutCount(Catalog catalog){
+        if(catalog==null)return 0;
+        int n=0;for(Entry row:catalog.items)if(row.action!=null&&row.action.shortcutId()!=null)n++;
+        return n;
+    }
+
+    /** Refresh only the shortcut entries, retaining settings, installed apps and other cached features.
+     * No model load, app descriptions, graph or permission changes. */
+    static Catalog refreshShortcutCatalog(Context context,Catalog previous,CancellationSignal cancel){
+        if(previous==null)return buildCatalog(context,true,false,cancel);
+        Map<ActivityInfo,String> sources=new java.util.LinkedHashMap<>();
+        Map<String,String> owners=new java.util.LinkedHashMap<>();
+        installedLauncherEntries(context,sources,owners);
+        cancel.throwIfCanceled();
+        List<SearchAction> fresh=ShortcutSearch.collect(context,sources,cancel,true);
+        cancel.throwIfCanceled();
+        List<Entry> rows=new ArrayList<>();
+        for(Entry row:previous.items)if(row.action==null||row.action.shortcutId()==null)rows.add(row);
+        Map<String,Boolean> frozen=new HashMap<>();
+        for(SearchAction shortcut:fresh){
+            cancel.throwIfCanceled();
+            rows.add(new Entry(shortcut,shortcut.shortcutId()!=null&&frozen.computeIfAbsent(shortcut.packageName,pkg->SearchAction.frozen(context,pkg))));
+        }
+        Collator collator=Collator.getInstance();
+        rows.sort((a,b)->{int cmp=collator.compare(a.label,b.label);return cmp==0?a.key.compareTo(b.key):cmp;});
+        return new Catalog(rows,previous.labels,previous.deepSettings,previous.appFeatures,false);
+    }
+
     private void cancelRefresh() {
         ++generation;
         if(refreshSignal!=null) {refreshSignal.cancel();refreshSignal=null;}
         if(query!=null) {query.cancel(true);query=null;}
         if(iconTask!=null) {iconTask.cancel(true);iconTask=null;}
+        if(panel!=null&&panel.shortcutVisibility!=null)panel.shortcutVisibility.setEnabled(true);
     }
 
     static final class Catalog {
@@ -5446,7 +5506,7 @@ public final class SidebarService extends Service {
             shortcutVisibility.setSelected(show);
             setControlGlyph(shortcutVisibility,show?R.drawable.ic_app_shortcuts:R.drawable.ic_app_shortcuts_hidden);
             shortcutVisibility.setContentDescription(action);
-            shortcutVisibility.setTooltipText(action);
+            shortcutVisibility.setTooltipText(action+" · hold to refresh app shortcuts");
         }
 
         private void updateAiButton(){

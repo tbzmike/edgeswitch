@@ -20,7 +20,7 @@ public final class SemanticDescriptionInstrumentation extends Instrumentation {
             Context app=getTargetContext();
             if("ai-refresh".equals(mode)){
                 verifyAiRefresh(app);
-                result.putString("stream","PASS: actual AI long press starts background catalog + semantic + HNSW refresh; notification pause/resume/stop survives panel dismissal; all previous index bytes survive Stop; offline refresh installs all three new indexes.\n");
+                result.putString("stream","PASS: actual AI long press starts background catalog + semantic + HNSW refresh; notification pause/resume/stop survives panel dismissal; all previous index bytes survive Stop; offline refresh installs all three new indexes, dedicated refresh includes real app shortcuts without model rebuild, and Smart Semantic indexes the published shortcut.\n");
                 finish(Activity.RESULT_OK,result);return;
             }
             if(!"setup".equals(mode)){
@@ -112,6 +112,23 @@ public final class SemanticDescriptionInstrumentation extends Instrumentation {
         android.content.SharedPreferences.Editor edit=Ui.prefs(app).edit();
         PanelModes.write(edit,PanelModes.FULL);edit.commit();
         openAiPanel(app);
+        // The same real fixture shortcut must appear after the dedicated shortcut-only refresh.
+        final String published="shortcut:za.co.edgeswitch.testfixture:fixture-vault";
+        final ManualData.Snapshot old=ManualData.current;
+        String visibility=PanelPreferences.showAppShortcuts(Ui.prefs(app))?"Hide app shortcuts":"Show app shortcuts";
+        clickPanel(visibility,true);
+        long shortcutEnd=android.os.SystemClock.elapsedRealtime()+30000;
+        boolean refreshed=false;
+        while(android.os.SystemClock.elapsedRealtime()<shortcutEnd){
+            ManualData.Snapshot snapshot=ManualData.current;
+            if(snapshot!=old&&snapshot.catalog!=null&&snapshot.catalog.items.stream().anyMatch(row->published.equals(row.key))){
+                refreshed=true;break;
+            }
+            Thread.sleep(100);
+        }
+        if(!refreshed)throw new AssertionError("Shortcut refresh did not discover actual published fixture");
+        for(int i=0;i<indexes.length;i++)if(!Arrays.equals(previous[i],java.nio.file.Files.readAllBytes(indexes[i].toPath())))
+            throw new AssertionError("Dedicated shortcut refresh unexpectedly rebuilt semantic data");
         clickPanel("AI",true);
         assertNoticeAction(app,"Pause").actionIntent.send();
         assertNoticeAction(app,"Resume");
@@ -136,8 +153,8 @@ public final class SemanticDescriptionInstrumentation extends Instrumentation {
         SemanticCache.Loaded apps=SemanticCache.load(files.index()),features=SemanticCache.load(files.features()),tags=SemanticCache.load(files.tags());
         if(apps.rows.size()<=2||!apps.rows.containsKey("za.co.edgeswitch.filehandler")||!apps.index.graphLoaded())
             throw new AssertionError("Refreshed full app catalog missing frozen fixture or HNSW");
-        if(!features.rows.containsKey("settings:bluetooth")||!features.index.graphLoaded())
-            throw new AssertionError("Refreshed system features/HNSW missing");
+        if(!features.rows.containsKey("settings:bluetooth")||!features.rows.containsKey(published)||!features.index.graphLoaded())
+            throw new AssertionError("Refreshed system features/published shortcut/HNSW missing");
         if(!tags.rows.containsKey("automobile repair and maintenance")||!tags.index.graphLoaded())
             throw new AssertionError("Refreshed tags/HNSW missing");
         if(SemanticRefreshService.busy())throw new AssertionError("Worker stayed active after completion");
@@ -175,7 +192,7 @@ public final class SemanticDescriptionInstrumentation extends Instrumentation {
         return null;
     }
     private static android.view.View findPanelControl(android.view.View v,String label){
-        if(v instanceof TextView&&v.isShown()&&v.isClickable()&&v.isEnabled()&&label.contentEquals(((TextView)v).getText()))return v;
+        if(v instanceof TextView&&v.isShown()&&v.isClickable()&&v.isEnabled()&&(label.contentEquals(((TextView)v).getText())||label.equals(String.valueOf(v.getContentDescription()))))return v;
         if(v instanceof android.view.ViewGroup){
             android.view.ViewGroup group=(android.view.ViewGroup)v;
             for(int i=0;i<group.getChildCount();i++){

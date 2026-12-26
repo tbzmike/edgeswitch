@@ -25,6 +25,7 @@ final class ManualData {
     private static int requested;
     // UI owns writes. Reads never launch background work.
     static int reserve() {return ++requested;}
+    static boolean isCurrentRevision(int revision){return revision==requested;}
     static void commit(Context c,int revision,Snapshot snapshot) {
         commit(c,revision,snapshot,false);
     }
@@ -50,6 +51,13 @@ final class ManualData {
     static boolean interactive(Context context) {
         android.os.PowerManager power=context.getSystemService(android.os.PowerManager.class);
         return power!=null&&power.isInteractive();
+    }
+
+    static Snapshot refreshShortcuts(Context c,Snapshot previous,CancellationSignal cancel){
+        cancel.throwIfCanceled();
+        SidebarService.Catalog catalog=SidebarService.refreshShortcutCatalog(c,previous.catalog,cancel);
+        cancel.throwIfCanceled();
+        return new Snapshot(catalog,previous.contacts,previous.iconKey,previous.icons,previous.contactIssue);
     }
 
     static Snapshot collect(Context c,boolean full,CancellationSignal cancel) {
