@@ -23,7 +23,7 @@ public final class CloudMockTest extends Instrumentation {
             test();
             testPopup();
             testAutomaticPublicPopup();
-            library.clearTemplates();library.clearCards();
+            library.clearTemplates();library.clearCards();library.clearVault();library.clearChats();
             require(library.editTemplate(null,"Lesson","✦","Explain plainly."),"Save template");
             require(library.editTemplate(null,"Draft","✎","Reply politely."),"Second template");
             List<ScreenAiCloudLibrary.Template> templates=library.templates();
@@ -37,6 +37,19 @@ public final class CloudMockTest extends Instrumentation {
             require(library.saveCards(cards)&&library.saveCards(cards)&&library.cards().size()==1,"Explicit deduplicated flashcard save");
             require(!ScreenAiCloudLibrary.hint(cards.get(0).second).equals(cards.get(0).second),"Hint is partial reveal");
             require(library.deleteCard(cards.get(0))&&library.cards().isEmpty(),"Local study delete");
+            require(library.vault().isEmpty()&&library.chats().isEmpty(),"No implicit vault or chat storage");
+            require(library.editVault(null,"Writing style","Professional and concise."),"Explicit local vault save");
+            require(!library.editVault(null,"Secret","OTP: 123456"),"Sensitive vault values refused");
+            ScreenAiCloudLibrary reopened=new ScreenAiCloudLibrary(isolated);
+            require(reopened.vault().size()==1&&reopened.vault().get(0).value.equals("Professional and concise."),"Vault persisted");
+            require(reopened.editVault(reopened.vault().get(0).id,"Writing style","Short and clear."),"Edit local vault item");
+            require(reopened.deleteVault(reopened.vault().get(0).id)&&reopened.vault().isEmpty(),"Delete vault item");
+            List<ScreenAiCloudPolicy.Turn> turns=java.util.Arrays.asList(new ScreenAiCloudPolicy.Turn("user","Summarize the article."),new ScreenAiCloudPolicy.Turn("assistant","The library opens on Friday."));
+            require(library.saveChat(null,"Library discussion",turns),"Explicit local chat save");
+            List<ScreenAiCloudLibrary.SavedChat> saved=reopened.chats();
+            require(saved.size()==1&&saved.get(0).turns.size()==2&&saved.get(0).turns.get(1).text.contains("Friday"),"Saved chat reload");
+            require(reopened.saveChat(saved.get(0).id,"Updated discussion",turns)&&reopened.chats().size()==1,"Resume updates same chat");
+            require(reopened.deleteChat(saved.get(0).id)&&reopened.chats().isEmpty(),"Delete saved chat");
             result.putString("stream","\nPASS: Screen AI exact mocked session and all text modes, consent/history, response validation, cancellation, templates/import, private flashcards, optional screenshots, retained popup session and account-free public UI. No HTTP or provider calls.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
