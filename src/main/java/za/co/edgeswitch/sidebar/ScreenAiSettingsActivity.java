@@ -46,6 +46,7 @@ public final class ScreenAiSettingsActivity extends Activity {
         if(ScreenAiPrefs.enabled(this)){
             action("Open manual text tools",()->{ScreenAiController.manual(this);finish();});
             action("Saved library and read later",()->startActivity(new Intent(this,ScreenAiLibraryActivity.class)));
+            action("Cloud AI settings",()->ScreenAiCloudSheet.settings(this));
             if(Build.VERSION.SDK_INT>=34){
                 Switch capture=toggle("Read permitted foreground screens",ScreenAiPrefs.captureAllowed(this));
                 capture.setOnCheckedChangeListener((v,on)->{
@@ -64,12 +65,20 @@ public final class ScreenAiSettingsActivity extends Activity {
                 action("Choose apps allowed to be read ("+ScreenAiPrefs.allowed(this).size()+")",this::chooseApps);
                 line("Automatic capture is denied for every app until explicitly allowed here. Identified sensitive/system apps are never offered. Remove an app any time.");
             }else line("Android 11–13: manual and Android selected/shared text are supported. On-screen reading is unavailable because this Android version cannot reliably verify protected windows.");
-            line("Only explicit user actions may copy or save. Saved text is private and excluded from Android backup. OTP and identified credentials are refused. Cloud requests are not configured.");
+            line("Only explicit user actions may copy or save. Saved text is private and excluded from Android backup. OTP and identified credentials are refused. Optional Cloud AI has its own opt-in and exact request preview; the provider is not configured in this build.");
         }else line("Screen AI is off. No Screen AI service, capture worker, speech engine, or background operation is started.");
         action("Clear Screen AI saved library",()->new AlertDialog.Builder(this).setTitle("Delete all saved Screen AI text?")
                 .setMessage("This clears only the Screen AI library and read-later queue. Other EdgeSwitch history and files remain unchanged.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{
                     new ScreenAiLibrary(this).clear();android.widget.Toast.makeText(this,"Screen AI library cleared",android.widget.Toast.LENGTH_SHORT).show();
+                }).show());
+        action("Clear Cloud AI prompts and flashcards",()->new AlertDialog.Builder(this)
+                .setTitle("Delete local prompts and flashcards?")
+                .setMessage("Only the separately saved AI prompt templates and flashcards are deleted. Other EdgeSwitch data and the local read-later library remain unchanged.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{
+                    ScreenAiCloudLibrary library=new ScreenAiCloudLibrary(this);
+                    library.clearTemplates();library.clearCards();
+                    android.widget.Toast.makeText(this,"AI prompts and flashcards cleared.",android.widget.Toast.LENGTH_SHORT).show();
                 }).show());
         action("Back",this::finish);
     }

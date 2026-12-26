@@ -1,0 +1,101 @@
+name: Screen AI cloud client preflight (mock only)
+on:
+  push:
+    branches: [verify/screen-ai-cloud-client]
+permissions:
+  contents: read
+concurrency:
+  group: screen-ai-cloud-client-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Host regressions and exact candidate build
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          bash tests/screen-ai-host.sh
+          bash tests/screen-ai-cloud-host.sh
+          bash tests/host-checks.sh
+          bash tests/smart-search-host.sh
+          bash build.sh
+          export SIGNING_KEYSTORE="$RUNNER_TEMP/cloud-test.p12"
+          export SIGNING_PASSWORD_FILE="$RUNNER_TEMP/cloud-test.password"
+          export SIGNING_ALIAS=test
+          printf %s android > "$SIGNING_PASSWORD_FILE"
+          keytool -genkeypair -storetype PKCS12 -keystore "$SIGNING_KEYSTORE" -storepass android -alias test -dname "CN=EdgeSwitch cloud synthetic test" -keyalg RSA -keysize 2048 -validity 30
+          "$BUILD_TOOLS/apksigner" sign --ks "$SIGNING_KEYSTORE" --ks-key-alias test --ks-pass "file:$SIGNING_PASSWORD_FILE" --out build/emulator-app.apk build/unsigned.apk
+          bash tests/screen-ai-cloud/build-device.sh
+          mkdir preflight
+          for path in emulator-app.apk screen-ai-cloud-mock-test.apk; do
+            "$BUILD_TOOLS/apksigner" verify --print-certs "build/$path" > "$RUNNER_TEMP/$path.cert"
+            grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/$path.cert"
+            cp "build/$path" preflight/
+          done
+          cmp <(grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/emulator-app.apk.cert") <(grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/screen-ai-cloud-mock-test.apk.cert")
+          (cd preflight; sha256sum *.apk | tee SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screen-ai-cloud-candidate-apks
+          path: preflight/
+          retention-days: 3
+          if-no-files-found: error
+  cloud-mock:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34, 36]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Enable emulator KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with:
+          name: screen-ai-cloud-candidate-apks
+          path: build
+      - name: Verify exact candidate APK digests
+        run: cd build && sha256sum -c SHA256SUMS.txt
+      - name: In-process synthetic cloud mock on API ${{ matrix.api }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: |
+            bash tests/screen-ai-cloud/run-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen-ai-cloud-mock-api-${{ matrix.api }}
+          path: diagnostics/
+          retention-days: 3
+          if-no-files-found: warn

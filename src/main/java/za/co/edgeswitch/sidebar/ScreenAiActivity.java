@@ -90,8 +90,16 @@ public final class ScreenAiActivity extends Activity {
         grid(body,"Smart extract",()->withText(this::extract),"Copy text",()->withText(value->copy(this,value,status)));
         grid(body,"Save",()->save(false),"Read later",()->save(true));
         grid(body,"Library",()->open(ScreenAiLibraryActivity.class),"Settings",()->open(ScreenAiSettingsActivity.class));
+        TextView cloud=Ui.action(this,"Cloud AI · optional",false,colors);
+        cloud.setOnClickListener(v->{
+            if(speech!=null)speech.close();
+            // Cloud sheet independently refuses sensitive/oversized input,
+            // permits empty text for writing, and requires exact preview consent.
+            ScreenAiCloudSheet.open(this,text.getText().toString(),null,null);
+        });
+        Ui.place(this,body,cloud,6);
         results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);Ui.place(this,body,results,4);
-        TextView note=Ui.label(this,"Local actions only. No cloud requests. Review text for private details before copying or saving.",12,colors.sub);
+        TextView note=Ui.label(this,"Local actions remain on-device. Optional Cloud AI is separate and requires explicit review before any request.",12,colors.sub);
         Ui.place(this,body,note,8);
         card.setFocusableInTouchMode(true);card.requestFocus();
         setContentView(card);
@@ -160,6 +168,7 @@ public final class ScreenAiActivity extends Activity {
     @Override protected void onResume(){super.onResume();if(!ScreenAiPrefs.enabled(this)||!ScreenAiController.unlocked(this))finish();}
     @Override protected void onStop(){super.onStop();if(!isChangingConfigurations())finish();}
     @Override protected void onDestroy(){
+        ScreenAiCloudSheet.close(this);
         if(speech!=null){speech.close();speech=null;}
         if(text!=null){text.setText("");text=null;}
         if(results!=null)results.removeAllViews();

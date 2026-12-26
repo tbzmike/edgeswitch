@@ -22,7 +22,21 @@ new=E.parse('src/main/res/xml/screen_ai_service.xml').getroot()
 assert A+'accessibilityEventTypes' not in new.attrib
 assert new.attrib[A+'isAccessibilityTool']=='false'
 p=Path('src/main/java/za/co/edgeswitch/sidebar')
-module='\n'.join(f.read_text() for f in p.glob('ScreenAi*.java'))
+# Cloud networking is isolated to the explicit, separately opt-in module.
+cloud_names={'ScreenAiCloudClient.java','ScreenAiCloudConfig.java','ScreenAiCloudLibrary.java',
+             'ScreenAiCloudMedia.java','ScreenAiCloudPolicy.java','ScreenAiCloudProtocol.java','ScreenAiCloudSheet.java'}
+module='\n'.join(f.read_text() for f in p.glob('ScreenAi*.java') if f.name not in cloud_names)
+cloud='\n'.join((p/name).read_text() for name in cloud_names)
+for prohibited in ('getPrimaryClip(', 'WorkManager','AlarmManager','startForegroundService(',
+                   'startService(', 'performGlobalAction(', 'dispatchGesture('):
+    assert prohibited not in cloud, prohibited
+for name in cloud_names-{'ScreenAiCloudClient.java'}:
+    assert 'HttpURLConnection' not in (p/name).read_text(), name
+client=(p/'ScreenAiCloudClient.java').read_text()
+assert 'setInstanceFollowRedirects(false)' in client and 'setUseCaches(false)' in client
+assert 'HTTPS_ORIGIN=""' in (p/'ScreenAiCloudConfig.java').read_text()
+assert 'getNoBackupFilesDir()' in (p/'ScreenAiCloudLibrary.java').read_text()
+assert 'Send to cloud AI' in (p/'ScreenAiCloudSheet.java').read_text()
 for prohibited in ('getPrimaryClip(', 'HttpURLConnection','OkHttpClient','WorkManager','AlarmManager',
                    'startForegroundService(', 'startService(', 'performGlobalAction(', 'dispatchGesture('):
     assert prohibited not in module, prohibited

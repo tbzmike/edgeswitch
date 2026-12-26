@@ -2,13 +2,14 @@
 # Disposable emulator only. Uses a synthetic SAF provider, not user files.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
+source tests/files-list-navigation.sh
 source tests/sidebar-tab-navigation.sh
 adb=${ADB:-adb}; ev=${EV:-emulator-5554}
 a(){ timeout 28 "$adb" -s "$ev" "$@"; }
 pkg=za.co.edgeswitch.sidebar
 [[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 mkdir -p diagnostics
-dump(){ a shell rm -f /sdcard/edgeswitch-favorites-test.xml; a shell uiautomator dump /sdcard/edgeswitch-favorites-test.xml >/dev/null 2>&1 || return; a exec-out cat /sdcard/edgeswitch-favorites-test.xml; }
+dump(){ a shell rm -f /data/local/tmp/edgeswitch-favorites-test.xml; a shell uiautomator dump /data/local/tmp/edgeswitch-favorites-test.xml >/dev/null 2>&1 || return; a exec-out cat /data/local/tmp/edgeswitch-favorites-test.xml; }
 diag(){
     dump > diagnostics/favorites-ui.xml || true
     a shell dumpsys window windows > diagnostics/favorites-windows.txt || true
@@ -33,10 +34,10 @@ waitxy(){
 }
 tap(){ local p; p=$(waitxy "$1"); a shell input tap $p; }
 panel(){ a shell dumpsys window windows | grep -F 'EdgeSwitch panel}' >/dev/null; }
-open_panel(){ a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"; scroll_sidebar_tabs forward; scroll_sidebar_tabs forward; tap Files; panel; }
+open_panel(){ open_files_panel; }
 hold(){
   local x y
-  read -r x y <<< "$(waitxy "$1")"
+  read -r x y <<< "$(file_row_xy "$1")"
   a shell input swipe "$x" "$y" "$x" "$y" 750
 }
 a install -r --no-incremental "$1"
@@ -66,11 +67,11 @@ a shell am force-stop "$pkg"
 open_panel
 tap Favorites
 waitxy '2 favorites' >/dev/null
-tap 'Alpha.md'
+file_row_tap 'Alpha.md'
 waitxy 'Alpha QA note*' >/dev/null
 tap 'Back to favorites'
-tap '▸  Clips'
-waitxy 'Subnote.md' >/dev/null
+file_row_tap '▸  Clips'
+file_row_xy 'Subnote.md' >/dev/null
 tap Up
 tap Favorites
 hold 'Alpha.md'
@@ -79,11 +80,7 @@ waitxy '1 favorite' >/dev/null
 if xy 'Alpha.md' >/dev/null; then echo 'Removed favorite remains visible' >&2; exit 1; fi
 tap Undo
 waitxy '2 favorites' >/dev/null
-dump | python3 -c '
-import sys, xml.etree.ElementTree as ET
-t=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
-assert t.index("▸  Clips") < t.index("Alpha.md"), t
-'
+file_order '▸  Clips' Alpha.md
 hold 'Alpha.md'
 tap 'Remove favorite'
 waitxy '1 favorite' >/dev/null
@@ -93,7 +90,7 @@ tap 'Files options'
 tap Defaults
 tap 'Forget chosen folder'
 waitxy 'Choose original folder|Folder · *' >/dev/null
-tap '▸  Clips'
+file_row_tap '▸  Clips'
 waitxy 'Choose the original folder to open this favorite:*' >/dev/null
 panel
 echo 'PASS: file/folder favorites survive process restart, open read-only, remove cleanly, and cannot open after the tree grant is forgotten.'
