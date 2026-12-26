@@ -196,7 +196,7 @@ if (( api>=34 )); then
   tap 'Screen AI · read visible text and use local tools'
   waitfor text_in_app 'Screen access has not been granted'
   tap 'Enable screen reading';waitfor text_in_app 'Read the current screen'
-  tap 'Allow supported apps';waitfor focus 'com.android.settings'
+  tap 'ALLOW SUPPORTED APPS';waitfor focus 'com.android.settings'
   # Android still has to grant the actual Accessibility authorization.
   no_ai_service;no_worker;no_ai_foreground;no_ai_notification
   echo 'PASS: from fresh popup, explicit screen permission setup opens Android Accessibility; no capture or service starts automatically'
@@ -271,7 +271,7 @@ if (( api>=34 )) && [[ "${SCREEN_AI_OPT_OUT_ONLY:-0}" != 1 ]]; then
   absent_in_app 'ES UNLISTED FOREGROUND MARKER'
   # Scope can be authorized through the blank preview without hunting in Settings.
   tap 'Allow supported apps';waitfor text_in_app 'Read the current screen'
-  tap 'Allow supported apps';waitfor focus "$source_fixture"
+  tap 'ALLOW SUPPORTED APPS';waitfor focus "$source_fixture"
   capture;waitfor text_in_app 'ES UNLISTED FOREGROUND MARKER';close_result
   start_fixture web
   capture;waitfor text_in_app 'ES WEB ARTICLE';waitfor text_in_app 'The synthetic library opens at noon on Friday.'
