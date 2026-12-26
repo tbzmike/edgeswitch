@@ -184,7 +184,30 @@ helper=$(a shell pidof "$pkg:honor_watchdog" | tr -d '\r')
 [[ "$helper" =~ ^[0-9]+$ ]]
 old=$(pid)
 [[ "$old" =~ ^[0-9]+$ ]]
+# A key event alone does not guarantee Android has delivered SCREEN_OFF yet.
+# Killing the app during that transition can make ActivityManager replace the
+# real SIGKILL exit reason with UNDELIVERED_BROADCAST. Wait for actual display
+# OFF and sleep/doze, then settle for one second just as the sticky test above.
+wait_screen_off(){
+ local state
+ for _ in {1..30}; do
+  state=$(a shell dumpsys power | tr -d '\r')
+  if grep -Eq '^[[:space:]]*mWakefulness=(Asleep|Dozing)([[:space:]]|$)' <<<"$state" &&
+     grep -Eq 'Display Power: state=OFF([[:space:]]|$)' <<<"$state"; then
+   sleep 1
+   return
+  fi
+  sleep .5
+ done
+ echo 'Android did not finish the screen-off transition' >&2
+ a shell dumpsys power >diagnostics/honor-screen-off-timeout.txt || true
+ return 1
+}
 a shell input keyevent KEYCODE_SLEEP
+wait_screen_off
+# Still prove the original Sidebar is live immediately before the real signal.
+[[ "$(pid)" == "$old" ]]
+service
 a shell su 0 kill -9 "$old"
 # Establish that the separate helper wasn't killed along with the app.
 if [[ ${TEST_GENERIC_WATCHDOG:-0} != 1 ]]; then a shell su 0 test -d "/proc/$helper"; fi

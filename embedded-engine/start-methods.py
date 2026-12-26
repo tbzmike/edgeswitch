@@ -55,7 +55,7 @@ class StartTest(boot.Boot):
                 if len(bounds)==4 and bounds[0]<bounds[2] and bounds[1]<bounds[3]:matches.append(bounds)
         return matches[occurrence] if len(matches)>occurrence else None
 
-    def home_entry(self,first=False):
+    def home_entry(self,first=False,updated=False):
         self.shell("am","start","-W","-f","0x04000000","-n",pkg+"/.MainActivity")
         if first:
             self.tap("Skip all tutorials")
@@ -64,6 +64,13 @@ class StartTest(boot.Boot):
             self.until("existing settings",lambda:self.locate("Sidebar is off"))
             assert not self.pid(server)
             assert not self.pid(pkg+":engine")
+        if updated:
+            # The actual signed update opens the release guide exactly once; verify
+            # its heading and dismiss the visible control before navigating Settings.
+            self.until("updated release guide is visible",lambda:self.locate("What's new in EdgeSwitch 1.0.82"),timeout=60)
+            self.tap("Done",screenshot="service-upgrade-whats-new")
+            self.until("existing settings after update guide",lambda:self.locate("Search EdgeSwitch settings"),timeout=60)
+            print("PASS: signed upgrade displayed its What's New guide; Done returned to Settings.",flush=True)
         # Clear any previous settings query first. Retain actual user-facing entry point.
         if self.locate(desc="Clear settings search"):
             self.tap(desc="Clear settings search")
@@ -286,7 +293,7 @@ class StartTest(boot.Boot):
         assert old,"Previous engine must be running prior to upgrade"
         self.shell("input","keyevent","KEYCODE_BACK")
         print(self.adb("install","--no-incremental","-r",str(manager)),flush=True)
-        self.home_entry()
+        self.home_entry(updated=True)
         self.until("existing or replacement service connected after APK update",lambda:self.locate("EdgeSwitch Engine is running",prefix=True),timeout=90)
         self.tap("EdgeSwitch Engine is running",prefix=True)
         action=self.until("current service or update action",
