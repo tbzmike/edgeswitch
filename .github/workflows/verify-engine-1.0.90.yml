@@ -1,7 +1,7 @@
 name: Verify signed EdgeSwitch 1.0.90
 on:
   push:
-    branches: [release/tebza-live-refresh-1.0.90]
+    branches: [release/tebza-live-refresh-testfix-1.0.90]
 permissions:
   contents: read
   actions: read
