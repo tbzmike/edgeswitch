@@ -1,7 +1,7 @@
 name: Verify signed EdgeSwitch 1.0.90
 on:
   push:
-    branches: [release/tebza-1.0.90]
+    branches: [release/tebza-install-retest-1.0.90]
 permissions:
   contents: read
   actions: read
@@ -32,7 +32,7 @@ jobs:
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
-            case "$p" in .github/workflows/verify-engine-1.0.90.yml|release-assets/1.0.90/main-signature.json|tests/release-updater/InstallTest.java|tests/update-install-device.sh|tests/picker-description/SemanticDescriptionInstrumentation.java|tests/semantic-search-device.sh|tests/build-test-apks.sh|tests/tebza-ir-device.sh|tests/tebza-ir/fixture/AndroidManifest.xml|tests/tebza-ir/fixture/Routes.java|tests/tebza-ir/probe/AndroidManifest.xml|tests/tebza-ir/probe/TebzaRouteTest.java|.github/workflows/test-tebza-route-1.0.90.yml) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
+            case "$p" in .github/workflows/verify-engine-1.0.90.yml|release-assets/1.0.90/main-signature.json|tests/release-updater/InstallTest.java|tests/update-install-device.sh|tests/update-from-79-device.sh|tests/picker-description/SemanticDescriptionInstrumentation.java|tests/semantic-search-device.sh|tests/build-test-apks.sh|tests/tebza-ir-device.sh|tests/tebza-ir/fixture/AndroidManifest.xml|tests/tebza-ir/fixture/Routes.java|tests/tebza-ir/probe/AndroidManifest.xml|tests/tebza-ir/probe/TebzaRouteTest.java|.github/workflows/test-tebza-route-1.0.90.yml) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
           done < changed.txt
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52022562251 --jq .head_sha)" == "$prior" ]]
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160850059678 --jq .conclusion)" == success ]]
@@ -115,7 +115,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        group: [tebza-11, tebza-14, tebza-16, embedded-publisher-14, embedded-publisher-16, embedded-root-publisher-16, screen-ai-ui-14, screen-ai-ui-16, screen-ai-cloud-mock-16, upgrade-from-83-11, upgrade-from-83-14, upgrade-from-83-16, updater-install]
+        group: [upgrade-from-83-11, upgrade-from-83-14, upgrade-from-83-16, updater-install]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

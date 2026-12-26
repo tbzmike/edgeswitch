@@ -3,7 +3,7 @@ set -euo pipefail
 apk=dist/EdgeSwitch-1.0.90.apk
 sha=$(sha256sum "$apk" | awk '{print $1}')
 adb install --no-streaming build/previous.apk
-adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=202 '
+adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=203 '
 adb push "$apk" /data/local/tmp/edgeswitch-new.apk
 adb shell sha256sum /data/local/tmp/edgeswitch-new.apk | grep -F "$sha"
 size=$(stat -c%s "$apk")
