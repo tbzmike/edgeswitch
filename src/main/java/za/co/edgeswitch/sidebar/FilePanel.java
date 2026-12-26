@@ -969,7 +969,7 @@ final class FilePanel extends LinearLayout {
     }
     private final class FileRows extends BaseAdapter {
         private List<FilesCatalog.Entry> items;
-        private final DateFormat dates=DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT);
+        private final DateFormat dates=DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.MEDIUM);
         FileRows(List<FilesCatalog.Entry> values){items=values;}
         void replace(List<FilesCatalog.Entry> values){items=values;notifyDataSetChanged();}
         @Override public int getCount(){return items.size();}
@@ -994,7 +994,7 @@ final class FilePanel extends LinearLayout {
     }
     private final class RecentRows extends BaseAdapter {
         private final List<FileRecents.Recent> saved;
-        private final DateFormat dates=DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT);
+        private final DateFormat dates=DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.MEDIUM);
         RecentRows(List<FileRecents.Recent> saved){this.saved=saved;}
         @Override public int getCount(){return saved.size();}
         @Override public FileRecents.Recent getItem(int i){return saved.get(i);}
@@ -1018,7 +1018,9 @@ final class FilePanel extends LinearLayout {
         day.set(java.util.Calendar.HOUR_OF_DAY,0);day.set(java.util.Calendar.MINUTE,0);
         day.set(java.util.Calendar.SECOND,0);day.set(java.util.Calendar.MILLISECOND,0);
         if(time>=day.getTimeInMillis())return "Today";
-        java.util.Calendar week=(java.util.Calendar)day.clone();week.add(java.util.Calendar.DAY_OF_YEAR,-6);
+        java.util.Calendar week=(java.util.Calendar)day.clone();
+        int daysFromWeekStart=(week.get(java.util.Calendar.DAY_OF_WEEK)-week.getFirstDayOfWeek()+7)%7;
+        week.add(java.util.Calendar.DAY_OF_YEAR,-daysFromWeekStart);
         if(time>=week.getTimeInMillis())return "This week";
         day.set(java.util.Calendar.DAY_OF_MONTH,1);
         if(time>=day.getTimeInMillis())return "This month";
@@ -1055,8 +1057,8 @@ final class FilePanel extends LinearLayout {
             icon=new ImageView(ctx);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             LayoutParams image=new LayoutParams(dp(44),dp(44));image.setMarginEnd(dp(11));line.addView(icon,image);
             LinearLayout labels=new LinearLayout(ctx);labels.setOrientation(VERTICAL);labels.setGravity(Gravity.CENTER_VERTICAL);
-            name=Ui.label(ctx,"",15,colors.text);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            meta=Ui.label(ctx,"",12,colors.sub);meta.setSingleLine(true);meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name=Ui.label(ctx,"",15,colors.text);name.setSingleLine(false);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            meta=Ui.label(ctx,"",12,colors.sub);meta.setSingleLine(false);meta.setMaxLines(2);meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labels.addView(name,new LayoutParams(-1,-2));labels.addView(meta,new LayoutParams(-1,-2));
             line.addView(labels,new LayoutParams(0,-2,1));addView(line,new LayoutParams(-1,-2));
         }
