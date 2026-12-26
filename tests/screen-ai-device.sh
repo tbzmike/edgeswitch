@@ -20,7 +20,7 @@ restore(){
   else a shell settings put secure accessibility_enabled "$previous_enabled" >/dev/null || true; fi
 }
 trap restore EXIT
-trap 'echo "Screen AI preflight failed at line $LINENO: $BASH_COMMAND" >&2; dump > diagnostics/screen-ai.xml || true; a shell dumpsys accessibility > diagnostics/screen-ai-accessibility.txt || true; a shell dumpsys activity services "$pkg" > diagnostics/screen-ai-services.txt || true; a shell dumpsys window windows > diagnostics/screen-ai-windows.txt || true; a shell dumpsys activity activities > diagnostics/screen-ai-activities.txt || true; a shell settings get secure enabled_accessibility_services > diagnostics/screen-ai-enabled-services.txt || true; a logcat -d > diagnostics/screen-ai-log.txt || true' ERR
+trap 'echo "Screen AI preflight failed at line $LINENO: $BASH_COMMAND" >&2; dump > diagnostics/screen-ai.xml || true; a shell dumpsys accessibility > diagnostics/screen-ai-accessibility.txt || true; a shell dumpsys activity services "$pkg" > diagnostics/screen-ai-services.txt || true; a shell dumpsys window windows > diagnostics/screen-ai-windows.txt || true; a shell dumpsys power > diagnostics/screen-ai-power.txt || true; a shell dumpsys activity activities > diagnostics/screen-ai-activities.txt || true; a shell settings get secure enabled_accessibility_services > diagnostics/screen-ai-enabled-services.txt || true; a logcat -d > diagnostics/screen-ai-log.txt || true' ERR
 a install -r --no-incremental build/emulator-app.apk
 a install -r --no-incremental build/emulator-screen-ai-fixture.apk
 a install -r --no-incremental build/emulator-screen-ai-unlisted.apk
@@ -289,8 +289,21 @@ else
   close_result
 fi
 a shell input keyevent KEYCODE_SLEEP
-sleep .5
-if panel_open;then echo 'Unexpected open panel while screen off' >&2;exit 1;fi
+# Android16 may still be processing the screen-off transition 500ms after
+# input injection. Wait for actual power-state transition AND panel removal.
+screen_asleep(){
+  local state;state=$(a shell dumpsys power) || return 1
+  grep -E 'mWakefulness=(Asleep|Dozing)' <<<"$state" >/dev/null
+}
+panel_closed(){
+  local windows;windows=$(a shell dumpsys window windows) || return 1
+  ! grep -F 'EdgeSwitch panel}' <<<"$windows" >/dev/null
+}
+waitfor screen_asleep
+waitfor panel_closed
+waitfor no_worker;no_ai_foreground;no_ai_notification
+echo 'PASS: actual screen-off power state and closed sidebar; no Screen AI work'
+
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 if (( api>=34 ));then probe defaults;else probe off;fi
