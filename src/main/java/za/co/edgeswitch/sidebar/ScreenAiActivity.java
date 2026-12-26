@@ -116,6 +116,7 @@ public final class ScreenAiActivity extends Activity {
         grid(body,"Save",()->save(false),"Read later",()->save(true));
         grid(body,"Library",()->open(ScreenAiLibraryActivity.class),"Settings",()->open(ScreenAiSettingsActivity.class));
         grid(body,"My Info Vault",()->ScreenAiCloudSheet.open(this,"","vault",null),"Review flashcards",()->ScreenAiCloudSheet.open(this,"","study",null));
+        TextView chats=Ui.action(this,"Saved conversations",false,colors);chats.setOnClickListener(v->ScreenAiCloudSheet.open(this,"","saved-chats",null));Ui.place(this,body,chats,5);
         TextView cloud=Ui.action(this,"Cloud AI · optional",false,colors);
         cloud.setOnClickListener(v->{
             if(speech!=null)speech.close();

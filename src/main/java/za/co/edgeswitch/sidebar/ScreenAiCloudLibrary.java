@@ -24,7 +24,7 @@ final class ScreenAiCloudLibrary {
             this.id=id;this.name=name;this.icon=icon;this.prompt=prompt;
         }
     }
-    private final AtomicFile templates,cards,vault;
+    private final AtomicFile templates,cards,vault,chats;
     ScreenAiCloudLibrary(Context c){this(c.getNoBackupFilesDir());}
     // A separate directory allows fixtures to verify actual atomic storage
     // without reading or mutating the user's production library.
@@ -32,6 +32,7 @@ final class ScreenAiCloudLibrary {
         templates=new AtomicFile(new File(directory,"screen_ai_prompts.json"));
         cards=new AtomicFile(new File(directory,"screen_ai_flashcards.json"));
         vault=new AtomicFile(new File(directory,"screen_ai_info_vault.json"));
+        chats=new AtomicFile(new File(directory,"screen_ai_saved_chats.json"));
     }
     private static JSONArray read(AtomicFile file,int limit)throws Exception{
         if(!file.getBaseFile().exists())return new JSONArray();
@@ -226,6 +227,69 @@ final class ScreenAiCloudLibrary {
         try{List<VaultEntry> items=readVault();return items.removeIf(v->v.id.equals(id))&&writeVault(items);}
         catch(Exception unavailable){return false;}
     }
+    static final class SavedChat{
+        final String id,title;final long when;final List<ScreenAiCloudPolicy.Turn> turns;
+        SavedChat(String id,String title,long when,List<ScreenAiCloudPolicy.Turn> turns){
+            this.id=id;this.title=title;this.when=when;this.turns=new ArrayList<>(turns);
+        }
+    }
+    private static boolean validChat(String title,List<ScreenAiCloudPolicy.Turn> turns){
+        if(!ScreenAiCloudPolicy.output(title,96)||!ScreenAiCloudPolicy.safe(title)||turns.isEmpty()||turns.size()>6)return false;
+        for(ScreenAiCloudPolicy.Turn turn:turns){
+            if(turn==null||!("user".equals(turn.role)||"assistant".equals(turn.role))
+                    ||!ScreenAiCloudPolicy.output(turn.text,ScreenAiCloudPolicy.HISTORY)||!ScreenAiCloudPolicy.safe(turn.text))return false;
+        }
+        return true;
+    }
+    private List<SavedChat> readChats()throws Exception{
+        JSONArray rows=read(chats,900000);
+        if(rows.length()>30)throw new JSONException("Too many conversations");
+        List<SavedChat> items=new ArrayList<>();java.util.Set<String> ids=new java.util.HashSet<>();
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            String id=ScreenAiCloudProtocol.string(row,"id"),title=ScreenAiCloudProtocol.string(row,"title");
+            long when=row.getLong("when");JSONArray turns=row.getJSONArray("turns");
+            if(!ScreenAiCloudProtocol.keys(row,"id","title","when","turns")||!ScreenAiCloudPolicy.uuid(id)||!ids.add(id)||when<0||turns.length()>6)
+                throw new JSONException("Invalid conversation");
+            List<ScreenAiCloudPolicy.Turn> list=new ArrayList<>();
+            for(int j=0;j<turns.length();j++){
+                JSONObject turn=turns.getJSONObject(j);
+                if(!ScreenAiCloudProtocol.keys(turn,"role","text"))throw new JSONException("Invalid turn");
+                list.add(new ScreenAiCloudPolicy.Turn(ScreenAiCloudProtocol.string(turn,"role"),ScreenAiCloudProtocol.string(turn,"text")));
+            }
+            if(!validChat(title,list))throw new JSONException("Invalid conversation");
+            items.add(new SavedChat(id,title,when,list));
+        }
+        return items;
+    }
+    synchronized List<SavedChat> chats(){try{return readChats();}catch(Exception unavailable){return new ArrayList<>();}}
+    private boolean writeChats(List<SavedChat> items)throws Exception{
+        if(items.size()>30)return false;
+        JSONArray rows=new JSONArray();
+        for(SavedChat chat:items){
+            if(!validChat(chat.title,chat.turns))return false;
+            JSONArray turns=new JSONArray();
+            for(ScreenAiCloudPolicy.Turn turn:chat.turns)turns.put(new JSONObject().put("role",turn.role).put("text",turn.text));
+            rows.put(new JSONObject().put("id",chat.id).put("title",chat.title).put("when",chat.when).put("turns",turns));
+        }
+        return write(chats,rows,900000);
+    }
+    synchronized boolean saveChat(String id,String title,List<ScreenAiCloudPolicy.Turn> turns){
+        if(!validChat(title,turns))return false;
+        try{
+            List<SavedChat> rows=readChats();
+            if(id==null){rows.add(0,new SavedChat(UUID.randomUUID().toString(),title,System.currentTimeMillis(),turns));return writeChats(rows);}
+            for(int i=0;i<rows.size();i++)if(rows.get(i).id.equals(id)){
+                rows.set(i,new SavedChat(id,title,System.currentTimeMillis(),turns));return writeChats(rows);
+            }
+        }catch(Exception unavailable){}
+        return false;
+    }
+    synchronized boolean deleteChat(String id){
+        try{List<SavedChat> rows=readChats();return rows.removeIf(chat->chat.id.equals(id))&&writeChats(rows);}
+        catch(Exception unavailable){return false;}
+    }
+    synchronized void clearChats(){chats.delete();}
     synchronized void clearVault(){vault.delete();}
     synchronized void clearCards(){cards.delete();}
     synchronized void clearTemplates(){templates.delete();}

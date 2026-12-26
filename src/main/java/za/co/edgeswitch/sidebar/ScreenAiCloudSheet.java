@@ -91,6 +91,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     private ScreenAiCloudClient.Control cancellationNotice;
     private Runnable deadline;
     private boolean closed,includeHistory;
+    private String savedChatId,savedChatTitle;
     private String mode="summary",selected="",prompt="",language="";
     private TextView status;
     private ScreenAiCloudProtocol.Result response;
@@ -112,6 +113,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         else if("custom-menu".equals(mode))sheet.templatePage();
         else if("vault".equals(mode))sheet.vaultPage();
         else if("study".equals(mode))sheet.reviewCard(0,false,false);
+        else if("saved-chats".equals(mode))sheet.chatLibrary();
         else if("explain-screen".equals(mode)){sheet.mode="custom";sheet.prompt="Explain this screen clearly in plain language. Distinguish facts from uncertainty.";sheet.edit();}
         else if(mode!=null&&ScreenAiCloudPolicy.MODES.contains(mode)&&!"visual".equals(mode)&&!"transcribe".equals(mode)){
             sheet.mode=mode;sheet.edit();
@@ -234,9 +236,43 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         two("Chat",()->choose("chat"),"Smart extract",()->choose("extract"));
         two("Create flashcards",()->choose("flashcards"),"Custom prompt",()->choose("custom"));
         two("Prompt library",this::templatePage,"Review flashcards",()->reviewCard(0,false,false));
-        button("My Info Vault",false,this::vaultPage);
+        two("My Info Vault",this::vaultPage,"Saved chats",this::chatLibrary);
         label("Visual assistance and audio transcription are unavailable until separately configured and verified, with a safe media preview.",13,colors.sub);
         button("Cloud AI settings",false,this::settingsPage);
+    }
+    private void saveConversation(){
+        page("Save conversation locally?","Only these reviewed recent turns are stored on your phone. No account or automatic cloud backup.");
+        EditText title=field("Conversation title",savedChatTitle==null?"Screen discussion":savedChatTitle,96,false,false);
+        for(ScreenAiCloudPolicy.Turn turn:history){label(turn.role.equals("user")?"You":"AI",13,colors.accent);plain(turn.text);}
+        button("Save conversation",true,()->{
+            String name=title.getText().toString().trim();
+            boolean ok=library.saveChat(savedChatId,name,history);
+            if(ok){savedChatTitle=name;List<ScreenAiCloudLibrary.SavedChat> list=library.chats();
+                if(savedChatId==null&&!list.isEmpty())savedChatId=list.get(0).id;}
+            resultPage("");say(ok?"Conversation saved locally.":"Could not save this conversation.");
+        });button("Cancel",false,()->resultPage(""));
+    }
+    private void chatLibrary(){
+        page("Saved conversations","Only conversations you explicitly saved. Resume them or delete the local record.");
+        List<ScreenAiCloudLibrary.SavedChat> saved=library.chats();
+        if(saved.isEmpty())label("No saved conversations.",14,colors.sub);
+        for(ScreenAiCloudLibrary.SavedChat chat:saved){
+            label(chat.title,15,colors.accent);label(java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(chat.when)),12,colors.sub);
+            two("Open",()->viewConversation(chat),"Delete",()->{
+                page("Delete conversation?","Only this saved local record will be deleted.");plain(chat.title);
+                button("Delete",true,()->{library.deleteChat(chat.id);if(chat.id.equals(savedChatId)){savedChatId=null;savedChatTitle=null;}chatLibrary();});
+                button("Cancel",false,this::chatLibrary);
+            });
+        }
+        button("All actions",false,this::menu);
+    }
+    private void viewConversation(ScreenAiCloudLibrary.SavedChat chat){
+        page(chat.title,"Saved locally. Resume to ask another question; reviewed prior turns can be included.");
+        for(ScreenAiCloudPolicy.Turn turn:chat.turns){label(turn.role.equals("user")?"You":"AI",13,colors.accent);plain(turn.text);}
+        button("Resume chat",true,()->{
+            history.clear();history.addAll(chat.turns);savedChatId=chat.id;savedChatTitle=chat.title;
+            mode="chat";selected="";prompt="";includeHistory=true;edit();
+        });button("Back",false,this::chatLibrary);
     }
     private void writerMenu(){
         page("AI Writer","Use the current screen as context. Review the actual text and instructions before sending.");
@@ -296,8 +332,9 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         if("chat".equals(mode)){
             Ui.place(owner,body,carry,5);
             label(history.size()+" local turns. Every included turn will be shown in the request preview. No server-side chat history.",13,colors.sub);
+            button("Saved conversations",false,()->{remember(input,instructions,lang,carry.isChecked());chatLibrary();});
             button("Clear local chat history",false,()->{
-                remember(input,instructions,lang,false);history.clear();includeHistory=false;edit();
+                remember(input,instructions,lang,false);history.clear();savedChatId=null;savedChatTitle=null;includeHistory=false;edit();
             });
         }
         if(!client.configured())say("No approved cloud endpoint. This action cannot submit.");
@@ -500,7 +537,10 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
                     });
                     button("Cancel insertion",false,()->resultPage(""));
                 });
-            if("chat".equals(mode))button("Continue chat",false,()->{selected="";prompt="";includeHistory=true;edit();});
+            if("chat".equals(mode)){
+                button("Continue chat",false,()->{selected="";prompt="";includeHistory=true;edit();});
+                if(!history.isEmpty())button("Save conversation",false,this::saveConversation);
+            }
         }else if("extract".equals(r.kind)){
             if(r.pairs.isEmpty())label("No structured items.",14,colors.sub);
             for(ScreenAiCloudProtocol.Pair p:r.pairs){
