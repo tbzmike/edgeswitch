@@ -1,0 +1,120 @@
+name: Screen AI 1.0.84 strict preflight (synthetic only)
+on:
+  push:
+    branches: [verify/screen-ai-84-strict]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: screen-ai-84-strict-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Verify inactive signed input and compile corrected synthetic probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          gh api '/repos/tbzmike/edgeswitch/actions/artifacts/17922890829' |
+            jq -e '.name=="verified-signed-candidate" and .workflow_run.head_sha=="89b5e4770653732aa360621ac9651fdc33bbb0b7" and .workflow_run.id==51974859257 and .digest=="sha256:9373652e8be1d9a06f88dc0e23f68538894d1ba3b6fa44f44e36e77673654e14"' >/dev/null
+          curl -fsSL --retry 2 --header "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tbzmike/edgeswitch/actions/artifacts/17922890829/zip' -o "$RUNNER_TEMP/inactive-candidate.zip"
+          echo "9373652e8be1d9a06f88dc0e23f68538894d1ba3b6fa44f44e36e77673654e14  $RUNNER_TEMP/inactive-candidate.zip" | sha256sum -c
+          unzip -p "$RUNNER_TEMP/inactive-candidate.zip" dist/EdgeSwitch-1.0.84.apk > "$RUNNER_TEMP/inactive.apk"
+          echo "f629fb1ec604018899d078796d557a2be03567a040cf2a973ab6b46cbfb8e610  $RUNNER_TEMP/inactive.apk" | sha256sum -c
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$RUNNER_TEMP/inactive.apk"
+          # Re-sign only with the script's fresh disposable test certificate.
+          # The source artifact payload is unchanged; no production key is accessed.
+          TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN="$RUNNER_TEMP/inactive.apk" TEST_SCREEN_AI=1 bash tests/build-test-apks.sh
+          python3 - <<'PY'
+          import hashlib, os, re, zipfile
+          def payload(path):
+              found={}
+              with zipfile.ZipFile(path) as z:
+                  for item in z.infolist():
+                      name=item.filename
+                      if re.fullmatch(r'META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC)|SIG-[^/]+)',name,re.I):
+                          continue
+                      if item.is_dir(): continue
+                      assert name not in found, f'Duplicate entry: {name}'
+                      found[name]=hashlib.sha256(z.read(item)).hexdigest()
+              return found
+          original=payload(os.path.join(os.environ['RUNNER_TEMP'],'inactive.apk'))
+          resigned=payload('build/emulator-app.apk')
+          assert original==resigned, 'Non-signature APK content changed'
+          print(f'PASS: all {len(original)} non-signature APK entries byte-equivalent, synthetic signer only.')
+          PY
+          mkdir -p preflight
+          for path in emulator-app.apk emulator-screen-ai-probe.apk emulator-screen-ai-fixture.apk emulator-screen-ai-unlisted.apk; do
+            "$BUILD_TOOLS/apksigner" verify --print-certs "build/$path" > "$RUNNER_TEMP/$path.cert"
+            cmp <(grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/emulator-app.apk.cert") \
+                <(grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/$path.cert")
+            cp "build/$path" preflight/
+          done
+          (cd preflight; sha256sum *.apk > SHA256SUMS.txt; cat SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screen-ai-84-strict-synthetic-apks
+          path: preflight/
+          retention-days: 2
+          if-no-files-found: error
+  screen-ai-ui:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Enable emulator KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with:
+          name: screen-ai-84-strict-synthetic-apks
+          path: build
+      - name: Verify exact synthetic test APKs
+        run: cd build && sha256sum -c SHA256SUMS.txt
+      - name: Full strict privacy and lifecycle test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/screen-ai-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen-ai-84-strict-evidence-api-${{ matrix.api }}
+          path: diagnostics/
+          retention-days: 5
+          if-no-files-found: warn
