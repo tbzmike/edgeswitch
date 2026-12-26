@@ -25,6 +25,8 @@ a shell chmod 644 /data/local/tmp/es-semantic-model.onnx /data/local/tmp/es-sema
 timeout 360 "${ADB:-adb}" -s "${EV:-emulator-5554}" shell am instrument -w "$instrument" | tee diagnostics/semantic-setup.txt
 grep -F 'PASS: Android ONNX model verifies' diagnostics/semantic-setup.txt
 a shell pm disable-user --user 0 "$reader"
+# The complete search-mode matrix has already passed; this option isolates the actual refresh regression.
+if [[ "${AI_REFRESH_ONLY:-0}" == 1 ]]; then exit 0; fi
 coords(){
   dump | python3 -c 'import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):

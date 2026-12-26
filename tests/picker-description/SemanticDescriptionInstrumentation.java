@@ -193,7 +193,10 @@ public final class SemanticDescriptionInstrumentation extends Instrumentation {
         awaitPanel("AI");
     }
     private void closeAiPanel(){
-        clickPanel("Close",false);
+        Context app=getTargetContext();
+        int id=app.getResources().getIdentifier("sidebar_close_panel","string",app.getPackageName());
+        if(id==0)throw new AssertionError("Close control accessibility label missing");
+        clickPanel(app.getString(id),false);
     }
     private void awaitPanel(String label){
         long deadline=android.os.SystemClock.elapsedRealtime()+25000;

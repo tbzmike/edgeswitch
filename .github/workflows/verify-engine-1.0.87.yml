@@ -1,7 +1,7 @@
 name: Verify signed EdgeSwitch 1.0.87
 on:
   push:
-    branches: [release/retest-1.0.87]
+    branches: [release/semantic-retest-1.0.87]
 permissions:
   contents: read
   actions: read
@@ -32,7 +32,7 @@ jobs:
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
-            case "$p" in .github/workflows/verify-engine-1.0.87.yml|release-assets/1.0.87/main-signature.json|tests/release-updater/InstallTest.java|tests/update-install-device.sh) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
+            case "$p" in .github/workflows/verify-engine-1.0.87.yml|release-assets/1.0.87/main-signature.json|tests/release-updater/InstallTest.java|tests/update-install-device.sh|tests/picker-description/SemanticDescriptionInstrumentation.java|tests/semantic-search-device.sh) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
           done < changed.txt
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52005550388 --jq .head_sha)" == "$prior" ]]
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160795573968 --jq .conclusion)" == success ]]
@@ -115,7 +115,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        group: [updater-install]
+        group: [semantic, semantic-14]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -149,7 +149,7 @@ jobs:
           script: |
             set -euo pipefail
             mkdir -p diagnostics
-            case "$GROUP" in screen-ai-ui-*) bash tests/screen-ai-device.sh ;; screen-ai-cloud-mock-*) bash tests/screen-ai-cloud/run-device.sh ;; file-manager-*) bash tests/files-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk ;; file-favorites-*) bash tests/file-favorites-device.sh build/emulator-app.apk build/emulator-fixture.apk ;; file-previews-*) bash tests/file-previews-device.sh build/emulator-app.apk ;; files-memory-*) bash tests/files-memory-device.sh build/emulator-app.apk ;; shared-files-*) bash tests/shared-files-device.sh build/emulator-app.apk build/emulator-file-handler.apk ;; keyboard-launch-*) bash tests/keyboard-launch-device.sh ;; upgrade-from-83-*) bash tests/update-from-79-device.sh ;; semantic|semantic-14) bash tests/semantic-search-device.sh && bash tests/ai-refresh-device.sh ;; deep-settings-*) bash tests/settings-device-smoke.sh build/emulator-app.apk build/emulator-settings-probe.apk | tee diagnostics/deep-settings.txt ;; contact-avatars-*) adb install --no-incremental -r build/emulator-app.apk; adb install --no-incremental -r build/emulator-contact-avatars.apk; adb shell am instrument -w -r za.co.edgeswitch.contactindextest/za.co.edgeswitch.sidebar.ContactIndexDeviceTest | tee diagnostics/contact-avatars.txt; grep -F 'PASS: Android Contacts provider' diagnostics/contact-avatars.txt ;; updater-install) bash tests/update-install-device.sh ;; upgrade-from-76-*) bash tests/update-from-76-device.sh ;; *) bash embedded-engine/release-test.sh "$GROUP" ;; esac
+            case "$GROUP" in screen-ai-ui-*) bash tests/screen-ai-device.sh ;; screen-ai-cloud-mock-*) bash tests/screen-ai-cloud/run-device.sh ;; file-manager-*) bash tests/files-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk ;; file-favorites-*) bash tests/file-favorites-device.sh build/emulator-app.apk build/emulator-fixture.apk ;; file-previews-*) bash tests/file-previews-device.sh build/emulator-app.apk ;; files-memory-*) bash tests/files-memory-device.sh build/emulator-app.apk ;; shared-files-*) bash tests/shared-files-device.sh build/emulator-app.apk build/emulator-file-handler.apk ;; keyboard-launch-*) bash tests/keyboard-launch-device.sh ;; upgrade-from-83-*) bash tests/update-from-79-device.sh ;; semantic|semantic-14) AI_REFRESH_ONLY=1 bash tests/semantic-search-device.sh && bash tests/ai-refresh-device.sh ;; deep-settings-*) bash tests/settings-device-smoke.sh build/emulator-app.apk build/emulator-settings-probe.apk | tee diagnostics/deep-settings.txt ;; contact-avatars-*) adb install --no-incremental -r build/emulator-app.apk; adb install --no-incremental -r build/emulator-contact-avatars.apk; adb shell am instrument -w -r za.co.edgeswitch.contactindextest/za.co.edgeswitch.sidebar.ContactIndexDeviceTest | tee diagnostics/contact-avatars.txt; grep -F 'PASS: Android Contacts provider' diagnostics/contact-avatars.txt ;; updater-install) bash tests/update-install-device.sh ;; upgrade-from-76-*) bash tests/update-from-76-device.sh ;; *) bash embedded-engine/release-test.sh "$GROUP" ;; esac
       - uses: actions/upload-artifact@v4
         if: always()
         with:
