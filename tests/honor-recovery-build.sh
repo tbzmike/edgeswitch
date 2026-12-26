@@ -7,7 +7,9 @@ cd "$(dirname "$0")/.."
 root="$PWD"
 temp="$(mktemp -d)"
 trap 'rm -rf "$temp"' EXIT
-cp -a src third-party tests build.sh "$temp/"
+cp -a src third-party tests build.sh RELEASES.md "$temp/"
+mkdir -p "$temp/docs"
+cp -a docs/public-release-history.md "$temp/docs/"
 python3 - "$temp/src/main/java/za/co/edgeswitch/sidebar/HonorSidebarRecovery.java" <<'PY'
 from pathlib import Path
 import sys

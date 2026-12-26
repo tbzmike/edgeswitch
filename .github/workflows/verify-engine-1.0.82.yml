@@ -32,7 +32,7 @@ jobs:
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
-            case "$p" in .github/workflows/verify-engine-1.0.82.yml|release-assets/1.0.82/main-signature.json|tests/update-install-fixture.sh) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
+            case "$p" in .github/workflows/verify-engine-1.0.82.yml|release-assets/1.0.82/main-signature.json|tests/update-install-fixture.sh|tests/honor-recovery-build.sh) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
           done < changed.txt
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51944955810 --jq .head_sha)" == "$prior" ]]
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160603713613 --jq .conclusion)" == success ]]
