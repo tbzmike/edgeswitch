@@ -62,13 +62,31 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 open_panel
 tap 'Choose folder'
-if ! xy 'EdgeSwitch QA files' >/dev/null; then
-  tap 'Show roots|Open navigation drawer|Show navigation drawer'
-fi
-tap 'EdgeSwitch QA files'
-tap 'Use this folder'
+fixture_picker_ready(){
+  dump | python3 -c '
+import re,sys,xml.etree.ElementTree as E
+nodes=list(E.parse(sys.stdin).iter("node"))
+if any(n.get("text","").casefold()=="open from" for n in nodes):sys.exit(1)
+if not any(n.get("text","")=="Clips" for n in nodes):sys.exit(1)
+for n in nodes:
+ if n.get("text","").casefold()=="use this folder" and n.get("enabled")=="true":
+  x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+  if r>x and b>y: print((x+r)//2,(y+b)//2);break
+else:sys.exit(1)
+' 2>/dev/null
+}
+chosen=''
+for _ in {1..12}; do
+    if chosen=$(fixture_picker_ready); then break; fi
+    if p=$(xy 'EdgeSwitch QA files'); then a shell input tap $p
+    elif p=$(xy 'Show roots|Open navigation drawer|Show navigation drawer'); then a shell input tap $p; fi
+    sleep .6
+done
+[[ -n "$chosen" ]]
+a shell input tap $chosen
 tap 'Allow'
 waitxy 'Alpha.md' >/dev/null
+a shell dumpsys uri_grants > diagnostics/files-uri-grants.txt || true
 panel
 tap 'Type: All'
 tap 'Audio'
