@@ -59,6 +59,10 @@ if [[ "${TEST_SETTINGS_PROBE:-0}" == 1 ]]; then
     build_test tests/settings-probe/src/main/AndroidManifest.xml "$ANDROID_JAR" build/emulator-settings-probe.apk \
         tests/settings-probe/src/main/java/za/co/edgeswitch/settingsprobe/Probe.java
 fi
+if [[ "${TEST_TEBZA_IR:-0}" == 1 ]]; then
+    TEST_D8_MIN_API=28 build_test tests/tebza-ir/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-tebza-fixture.apk tests/tebza-ir/fixture/Routes.java
+    TEST_D8_MIN_API=28 build_test tests/tebza-ir/probe/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-tebza-probe.apk tests/tebza-ir/probe/TebzaRouteTest.java
+fi
 if [[ "${TEST_CONTACT_AVATARS:-0}" == 1 ]]; then
     build_test tests/contact-index/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-contact-avatars.apk \
         tests/contact-index/ContactIndexDeviceTest.java
