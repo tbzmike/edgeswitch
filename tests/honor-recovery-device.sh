@@ -192,8 +192,14 @@ wait_screen_off(){
  local state
  for _ in {1..30}; do
   state=$(a shell dumpsys power | tr -d '\r')
-  if grep -Eq '^[[:space:]]*mWakefulness=(Asleep|Dozing)([[:space:]]|$)' <<<"$state" &&
-     grep -Eq 'Display Power: state=OFF([[:space:]]|$)' <<<"$state"; then
+  # Android 16 may print Display Power as a PowerManagerService object,
+  # not a state string. The actual dump after its primary display OFF event
+  # reports Asleep, finished wakefulness transition, HAL noninteractive and
+  # released display suspend blocker. Require that coherent completed state.
+  if grep -Eq '^[[:space:]]*mWakefulness=Asleep([[:space:]]|$)' <<<"$state" &&
+     grep -Eq '^[[:space:]]*mWakefulnessChanging=false([[:space:]]|$)' <<<"$state" &&
+     grep -Eq '^[[:space:]]*mHalInteractiveModeEnabled=false([[:space:]]|$)' <<<"$state" &&
+     grep -Eq '^[[:space:]]*mHoldingDisplaySuspendBlocker=false([[:space:]]|$)' <<<"$state"; then
    sleep 1
    return
   fi

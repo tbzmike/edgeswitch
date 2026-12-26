@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-a(){ timeout 25 adb -s "${EV:-emulator-5554}" "$@"; }
+a(){
+ local limit=25
+ # The signed full APK installation may outlast a busy emulator's 25s UI
+ # command timeout; the diagnostic showed PACKAGE_ADDED only after timeout.
+ # Preserve every UI wait and assertion; allow only package installs longer.
+ if [[ ${1:-} == install ]];then limit=120;fi
+ timeout "$limit" adb -s "${EV:-emulator-5554}" "$@"
+}
 [[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 pkg=za.co.edgeswitch.sidebar
 mkdir -p diagnostics
