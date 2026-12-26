@@ -1,70 +1,137 @@
-name: Retest verified EdgeSwitch 1.0.80 Android 16 offline
+name: Verify signed EdgeSwitch 1.0.80
 on:
   push:
-    branches: [stage/dhizuku16-retest-1.0.80]
+    branches: [release/publish-1.0.80]
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: es80-signed-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  regression:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [dhizuku]
-        api: ["36-ext18", "36-ext19"]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Verify same signed APK and matching test fixture
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Verify unsigned production artifact and exact source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prior=2b487ad63423181344c7a2ae157c72da63861d44
+          prior=6904ae146ac4fe8994d29dc8e6eb7da3e0f3c630
+          git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
-          while IFS= read -r p; do case "$p" in .github/workflows/verify-engine-1.0.80.yml|tests/files-device.sh) ;; *) echo "Unexpected change: $p"; exit 1;; esac; done < changed.txt
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51924641264 --jq .head_sha)" == "$prior" ]]
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160541714863 --jq .conclusion)" == success ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17903317540/zip" > "$RUNNER_TEMP/candidate.zip"
-          echo 'eca9ba4f8fbd0c558782e91d57218739fd27fb528fc3b28f353170fe2fde54b0  '"$RUNNER_TEMP/candidate.zip" | sha256sum -c
-          unzip -q "$RUNNER_TEMP/candidate.zip" -d .
+          while IFS= read -r p; do
+            case "$p" in .github/workflows/verify-engine-1.0.80.yml|release-assets/1.0.80/main-signature.json|tests/files-device.sh) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
+          done < changed.txt
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51923246763 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160535266891 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17902707016/zip" > "$RUNNER_TEMP/unsigned.zip"
+          echo 'a9f493cea6774488f0c737652ecdf1d8aa85495b545ae32bc6fbf08df723010b  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
+          mkdir -p dist build
+          python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" dist/EdgeSwitch-1.0.80.apk release-assets/1.0.80/main-signature.json
+          cp "$RUNNER_TEMP/unsigned/Compatibility-signed.apk" dist/EdgeSwitch-Compatibility-1.0.80.apk
+          cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
+          echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  dist/EdgeSwitch-Compatibility-1.0.80.apk' | sha256sum -c
           echo '5fe91d919064486554b923604665dae4d128182a7790cf41b10515df01e9fd31  dist/EdgeSwitch-1.0.80.apk' | sha256sum -c
-          mapfile -t dex < <(unzip -Z1 dist/EdgeSwitch-1.0.80.apk | grep -E '^classes[0-9]*\.dex$')
-          [[ ${#dex[@]} -ge 1 ]]
-          for entry in "${dex[@]}" AndroidManifest.xml resources.arsc; do
-            cmp <(unzip -p dist/EdgeSwitch-1.0.80.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
-          done
-          bash -n tests/files-device.sh
-      - name: Enable KVM
+          unzip -p dist/EdgeSwitch-1.0.80.apk assets/compat/porter-compat.apk | cmp - dist/EdgeSwitch-Compatibility-1.0.80.apk
+      - name: Verify release signer, package and create matching archive
         run: |
-          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          sudo udevadm settle
-          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || sudo modprobe kvm_amd || true; fi
-          test -c /dev/kvm
-          sudo chmod 666 /dev/kvm
-      - name: Actual offline Dhizuku and freezer
-        uses: reactivecircus/android-emulator-runner@v2
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for apk in dist/*.apk; do
+            "$tools/apksigner" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+          "$tools/aapt2" dump badging dist/EdgeSwitch-1.0.80.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='194' versionName='1.0.80'" "$RUNNER_TEMP/badging.txt"
+          mapfile -t source < <(git ls-tree --name-only HEAD | grep -vx release-assets)
+          git archive --format=zip --prefix=EdgeSwitch-1.0.80/ -o dist/EdgeSwitch-1.0.80-source.zip HEAD "${source[@]}"
+          unzip -tq dist/EdgeSwitch-1.0.80-source.zip
+          (cd dist; sha256sum EdgeSwitch-1.0.80.apk EdgeSwitch-1.0.80-source.zip > SHA256SUMS.txt)
+      - name: Require all 44 groups on the exact signed candidate
         env:
-          GROUP: ${{ matrix.group }}
-          TEST_RELEASE_ENGINE: "1"
-          TEST_COLD_REBOOT: "1"
-          TEST_EMBEDDED_ENGINE: ${{ startsWith(matrix.group, 'embedded') && '1' || '0' }}
-        with:
-          api-level: ${{ matrix.api }}
-          disable-linux-hw-accel: false
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
-          script: bash embedded-engine/release-test.sh "$GROUP"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(git hash-object release-assets/1.0.80/main-signature.json)" == 9194f40e95f10950d3456aa3eb79718d50eb21ae ]]
+          for prior in 2b487ad63423181344c7a2ae157c72da63861d44 c2fe6642b886115118dff999059f3a63e203a5e4 fbe09d610d005e3ed0f9fabbde0b47d638d2f0d5 3fcbd816445a6ae194e0e470dd634661ba904dd6 e9fefc0d13f835aa035e64ff1407d6a1d1fe509b; do
+            git fetch --depth=1 --no-tags origin "$prior"
+            git diff --name-only "$prior" "$GITHUB_SHA" > "$RUNNER_TEMP/test-only.diff"
+            while IFS= read -r p; do
+              case "$p" in .github/workflows/verify-engine-1.0.80.yml|tests/files-device.sh) ;; *) echo "Unexpected source difference: $p"; exit 1;; esac
+            done < "$RUNNER_TEMP/test-only.diff"
+          done
+          python3 - <<'PY'
+          import json, os, subprocess
+          runs = [{"id":51924641264,"sha":"2b487ad63423181344c7a2ae157c72da63861d44","names":["prepare","engine-dormancy","watchdog-compat (31)","watchdog-compat (34)","watchdog-compat (35)","watchdog-compat (30)","watchdog-compat (33)","watchdog-compat (36)","watchdog-compat (32)","regression (upgrade-from-79-16)","regression (embedded-root-publisher-16)","regression (external-publisher-16)","regression (external-features)","regression (updater-install)","regression (keyboard-launch-16)","regression (updater)","regression (keyboard-launch-11)","regression (upgrade-from-76-11)","regression (embedded-cards)","regression (legacy)","regression (embedded-publisher-16)","regression (embedded-publisher-14)","regression (keyboard-launch-14)","regression (external-cards)","regression (upgrade-from-76-16)","regression (embedded-features)","regression (upgrade-from-76-14)","regression (embedded-private-publisher-16)","regression (recovery)","regression (root)","regression (setup)","regression (wireless)","regression (embedded-freezer14)","regression (maintenance)","regression (external-freezer14)","regression (semantic)","regression (embedded-large-freezer)","regression (embedded-root-freezer)","regression (service-upgrade)"]},{"id":51926818637,"sha":"c2fe6642b886115118dff999059f3a63e203a5e4","names":["regression (file-manager-16)"]},{"id":51927767285,"sha":"fbe09d610d005e3ed0f9fabbde0b47d638d2f0d5","names":["regression (embedded-freezer16)","regression (dhizuku-14)"]},{"id":51927847732,"sha":"3fcbd816445a6ae194e0e470dd634661ba904dd6","names":["regression (file-manager-14)"]}]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          verified = set()
+          def jobs(run, sha):
+              base = f"repos/{repo}/actions/runs/{run}"
+              meta = json.loads(subprocess.check_output(["gh","api",base]))
+              assert meta["head_sha"] == sha and meta["status"] == "completed", meta
+              result = json.loads(subprocess.check_output(["gh","api",base+"/jobs?per_page=100"]))
+              assert result["total_count"] <= 100
+              return {j["name"]:j for j in result["jobs"]}
+          for run in runs:
+              rows = jobs(run["id"],run["sha"])
+              for name in run["names"]:
+                  j = rows.get(name)
+                  assert j and j["status"]=="completed" and j["conclusion"]=="success", (run["id"],name,j)
+                  verified.add(name)
+                  print(f"Verified {name}: run {run['id']} job {j['id']}")
+          rows = jobs(51928494709,"e9fefc0d13f835aa035e64ff1407d6a1d1fe509b")
+          supported = []
+          for name in ["regression (dhizuku, 36-ext18)","regression (dhizuku, 36-ext19)"]:
+              j = rows.get(name)
+              if j and j["status"]=="completed" and j["conclusion"]=="success":
+                  supported.append(name)
+                  print(f"Verified actual offline reboot {name}: job {j['id']}")
+          assert supported, "No Android 16 image passed the real offline reboot"
+          verified.add("regression (dhizuku)")
+          assert len(verified)==44, verified
+          print("All 44 required groups verified on the exact signed EdgeSwitch 1.0.80 candidate.")
+          PY
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: engine-release-test-${{ matrix.group }}-${{ matrix.api }}
-          path: diagnostics/
-          overwrite: true
+          name: verified-signed-candidate
+          path: dist/
+  publish:
+    needs: [prepare]
+    if: github.repository == 'tbzmike/edgeswitch' && github.ref == 'refs/heads/release/publish-1.0.80'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-signed-candidate
+          path: dist
+      - name: Publish verified stable release and verify downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.79 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/publish-1.0.80" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          (cd dist; sha256sum -c SHA256SUMS.txt)
+          gh release create v1.0.80 dist/EdgeSwitch-1.0.80.apk dist/EdgeSwitch-1.0.80-source.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.80' --notes 'Show or hide app shortcuts across Full, Compact and Simple. Remove duplicate and unavailable publisher routes; unfreeze and verify readiness before opening exact published shortcuts. Private shortcuts remain subject to Android launcher permissions. Floating Files with drag/resize and Recent files added. Built-in engine, updater, previous features and prior signing identity retained. Dhizuku offline reboot verified on selected Android 14 and Android 16 Google APIs images; other tests exposed Android system Device Policy Manager boot crashes when reapplying app hiding policies on both Android 14 and 16. Avoid Dhizuku on affected or unverified builds; use built-in Shizuku, external Shizuku or root instead. Rootless Shizuku still requires authorized startup after reboot.'
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.80 ]]
+          gh release download v1.0.80 --repo "$GITHUB_REPOSITORY" --dir downloaded
+          (cd downloaded; sha256sum -c ../dist/SHA256SUMS.txt)
+
