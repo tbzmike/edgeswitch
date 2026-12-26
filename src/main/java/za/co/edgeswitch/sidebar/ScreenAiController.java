@@ -44,7 +44,7 @@ final class ScreenAiController {
         // Existing panel was explicitly removed by the user's tap. Allow the same
         // foreground app to regain accessibility focus once, not repeated polling.
         main.postDelayed(pending.start,220);
-        main.postDelayed(pending.timeout,4000);
+        main.postDelayed(pending.timeout,6500);
     }
     static void manual(Context c){
         cancel();
@@ -60,6 +60,7 @@ final class ScreenAiController {
         final Context app;final ScreenAiAccessService service;
         final Runnable start,timeout;
         volatile boolean canceled;
+        boolean retried;
         ExecutorService worker;
         Request(Context app,ScreenAiAccessService service){
             this.app=app;this.service=service;
@@ -97,11 +98,24 @@ final class ScreenAiController {
                         ExecutorService read=worker;
                         if(read==null||read.isShutdown())return;
                         read.execute(()->{
-                            long deadline=SystemClock.elapsedRealtime()+900;
+                            long deadline=SystemClock.elapsedRealtime()+1800;
                             String text=service.read(target,()->canceled,deadline);
                             main.post(()->{
                                 if(!active())return;
-                                if(text==null)finish(null,null,"No safe, readable text. Password, private, changed, dense or protected screens aren't collected.");
+                                if(text==null&&!retried&&service.transientReadFailure()){
+                                    retried=true;
+                                    // Some WebViews instantiate virtual accessibility nodes on the first read.
+                                    // Re-check the exact foreground window and protection before one bounded retry.
+                                    worker.execute(()->{
+                                        SystemClock.sleep(200);
+                                        ScreenAiAccessService.Target current=service.foreground();
+                                        main.post(()->{
+                                            if(!active())return;
+                                            if(target.same(current))checkProtection(current);
+                                            else finish(null,null,"The screen changed. Tap Screen AI again on the desired screen.");
+                                        });
+                                    });
+                                }else if(text==null)finish(null,null,"No safe, readable text. Password, private, changed, dense or protected screens aren't collected.");
                                 else finish(text,target.label,"Captured visible text only. Review and edit before any action.");
                             });
                         });

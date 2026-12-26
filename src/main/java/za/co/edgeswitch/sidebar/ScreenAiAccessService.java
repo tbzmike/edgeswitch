@@ -110,67 +110,86 @@ public final class ScreenAiAccessService extends AccessibilityService {
                 ||category==InputType.TYPE_CLASS_NUMBER&&variation==InputType.TYPE_NUMBER_VARIATION_PASSWORD;
     }
 
+    private volatile String readFailure="";
+    private String fail(String reason){
+        readFailure=reason;
+        android.util.Log.d("EdgeSwitchScreenAI","Capture ended: "+reason);
+        return null;
+    }
+    boolean transientReadFailure(){
+        String reason=readFailure;
+        return "empty".equals(reason)||"missing-node".equals(reason)||"deadline".equals(reason)||"missing-root".equals(reason);
+    }
     /** Read only a still-focused, identical app window, after successful screenshot secure check. */
     String read(Target target,BooleanSupplier cancel,long deadline){
-        if(!allowed()||stopped(cancel,deadline))return null;
+        readFailure="";
+        if(!allowed())return fail("not-authorized");
+        if(stopped(cancel,deadline))return fail("deadline");
         List<AccessibilityWindowInfo> windows=null;
         ArrayDeque<Branch> queue=new ArrayDeque<>();
         List<AccessibilityNodeInfo> safeNodes=new ArrayList<>();
         try{
             windows=getWindows();
             AccessibilityWindowInfo window=focused(windows);
-            if(window==null||window.getId()!=target.windowId)return null;
+            if(window==null||window.getId()!=target.windowId)return fail("changed-window");
             Rect bounds=new Rect();window.getBoundsInScreen(bounds);
-            if(!target.bounds.equals(bounds))return null;
-            AccessibilityNodeInfo root=window.getRoot(0);
-            if(root==null)return null;
+            if(!target.bounds.equals(bounds))return fail("changed-bounds");
+            AccessibilityNodeInfo root=window.getRoot(AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_BREADTH_FIRST);
+            if(root==null)return fail("missing-root");
             queue.add(new Branch(root,0));
             int visited=0;
             // First pass classifies all reachable visible nodes without getting their
             // text. Fail closed on password/sensitive view, excessive size or timeout.
             while(!queue.isEmpty()){
-                if(stopped(cancel,deadline)||!allowed()||visited++>=ScreenAiPrivacy.MAX_NODES)return null;
+                if(stopped(cancel,deadline))return fail("deadline");
+                if(!allowed())return fail("not-authorized");
+                if(visited++>=ScreenAiPrivacy.MAX_NODES)return fail("node-limit");
                 Branch branch=queue.removeFirst();
                 AccessibilityNodeInfo n=branch.node;
                 boolean retained=false;
                 try{
                     if(n.getWindowId()!=target.windowId||n.getPackageName()==null||!target.pkg.contentEquals(n.getPackageName()))
-                        return null; // Never collect from embedded foreign/IME nodes.
+                        return fail("foreign-node"); // Never collect from embedded foreign/IME nodes.
                     if(n.isVisibleToUser()){
-                        if(credential(n)||n.isEditable()&&n.isFocused())return null;
+                        if(credential(n)||n.isEditable()&&n.isFocused())return fail("sensitive-field");
                         Rect nodeBounds=new Rect();n.getBoundsInScreen(nodeBounds);
                         if(!n.isEditable()&&Rect.intersects(bounds,nodeBounds)){safeNodes.add(n);retained=true;}
                     }
                     int count=n.getChildCount();
-                    if(count>0&&branch.depth>=ScreenAiPrivacy.MAX_DEPTH||count+queue.size()+visited>ScreenAiPrivacy.MAX_NODES)return null;
+                    if(count>0&&branch.depth>=ScreenAiPrivacy.MAX_DEPTH||count+queue.size()+visited>ScreenAiPrivacy.MAX_NODES)return fail("node-limit");
                     for(int i=0;i<count;i++){
-                        if(stopped(cancel,deadline))return null;
-                        AccessibilityNodeInfo child=n.getChild(i,0);
-                        if(child==null)return null; // Hidden/inaccessible child: do not assume it is safe.
+                        if(stopped(cancel,deadline))return fail("deadline");
+                        AccessibilityNodeInfo child=n.getChild(i,AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_BREADTH_FIRST);
+                        if(child==null)return fail("missing-node"); // Hidden/inaccessible child: do not assume it is safe.
                         queue.addLast(new Branch(child,branch.depth+1));
                     }
                 }finally{if(!retained)release(n);}
             }
-            if(!target.same(foreground())||stopped(cancel,deadline))return null;
+            if(!target.same(foreground()))return fail("changed-window");
+            if(stopped(cancel,deadline))return fail("deadline");
             // Second pass extracts bounded, genuinely visible, non-editable text.
             Set<String> seen=new LinkedHashSet<>();
             StringBuilder text=new StringBuilder();
             for(AccessibilityNodeInfo n:safeNodes){
-                if(stopped(cancel,deadline)||!allowed()||credential(n))return null;
+                if(stopped(cancel,deadline))return fail("deadline");
+                if(!allowed()||credential(n))return fail("sensitive-field");
                 CharSequence raw=n.getText();
                 if(raw==null||raw.length()==0)raw=n.getContentDescription();
                 if(raw==null||raw.length()==0)continue;
-                if(raw.length()>ScreenAiPrivacy.MAX_TEXT)return null;
+                if(raw.length()>ScreenAiPrivacy.MAX_TEXT)return fail("text-limit");
                 String line=ScreenAiPrivacy.clean(raw.toString());
                 if(line.isEmpty()||!seen.add(line))continue;
-                if(text.length()+line.length()+1>ScreenAiPrivacy.MAX_TEXT)return null;
+                if(text.length()+line.length()+1>ScreenAiPrivacy.MAX_TEXT)return fail("text-limit");
                 if(text.length()>0)text.append('\n');
                 text.append(line);
             }
-            if(!target.same(foreground())||stopped(cancel,deadline))return null;
+            if(!target.same(foreground()))return fail("changed-window");
+            if(stopped(cancel,deadline))return fail("deadline");
             String result=text.toString();
-            return result.isEmpty()||ScreenAiPrivacy.sensitiveText(result)?null:result;
-        }catch(RuntimeException unavailable){return null;}
+            if(result.isEmpty())return fail("empty");
+            if(ScreenAiPrivacy.sensitiveText(result))return fail("sensitive-text");
+            return result;
+        }catch(RuntimeException unavailable){return fail("node-api-unavailable");}
         finally{
             for(Branch branch:queue)release(branch.node);
             for(AccessibilityNodeInfo node:safeNodes)release(node);

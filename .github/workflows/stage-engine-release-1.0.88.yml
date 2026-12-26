@@ -1,7 +1,7 @@
 name: Stage final unsigned production EdgeSwitch 1.0.88
 on:
   push:
-    branches: [stage/engine-release-1.0.88]
+    branches: [stage/screen-web-1.0.88]
 permissions:
   contents: read
 jobs:
