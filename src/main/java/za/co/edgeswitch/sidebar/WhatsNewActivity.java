@@ -44,6 +44,12 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.88".equals(version)){
+            heading("Screen AI reads the current screen",19);
+            info("On Android 14+, open Screen AI over a supported app. If permission is missing, tap Enable screen reading and choose Allow supported apps, then enable EdgeSwitch Screen AI in Android Accessibility. Return to the original app and tap Screen AI to read visible text and use Summary or Ask about screen. You can choose individual apps instead. No background reading or automatic cloud upload; Android-protected and sensitive screens remain blocked.");
+            button("Open Screen AI settings",false,()->startActivity(new Intent(this,ScreenAiSettingsActivity.class)));
+            button("Open panel",false,()->panel(false));
+        }
         if("1.0.87".equals(version)){
             heading("Refresh app shortcuts",19);
             info("In Settings, select Refresh app shortcuts, or hold the Show/Hide app shortcuts button in any panel mode. This rescans available publisher shortcuts without rebuilding semantic indexes. A tap still only changes inline visibility; valid shortcuts remain searchable. Hold AI to refresh apps, descriptions, settings, shortcuts, and semantic/HNSW indexes together.");

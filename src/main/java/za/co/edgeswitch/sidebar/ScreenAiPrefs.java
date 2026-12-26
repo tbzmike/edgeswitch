@@ -11,7 +11,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 final class ScreenAiPrefs {
-    private static final String ENABLE="enabled",CAPTURE="capture_consent",APPS="allowed_apps",SCREENSHOT="protect_screenshots";
+    private static final String ENABLE="enabled",CAPTURE="capture_consent",APPS="allowed_apps",ALL_SUPPORTED="all_supported_apps",SCREENSHOT="protect_screenshots";
     private ScreenAiPrefs(){}
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("screen_ai_controls",Context.MODE_PRIVATE);}
     static boolean enabled(Context c){return prefs(c).getBoolean(ENABLE,true);}
@@ -23,6 +23,10 @@ final class ScreenAiPrefs {
         else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
     }
     static boolean captureAllowed(Context c){return Build.VERSION.SDK_INT>=34&&enabled(c)&&prefs(c).getBoolean(CAPTURE,false);}
+    static boolean allSupported(Context c){return captureAllowed(c)&&prefs(c).getBoolean(ALL_SUPPORTED,false);}
+    static void allSupported(Context c,boolean on){
+        prefs(c).edit().putBoolean(ALL_SUPPORTED,on&&captureAllowed(c)).commit();
+    }
     static Set<String> allowed(Context c){return new HashSet<>(prefs(c).getStringSet(APPS,java.util.Collections.emptySet()));}
     static void apps(Context c,Set<String> list){
         // Permission choices must survive an abrupt process exit. If storage fails,
@@ -40,7 +44,7 @@ final class ScreenAiPrefs {
         boolean granted=on&&enabled(c)&&Build.VERSION.SDK_INT>=34;
         boolean persisted=prefs(c).edit().putBoolean(CAPTURE,granted).commit();
         if(granted&&!persisted){granted=false;prefs(c).edit().putBoolean(CAPTURE,false).commit();}
-        if(!granted){ScreenAiController.cancel();ScreenAiAccessService.disableCurrent();}
+        if(!granted){prefs(c).edit().remove(ALL_SUPPORTED).commit();ScreenAiController.cancel();ScreenAiAccessService.disableCurrent();}
         set(c,new ComponentName(c,ScreenAiAccessService.class),granted);
     }
     private static void set(Context c,ComponentName component,boolean on){
@@ -62,6 +66,6 @@ final class ScreenAiPrefs {
         }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return null;}
     }
     static String permittedLabel(Context c,String pkg){
-        return captureAllowed(c)&&allowed(c).contains(pkg)?eligibleLabel(c,pkg):null;
+        return captureAllowed(c)&&(allSupported(c)||allowed(c).contains(pkg))?eligibleLabel(c,pkg):null;
     }
 }

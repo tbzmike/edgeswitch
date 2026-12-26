@@ -45,6 +45,7 @@ public final class ScreenAiProbe extends Instrumentation {
             ComponentName alias=new ComponentName(c.getPackageName(),c.getPackageName()+".ScreenAiShare");
             if("defaults".equals(mode)){
                 require(enabled(c)&&!capture(c),"manual tools available by default, capture off");
+                require(!(boolean)call("ScreenAiPrefs","allSupported",new Class[]{Context.class},c),"broad scope is off by default");
                 require(!c.getPackageManager().getServiceInfo(service,PackageManager.MATCH_DISABLED_COMPONENTS).enabled,"service disabled in manifest");
                 require(call("ScreenAiAccessService","current",new Class[]{})==null&&dormant(),"no work or bound service");
                 require(c.getPackageManager().getActivityInfo(alias,PackageManager.MATCH_DISABLED_COMPONENTS).enabled,"explicit share entry available by default");
@@ -98,6 +99,7 @@ public final class ScreenAiProbe extends Instrumentation {
             }else if("off".equals(mode)){
                 call("ScreenAiPrefs","enable",new Class[]{Context.class,boolean.class},c,false);
                 require(!enabled(c)&&!capture(c),"opt out");
+                require(!(boolean)call("ScreenAiPrefs","allSupported",new Class[]{Context.class},c),"wide scope disabled");
                 require(c.getPackageManager().getComponentEnabledSetting(service)==PackageManager.COMPONENT_ENABLED_STATE_DISABLED,"service explicitly disabled");
                 require(dormant(),"no pending content");
             }else throw new AssertionError("Unknown mode");

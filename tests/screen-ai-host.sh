@@ -58,6 +58,17 @@ controller=(p/'ScreenAiController.java').read_text()
 assert controller.index('takeScreenshotOfWindow(')<controller.index('buffer.close()')<controller.index('service.read(')
 assert 'worker.shutdownNow()' in controller and 'main.removeCallbacks(start)' in controller
 assert 'Build.VERSION.SDK_INT<34' in controller
+prefs=(p/'ScreenAiPrefs.java').read_text()
+activity=(p/'ScreenAiActivity.java').read_text()
+settings=(p/'ScreenAiSettingsActivity.java').read_text()
+assert 'getBoolean(ALL_SUPPORTED,false)' in prefs
+assert 'allSupported(c)||allowed(c).contains(pkg)' in prefs
+assert 'remove(ALL_SUPPORTED)' in prefs
+assert 'requestSupportedApps(this)' in activity
+assert 'Allow supported apps' in settings and 'openAccessibility(owner)' in settings
+assert 'Summarize screen' in activity and 'Ask about screen' in activity
+assert 'ScreenAiCloudSheet.open(this,value,"summary",null)' in activity
+assert 'ScreenAiCloudSheet.open(this,value,"chat",null)' in activity
 assert 'getNoBackupFilesDir()' in (p/'ScreenAiLibrary.java').read_text()
 speech=(p/'ScreenAiSpeech.java').read_text()
 assert 'isNetworkConnectionRequired()' in speech and 'tts.shutdown()' in speech

@@ -354,3 +354,8 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 - Refresh app shortcuts on demand in Settings, or long-press the shortcut visibility button in Full, Compact or Simple. Single tap retains existing show/hide behavior; valid shortcuts remain searchable. Refresh revalidates the real published shortcut catalog without waking frozen apps or loading the semantic model.
 - Holding AI refreshes apps, descriptions, phone settings, features and actual app shortcuts before rebuilding semantic/HNSW indexes; progress includes the shortcut count.
+
+## 1.0.88
+
+- Screen AI foreground reading becomes the main workflow on Android 14+. First open provides a visible permission setup for supported apps; Android Accessibility authorization is still required. After authorization a tap reads the current permitted visible text automatically; direct Summary and Ask about screen use that text for review. Manual entry stays available as a fallback.
+- Optional one-time supported-app scope, or retain individual-app permission. Secure windows, identified sensitive apps, password fields, keyboards and lock screens remain excluded. Nothing is read in the background; no cloud request is sent without review. Android 11–13 retain selected/shared/manual text.
