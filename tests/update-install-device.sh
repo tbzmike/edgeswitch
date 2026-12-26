@@ -18,5 +18,5 @@ for _ in $(seq 1 45); do
 done
 adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=202 '
 adb shell am instrument -w -e verify yes za.co.edgeswitch.updaterinstalltest/za.co.edgeswitch.updatertest.InstallTest | tee -a diagnostics/update-installer.txt
-grep -F 'PASS: installation completed to version 200 and existing app data survived.' diagnostics/update-installer.txt
+grep -F 'PASS: installation completed to version 202 and existing app data survived.' diagnostics/update-installer.txt
 ! grep -q '^FAIL:' diagnostics/update-installer.txt

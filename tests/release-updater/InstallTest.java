@@ -18,14 +18,20 @@ public final class InstallTest extends Instrumentation {
         try{
             Context c=getTargetContext();
             if(verify){
-                require(c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode()==200,"Updated version missing");
+                long expected=c.getSharedPreferences("update_install_fixture",0).getLong("target_version",-1);
+                require(expected>0&&c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode()==expected,"Updated version missing");
                 require("keep-me".equals(c.getSharedPreferences("update_install_fixture",0).getString("sentinel","")),"App data lost");
-                result.putString("stream","\nPASS: installation completed to version 200 and existing app data survived.\n");
+                result.putString("stream","\nPASS: installation completed to version "+expected+" and existing app data survived.\n");
                 finish(Activity.RESULT_OK,result);return;
             }
             require(c.getPackageManager().canRequestPackageInstalls(),"Fixture Android installation permission missing");
-            c.getSharedPreferences("update_install_fixture",0).edit().putString("sentinel","keep-me").commit();
             File source=new File("/sdcard/Download/edgeswitch-install-target.apk");
+            android.content.pm.PackageInfo target=c.getPackageManager().getPackageArchiveInfo(source.getAbsolutePath(),0);
+            long baseline=c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode();
+            require(target!=null&&c.getPackageName().equals(target.packageName)&&target.getLongVersionCode()>baseline,"Fixture target must be exact newer APK");
+            String version=target.versionName;
+            require(version!=null&&!version.isEmpty(),"Fixture version name missing");
+            c.getSharedPreferences("update_install_fixture",0).edit().putString("sentinel","keep-me").putLong("target_version",target.getLongVersionCode()).commit();
             File directory=new File(c.getFilesDir(),"verified-update");directory.mkdirs();
             File apk=new File(directory,"verified.apk");
             MessageDigest sha=MessageDigest.getInstance("SHA-256");
@@ -33,8 +39,8 @@ public final class InstallTest extends Instrumentation {
                 byte[] b=new byte[65536];for(int n;(n=in.read(b))!=-1;){sha.update(b,0,n);out.write(b,0,n);}
             }
             StringBuilder digest=new StringBuilder();for(byte b:sha.digest())digest.append(String.format(Locale.ROOT,"%02x",b&255));
-            c.getSharedPreferences("verified_update",0).edit().clear().putString("tag","v1.0.86")
-                    .putString("name","EdgeSwitch-1.0.86.apk").putLong("size",apk.length())
+            c.getSharedPreferences("verified_update",0).edit().clear().putString("tag","v"+version)
+                    .putString("name","EdgeSwitch-"+version+".apk").putLong("size",apk.length())
                     .putString("sha",digest.toString()).putString("phase","Verified and ready")
                     .putString("token",java.util.UUID.randomUUID().toString()).commit();
             Activity screen=startActivitySync(new Intent().setClassName(c.getPackageName(),c.getPackageName()+".UpdateActivity")
