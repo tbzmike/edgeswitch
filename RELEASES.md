@@ -349,3 +349,8 @@ Simple mode now shares universal search with Full and Compact, including Android
 ## 1.0.86
 
 - Public Screen AI without account/invitation; explicit per-request consent and automatic short-lived server authorization only when sending. Manual tools available on fresh install, capture off by default. Limited shared free quota; no embedded private provider key or background inference.
+
+## 1.0.87
+
+- Refresh app shortcuts on demand in Settings, or long-press the shortcut visibility button in Full, Compact or Simple. Single tap retains existing show/hide behavior; valid shortcuts remain searchable. Refresh revalidates the real published shortcut catalog without waking frozen apps or loading the semantic model.
+- Holding AI refreshes apps, descriptions, phone settings, features and actual app shortcuts before rebuilding semantic/HNSW indexes; progress includes the shortcut count.

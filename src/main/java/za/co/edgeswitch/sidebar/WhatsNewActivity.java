@@ -44,6 +44,12 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.87".equals(version)){
+            heading("Refresh app shortcuts",19);
+            info("In Settings, select Refresh app shortcuts, or hold the Show/Hide app shortcuts button in any panel mode. This rescans available publisher shortcuts without rebuilding semantic indexes. A tap still only changes inline visibility; valid shortcuts remain searchable. Hold AI to refresh apps, descriptions, settings, shortcuts, and semantic/HNSW indexes together.");
+            button("Refresh app shortcuts settings",false,()->settings("Refresh app shortcuts"));
+            button("Open panel",false,()->panel(false));
+        }
         if("1.0.86".equals(version)){
             heading("Free Screen AI without signing in",19);
             info("Screen AI tools are ready on a fresh install. Open the sidebar → Screen AI → Cloud tools → choose an action → Review cloud request → Send to cloud AI. No account or invitation code is required. Public use shares a limited free allowance. No automatic reading or background network work; optional foreground screen reading still requires Android authorization.");

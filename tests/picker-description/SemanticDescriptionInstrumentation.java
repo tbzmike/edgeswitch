@@ -111,24 +111,35 @@ public final class SemanticDescriptionInstrumentation extends Instrumentation {
         Ui.prefs(app).edit().putBoolean(SemanticModels.PANEL,false).commit();
         android.content.SharedPreferences.Editor edit=Ui.prefs(app).edit();
         PanelModes.write(edit,PanelModes.FULL);edit.commit();
-        openAiPanel(app);
-        // The same real fixture shortcut must appear after the dedicated shortcut-only refresh.
+        // Verify the real Settings button and all three panel controls with no
+        // semantic rebuild; each must refresh the actual published shortcut.
         final String published="shortcut:za.co.edgeswitch.testfixture:fixture-vault";
-        final ManualData.Snapshot old=ManualData.current;
-        String visibility=PanelPreferences.showAppShortcuts(Ui.prefs(app))?"Hide app shortcuts":"Show app shortcuts";
-        clickPanel(visibility,true);
-        long shortcutEnd=android.os.SystemClock.elapsedRealtime()+30000;
-        boolean refreshed=false;
-        while(android.os.SystemClock.elapsedRealtime()<shortcutEnd){
-            ManualData.Snapshot snapshot=ManualData.current;
-            if(snapshot!=old&&snapshot.catalog!=null&&snapshot.catalog.items.stream().anyMatch(row->published.equals(row.key))){
-                refreshed=true;break;
-            }
-            Thread.sleep(100);
+        Activity settings=startActivitySync(new Intent(app,MainActivity.class)
+                .putExtra(WhatsNew.DESTINATION,"Refresh app shortcuts").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitForIdleSync();
+        final ManualData.Snapshot settingsBefore=ManualData.current;
+        runOnMainSync(()->{
+            TextView button=findTextView(settings.getWindow().getDecorView(),"Refresh app shortcuts");
+            if(button==null||!button.isClickable())throw new AssertionError("Settings refresh control missing");
+            button.performClick();
+        });
+        awaitShortcutRefresh(settingsBefore,published);
+        runOnMainSync(settings::finish);waitForIdleSync();
+        for(int panelMode:new int[]{PanelModes.FULL,PanelModes.COMPACT,PanelModes.SIMPLE}){
+            android.content.SharedPreferences.Editor layout=Ui.prefs(app).edit();
+            PanelModes.write(layout,panelMode);layout.commit();
+            openAiPanel(app);
+            final ManualData.Snapshot old=ManualData.current;
+            String visibility=PanelPreferences.showAppShortcuts(Ui.prefs(app))?"Hide app shortcuts":"Show app shortcuts";
+            clickPanel(visibility,true);
+            awaitShortcutRefresh(old,published);
+            closeAiPanel();
         }
-        if(!refreshed)throw new AssertionError("Shortcut refresh did not discover actual published fixture");
         for(int i=0;i<indexes.length;i++)if(!Arrays.equals(previous[i],java.nio.file.Files.readAllBytes(indexes[i].toPath())))
             throw new AssertionError("Dedicated shortcut refresh unexpectedly rebuilt semantic data");
+        android.content.SharedPreferences.Editor full=Ui.prefs(app).edit();
+        PanelModes.write(full,PanelModes.FULL);full.commit();
+        openAiPanel(app);
         clickPanel("AI",true);
         assertNoticeAction(app,"Pause").actionIntent.send();
         assertNoticeAction(app,"Resume");
@@ -158,6 +169,23 @@ public final class SemanticDescriptionInstrumentation extends Instrumentation {
         if(!tags.rows.containsKey("automobile repair and maintenance")||!tags.index.graphLoaded())
             throw new AssertionError("Refreshed tags/HNSW missing");
         if(SemanticRefreshService.busy())throw new AssertionError("Worker stayed active after completion");
+    }
+    private void awaitShortcutRefresh(ManualData.Snapshot old,String published)throws Exception{
+        long end=android.os.SystemClock.elapsedRealtime()+30000;
+        while(android.os.SystemClock.elapsedRealtime()<end){
+            ManualData.Snapshot snapshot=ManualData.current;
+            if(snapshot!=old&&snapshot.catalog!=null&&snapshot.catalog.items.stream().anyMatch(row->published.equals(row.key)))return;
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Shortcut refresh did not discover actual published fixture");
+    }
+    private static TextView findTextView(android.view.View v,String text){
+        if(v instanceof TextView&&text.contentEquals(((TextView)v).getText()))return (TextView)v;
+        if(v instanceof android.view.ViewGroup){
+            android.view.ViewGroup g=(android.view.ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++){TextView found=findTextView(g.getChildAt(i),text);if(found!=null)return found;}
+        }
+        return null;
     }
     private void openAiPanel(Context app){
         startActivitySync(new Intent(app,OpenSearchActivity.class).setAction(OpenSearchActivity.ACTION)

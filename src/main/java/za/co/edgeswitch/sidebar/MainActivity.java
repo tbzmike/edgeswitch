@@ -698,7 +698,7 @@ public final class MainActivity extends Activity {
     private boolean showGuideDestination(Intent intent){
         if(intent==null||finder==null)return false;
         String target=intent.getStringExtra(WhatsNew.DESTINATION);
-        if(!"Search contacts".equals(target)&&!"Panel notification previews".equals(target))return false;
+        if(!"Search contacts".equals(target)&&!"Panel notification previews".equals(target)&&!"Refresh app shortcuts".equals(target))return false;
         intent.removeExtra(WhatsNew.DESTINATION);
         finder.openNamed(target);
         return true;

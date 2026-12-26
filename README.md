@@ -1,6 +1,11 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.87
+
+- Refresh app shortcuts on demand in Settings, or long-press the shortcut visibility button in Full, Compact or Simple. Single tap retains existing show/hide behavior; valid shortcuts remain searchable. Refresh revalidates the real published shortcut catalog without waking frozen apps or loading the semantic model.
+- Holding AI refreshes apps, descriptions, phone settings, features and actual app shortcuts before rebuilding semantic/HNSW indexes; progress includes the shortcut count.
+
 ## New in 1.0.86
 
 - Account-free public Screen AI: the action is ready on a fresh install. Choose a cloud text action, review the selected content and tap Send to cloud AI. Automatic short-lived public authorization happens only after this explicit send; no invitation, account, provider key, background inference or automatic screen reading. Settings can disable Screen AI or cloud AI; screen-reading permission remains optional.

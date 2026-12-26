@@ -2133,6 +2133,7 @@ public final class SidebarService extends Service {
         Map<String,Boolean> frozen=new HashMap<>();
         for(SearchAction shortcut:fresh){
             cancel.throwIfCanceled();
+            if(shortcut.shortcutId()==null)continue;
             rows.add(new Entry(shortcut,shortcut.shortcutId()!=null&&frozen.computeIfAbsent(shortcut.packageName,pkg->SearchAction.frozen(context,pkg))));
         }
         Collator collator=Collator.getInstance();
