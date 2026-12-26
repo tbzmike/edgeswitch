@@ -608,7 +608,7 @@ public final class MainActivity extends Activity {
                 "search results bottom to top top to bottom search bar move position keyboard close buttons",
                 target->arrangement.performClick());
         sectionByView.put(showAppShortcuts,1); finder.add(showAppShortcuts,1,"Show app shortcuts on panel (search unchanged)","hide shortcuts show shortcuts full compact simple button tiles");
-        sectionByView.put(shortcutRefresh,1);finder.add(shortcutRefresh,1,"Refresh app shortcuts","rescan update published shortcuts apps launcher valid",target->shortcutRefresh.performClick());
+        sectionByView.put(shortcutRefresh,1);finder.add(shortcutRefresh,1,"Refresh app shortcuts","rescan update published shortcuts apps launcher valid");
         sectionByView.put(rowLayout,1); finder.add(rowLayout,1,"Panel row layout","recents app icon right green dot split floating row style",target->rowLayout.performClick());
         sectionByView.put(archive,4); finder.add(archive,4,"Notification import & archive","notification history local archive",target->archive.performClick());
         sectionByView.put(liveNotifications,4); finder.add(liveNotifications,4,"Live notification capture",
