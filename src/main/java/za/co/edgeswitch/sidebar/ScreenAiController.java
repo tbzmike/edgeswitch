@@ -108,7 +108,7 @@ final class ScreenAiController {
                                     // Some WebViews instantiate virtual accessibility nodes on the first read.
                                     // Re-check the exact foreground window and protection before one bounded retry.
                                     worker.execute(()->{
-                                        SystemClock.sleep(200);
+                                        SystemClock.sleep(1200);
                                         ScreenAiAccessService.Target current=service.foreground();
                                         main.post(()->{
                                             if(!active())return;
@@ -122,7 +122,7 @@ final class ScreenAiController {
                         });
                     }
                     @Override public void onFailure(int reason){
-                        if(active())finish(null,null,"Android did not verify this window as capturable. No screen text was read.");
+                        if(active()){android.util.Log.d("EdgeSwitchScreenAI","Protection check refused: "+reason);finish(null,null,"Android did not verify this window as capturable. No screen text was read.");}
                     }
                 });
             }catch(RuntimeException inaccessible){finish(null,null,"Android did not allow the protection check. No screen text was read.");}

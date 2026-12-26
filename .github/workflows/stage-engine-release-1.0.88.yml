@@ -1,7 +1,7 @@
 name: Stage final unsigned production EdgeSwitch 1.0.88
 on:
   push:
-    branches: [stage/screen-permission-web-1.0.88]
+    branches: [stage/screen-fresh-node-1.0.88]
 permissions:
   contents: read
 jobs:

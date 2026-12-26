@@ -37,6 +37,9 @@ public final class ScreenAiAccessService extends AccessibilityService {
         info.eventTypes=0;
         info.flags=AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
         setServiceInfo(info);
+        // With no event subscription there is no safe invalidation stream. Keep
+        // the platform node cache off while idle; refresh it only for a bounded read.
+        setCacheEnabled(false);
         connected=this;
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent ignored){ /* Never inspect events. */ }
@@ -129,6 +132,11 @@ public final class ScreenAiAccessService extends AccessibilityService {
         ArrayDeque<Branch> queue=new ArrayDeque<>();
         List<AccessibilityNodeInfo> safeNodes=new ArrayList<>();
         try{
+            // A fresh cache permits breadth-first prefetch for the current call only.
+            // Disable it in finally so a WebView that initializes its virtual tree
+            // after the first query cannot leave an empty stale node cached.
+            setCacheEnabled(false);
+            setCacheEnabled(true);
             windows=getWindows();
             AccessibilityWindowInfo window=focused(windows);
             if(window==null||window.getId()!=target.windowId)return fail("changed-window");
@@ -194,6 +202,7 @@ public final class ScreenAiAccessService extends AccessibilityService {
             for(Branch branch:queue)release(branch.node);
             for(AccessibilityNodeInfo node:safeNodes)release(node);
             release(windows);
+            try{setCacheEnabled(false);}catch(RuntimeException ignored){}
         }
     }
 }
