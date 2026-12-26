@@ -598,16 +598,38 @@ public final class DirectTest extends Instrumentation {
         }
         // The activity is removed *after* indexing; launching the previously
         // valid exact ID must hide it rather than open a repair page or app home.
-        require(shell("pm disable --user 0 "+FIXTURE+"/.ExactShortcutActivity").contains("disabled"),"Exact target did not disable");
+        PackageManager fixturePm=getTargetContext().getPackageManager();
+        ComponentName exactTarget=new ComponentName(FIXTURE,FIXTURE+".ExactShortcutActivity");
+        Intent exactRoute=new Intent(FIXTURE+".OPEN_STATIC").setComponent(exactTarget);
+        require(fixturePm.resolveActivity(exactRoute,0)!=null,"Exact target was already unavailable");
+        require(prefs.getString("user_captured_shortcuts","").contains("fixture-vault"),
+                "Exact ID was not indexed before invalidating the target");
+        long previousFailure=prefs.getLong("failed_publisher_shortcuts_v1",0L);
+        // Shell may not toggle other packages' individual components on Android.
+        // The publisher changes its own component without replacing the package,
+        // and the instrumentation verifies actual PackageManager state, not text.
+        shell("am broadcast -n "+FIXTURE+"/.NotificationFixture -a "+FIXTURE+
+                ".SET_EXACT_TARGET --ez enabled false");
+        awaitRadio("publisher disabled its own exact target",()->fixturePm.getComponentEnabledSetting(exactTarget)
+                ==PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                &&fixturePm.resolveActivity(exactRoute,0)==null,10000);
+        require(fixturePm.getApplicationInfo(FIXTURE,0).enabled,
+                "The publisher package must remain enabled for this failure test");
         final String exact="shortcut:"+FIXTURE+":fixture-vault";
         startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SavedShortcutLaunchActivity"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("saved_shortcut_key",exact));
         awaitRadio("unavailable publisher shortcut suppressed",
-                ()->prefs.getLong("failed_publisher_shortcuts_v1",0)>0,20000);
+                ()->prefs.getLong("failed_publisher_shortcuts_v1",0L)>previousFailure,20000);
         require(!launcher.hasShortcutHostPermission(),"Home role changed without approval");
         require(lookup(ui.getRootInActiveWindow(),EDGE,"App shortcut unavailable",false)==null,
                 "Failed publisher opened an obsolete repair screen");
-        shell("pm enable --user 0 "+FIXTURE+"/.ExactShortcutActivity");
+        require(lookup(ui.getRootInActiveWindow(),FIXTURE,"Edge Test App opened",false)==null,
+                "Unavailable exact shortcut fell back to its app home");
+        shell("am broadcast -n "+FIXTURE+"/.NotificationFixture -a "+FIXTURE+
+                ".SET_EXACT_TARGET --ez enabled true");
+        awaitRadio("publisher restored its own exact target",()->fixturePm.getComponentEnabledSetting(exactTarget)
+                ==PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                &&fixturePm.resolveActivity(exactRoute,0)!=null,10000);
         ids=publisherCatalogKeys();
         require(!ids.contains(exact)&&!ids.contains("shortcut:"+FIXTURE+":fixture-vault-duplicate"),
                 "Failed shortcut or alias reappeared on refresh");

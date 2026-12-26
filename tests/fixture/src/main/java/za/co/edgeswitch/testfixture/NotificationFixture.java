@@ -9,6 +9,19 @@ import android.content.Intent;
 
 public final class NotificationFixture extends BroadcastReceiver {
     @Override public void onReceive(Context context,Intent request){
+        if("za.co.edgeswitch.testfixture.SET_EXACT_TARGET".equals(request.getAction())){
+            // This fixture controls only its own test-only exact shortcut target.
+            // Deliberately keep the package and its published metadata installed
+            // so EdgeSwitch must handle a genuine stale route after indexing.
+            android.content.pm.PackageManager pm=context.getPackageManager();
+            android.content.ComponentName target=new android.content.ComponentName(context,ExactShortcutActivity.class);
+            pm.setComponentEnabledSetting(target,request.getBooleanExtra("enabled",false)?
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT:
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP);
+            setResultCode(android.app.Activity.RESULT_OK);
+            return;
+        }
         NotificationManager manager=context.getSystemService(NotificationManager.class);
         if("cancel".equals(request.getAction())){manager.cancelAll();return;}
         if(!"post".equals(request.getAction()))return;

@@ -540,7 +540,7 @@ public final class SidebarService extends Service {
         if ((fromArchive||fromFiles||fromUsage) && (running || searchOnly)) {
             if(standaloneFiles)openFloatingFiles(filesState);
             else showPanel(false);
-            if(fromFiles&&!standaloneFiles) showFiles(filesState);
+            if(fromFiles&&!standaloneFiles) restoreFiles(filesState);
             if(fromArchive) {
                 showArchive(archiveState);
                 if(archiveViewer!=null)archiveViewer.revealSetting(intent.getStringExtra(SettingsFinder.TARGET));
@@ -607,7 +607,7 @@ public final class SidebarService extends Service {
             if (searchOnly) {
                 if(standaloneFiles)openFloatingFiles(filesState);
                 else showPanel(openSearch && !fromFiles);
-                if(fromFiles&&!standaloneFiles) showFiles(filesState);
+                if(fromFiles&&!standaloneFiles) restoreFiles(filesState);
                 if(fromArchive) {
                 showArchive(archiveState);
                 if(archiveViewer!=null)archiveViewer.revealSetting(intent.getStringExtra(SettingsFinder.TARGET));
@@ -4464,6 +4464,12 @@ public final class SidebarService extends Service {
         if (search == null || search.getWindowToken() == null) return;
         InputMethodManager ime = windowContext.getSystemService(InputMethodManager.class);
         if (ime != null) ime.hideSoftInputFromWindow(search.getWindowToken(),0);
+    }
+
+    /** Explicit handoff state overrides the restored default Files subtab. */
+    private void restoreFiles(Bundle state) {
+        if(state!=null&&filesPanel!=null)leaveFiles();
+        showFiles(state);
     }
 
     private void showFiles(Bundle state) {
