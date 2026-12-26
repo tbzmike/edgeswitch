@@ -85,7 +85,7 @@ assert texts.index("Audio.mp3") < texts.index("Zeta.txt") < texts.index("Alpha.m
 '
 tap 'Search files and folders'
 a shell input text 'Subnote'
-a shell input keyevent KEYCODE_ENTER
+tap Search
 tap 'Subnote.md'
 waitxy 'Nested QA note*' >/dev/null
 panel
@@ -124,7 +124,13 @@ waitxy 'Close floating Files' >/dev/null
 waitxy 'Alpha QA note*' >/dev/null
 floating(){ a shell dumpsys window windows | grep -F 'EdgeSwitch floating Files}' >/dev/null; }
 floating
-if panel; then echo 'Files window left the original sidebar attached' >&2; exit 1; fi
+panel_gone=0
+for _ in {1..12}; do
+    windows=$(a shell dumpsys window windows)
+    if ! grep -Fq 'EdgeSwitch panel}' <<< "$windows"; then panel_gone=1; break; fi
+    sleep .4
+done
+[[ "$panel_gone" == 1 ]] || { echo 'Files window left the original sidebar attached' >&2; false; }
 # Use actual touch entry points and compare the accessibility bounds, which
 # reflect the live WindowManager frame without depending on device density.
 read -r mx my <<< "$(waitxy 'Move floating Files window')"
@@ -156,7 +162,13 @@ tap 'Subnote.md'
 waitxy 'Nested QA note*' >/dev/null
 tap 'Back to recents'
 tap 'Close floating Files'
-if floating;then echo 'Floating Files did not close' >&2;exit 1;fi
+gone=0
+for _ in {1..12}; do
+    windows=$(a shell dumpsys window windows)
+    if ! grep -Fq 'EdgeSwitch floating Files}' <<< "$windows"; then gone=1; break; fi
+    sleep .4
+done
+[[ "$gone" == 1 ]] || { echo 'Floating Files did not close' >&2; false; }
 echo 'PASS: independent secure floating Files window moved and resized, preserved preview through full screen, and reopened exact recent document.'
 # Recents persists without a service running or indexing the phone.
 a shell am force-stop "$pkg"
@@ -172,7 +184,7 @@ tap Defaults
 tap 'Forget chosen folder'
 tap Recents
 waitxy 'No recent files*' >/dev/null
-if xy 'Subnote.md';then echo 'Revoked recent file remains visible' >&2;exit 1;fi
+if xy 'Subnote.md';then echo 'Revoked recent file remains visible' >&2;false;fi
 tap 'Clear recents'
 tap 'Clear recent history'
 waitxy 'No recent files*' >/dev/null
