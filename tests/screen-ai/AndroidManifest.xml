@@ -1,5 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.screenaitest">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+    <queries>
+        <package android:name="za.co.edgeswitch.sidebar" />
+        <intent><action android:name="android.accessibilityservice.AccessibilityService" /></intent>
+    </queries>
     <application android:label="Screen AI synthetic probe"/>
     <instrumentation android:name="za.co.edgeswitch.sidebar.ScreenAiProbe" android:targetPackage="za.co.edgeswitch.sidebar" android:functionalTest="true"/>
+    <instrumentation android:name="za.co.edgeswitch.sidebar.ScreenAiRegistrationProbe"
+        android:targetPackage="za.co.edgeswitch.screenaitest" android:functionalTest="true"/>
 </manifest>
