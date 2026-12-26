@@ -59,10 +59,10 @@ jobs:
           for apk in dist/EdgeSwitch-1.0.82.apk "$RUNNER_TEMP/compat.apk"; do
             "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
             grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227' "$RUNNER_TEMP/certs.txt"
-            grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/certs.txt"
-            grep -Fx 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/certs.txt"
             "$tools/zipalign" -c -P 16 4 "$apk"
           done
+          "$tools/apksigner" verify --verbose --min-sdk-version 24 --max-sdk-version 27 dist/EdgeSwitch-1.0.82.apk | grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true'
+          "$tools/apksigner" verify --verbose --min-sdk-version 28 dist/EdgeSwitch-1.0.82.apk | grep -Fx 'Verified using v3 scheme (APK Signature Scheme v3): true'
           "$tools/aapt2" dump badging dist/EdgeSwitch-1.0.82.apk > "$RUNNER_TEMP/badging.txt"
           grep -F "name='za.co.edgeswitch.sidebar' versionCode='196' versionName='1.0.82'" "$RUNNER_TEMP/badging.txt"
           mapfile -t source < <(git ls-tree --name-only HEAD | grep -vx release-assets)
