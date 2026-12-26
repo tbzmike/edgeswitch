@@ -14,6 +14,10 @@ final class ScreenAiCloudProtocol {
         if(!ScreenAiCloudPolicy.invite(invite))throw new JSONException("Invalid invitation");
         return new JSONObject().put("inviteCode",invite);
     }
+    static JSONObject publicLogin(boolean reviewed)throws JSONException{
+        if(!reviewed)throw new JSONException("Cloud consent required");
+        return new JSONObject().put("consent",true);
+    }
     static JSONObject request(ScreenAiCloudPolicy.Draft draft,String id,boolean reviewed) throws JSONException{
         if(!reviewed||!ScreenAiCloudPolicy.uuid(id)||!draft.valid())throw new JSONException("Invalid reviewed request");
         JSONObject b=new JSONObject().put("requestId",id).put("consent",true).put("mode",draft.mode).put("text",draft.text);

@@ -184,13 +184,12 @@ open_panel(){
   done
   echo 'Sidebar panel did not open from actual handle' >&2;return 1
 }
-# First exercise the normal sidebar with the feature genuinely disabled, not only a
-# host predicate. The original AI semantic button must still be present.
+# Fresh install: manual tools available, capture still inactive. Existing AI search stays available.
 probe defaults
 start_reader
 open_panel
 waitfor coords 'AI semantic search off. Hold to refresh all search indexes.'
-absent_in_app 'Screen AI · read visible text and use local tools'
+waitfor coords 'Screen AI · read visible text and use local tools'
 waitfor no_ai_service;waitfor no_worker;no_ai_foreground;no_ai_notification
 a shell am force-stop "$pkg"
 probe setup
@@ -319,7 +318,7 @@ echo 'PASS: actual screen-off power state and closed sidebar; no Screen AI work'
 
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
-if (( api>=34 ));then probe defaults;else probe off;fi
+probe off
 waitfor no_ai_service;waitfor no_worker;no_ai_foreground;no_ai_notification
 restore
 echo 'PASS: disabled/opted-in/no background, selected text, screen-off, private library, semantic toggle retained'

@@ -190,3 +190,49 @@ test('expired dispatch receipt cannot start provider',async()=>{
  assert.equal((await h(post('assist',payload(),t),e)).status,503);assert.equal(calls.length,0);
 });
 test.after(async()=>await db.close());
+
+test('public cloud is explicitly enabled and uses no account or invite; private mode still works',async()=>{
+  await fresh();const e=env();
+  assert.equal((await h(post('public-session',{consent:true}),e)).status,503);
+  assert.equal(calls.length,0);
+  const opened={...e,PUBLIC_AI_ENABLED:'1'};
+  assert.equal((await h(post('public-session',{consent:false}),opened)).status,400);
+  assert.equal((await h(post('public-session',{consent:true,inviteCode:'not-needed'}),opened)).status,400);
+  const anonymous=await h(post('public-session',{consent:true}),opened);
+  assert.equal(anonymous.status,200);const t=(await anonymous.json()).accessToken;
+  assert.equal((await h(post('assist',payload(),t),e)).status,401);
+  assert.equal((await h(post('assist',payload(),t+'tampered'),opened)).status,401);
+  assert.equal((await h(post('assist',payload({consent:false}),t),opened)).status,400);
+  assert.equal(calls.length,0);
+  assert.equal((await h(post('assist',payload(),t),opened)).status,200);
+  assert.equal(calls.length,1);
+  const privateToken=await token(opened);
+  assert.equal((await h(post('assist',payload(),privateToken),opened)).status,200);
+  const ledger=(await db.query('select uid from screen_ai_private.requests order by uid')).rows;
+  assert.equal(new Set(ledger.map(x=>x.uid)).size,2);
+});
+test('public sessions share a single hard database allowance and private request IDs are isolated by session',async()=>{
+  await fresh();const e={...env(),PUBLIC_AI_ENABLED:'1'};
+  const make=async()=>{const r=await h(post('public-session',{consent:true}),e);assert.equal(r.status,200);return (await r.json()).accessToken;};
+  const a=await make(),b=await make(),p=payload();
+  assert.equal((await h(post('cancel',{requestId:p.requestId},a),e)).status,200);
+  assert.equal((await h(post('assist',p,a),e)).status,409);assert.equal(calls.length,0);
+  const other=await h(post('assist',p,b),e);assert.equal(other.status,200);assert.equal((await other.json()).requestId,p.requestId);
+  assert.equal(calls.length,1);
+  assert.equal((await h(post('assist',p,b),e)).status,409);assert.equal(calls.length,1);
+  // Real SQL's per-subject cap is shared by every anonymous token, not
+  // per token or caller-supplied identifier. A private invited user retains
+  // a separate subject allowance.
+  await fresh();await db.exec('update screen_ai_private.config set user_day=3000');
+  const t1=await make(),t2=await make();
+  const first=payload(),second=payload();
+  const [x,y]=await Promise.all([h(post('assist',first,t1),e),h(post('assist',second,t2),e)]);
+  // Reservations are roughly 2–3k each; simultaneous admissions can allow
+  // at most one while held. Verify the actual fixed ledger subject.
+  assert.ok([200,429].includes(x.status)&&[200,429].includes(y.status));
+  const subjects=(await db.query("select distinct uid from screen_ai_private.requests")).rows;
+  assert.deepEqual(subjects.map(x=>x.uid),['u_public_edgeswitch_free']);
+  await db.exec("insert into screen_ai_private.counters values('calls:day:'||to_char(now() at time zone 'UTC','YYYY-MM-DD')||':u_public_edgeswitch_free',40,now()+interval '1 day') on conflict(k) do update set n=40");
+  const p3=await h(post('assist',payload(),await make()),e);
+  assert.equal(p3.status,429);
+});

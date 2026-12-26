@@ -345,3 +345,7 @@ Simple mode now shares universal search with Full and Compact, including Android
 
 - Make Screen AI screenshot protection optional and off by default.
 - Keep the expiring authorized cloud session across popup dismissal, without storing invitation credentials or starting background inference.
+
+## 1.0.86
+
+- Public Screen AI without account/invitation; explicit per-request consent and automatic short-lived server authorization only when sending. Manual tools available on fresh install, capture off by default. Limited shared free quota; no embedded private provider key or background inference.

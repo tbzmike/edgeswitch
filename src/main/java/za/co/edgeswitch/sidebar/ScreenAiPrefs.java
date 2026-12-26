@@ -14,7 +14,7 @@ final class ScreenAiPrefs {
     private static final String ENABLE="enabled",CAPTURE="capture_consent",APPS="allowed_apps",SCREENSHOT="protect_screenshots";
     private ScreenAiPrefs(){}
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("screen_ai_controls",Context.MODE_PRIVATE);}
-    static boolean enabled(Context c){return prefs(c).getBoolean(ENABLE,false);}
+    static boolean enabled(Context c){return prefs(c).getBoolean(ENABLE,true);}
     static boolean screenshotProtected(Context c){return prefs(c).getBoolean(SCREENSHOT,false);}
     static void screenshotProtected(Context c,boolean on){prefs(c).edit().putBoolean(SCREENSHOT,on).apply();}
     static void applyScreenshotProtection(Context c,android.view.Window w){

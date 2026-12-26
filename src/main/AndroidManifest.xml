@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="199" android:versionName="1.0.85">
+    package="za.co.edgeswitch.sidebar" android:versionCode="200" android:versionName="1.0.86">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -199,7 +199,7 @@
         <activity android:name=".ScreenAiActivity" android:exported="false" android:excludeFromRecents="true"
             android:theme="@style/FilePickerTheme" android:taskAffinity="" android:enableOnBackInvokedCallback="false" />
         <activity-alias android:name=".ScreenAiShare" android:targetActivity=".ScreenAiActivity"
-            android:enabled="false" android:exported="true" android:label="Screen AI">
+            android:enabled="true" android:exported="true" android:label="Screen AI">
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />

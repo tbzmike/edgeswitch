@@ -1,5 +1,5 @@
 import {Fault,readJson,assist,parseCancel,parseInvite,MAX_BODY} from './protocol.mjs';
-import {loadAuth,authenticate,issue,rateIdentity} from './auth.mjs';
+import {loadAuth,authenticate,issue,issuePublic,rateIdentity,scopedRequestId} from './auth.mjs';
 import {limits, quotaRpc} from './quota.mjs';
 import {plan,callProvider,checkedOutput} from './provider.mjs';
 
@@ -61,8 +61,8 @@ async function boundedProvider(binding,input,spec,signal,timeoutMs){
     return await Promise.race([stopped,callProvider(binding,input,spec,signal)]);
   }finally{clearTimeout(timer);signal?.removeEventListener('abort',onAbort);}
 }
-async function execute(request,env,uid,input,timeoutMs){
-  const id=input.requestId,{spec,held}=plan(input);
+async function execute(request,env,uid,input,timeoutMs,id=input.requestId){
+  const {spec,held}=plan(input);
   if(request.signal?.aborted)throw cancelled();
   await quota(env,{action:'reserve',uid,id,held});
   if(request.signal?.aborted){
@@ -104,7 +104,7 @@ async function execute(request,env,uid,input,timeoutMs){
   }
   const charged=await quota(env,{action:'settle',uid,id,outcome:'success',charge:provider.charge});
   if(request.signal?.aborted)throw cancelled();
-  return {requestId:id,...output,usage:{chargedNeurons:0,estimated:true}};
+  return {requestId:input.requestId,...output,usage:{chargedNeurons:0,estimated:true}};
 }
 export function makeHandler({timeoutMs=55000,now=()=>Date.now()}={}){
   return async function handle(request,env){
@@ -112,7 +112,7 @@ export function makeHandler({timeoutMs=55000,now=()=>Date.now()}={}){
     try {
       const url=new URL(request.url);
       const path=url.pathname.replace(/^\/functions\/v1\/screen-ai(?=\/)/,'').replace(/^\/screen-ai(?=\/)/,'');
-      if(url.search||url.hash||!['/v1/session','/v1/assist','/v1/cancel'].includes(path))throw new Fault(404,'NOT_FOUND','Unknown Screen AI endpoint.');
+      if(url.search||url.hash||!['/v1/session','/v1/public-session','/v1/assist','/v1/cancel'].includes(path))throw new Fault(404,'NOT_FOUND','Unknown Screen AI endpoint.');
       if(request.method!=='POST')throw new Fault(405,'METHOD_NOT_ALLOWED','Use POST.');
       if(env.SCREEN_AI_ENABLED!=='1'||env.GROQ_ZDR_CONFIRMED!=='1'||env.FREE_PLANS_CONFIRMED!=='1'||typeof env.AI?.run!=='function'||!env.QUOTA)throw disabled();
       limits(env);
@@ -125,13 +125,24 @@ export function makeHandler({timeoutMs=55000,now=()=>Date.now()}={}){
         const code=parseInvite(await readJson(request,2048));
         return json(await issue(auth,code,now()));
       }
+      if(path==='/v1/public-session'){
+        if(!auth.publicEnabled)throw disabled();
+        // No account, device identifier or raw IP is collected. Shared gate and
+        // fixed quota subject prevent minting sessions from multiplying allowance.
+        await quota(env,{action:'login',rateKey:await rateIdentity(auth,'public-login-gate')});
+        const body=await readJson(request,1024);
+        if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==1||body.consent!==true)
+          throw new Fault(400,'INVALID_REQUEST','Confirm a cloud request first.');
+        return json(await issuePublic(auth,now()));
+      }
       // The public gateway credential is not the user token. Never accept the
       // Authorization header as a substitute, even if it contains a pilot token.
       const session=request.headers.get('X-EdgeSwitch-Session');
-      const uid=await authenticate(auth,session===null?null:'Bearer '+session,now());
+      const identity=await authenticate(auth,session===null?null:'Bearer '+session,now());
+      const uid=identity.uid;
       if(path==='/v1/cancel'){
         requestId=parseCancel(await readJson(request,1024));
-        const response=await quota(env,{action:'cancel',uid,id:requestId});
+        const response=await quota(env,{action:'cancel',uid,id:await scopedRequestId(auth,identity,requestId)});
         return json({requestId,state:response.state,chargedNeurons:0});
       }
       // Authenticate, then bound the expensive body parsing even on malformed
@@ -140,7 +151,7 @@ export function makeHandler({timeoutMs=55000,now=()=>Date.now()}={}){
       const bodyLimit=65536;
       const input=assist(await readJson(request,bodyLimit),{vision:false,audio:false});
       requestId=input.requestId;
-      return json(await execute(request,env,uid,input,timeoutMs));
+      return json(await execute(request,env,uid,input,timeoutMs,await scopedRequestId(auth,identity,requestId)));
     }catch(e){
       // Never expose upstream exception text, selected content, tokens or invite codes.
       const fault=e instanceof Fault?e:disabled();

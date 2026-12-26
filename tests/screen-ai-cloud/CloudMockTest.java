@@ -22,6 +22,7 @@ public final class CloudMockTest extends Instrumentation {
             require(isolated.mkdirs(),"Fixture directory");
             test();
             testPopup();
+            testAutomaticPublicPopup();
             library.clearTemplates();library.clearCards();
             require(library.editTemplate(null,"Lesson","✦","Explain plainly."),"Save template");
             require(library.editTemplate(null,"Draft","✎","Reply politely."),"Second template");
@@ -36,7 +37,7 @@ public final class CloudMockTest extends Instrumentation {
             require(library.saveCards(cards)&&library.saveCards(cards)&&library.cards().size()==1,"Explicit deduplicated flashcard save");
             require(!ScreenAiCloudLibrary.hint(cards.get(0).second).equals(cards.get(0).second),"Hint is partial reveal");
             require(library.deleteCard(cards.get(0))&&library.cards().isEmpty(),"Local study delete");
-            result.putString("stream","\nPASS: Screen AI exact mocked session and all text modes, consent/history, response validation, cancellation, templates/import, private flashcards, optional screenshots and retained popup sign-in. No HTTP or provider calls.\n");
+            result.putString("stream","\nPASS: Screen AI exact mocked session and all text modes, consent/history, response validation, cancellation, templates/import, private flashcards, optional screenshots, retained popup session and account-free public UI. No HTTP or provider calls.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
             // Generic diagnostic, never print raw requests, responses, or tokens.
@@ -113,6 +114,61 @@ public final class CloudMockTest extends Instrumentation {
             ScreenAiPrefs.enable(c,oldEnabled);
             if(oldEnabled&&oldCapture)ScreenAiPrefs.capture(c,true);
             cloud.edit().putBoolean("allow_cloud",oldCloud).commit();
+        }
+    }
+    private void testAutomaticPublicPopup()throws Exception{
+        android.content.Context c=getTargetContext();
+        android.content.SharedPreferences cloud=c.getSharedPreferences("screen_ai_cloud_controls",0);
+        boolean before=cloud.getBoolean("allow_cloud",true),wasEnabled=ScreenAiPrefs.enabled(c);
+        ScreenAiPrefs.enable(c,true);cloud.edit().remove("allow_cloud").commit();
+        Activity a=startActivitySync(new android.content.Intent(c,ScreenAiSettingsActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        java.util.concurrent.atomic.AtomicInteger sessions=new java.util.concurrent.atomic.AtomicInteger(),assists=new java.util.concurrent.atomic.AtomicInteger();
+        String token="synthetic_public_session_for_fixture_012345";
+        ScreenAiCloudClient mock=new ScreenAiCloudClient("https://aaaaaaaaaaaaaaaaaaaa.supabase.co/functions/v1/screen-ai","sb_publishable_SYNTHETIC_PUBLIC_ONLY_do_not_use",(origin,route,headers,bytes,control,timeout)->{
+            JSONObject request=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+            if("/v1/public-session".equals(route)){
+                require(ScreenAiCloudProtocol.keys(request,"consent")&&request.getBoolean("consent")&&headers.size()==1,"Public auth uses only explicit consent and gateway key");
+                sessions.incrementAndGet();
+                return new ScreenAiCloudClient.WireResponse(200,new JSONObject().put("accessToken",token).put("expiresIn",900).toString());
+            }
+            require("/v1/assist".equals(route)&&token.equals(headers.get("X-EdgeSwitch-Session"))&&request.getBoolean("consent"),"Automatic authorized inference");
+            require("Synthetic public text".equals(request.getString("text")),"Reviewed text unchanged");
+            assists.incrementAndGet();
+            return new ScreenAiCloudClient.WireResponse(200,new JSONObject().put("requestId",request.getString("requestId")).put("kind","text").put("result","Synthetic public answer").put("usage",new JSONObject().put("chargedNeurons",0).put("estimated",true)).toString());
+        });
+        final Throwable[] fail={null};
+        try{
+            for(int round=0;round<2;round++){
+                final int expected=round;
+                runOnMainSync(()->{
+                    try{
+                        ScreenAiCloudSheet.close(a);
+                        if(expected==0)ScreenAiCloudSheet.clearAuthentication();
+                        ScreenAiCloudSheet.openWithClient(a,"Synthetic public text","summary",null,mock);
+                        require(sessions.get()==Math.min(expected,1)&&assists.get()==expected,"Opening screen makes no network request");
+                        android.widget.TextView review=find(dialog(a).getWindow().getDecorView(),"Review cloud request");
+                        require(review!=null,"Public action accessible immediately");review.performClick();
+                        require(assists.get()==expected&&sessions.get()==Math.min(expected,1),"Preview makes no network request");
+                        android.widget.TextView send=find(dialog(a).getWindow().getDecorView(),"Send to cloud AI");
+                        require(send!=null,"No invitation blocker");send.performClick();
+                    }catch(Throwable x){fail[0]=x;}
+                });
+                if(fail[0]!=null)throw new AssertionError("Public UI: "+fail[0].getMessage());
+                boolean success=false;
+                for(int x=0;x<100;x++){
+                    final boolean[] visible={false};
+                    runOnMainSync(()->{
+                        try{visible[0]=find(dialog(a).getWindow().getDecorView(),"Synthetic public answer")!=null;}
+                        catch(Exception ignored){}
+                    });
+                    if(visible[0]){success=true;break;}
+                    Thread.sleep(50);
+                }
+                require(success&&sessions.get()==1&&assists.get()==expected+1,"Public preview + send automatically authorizes, result arrives, session reused");
+            }
+        }finally{
+            runOnMainSync(()->{ScreenAiCloudSheet.close(a);ScreenAiCloudSheet.clearAuthentication();a.finish();});
+            cloud.edit().putBoolean("allow_cloud",before).commit();ScreenAiPrefs.enable(c,wasEnabled);
         }
     }
     private static ScreenAiCloudPolicy.Draft draft(String mode,List<ScreenAiCloudPolicy.Turn> history){

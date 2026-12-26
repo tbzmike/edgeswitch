@@ -48,7 +48,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     private final ScrollView scroll;
     private final LinearLayout body;
     private final Handler main=new Handler(Looper.getMainLooper());
-    private final ScreenAiCloudClient client=new ScreenAiCloudClient();
+    private final ScreenAiCloudClient client;
     private final ScreenAiCloudLibrary library;
     private final Insertion insertion;
     private final List<EditText> editors=new ArrayList<>();
@@ -97,12 +97,16 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
 
     static boolean allowed(Context c){return ScreenAiPrefs.enabled(c)&&ScreenAiController.unlocked(c);}
     static void open(Activity owner,String selectedText,String mode,Insertion insertion){
+        openWithClient(owner,selectedText,mode,insertion,new ScreenAiCloudClient());
+    }
+    // Package-private fixture seam: production entry above always supplies the fixed HTTPS client.
+    static void openWithClient(Activity owner,String selectedText,String mode,Insertion insertion,ScreenAiCloudClient client){
         if(owner==null||owner.isFinishing()||owner.isDestroyed()||!allowed(owner))return;
         if(selectedText==null||!ScreenAiCloudPolicy.string(selectedText,ScreenAiCloudPolicy.INPUT)||!ScreenAiCloudPolicy.safe(selectedText)){
             Toast.makeText(owner,"Sensitive or oversized selection cannot be processed.",Toast.LENGTH_SHORT).show();return;
         }
         close(owner);
-        ScreenAiCloudSheet sheet=new ScreenAiCloudSheet(owner,selectedText,insertion);
+        ScreenAiCloudSheet sheet=new ScreenAiCloudSheet(owner,selectedText,insertion,client);
         OPEN.put(owner,sheet);
         if(mode!=null&&ScreenAiCloudPolicy.MODES.contains(mode)&&!"visual".equals(mode)&&!"transcribe".equals(mode)){
             sheet.mode=mode;sheet.edit();
@@ -112,14 +116,15 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     static void settings(Activity owner){
         if(owner==null||owner.isFinishing()||owner.isDestroyed()||!allowed(owner))return;
         close(owner);
-        ScreenAiCloudSheet sheet=new ScreenAiCloudSheet(owner,"",null);OPEN.put(owner,sheet);
+        ScreenAiCloudSheet sheet=new ScreenAiCloudSheet(owner,"",null,new ScreenAiCloudClient());OPEN.put(owner,sheet);
         sheet.settingsPage();sheet.show();
     }
     static void close(Activity owner){
         ScreenAiCloudSheet s=OPEN.remove(owner);
         if(s!=null)s.dispose();
     }
-    private ScreenAiCloudSheet(Activity owner,String selected,Insertion insertion){
+    private ScreenAiCloudSheet(Activity owner,String selected,Insertion insertion,ScreenAiCloudClient client){
+        this.client=client;
         this.owner=owner;this.selected=selected;this.insertion=insertion;
         colors=new Ui.Palette(owner,true);library=new ScreenAiCloudLibrary(owner);
         prefs=owner.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
@@ -139,7 +144,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         owner.getApplication().registerActivityLifecycleCallbacks(this);
     }
     private boolean alive(){return !closed&&!owner.isFinishing()&&!owner.isDestroyed()&&allowed(owner);}
-    private boolean enabled(){return client.configured()&&prefs.getBoolean(ENABLE,false);}
+    private boolean enabled(){return client.configured()&&prefs.getBoolean(ENABLE,true);}
     private void show(){
         if(!alive()){dispose();return;}
         Window window=dialog.getWindow();
@@ -216,7 +221,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     private void menu(){
         response=null;
         page("Screen AI · Cloud tools",client.configured()
-                ?"Private invitation-only text pilot. Review exactly what leaves your phone for Groq via Supabase. Cloud AI is optional and never runs on its own."
+                ?"Free shared cloud AI · no account or invitation required. Review exactly what leaves your phone for Groq via Supabase. Cloud AI is optional and never runs on its own."
                 :"Cloud provider is not configured. No network requests are possible. Offline prompt and flashcard libraries are available.");
         two("Summary",()->choose("summary"),"Write",()->choose("writer"));
         two("Grammar / rewrite",()->choose("grammar"),"Reply",()->choose("reply"));
@@ -250,7 +255,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         }
         if(!client.configured())say("No approved cloud endpoint. This action cannot submit.");
         else if(!enabled())say("Cloud AI is off. Enable it in Cloud AI settings first.");
-        else if(!signedIn())say("Sign in with your pilot invitation before making a cloud request.");
+        else if(!signedIn())say("Ready · authorization happens automatically when you send.");
         else say("Signed in · review your request before sending.");
         button("Review cloud request",true,()->{
             remember(input,instructions,lang,"chat".equals(mode)&&carry.isChecked());
@@ -259,8 +264,6 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
             if(!d.valid()){say("Check text, instructions, language and history. Sensitive or oversized content is refused.");return;}
             consent(d);
         });
-        if(client.configured()&&enabled()&&!signedIn())
-            button("Sign in with invitation",false,()->{remember(input,instructions,lang,carry.isChecked());login();});
         button("Use saved prompt",false,()->{remember(input,instructions,lang,carry.isChecked());templatePage();});
         two("Cloud settings",()->{remember(input,instructions,lang,carry.isChecked());settingsPage();},"Back to actions",this::menu);
     }
@@ -286,29 +289,38 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         plain(request.preview());
         if(!client.configured())say("Unavailable: no operator-approved provider is configured.");
         else if(!enabled())say("Cloud AI is off.");
-        else if(!signedIn())say("Sign in before a new explicit request.");
-        if(client.configured()&&enabled()&&signedIn())
-            button("Send to cloud AI",true,()->{
-                if(!alive()||!enabled()||!signedIn()||!request.valid()){say("Request no longer authorized.");return;}
-                final String id=request.requestId();
-                final ScreenAiCloudClient.Session auth=session;
-                busy("Cloud request",id,control->client.assist(auth,request,id,true,control),
-                        value->{
-                            if(!ScreenAiCloudPolicy.safe(value.plain())){error("The result contains sensitive information and was withheld.");return;}
-                            if("chat".equals(request.mode)&&"text".equals(value.kind)){
-                                boolean kept=ScreenAiCloudPolicy.addTurn(history,request,value.text);
-                                response=value;resultPage(kept?"Chat turn saved only in this open session.":"This turn was too large for carry-forward history.");
-                            }else{response=value;resultPage("");}
-                        });
-            });
-        else if(client.configured()&&enabled())button("Sign in, then review again",false,this::login);
+        else if(!signedIn())say("No account needed. Sending also authorizes a short-lived free session.");
+        if(client.configured()&&enabled())
+            button("Send to cloud AI",true,()->sendReviewed(request));
         button("Edit or redact",false,this::edit);
         button("Cancel request",false,this::menu);
+    }
+    private void sendReviewed(ScreenAiCloudPolicy.Draft request){
+        if(!alive()||!enabled()||!request.valid()){say("Request no longer authorized.");return;}
+        if(!signedIn()){
+            // Only this already-confirmed Send action activates the public session.
+            // No content is sent by the session exchange, no background retry.
+            busy("Connecting to free AI",null,control->client.publicSession(true,control),value->{
+                rememberAuthentication(owner,value);
+                if(!signedIn()){error("Authorization could not be retained. Review a new request to try again.");return;}
+                if(alive()&&enabled())sendReviewed(request);
+            });
+            return;
+        }
+        final String id=request.requestId();
+        final ScreenAiCloudClient.Session auth=session;
+        busy("Cloud request",id,control->client.assist(auth,request,id,true,control),value->{
+            if(!ScreenAiCloudPolicy.safe(value.plain())){error("The result contains sensitive information and was withheld.");return;}
+            if("chat".equals(request.mode)&&"text".equals(value.kind)){
+                boolean kept=ScreenAiCloudPolicy.addTurn(history,request,value.text);
+                response=value;resultPage(kept?"Chat turn saved only in this open session.":"This turn was too large for carry-forward history.");
+            }else{response=value;resultPage("");}
+        });
     }
     private void settingsPage(){
         page("Cloud AI settings",client.configured()?"The operator-approved HTTPS endpoint is "+ScreenAiCloudConfig.origin()
                 :"Not configured. There is no active provider or endpoint in this build.");
-        label("No automatic capture, upload, provider fallback, polling or background refresh. Selected requests only. Groq receives only content explicitly reviewed and sent through Supabase. Inference Zero Data Retention is enabled for the pilot; normal network metadata such as IP, approximate location, device user agent, request timing and status can be retained. Invitation-only shared free allowance, not an unlimited free service.",14,colors.sub);
+        label("No automatic capture, upload, provider fallback, polling or background refresh. Selected requests only. Groq receives only content explicitly reviewed and sent through Supabase. Inference Zero Data Retention is enabled for the pilot; normal network metadata such as IP, approximate location, device user agent, request timing and status can be retained. Account-free shared allowance, not an unlimited free service. No credentials or account setup needed.",14,colors.sub);
         CheckBox screenshot=new CheckBox(owner);screenshot.setText("Protect Screen AI from screenshots");
         screenshot.setTextColor(colors.text);screenshot.setChecked(ScreenAiPrefs.screenshotProtected(owner));
         screenshot.setOnCheckedChangeListener((v,on)->{
@@ -325,8 +337,8 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
             settingsPage();
         });Ui.place(owner,body,cloud,5);
         if(enabled()){
-            label(signedIn()?"Signed in · session stays active when the popup closes.":"No invitation session.",13,colors.sub);
-            if(!signedIn())button("Sign in with invitation",false,this::login);
+            label(signedIn()?"Cloud session active.":"Ready · public authorization starts only when you send.",13,colors.sub);
+            button("Private invitation (optional)",false,this::login);
             if(signedIn())button("Sign out and clear chat",false,()->{stopNotice();forgetSession();history.clear();includeHistory=false;settingsPage();});
         }
         label("Visual and audio modes remain disabled. They require separately verified provider capability plus an authorized, reviewed media selection; no microphone or screen recording is started here.",13,colors.sub);
@@ -335,14 +347,14 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     }
     private void login(){
         if(!enabled()){settingsPage();return;}
-        page("Pilot sign in","The invitation is exchanged only with the approved operator over HTTPS. Session lasts up to 15 minutes in memory, including across popup closures. Sign out or turn off Screen AI to end it; the screen turning off also clears it. No previous request will be sent automatically.");
+        page("Optional private test sign in","The invitation is exchanged only with the approved operator over HTTPS. Session lasts up to 15 minutes in memory, including across popup closures. Private invitations are not required for free public use. Sign out, turn off Screen AI or turn off the screen to clear this session. No previous request will be sent automatically.");
         EditText code=field("Invitation", "",128,false,true);
         button("Exchange invitation",true,()->{
             String invitation=code.getText().toString().trim();
             if(!ScreenAiCloudPolicy.invite(invitation)){say("Invitation format is invalid.");return;}
             if(!enabled()||!alive())return;
             forgetSession();
-            busy("Sign in",null,control->client.signIn(invitation,true,control),value->{rememberAuthentication(owner,value);if(!signedIn()){error("Could not retain the invitation session. Sign in again.");return;}edit();say("Signed in. Review and confirm a new request when ready.");});
+            busy("Sign in",null,control->client.signIn(invitation,true,control),value->{rememberAuthentication(owner,value);if(!signedIn()){error("Could not retain the invitation session. Sign in again.");return;}edit();say("Private session active. Review and confirm a new request when ready.");});
         });
         button("Back",false,this::settingsPage);
     }
@@ -419,7 +431,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         final ScreenAiCloudProtocol.Result r=response;
         if(r==null){menu();return;}
         page("Review AI result","AI can be wrong. Review before copying, saving, or inserting. Nothing is sent or posted. "+
-                "Cloud request counts toward the shared pilot allowance. Token usage and pricing are not reported by the app."+(note.isEmpty()?"":" · "+note));
+                "Cloud request counts toward the shared free allowance. Token usage and pricing are not reported by the app."+(note.isEmpty()?"":" · "+note));
         if("text".equals(r.kind)){
             plain(r.text);
             button("Copy reviewed draft",true,()->copy(r.text));

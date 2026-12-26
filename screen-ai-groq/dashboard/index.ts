@@ -198,6 +198,7 @@ function unb64url(s, limit = 2048) {
   return raw;
 }
 var header = b64url(enc2.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
+var PUBLIC_UID = "u_public_edgeswitch_free";
 var uidRegex = /^u_[A-Za-z0-9_-]{12,64}$/;
 async function loadAuth(env) {
   let signing, roster;
@@ -210,11 +211,11 @@ async function loadAuth(env) {
     roster = /* @__PURE__ */ new Map();
     const uids = /* @__PURE__ */ new Set();
     for (const row of data) {
-      if (!plain(row) || Object.keys(row).sort().join(",") !== "digest,id" || !uidRegex.test(row.id) || !/^([a-f0-9]{64})$/.test(row.digest) || roster.has(row.digest) || uids.has(row.id)) throw unavailable();
+      if (!plain(row) || Object.keys(row).sort().join(",") !== "digest,id" || !uidRegex.test(row.id) || row.id === PUBLIC_UID || !/^([a-f0-9]{64})$/.test(row.digest) || roster.has(row.digest) || uids.has(row.id)) throw unavailable();
       roster.set(row.digest, row.id);
       uids.add(row.id);
     }
-    return { signing, roster, uids };
+    return { signing, roster, uids, publicEnabled: env.PUBLIC_AI_ENABLED === "1" };
   } catch {
     throw unavailable();
   }
@@ -232,8 +233,15 @@ async function issue(auth, inviteCode, now = Date.now()) {
     if (difference === 0) uid = id;
   }
   if (!uid) throw unauthed();
+  return mint(auth, uid, "screen-ai-pilot", now);
+}
+async function issuePublic(auth, now = Date.now()) {
+  if (!auth.publicEnabled) throw unavailable();
+  return mint(auth, PUBLIC_UID, "screen-ai-public", now);
+}
+async function mint(auth, uid, aud, now) {
   const iat = Math.floor(now / 1e3), exp = iat + 900;
-  const payload = b64url(enc2.encode(JSON.stringify({ iss: "edgeswitch-screen-ai", aud: "screen-ai-pilot", sub: uid, iat, exp, jti: crypto.randomUUID() })));
+  const payload = b64url(enc2.encode(JSON.stringify({ iss: "edgeswitch-screen-ai", aud, sub: uid, iat, exp, jti: crypto.randomUUID() })));
   const message = header + "." + payload;
   return { accessToken: message + "." + b64url(await hmac(auth.signing, message)), expiresIn: 900 };
 }
@@ -246,11 +254,19 @@ async function authenticate(auth, authorization, now = Date.now()) {
     if (!verified) throw unauthed();
     const p = JSON.parse(dec.decode(unb64url(parts[1])));
     const seconds = Math.floor(now / 1e3);
-    if (!plain(p) || Object.keys(p).sort().join(",") !== "aud,exp,iat,iss,jti,sub" || p.iss !== "edgeswitch-screen-ai" || p.aud !== "screen-ai-pilot" || !auth.uids.has(p.sub) || !Number.isInteger(p.iat) || !Number.isInteger(p.exp) || p.iat > seconds + 5 || p.exp !== p.iat + 900 || p.exp <= seconds || typeof p.jti !== "string") throw unauthed();
-    return p.sub;
+    if (!plain(p) || Object.keys(p).sort().join(",") !== "aud,exp,iat,iss,jti,sub" || p.iss !== "edgeswitch-screen-ai" || !(p.aud === "screen-ai-pilot" && auth.uids.has(p.sub) || p.aud === "screen-ai-public" && auth.publicEnabled && p.sub === PUBLIC_UID) || !Number.isInteger(p.iat) || !Number.isInteger(p.exp) || p.iat > seconds + 5 || p.exp !== p.iat + 900 || p.exp <= seconds || typeof p.jti !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(p.jti)) throw unauthed();
+    return { uid: p.sub, public: p.aud === "screen-ai-public", jti: p.jti };
   } catch {
     throw unauthed();
   }
+}
+async function scopedRequestId(auth, session, id) {
+  if (!session.public) return id;
+  const v = (await hmac(auth.signing, "screen-ai-public-request\0" + session.jti + "\0" + id.toLowerCase())).slice(0, 16);
+  v[6] = v[6] & 15 | 64;
+  v[8] = v[8] & 63 | 128;
+  const h = [...v].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
 }
 
 // supabase/functions/screen-ai/quota.mjs
@@ -420,8 +436,8 @@ async function boundedProvider(binding, input, spec, signal, timeoutMs) {
     signal?.removeEventListener("abort", onAbort);
   }
 }
-async function execute(request, env, uid, input, timeoutMs) {
-  const id = input.requestId, { spec, held } = plan(input);
+async function execute(request, env, uid, input, timeoutMs, id = input.requestId) {
+  const { spec, held } = plan(input);
   if (request.signal?.aborted) throw cancelled();
   await quota(env, { action: "reserve", uid, id, held });
   if (request.signal?.aborted) {
@@ -470,7 +486,7 @@ async function execute(request, env, uid, input, timeoutMs) {
   }
   const charged = await quota(env, { action: "settle", uid, id, outcome: "success", charge: provider.charge });
   if (request.signal?.aborted) throw cancelled();
-  return { requestId: id, ...output, usage: { chargedNeurons: 0, estimated: true } };
+  return { requestId: input.requestId, ...output, usage: { chargedNeurons: 0, estimated: true } };
 }
 function makeHandler({ timeoutMs = 55e3, now = () => Date.now() } = {}) {
   return async function handle(request, env) {
@@ -478,7 +494,7 @@ function makeHandler({ timeoutMs = 55e3, now = () => Date.now() } = {}) {
     try {
       const url = new URL(request.url);
       const path = url.pathname.replace(/^\/functions\/v1\/screen-ai(?=\/)/, "").replace(/^\/screen-ai(?=\/)/, "");
-      if (url.search || url.hash || !["/v1/session", "/v1/assist", "/v1/cancel"].includes(path)) throw new Fault(404, "NOT_FOUND", "Unknown Screen AI endpoint.");
+      if (url.search || url.hash || !["/v1/session", "/v1/public-session", "/v1/assist", "/v1/cancel"].includes(path)) throw new Fault(404, "NOT_FOUND", "Unknown Screen AI endpoint.");
       if (request.method !== "POST") throw new Fault(405, "METHOD_NOT_ALLOWED", "Use POST.");
       if (env.SCREEN_AI_ENABLED !== "1" || env.GROQ_ZDR_CONFIRMED !== "1" || env.FREE_PLANS_CONFIRMED !== "1" || typeof env.AI?.run !== "function" || !env.QUOTA) throw disabled();
       limits(env);
@@ -490,18 +506,27 @@ function makeHandler({ timeoutMs = 55e3, now = () => Date.now() } = {}) {
         const code = parseInvite(await readJson(request, 2048));
         return json(await issue(auth, code, now()));
       }
+      if (path === "/v1/public-session") {
+        if (!auth.publicEnabled) throw disabled();
+        await quota(env, { action: "login", rateKey: await rateIdentity(auth, "public-login-gate") });
+        const body = await readJson(request, 1024);
+        if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 1 || body.consent !== true)
+          throw new Fault(400, "INVALID_REQUEST", "Confirm a cloud request first.");
+        return json(await issuePublic(auth, now()));
+      }
       const session = request.headers.get("X-EdgeSwitch-Session");
-      const uid = await authenticate(auth, session === null ? null : "Bearer " + session, now());
+      const identity = await authenticate(auth, session === null ? null : "Bearer " + session, now());
+      const uid = identity.uid;
       if (path === "/v1/cancel") {
         requestId = parseCancel(await readJson(request, 1024));
-        const response = await quota(env, { action: "cancel", uid, id: requestId });
+        const response = await quota(env, { action: "cancel", uid, id: await scopedRequestId(auth, identity, requestId) });
         return json({ requestId, state: response.state, chargedNeurons: 0 });
       }
       await quota(env, { action: "admit", uid });
       const bodyLimit = 65536;
       const input = assist(await readJson(request, bodyLimit), { vision: false, audio: false });
       requestId = input.requestId;
-      return json(await execute(request, env, uid, input, timeoutMs));
+      return json(await execute(request, env, uid, input, timeoutMs, await scopedRequestId(auth, identity, requestId)));
     } catch (e) {
       const fault = e instanceof Fault ? e : disabled();
       return json({ ...requestId ? { requestId } : {}, error: { code: fault.code, message: fault.message } }, fault.status);
@@ -513,7 +538,7 @@ var handler_default = { fetch: makeHandler() };
 // supabase/functions/screen-ai/index.ts
 var handler = makeHandler();
 Deno.serve(async (request) => {
-  const env = Object.fromEntries(["SCREEN_AI_ENABLED", "SCREEN_AI_PUBLIC_KEY", "GROQ_ZDR_CONFIRMED", "FREE_PLANS_CONFIRMED", "SIGNING_SECRET", "INVITES_JSON"].map((k) => [k, Deno.env.get(k)]));
+  const env = Object.fromEntries(["SCREEN_AI_ENABLED", "PUBLIC_AI_ENABLED", "SCREEN_AI_PUBLIC_KEY", "GROQ_ZDR_CONFIRMED", "FREE_PLANS_CONFIRMED", "SIGNING_SECRET", "INVITES_JSON"].map((k) => [k, Deno.env.get(k)]));
   try {
     env.AI = groqBinding(Deno.env.get("GROQ_API_KEY"));
     env.QUOTA = quotaRpc(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"));

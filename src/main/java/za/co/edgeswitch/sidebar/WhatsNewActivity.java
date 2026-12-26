@@ -34,7 +34,7 @@ public final class WhatsNewActivity extends Activity {
         info("Try the changes directly from the guide. You can return to What's new or Update log from EdgeSwitch Settings anytime.");
         button("Done",true,this::finish);
         button("Update log · all documented releases",false,()->startActivity(new Intent(this,ReleaseLogActivity.class)));
-        if("1.0.84".equals(version)||"1.0.85".equals(version)){
+        if("1.0.84".equals(version)||"1.0.85".equals(version)||"1.0.86".equals(version)){
             button("Open Screen AI settings",false,()->startActivity(new Intent(this,ScreenAiSettingsActivity.class)));
             button("Open Recents",false,()->panel(true));
         }
@@ -44,6 +44,11 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.86".equals(version)){
+            heading("Free Screen AI without signing in",19);
+            info("Screen AI tools are ready on a fresh install. Open the sidebar → Screen AI → Cloud tools → choose an action → Review cloud request → Send to cloud AI. No account or invitation code is required. Public use shares a limited free allowance. No automatic reading or background network work; optional foreground screen reading still requires Android authorization.");
+            button("Screen AI settings",false,()->startActivity(new Intent(this,ScreenAiSettingsActivity.class)));
+        }
         if("1.0.85".equals(version)){
             heading("Screen AI popup privacy and sign-in",19);
             info("Screenshots of Screen AI work by default. To block them, open Screen AI settings and turn on Protect Screen AI from screenshots. Other apps' secure windows are unaffected. The invitation session now survives closing and reopening the popup until expiry, sign-out, screen-off or the app process ending. Your invitation remains masked and is not saved.");

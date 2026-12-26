@@ -20,3 +20,5 @@ adb shell am instrument -w -r za.co.edgeswitch.screenaicloudtest/za.co.edgeswitc
 ```
  
 Require the explicit PASS status. It mocks the transport in process using synthetic text and a fake invitation, tests all ten textual modes, exact schema, consent, result bounds, auth expiry cleanup, cancel, disabled/unapproved hosts, cross-project session isolation and no retries, and writes only test-generated templates/cards in an isolated temporary directory. The test inspects the configured release without constructing or invoking production HTTPS transport. Blank and invalid endpoint/key fixtures remain fail-closed. No provider requests or billing are tested. Actual provider smoke tests are separate, and the model's quality/latency/privacy and physical-device behavior still require evaluation; no claims of media support.
+
+1.0.86 additionally mocks the actual public editor → confirmation → automatic session → response UI, verifies no request on opening/review, validates reuse across popups, and preserves explicit opt-out and screenshot controls. The public session endpoint is bound to the same fixed project and sends only explicit consent before inference.

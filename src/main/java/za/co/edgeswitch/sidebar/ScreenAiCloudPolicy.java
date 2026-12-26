@@ -41,7 +41,7 @@ final class ScreenAiCloudPolicy {
         return value!=null&&SUPABASE_BASE.matcher(value).matches()?value:"";
     }
     static boolean route(String route){
-        return "/v1/session".equals(route)||"/v1/assist".equals(route)||"/v1/cancel".equals(route);
+        return "/v1/session".equals(route)||"/v1/public-session".equals(route)||"/v1/assist".equals(route)||"/v1/cancel".equals(route);
     }
     /** Check the actual production-configured destination again before constructing any URL
      * or attaching session credentials. Test-only transports cannot change this allowlist. */
@@ -62,7 +62,7 @@ final class ScreenAiCloudPolicy {
      * Private invite-session token never appears in Authorization, apikey, URL or body. */
     static Map<String,String> gatewayHeaders(String approved,String requested,String route,String key,String token){
         if(requestUrl(approved,requested,route).isEmpty()||gatewayKey(key).isEmpty())return null;
-        final boolean sessionRoute="/v1/session".equals(route);
+        final boolean sessionRoute="/v1/session".equals(route)||"/v1/public-session".equals(route);
         if(sessionRoute?token!=null:!sessionToken(token)||key.equals(token)||token.startsWith("sb_publishable_")||token.startsWith("sb_secret_"))return null;
         Map<String,String> headers=new LinkedHashMap<>();
         headers.put("apikey",key);

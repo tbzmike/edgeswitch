@@ -20,6 +20,8 @@ final class CloudPolicyTest {
         check(!ScreenAiCloudConfig.VISION_PROVIDER_VERIFIED&&!ScreenAiCloudConfig.AUDIO_PROVIDER_VERIFIED,"Media flags need explicit review");
         String host="https://aaaaaaaaaaaaaaaaaaaa.supabase.co";
         String base=host+"/functions/v1/screen-ai", other="https://bbbbbbbbbbbbbbbbbbbb.supabase.co/functions/v1/screen-ai";
+        check(ScreenAiCloudPolicy.requestUrl(base,base,"/v1/public-session").equals(base+"/v1/public-session"),"Only configured public auth endpoint");
+        check(ScreenAiCloudPolicy.requestUrl(base,other,"/v1/public-session").isEmpty(),"Public auth is project-bound");
         for(String invalid:new String[]{null,"","http://aaaaaaaaaaaaaaaaaaaa.supabase.co/functions/v1/screen-ai",
                 "https://user@aaaaaaaaaaaaaaaaaaaa.supabase.co/functions/v1/screen-ai","https://host.invalid",host,
                 host+":443/functions/v1/screen-ai",host+":80/functions/v1/screen-ai",

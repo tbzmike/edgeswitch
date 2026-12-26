@@ -15,7 +15,7 @@ screen=services['.ScreenAiAccessService']
 assert screen.attrib[A+'enabled']=='false'
 assert screen.attrib[A+'permission']=='android.permission.BIND_ACCESSIBILITY_SERVICE'
 alias=next(x for x in root.findall('./application/activity-alias') if x.attrib[A+'name']=='.ScreenAiShare')
-assert alias.attrib[A+'enabled']=='false'
+assert alias.attrib[A+'enabled']=='true'
 old=E.parse('src/main/res/xml/foreground_enable_service.xml').getroot()
 assert old.attrib[A+'canRetrieveWindowContent']=='false'
 new=E.parse('src/main/res/xml/screen_ai_service.xml').getroot()
@@ -43,7 +43,7 @@ import re
 config=(p/'ScreenAiCloudConfig.java').read_text()
 assert re.search(r'HTTPS_ORIGIN="https://[a-z0-9]{20}\.supabase\.co/functions/v1/screen-ai";',config)
 assert re.search(r'PUBLIC_GATEWAY_KEY="sb_publishable_[A-Za-z0-9_-]{16,241}";',config)
-assert 'prefs.getBoolean(ENABLE,false)' in (p/'ScreenAiCloudSheet.java').read_text()
+assert 'prefs.getBoolean(ENABLE,true)' in (p/'ScreenAiCloudSheet.java').read_text()
 assert 'new ScreenAiCloudClient()' not in Path('tests/screen-ai-cloud/CloudMockTest.java').read_text()
 assert 'getNoBackupFilesDir()' in (p/'ScreenAiCloudLibrary.java').read_text()
 assert 'Send to cloud AI' in (p/'ScreenAiCloudSheet.java').read_text()
@@ -67,5 +67,5 @@ assert 'closePanelWithoutStopping();\n                ScreenAiController.open(th
 assert 'if(ScreenAiPrefs.enabled(this))ScreenAiController.cancel();' in sidebar
 assert 'if(running&&!searchOnly&&ScreenAiPrefs.enabled(this)){' in sidebar
 assert not any('ScreenAi' in x.attrib.get(A+'name','') for x in root.findall('./application/receiver'))
-print('PASS: default disabled components, independent old accessibility, no background events/worker/telemetry, secure check order, cleanup and existing AI preserved.')
+print('PASS: default disabled capture service, explicit-share entry available, independent old accessibility, no background events/worker/telemetry, secure check order, cleanup and existing AI preserved.')
 PY

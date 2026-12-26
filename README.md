@@ -1,6 +1,11 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.86
+
+- Account-free public Screen AI: the action is ready on a fresh install. Choose a cloud text action, review the selected content and tap Send to cloud AI. Automatic short-lived public authorization happens only after this explicit send; no invitation, account, provider key, background inference or automatic screen reading. Settings can disable Screen AI or cloud AI; screen-reading permission remains optional.
+- All public sessions share a strictly limited free quota (up to 40 requests/day and 20,000 tokens across public users, also subject to total service caps and rate limits). The server can pause public access; private test invitations remain optional and separately quota-limited. There is no guarantee of availability after the allowance runs out; local tools work offline.
+
 ## New in 1.0.85
 
 - Screen AI screenshots work by default; optional **Protect Screen AI from screenshots** in Screen AI and Cloud AI settings. Other apps' secure-window protection is unchanged.

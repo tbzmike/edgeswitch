@@ -10,6 +10,7 @@ function unb64url(s,limit=2048){
   if(b64url(raw)!==s)throw unauthed();return raw;
 }
 const header=b64url(enc.encode(JSON.stringify({alg:'HS256',typ:'JWT'})));
+export const PUBLIC_UID='u_public_edgeswitch_free';
 const uidRegex=/^u_[A-Za-z0-9_-]{12,64}$/;
 export async function loadAuth(env) {
   let signing,roster;
@@ -20,10 +21,10 @@ export async function loadAuth(env) {
     if(!Array.isArray(data)||!data.length||data.length>500)throw unavailable();
     roster=new Map();const uids=new Set();
     for(const row of data){
-      if(!plain(row)||Object.keys(row).sort().join(',')!=='digest,id'||!uidRegex.test(row.id)||!/^([a-f0-9]{64})$/.test(row.digest)||roster.has(row.digest)||uids.has(row.id))throw unavailable();
+      if(!plain(row)||Object.keys(row).sort().join(',')!=='digest,id'||!uidRegex.test(row.id)||row.id===PUBLIC_UID||!/^([a-f0-9]{64})$/.test(row.digest)||roster.has(row.digest)||uids.has(row.id))throw unavailable();
       roster.set(row.digest,row.id);uids.add(row.id);
     }
-    return {signing,roster,uids};
+    return {signing,roster,uids,publicEnabled:env.PUBLIC_AI_ENABLED==='1'};
   }catch{throw unavailable();}
 }
 const hmac=async(key,s)=>new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode(s)));
@@ -39,8 +40,15 @@ export async function issue(auth,inviteCode,now=Date.now()){
     if(difference===0)uid=id;
   }
   if(!uid)throw unauthed();
+  return mint(auth,uid,'screen-ai-pilot',now);
+}
+export async function issuePublic(auth,now=Date.now()){
+  if(!auth.publicEnabled)throw unavailable();
+  return mint(auth,PUBLIC_UID,'screen-ai-public',now);
+}
+async function mint(auth,uid,aud,now){
   const iat=Math.floor(now/1000),exp=iat+900;
-  const payload=b64url(enc.encode(JSON.stringify({iss:'edgeswitch-screen-ai',aud:'screen-ai-pilot',sub:uid,iat,exp,jti:crypto.randomUUID()})));
+  const payload=b64url(enc.encode(JSON.stringify({iss:'edgeswitch-screen-ai',aud,sub:uid,iat,exp,jti:crypto.randomUUID()})));
   const message=header+'.'+payload;
   return {accessToken:message+'.'+b64url(await hmac(auth.signing,message)),expiresIn:900};
 }
@@ -54,10 +62,22 @@ export async function authenticate(auth,authorization,now=Date.now()){
     const p=JSON.parse(dec.decode(unb64url(parts[1])));
     const seconds=Math.floor(now/1000);
     if(!plain(p)||Object.keys(p).sort().join(',')!=='aud,exp,iat,iss,jti,sub'||
-       p.iss!=='edgeswitch-screen-ai'||p.aud!=='screen-ai-pilot'||!auth.uids.has(p.sub)||
+       p.iss!=='edgeswitch-screen-ai'||
+       !(p.aud==='screen-ai-pilot'&&auth.uids.has(p.sub)||p.aud==='screen-ai-public'&&auth.publicEnabled&&p.sub===PUBLIC_UID)||
        !Number.isInteger(p.iat)||!Number.isInteger(p.exp)||p.iat>seconds+5||
-       p.exp!==p.iat+900||p.exp<=seconds||typeof p.jti!=='string')throw unauthed();
-    return p.sub;
+       p.exp!==p.iat+900||p.exp<=seconds||typeof p.jti!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(p.jti))throw unauthed();
+    return {uid:p.sub,public:p.aud==='screen-ai-public',jti:p.jti};
   }catch{throw unauthed();}
 }
 
+
+// Public viewers share ONE server-enforced quota identity: generating more
+// sessions cannot increase the allowance. Scope request IDs to each signed
+// session so unrelated public sessions cannot cancel or duplicate each other's work.
+export async function scopedRequestId(auth,session,id){
+  if(!session.public)return id;
+  const v=(await hmac(auth.signing,'screen-ai-public-request\0'+session.jti+'\0'+id.toLowerCase())).slice(0,16);
+  v[6]=(v[6]&15)|64;v[8]=(v[8]&63)|128;
+  const h=[...v].map(x=>x.toString(16).padStart(2,'0')).join('');
+  return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);
+}

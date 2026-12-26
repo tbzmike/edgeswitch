@@ -44,10 +44,10 @@ public final class ScreenAiProbe extends Instrumentation {
             ComponentName service=new ComponentName(c.getPackageName(),c.getPackageName()+".ScreenAiAccessService");
             ComponentName alias=new ComponentName(c.getPackageName(),c.getPackageName()+".ScreenAiShare");
             if("defaults".equals(mode)){
-                require(!enabled(c)&&!capture(c),"disabled by default");
+                require(enabled(c)&&!capture(c),"manual tools available by default, capture off");
                 require(!c.getPackageManager().getServiceInfo(service,PackageManager.MATCH_DISABLED_COMPONENTS).enabled,"service disabled in manifest");
                 require(call("ScreenAiAccessService","current",new Class[]{})==null&&dormant(),"no work or bound service");
-                require(!c.getPackageManager().getActivityInfo(alias,PackageManager.MATCH_DISABLED_COMPONENTS).enabled,"share entry hidden until opt-in");
+                require(c.getPackageManager().getActivityInfo(alias,PackageManager.MATCH_DISABLED_COMPONENTS).enabled,"explicit share entry available by default");
             }else if("setup".equals(mode)){
                 call("ScreenAiPrefs","enable",new Class[]{Context.class,boolean.class},c,true);
                 call("ScreenAiPrefs","capture",new Class[]{Context.class,boolean.class},c,true);

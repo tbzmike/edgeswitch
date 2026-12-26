@@ -24,7 +24,7 @@ final class ScreenAiCloudClient {
     static String message(int status){
         switch(status){
             case 400:return "Check the selected content and instructions.";
-            case 401:return "Invitation session is invalid or expired. Sign in again and review a new request.";
+            case 401:return "Cloud authorization expired or was refused. Review a new request to reconnect.";
             case 409:return "Request already completed or cancelled. Nothing was replayed.";
             case 413:return "Selected content is too large.";
             case 415:return "Unsupported request format.";
@@ -97,6 +97,10 @@ final class ScreenAiCloudClient {
     Session signIn(String code,boolean reviewed,Control control)throws Exception{
         if(!reviewed)throw new Failure(400);
         return new Session(ScreenAiCloudProtocol.auth(post("/v1/session",null,ScreenAiCloudProtocol.login(code),control,20000)),origin);
+    }
+    Session publicSession(boolean reviewed,Control control)throws Exception{
+        if(!reviewed)throw new Failure(400);
+        return new Session(ScreenAiCloudProtocol.auth(post("/v1/public-session",null,ScreenAiCloudProtocol.publicLogin(true),control,20000)),origin);
     }
     ScreenAiCloudProtocol.Result assist(Session session,ScreenAiCloudPolicy.Draft draft,String id,boolean reviewed,Control control)throws Exception{
         String token=session==null?null:session.access(origin);
