@@ -16,6 +16,7 @@ final class ShortcutMenuRequest {
         // activity launch under its background-activity rules. A returned
         // startShortcut call is therefore not proof of a foreground launch.
         // Use only the existing authorized launcher bridge or explicit repair.
+        if(PulseLinks.publishedId(shortcut.packageName,shortcut.shortcutId())){unavailable(screen,shortcut);return;}
         openViaBridgeOrRepair(screen,shortcut);
     }
 

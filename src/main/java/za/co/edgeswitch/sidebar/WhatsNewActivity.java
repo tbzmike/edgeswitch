@@ -44,6 +44,12 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.90".equals(version)){
+            heading("Search named Tebza IR remotes",19);
+            info("Install Tebza IR (formerly Pulse IR) and save your remotes. Hold the shortcuts button or tap Refresh app shortcuts in Settings. Search a remote by its exact saved name or search its features and settings. Tap the result to open the exact destination, even if the app needs to be unfrozen first.");
+            button("Refresh app shortcuts settings",false,()->settings("Refresh app shortcuts"));
+            button("Open panel",false,()->panel(false));
+        }
         if("1.0.89".equals(version)){
             heading("Action-first Screen AI",19);
             info("After reading an authorized screen, directly tap AI Summary, AI Writer, Chat Screen, Read aloud, Smart extract, Save content, Create flashcards or Custom actions. View or edit captured screen text only when needed. More tools contains translation, AI extraction, Info Vault, saved conversations and flashcards.");

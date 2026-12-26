@@ -41,6 +41,7 @@ final class ShortcutSearch {
             catch(Exception ignored) { /* Malformed or stale shortcut metadata is app-specific. */ }
         }
         cancel.throwIfCanceled();
+        PulseLinks.add(c,owners.get(PulseLinks.PKG),result,cancel);
         List<ShortcutInfo> platform=published(c,null);
         addPublished(c,platform,owners,result);
         // Shell metadata alone does not confer permission to launch a private shortcut.
@@ -126,6 +127,7 @@ final class ShortcutSearch {
             try { readStatic(context,match.activityInfo,owner,result,frozen); }
             catch(Exception ignored) { /* Unavailable publisher metadata. */ }
         }
+        if(PulseLinks.PKG.equals(pkg))PulseLinks.add(context,owner,result,new CancellationSignal());
         List<ShortcutInfo> platform=frozen?java.util.Collections.emptyList():published(context,pkg);
         addPublished(context,platform,java.util.Collections.singletonMap(pkg,owner),result);
         result=clean(context,result);
@@ -165,6 +167,7 @@ final class ShortcutSearch {
             if(Thread.currentThread().isInterrupted())return;
             SavedShortcuts.Item item=SavedShortcuts.indexed(row);
             if(item==null||c.getPackageName().equals(item.pkg)||!row.isDynamic()&&!row.isDeclaredInManifest())continue;
+            if(PulseLinks.publishedId(item.pkg,item.id))continue;
             String owner=labels.computeIfAbsent(item.pkg,pkg->SavedShortcuts.owner(c,pkg,owners));
             // Prefer Android's exact ID, including multi-intent and private
             // targets that the publisher assigned to that shortcut.
@@ -180,10 +183,10 @@ final class ShortcutSearch {
         java.util.Set<String> labels=new java.util.HashSet<>(),routes=new java.util.HashSet<>();
         for(SearchAction a:source.values()){
             if(a.savedPin){output.putIfAbsent(a.key,a);continue;}
-            if(a.shortcutId()==null||ShortcutMenuPolicy.sameName(a.label,a.owner)
+            if(a.shortcutId()==null||(!PulseLinks.remote(a.packageName,a.shortcutId())&&ShortcutMenuPolicy.sameName(a.label,a.owner))
                     ||SavedShortcuts.suppressed(c,a))continue;
             String label=ShortcutMenuPolicy.group(a.packageName,a.label);
-            if(labels.contains(label))continue;
+            if(labels.contains(label)&&!PulseLinks.remote(a.packageName,a.shortcutId()))continue;
             Intent route=a.publicIntent();
             if(route!=null){
                 String identity=a.packageName+":"+route.toUri(Intent.URI_INTENT_SCHEME);
@@ -206,6 +209,10 @@ final class ShortcutSearch {
     /** Explicit exact lookup also supports disabled publisher metadata.
      * No Home, shell metadata or substitute activity is assumed. */
     static SearchAction staticAction(Context c,String pkg,String id,boolean inactive) {
+        if(PulseLinks.publishedId(pkg,id)&&!inactive){
+            SearchAction exact=PulseLinks.exact(c,SavedShortcuts.owner(c,pkg,java.util.Collections.emptyMap()),id);
+            if(exact!=null||PulseLinks.remote(pkg,id))return exact;
+        }
         List<ResolveInfo> launcher=c.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg),PackageManager.GET_META_DATA
                         |(inactive?AppLaunch.MATCH_INACTIVE:0));

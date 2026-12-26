@@ -365,3 +365,7 @@ Simple mode now shares universal search with Full and Compact, including Android
 - Screen AI uses an action-first panel for captured text: summary, writer, chat, read aloud, extract, save, flashcards and custom actions are directly accessible. The text editor is optional and can be revealed for review. Extra tools include translation, explanation and cloud extraction.
 - My Info Vault saves optional reusable writing context privately, with individually selected items included in the reviewed request. Original starter custom prompts can be used or saved; imported JSON stays user-controlled.
 - Save reviewed AI results to the private reading queue. Explicitly saved conversations can be opened, resumed, updated, or deleted. No automatic screen/chat storage, cloud calls, or background reading.
+
+## 1.0.90
+
+- Integrate the Tebza IR publisher index for named remotes, scenes, features and settings; exact destination validation after thaw, removal of obsolete publisher IDs, and on-demand refresh.

@@ -1,6 +1,11 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.90
+
+- Tebza IR (formerly Pulse IR) publisher integration: search each named saved remote, saved scene, device category, and publisher-provided settings and features. Exact remote IDs are revalidated after thawing; they open their actual saved remote, not a generic app page. No Android dynamic shortcut-count cap for live provider results.
+- Refresh app shortcuts, or hold AI to include the current publisher index when rebuilding semantic search. No periodic provider polling. Existing Android-host and pinned shortcuts remain supported.
+
 ## New in 1.0.89
 
 - Screen AI uses an action-first panel for captured text: summary, writer, chat, read aloud, extract, save, flashcards and custom actions are directly accessible. The text editor is optional and can be revealed for review. Extra tools include translation, explanation and cloud extraction.

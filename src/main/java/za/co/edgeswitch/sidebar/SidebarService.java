@@ -2951,11 +2951,13 @@ public final class SidebarService extends Service {
         for(Entry row:catalog){
             SearchAction action=row.action;
             if(action==null||action.contact||action.shortcutId()==null||!availablePanelAction(action)||!unique.add(action.key)
-                    ||ShortcutMenuPolicy.sameName(action.label,action.owner)
-                    ||!labels.add(ShortcutMenuPolicy.group(action.packageName,action.label)))continue;
+                    ||(!PulseLinks.remote(action.packageName,action.shortcutId())&&(ShortcutMenuPolicy.sameName(action.label,action.owner)
+                    ||!labels.add(ShortcutMenuPolicy.group(action.packageName,action.label)))))continue;
             List<SearchAction> shortcuts=groups.computeIfAbsent(action.packageName,k->new ArrayList<>());
             shortcuts.add(action);
         }
+        List<SearchAction> remotes=groups.get(PulseLinks.PKG);
+        if(remotes!=null)remotes.sort((a,b)->Boolean.compare(PulseLinks.remote(b.packageName,b.shortcutId()),PulseLinks.remote(a.packageName,a.shortcutId())));
         quickGroups=groups;
         return groups;
     }
@@ -3786,7 +3788,7 @@ public final class SidebarService extends Service {
                 if(panel!=owner || menuGeneration!=generation || code!=android.app.Activity.RESULT_OK || data==null) return;
                 List<String> ids=data.getStringArrayList("ids"), labels=data.getStringArrayList("labels");
                 Map<String,String> reported=ShortcutMenuPolicy.published(ids,labels);
-                reported.entrySet().removeIf(row->ShortcutMenuPolicy.sameName(row.getValue(),app.label)
+                reported.entrySet().removeIf(row->PulseLinks.publishedId(pkg,row.getKey())||ShortcutMenuPolicy.sameName(row.getValue(),app.label)
                     ||SavedShortcuts.suppressed(this,SearchAction.bridge(ShortcutSearch.key(pkg,row.getKey()),
                             row.getValue(),app.label,pkg,row.getKey(),android.os.Process.myUserHandle())));
                 published.putAll(reported);

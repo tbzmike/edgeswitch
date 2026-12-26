@@ -163,7 +163,7 @@ final class SearchAction {
 
     boolean open(Context c) {
         if(shortcutId!=null&&frozen(c,packageName))return false;
-        if(intent==null) {
+        if(intent==null&&!PulseLinks.publishedId(packageName,shortcutId)) {
             LauncherApps apps=c.getSystemService(LauncherApps.class);
             try {
                 if(apps!=null&&shortcutId!=null&&user!=null&&(savedPin||apps.hasShortcutHostPermission())) {

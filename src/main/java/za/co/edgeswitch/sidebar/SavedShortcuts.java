@@ -256,6 +256,14 @@ final class SavedShortcuts {
         }
     }
 
+    /** Only prune after a complete successful read of this exact publisher. */
+    static synchronized void prunePublisherRoutes(Context c,String pkg,Set<String> live){
+        List<Item> rows=list(c);
+        boolean changed=rows.removeIf(item->!item.captured&&pkg.equals(item.pkg)
+                &&PulseLinks.publishedId(item.pkg,item.id)&&!live.contains(item.key));
+        if(changed)Ui.prefs(c).edit().putString(PREF,json(rows)).commit();
+    }
+
     static SearchAction find(Context c,String key) {
         for(Item item:list(c)) if(item.key.equals(key)) {
             SearchAction a=action(c,item,Collections.emptyMap());
@@ -301,10 +309,10 @@ final class SavedShortcuts {
 
     private static boolean available(Context c,Item item,SearchAction a) {
         if(item.captured)return true;
-        if(suppressed(c,a)||ShortcutMenuPolicy.sameName(item.label,a.owner))return false;
+        if(suppressed(c,a)||(!PulseLinks.remote(item.pkg,item.id)&&ShortcutMenuPolicy.sameName(item.label,a.owner)))return false;
         long now=stamp(c,item.pkg);
         if(now<0||item.version<0||now!=item.version)return false;
-        if("public".equals(item.source)) {
+        if("public".equals(item.source)||"pulse-provider".equals(item.source)) {
             // A frozen package cannot be launched or queried as enabled.
             // Revalidate fresh static metadata immediately after thaw.
             return true;
