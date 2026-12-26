@@ -71,7 +71,7 @@ public final class EnableActivity extends Activity {
     private TextView note, root, manual, shizuku;
     private ShizukuEnable shizukuJob;
     private boolean askingShizuku;
-    private static final int REQUEST_SHIZUKU = 710;
+    private static final int REQUEST_SHIZUKU = 710, REQUEST_FILE_VIEWER = 711;
     private final Shizuku.OnRequestPermissionResultListener shizukuPermission = (code, grant) -> {
         if (code != REQUEST_SHIZUKU || !askingShizuku || isFinishing() || isDestroyed()) return;
         askingShizuku = false;
@@ -81,7 +81,7 @@ public final class EnableActivity extends Activity {
             runShizuku();
         } else failure("Shizuku permission was not granted. You can use root or Android Settings.");
     };
-    private boolean waitingForSettings, working, finished;
+    private boolean waitingForSettings, waitingForFileViewer, working, finished;
     private Thread worker;
     private EnableRuleRun handoffRule;
     private boolean handoffChecked;
@@ -154,7 +154,7 @@ public final class EnableActivity extends Activity {
     // Only the foreground web handoff waits. A PACKAGE_CHANGED notification
     // can precede a usable domain resolver and the frozen process cleanup.
     // Do not wake a frozen app's launcher or start background monitoring.
-    private long linkSettleUntil,linkNativeUntil,packageReadyUntil;
+    private long linkSettleUntil,linkNativeUntil,packageReadyUntil,fileSettleUntil;
     private final Runnable deliverLaunch=this::deliverPending;
     private void deliverPending(){
         if(pendingLaunch==null||isFinishing()||isDestroyed())return;
@@ -165,10 +165,19 @@ public final class EnableActivity extends Activity {
         // Wait for the exact publisher's *enabled* launcher callback, not
         // a blind fixed sleep. OEMs that omit the callback have a bounded
         // fallback, and the package state is checked again before opening.
+        long quiet=chosenFile==null?160:800;
         if(packageReadyUntil>now&&(SearchAction.frozen(this,targetPackage())
-                ||packageReadySignal==0||now-packageReadySignal<160)){
+                ||packageReadySignal==0||now-packageReadySignal<quiet)){
             main.removeCallbacks(deliverLaunch);
             main.postDelayed(deliverLaunch,80);
+            return;
+        }
+        // URI grants can be removed during the newly enabled package's queued
+        // process/grant cleanup. Give only an actual file thaw a short quiet
+        // interval; the already-enabled route remains immediate.
+        if(fileSettleUntil>now){
+            main.removeCallbacks(deliverLaunch);
+            main.postAtTime(deliverLaunch,fileSettleUntil);
             return;
         }
         if(linkSettleUntil>0){
@@ -239,7 +248,7 @@ public final class EnableActivity extends Activity {
         if(watchingLauncher&&launcherApps!=null){try{launcherApps.unregisterCallback(launcherChange);}catch(RuntimeException ignored){}}
         watchingLauncher=false;launcherApps=null;packageReadySignal=0;
         pendingLaunch=null;
-        linkSettleUntil=0;linkNativeUntil=0;packageReadyUntil=0;
+        linkSettleUntil=0;linkNativeUntil=0;packageReadyUntil=0;fileSettleUntil=0;
     }
 
     private void finishEnable(boolean enabled,String message) {
@@ -251,7 +260,11 @@ public final class EnableActivity extends Activity {
                 failure(message);
             }
         };
-        if(enabled)packageReadyUntil=android.os.SystemClock.uptimeMillis()+3200L;
+        if(enabled){
+            long now=android.os.SystemClock.uptimeMillis();
+            packageReadyUntil=now+(chosenFile==null?3200L:4000L);
+            if(chosenFile!=null)fileSettleUntil=now+2000L;
+        }
         // A first-tap site link should behave like the same tap when the app
         // is already enabled. Wait a bounded interval after enable completion,
         // even if PACKAGE_CHANGED arrived early, then re-resolve the deep link.
@@ -305,6 +318,8 @@ public final class EnableActivity extends Activity {
             if(chosenOpener==null) {finish();return;}
         }
         if(externalHandoff())getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        waitingForFileViewer=b!=null&&b.getBoolean("waitingFileViewer");
+        if(waitingForFileViewer){finished=true;return;}
         waitingForSettings=b!=null&&b.getBoolean("waitingSettings");
         if(waitingForSettings) {
             showChooser();
@@ -417,6 +432,17 @@ public final class EnableActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putBoolean("waitingSettings",waitingForSettings);
+        out.putBoolean("waitingFileViewer",waitingForFileViewer);
+    }
+
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==REQUEST_FILE_VIEWER&&waitingForFileViewer){
+            waitingForFileViewer=false;
+            finished=true;
+            setResult(RESULT_OK);
+            finish();
+        }
     }
 
     private boolean openIfReady() {
@@ -475,15 +501,18 @@ public final class EnableActivity extends Activity {
                     finish();
                     return true;
                 }
-                if(!FilesOpener.launch(this,chosenFile,chosenOpener)) {
+                // Do not start a separate existing viewer task or finish the
+                // grant-delivering Activity immediately. This fresh receiver
+                // Activity owns the exact read-only URI until it returns.
+                waitingForFileViewer=true;
+                if(!FilesOpener.launchThawed(this,chosenFile,chosenOpener,REQUEST_FILE_VIEWER)) {
+                    waitingForFileViewer=false;
                     failure("Enabled, but this app can no longer open the selected file.");
                     return true;
                 }
                 if(getIntent().getBooleanExtra("keep_opener",false))
                     FilesOpener.remember(this,chosenFile,chosenOpener);
                 finished=true;
-                setResult(RESULT_OK);
-                finish();
                 return true;
             }
             int mode=getIntent().getIntExtra(FloatActivity.MODE,FloatActivity.NORMAL);

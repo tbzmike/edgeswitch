@@ -2,6 +2,7 @@
 # Disposable emulator only. Uses a synthetic SAF provider and handler, not user files.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
+source tests/files-list-navigation.sh
 source tests/sidebar-tab-navigation.sh
 adb=${ADB:-adb}; ev=${EV:-emulator-5554}
 a(){ timeout 28 "$adb" -s "$ev" "$@"; }
@@ -9,7 +10,7 @@ pkg=za.co.edgeswitch.sidebar
 handler=za.co.edgeswitch.filehandler
 [[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 mkdir -p diagnostics
-dump(){ a shell rm -f /sdcard/edgeswitch-files-test.xml; a shell uiautomator dump /sdcard/edgeswitch-files-test.xml >/dev/null 2>&1 || return; a exec-out cat /sdcard/edgeswitch-files-test.xml; }
+dump(){ a shell rm -f /data/local/tmp/edgeswitch-files-test.xml; a shell uiautomator dump /data/local/tmp/edgeswitch-files-test.xml >/dev/null 2>&1 || return; a exec-out cat /data/local/tmp/edgeswitch-files-test.xml; }
 diag(){
     dump > diagnostics/files-ui.xml || true
     a shell dumpsys window windows > diagnostics/files-windows.txt || true
@@ -53,7 +54,7 @@ else: sys.exit(1)
     echo "No picker result: $1" >&2; return 1
 }
 panel(){ a shell dumpsys window windows | grep -F 'EdgeSwitch panel}' >/dev/null; }
-open_panel(){ a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"; waitxy "Pinned|All apps|Files" >/dev/null; for _ in {1..4}; do if xy Files >/dev/null; then tap Files; panel; return; fi; scroll_sidebar_tabs forward; done; return 1; }
+open_panel(){ open_files_panel; }
 a install -r --no-incremental "$1"
 a install -r --no-incremental "$2"
 a install -r --no-incremental "$3"
@@ -94,26 +95,22 @@ for _ in {1..10}; do
     sleep .6
 done
 [[ "$confirmed" == 1 ]]
-waitxy 'Alpha.md' >/dev/null
+file_row_xy 'Alpha.md' >/dev/null
 a shell dumpsys uri_grants > diagnostics/files-uri-grants.txt || true
 panel
 # Recents is current storage metadata, not merely opening history. The fixture has never been opened.
 tap Recents
 waitxy '5 recent items' >/dev/null
-dump | python3 -c '
-import sys,xml.etree.ElementTree as ET
-names=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
-assert names.index("Audio.mp3")<names.index("Subnote.md")<names.index("Zeta.txt")<names.index("Alpha.md")<names.index("▸  Clips"),names
-'
-tap '▸  Clips'
-waitxy 'Subnote.md' >/dev/null
+file_order Audio.mp3 Subnote.md Zeta.txt Alpha.md '▸  Clips'
+file_row_tap '▸  Clips'
+file_row_xy 'Subnote.md' >/dev/null
 tap Up
-waitxy 'Alpha.md' >/dev/null
+file_row_xy 'Alpha.md' >/dev/null
 echo 'PASS: fresh SAF files and exact nested folder appear by real modified timestamps before any file is opened.'
 tap 'Files options'
 tap 'Type: All'
 tap 'Audio'
-waitxy 'Audio.mp3' >/dev/null
+file_row_xy 'Audio.mp3' >/dev/null
 tap 'Files options'
 tap 'Type: Audio'
 tap 'All'
@@ -122,16 +119,12 @@ tap 'Sort: Name'
 tap 'Size'
 tap 'Files options'
 tap 'Ascending; switch to descending'
-dump | python3 -c '
-import sys, xml.etree.ElementTree as ET
-texts=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
-assert texts.index("Audio.mp3") < texts.index("Zeta.txt") < texts.index("Alpha.md"), texts
-'
+file_order Audio.mp3 Zeta.txt Alpha.md
 tap 'Search files'
 tap 'Search files and folders'
 a shell input text 'Subnote'
 tap Search
-tap 'Subnote.md'
+file_row_tap 'Subnote.md'
 waitxy 'Nested QA note*' >/dev/null
 panel
 echo 'PASS: read-only tree selection, media-type filtering, descending size sort, recursive search and in-panel Markdown preview.'
@@ -158,7 +151,7 @@ assert any("READ_ONLY_OK" in t and "# Nested QA note" in t and "Read-only previe
 echo 'PASS: disabled compatible reader appears; manual enable resumes EdgeSwitch and opens the same file read-only.'
 a shell input keyevent KEYCODE_HOME
 open_panel
-tap 'Alpha.md'
+file_row_tap 'Alpha.md'
 waitxy 'READ_ONLY_OK*' >/dev/null
 dump | python3 -c '
 import sys,xml.etree.ElementTree as ET
@@ -170,7 +163,7 @@ open_panel
 tap 'Files options'
 tap Defaults
 tap 'Clear all defaults'
-tap 'Alpha.md'
+file_row_tap 'Alpha.md'
 waitxy 'Alpha QA note*' >/dev/null
 panel
 echo 'PASS: full-screen round-trip preserves preview; compatible default remembered and cleared.'
@@ -212,13 +205,8 @@ tap Recents
 waitxy '5 recent items' >/dev/null
 tap 'Opened history'
 waitxy '2 opened files' >/dev/null
-dump | python3 -c '
-import sys,xml.etree.ElementTree as ET
-names=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
-assert names.count("Alpha.md")==1 and names.count("Subnote.md")==1,names
-assert names.index("Alpha.md")<names.index("Subnote.md"),names
-'
-tap 'Subnote.md'
+file_order Alpha.md Subnote.md
+file_row_tap 'Subnote.md'
 waitxy 'Nested QA note*' >/dev/null
 tap 'Back to recents'
 tap 'Close floating Files'
@@ -237,11 +225,7 @@ tap Recents
 waitxy '5 recent items' >/dev/null
 tap 'Opened history'
 waitxy '2 opened files' >/dev/null
-dump | python3 -c '
-import sys,xml.etree.ElementTree as ET
-names=[n.get("text") for n in ET.parse(sys.stdin).iter("node")]
-assert names.index("Subnote.md")<names.index("Alpha.md"),names
-'
+file_order Subnote.md Alpha.md
 tap 'Files options'
 tap Defaults
 tap 'Forget chosen folder'
@@ -267,24 +251,24 @@ a shell 'printf "Inside the new folder" > /sdcard/Download/EdgeSwitchQALatestFol
 a shell am force-stop "$pkg"
 open_panel
 tap Recents
-waitxy '▸  EdgeSwitchQALatestFolder' >/dev/null
-waitxy 'EdgeSwitchQALatestNew.md' >/dev/null
-tap '▸  EdgeSwitchQALatestFolder'
-waitxy 'EdgeSwitchQANewInside.txt' >/dev/null
-tap 'EdgeSwitchQANewInside.txt'
+file_row_xy '▸  EdgeSwitchQALatestFolder' >/dev/null
+file_row_xy 'EdgeSwitchQALatestNew.md' >/dev/null
+file_row_tap '▸  EdgeSwitchQALatestFolder'
+file_row_xy 'EdgeSwitchQANewInside.txt' >/dev/null
+file_row_tap 'EdgeSwitchQANewInside.txt'
 waitxy 'Inside the new folder*' >/dev/null
 tap 'Back to files'
 tap Recents
 tap 'Opened history'
-waitxy 'EdgeSwitchQANewInside.txt' >/dev/null
+file_row_xy 'EdgeSwitchQANewInside.txt' >/dev/null
 tap 'Clear history'
 tap 'Clear recent history'
 waitxy 'No opened files*' >/dev/null
 a shell test -f /sdcard/Download/EdgeSwitchQALatestFolder/EdgeSwitchQANewInside.txt
 a shell test -f /sdcard/Documents/EdgeSwitchQALatestNew.md
 tap 'Latest files & folders'
-waitxy '▸  EdgeSwitchQALatestFolder' >/dev/null
-waitxy 'EdgeSwitchQALatestNew.md' >/dev/null
+file_row_xy '▸  EdgeSwitchQALatestFolder' >/dev/null
+file_row_xy 'EdgeSwitchQALatestNew.md' >/dev/null
 echo 'PASS: newly created shared storage folders and files appear without opening, exact nested file opens, clearing history leaves real files and latest entries intact.'
 # Real visible-row decorations from the existing authorized shared storage.
 decor=$(mktemp -d)
@@ -314,11 +298,11 @@ a push "$decor/Decor.pdf" /sdcard/Download/EdgeSwitchDecorQA/Decor.pdf
 a push "$2" /sdcard/Download/EdgeSwitchDecorQA/Decor.apk
 tap Browse
 tap 'Storage home'
-tap '▸  Download'
-tap '▸  EdgeSwitchDecorQA'
-waitxy 'Decor.png thumbnail' >/dev/null
-waitxy 'Decor.pdf thumbnail' >/dev/null
-waitxy 'Decor.apk thumbnail' >/dev/null
+file_row_tap '▸  Download'
+file_row_tap '▸  EdgeSwitchDecorQA'
+file_row_xy 'Decor.png thumbnail' >/dev/null
+file_row_xy 'Decor.pdf thumbnail' >/dev/null
+file_row_xy 'Decor.apk thumbnail' >/dev/null
 echo 'PASS: actual visible row image, PDF and APK thumbnails loaded from authorized shared storage.'
 
 

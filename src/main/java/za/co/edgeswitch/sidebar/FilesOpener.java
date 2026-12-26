@@ -210,14 +210,25 @@ final class FilesOpener {
      * An explicit package grant has no Activity lifetime and can outlive the viewer.
      */
     static boolean launchExternal(android.app.Activity context,File file,Choice choice,int request) {
-        if(!file.external||choice==null||choice.isPreview()||!hasTemporaryRead(context,file.uri))return false;
+        return file.external&&launchOwned(context,file,choice,request);
+    }
+
+    /** Browser-owned file thaw also delivers into a fresh Activity-owned grant. */
+    static boolean launchThawed(android.app.Activity context,File file,Choice choice,int request){
+        return !file.external&&launchOwned(context,file,choice,request);
+    }
+
+    private static boolean launchOwned(android.app.Activity context,File file,Choice choice,int request){
+        if(choice==null||choice.isPreview()||!hasReadGrant(context,file.uri)
+                ||(file.external&&!hasTemporaryRead(context,file.uri)))return false;
         try {
             Map<ComponentName,Choice> current=new LinkedHashMap<>();
-            find(context,file.uri,choice.mime,false,true,current);
+            find(context,file.uri,choice.mime,false,file.external,current);
             if(!current.containsKey(choice.component))return false;
             Intent launch=intent(file.uri,choice.mime).setComponent(choice.component);
             launch.setClipData(ClipData.newRawUri("Read-only file",file.uri));
             context.startActivityForResult(launch,request);
+            FileRecents.record(context,file);
             return true;
         } catch(RuntimeException blocked) {return false;}
     }

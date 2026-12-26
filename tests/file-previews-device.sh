@@ -2,12 +2,13 @@
 # Disposable emulator only. Tests local-only file previews with disposable fixtures.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
+source tests/files-list-navigation.sh
 adb=${ADB:-adb}; ev=${EV:-emulator-5554}
 a(){ timeout 28 "$adb" -s "$ev" "$@"; }
 pkg=za.co.edgeswitch.sidebar
 [[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 mkdir -p diagnostics
-dump(){ a shell rm -f /sdcard/edgeswitch-files-test.xml; a shell uiautomator dump /sdcard/edgeswitch-files-test.xml >/dev/null 2>&1 || return; a exec-out cat /sdcard/edgeswitch-files-test.xml; }
+dump(){ a shell rm -f /data/local/tmp/edgeswitch-files-test.xml; a shell uiautomator dump /data/local/tmp/edgeswitch-files-test.xml >/dev/null 2>&1 || return; a exec-out cat /data/local/tmp/edgeswitch-files-test.xml; }
 diag(){
     dump > diagnostics/file-previews-ui.xml || true
     a shell dumpsys window windows > diagnostics/file-previews-windows.txt || true
@@ -33,7 +34,7 @@ waitxy(){
 }
 tap(){ local p; p=$(waitxy "$1"); a shell input tap $p; }
 panel(){ a shell dumpsys window windows | grep -F 'EdgeSwitch panel}' >/dev/null; }
-open_panel(){ a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"; scroll_sidebar_tabs forward; scroll_sidebar_tabs forward; waitxy "Pinned|All apps|Files" >/dev/null; for _ in {1..4}; do if xy Files >/dev/null; then tap Files; panel; return; fi; scroll_sidebar_tabs forward; done; return 1; }
+open_panel(){ open_files_panel; }
 
 a install -r --no-incremental "$1"
 a shell pm clear "$pkg"
@@ -58,9 +59,9 @@ with open(sys.argv[1],'wb') as file:
 PNG
 for item in Preview.md Broken.png Valid.png; do a push "$fixture/$item" "/sdcard/Download/PreviewFixture/$item"; done
 open_panel
-tap '▸  Download|Download'
-tap '▸  PreviewFixture|PreviewFixture'
-tap Preview.md
+file_row_tap '▸  Download|Download'
+file_row_tap '▸  PreviewFixture|PreviewFixture'
+file_row_tap Preview.md
 waitxy 'A preview heading*' >/dev/null
 dump | python3 -c '
 import xml.etree.ElementTree as E,sys
@@ -70,7 +71,7 @@ assert any(s.startswith("A preview heading") and "• First item" in s
 '
 panel
 tap 'Back to files'
-tap Valid.png
+file_row_tap Valid.png
 waitxy 'Image preview' >/dev/null
 panel
 tap 'Files options'
@@ -89,7 +90,7 @@ tap 'Back to floating Files'
 waitxy 'Open with · Valid.png' >/dev/null
 panel
 tap 'Back to files'
-tap Broken.png
+file_row_tap Broken.png
 waitxy 'Couldn’t preview this file. Try Open with.' >/dev/null
 waitxy 'Open with' >/dev/null
 panel

@@ -28,25 +28,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          prior=619ef2240b1b568a61bd7d814320ceb48c860fe7
+          prior=f7e7c64f3a43340ae1abbbb0b9d9eefe3e250ae6
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
             case "$p" in .github/workflows/verify-engine-1.0.83.yml|release-assets/1.0.83/main-signature.json) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
           done < changed.txt
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51960746361 --jq .head_sha)" == "$prior" ]]
-          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160653206045 --jq .conclusion)" == success ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17916809717/zip" > "$RUNNER_TEMP/unsigned.zip"
-          echo 'c6d0b60a285fdd4cd99ecf00b1f4bd51b1c6c05d2c22e77bb1a7bd69ff318b8f  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51965666752 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160668732808 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17918707446/zip" > "$RUNNER_TEMP/unsigned.zip"
+          echo 'b26ced793f7fee1fef6c1ad3331fc9cfd8fb7a856cde8f82dd7ba5149205b623  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
-          echo 'f98daabdd04e3644a218b648f7696170e2160c94c23bed4de4a16ee43e667a15  '"$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" | sha256sum -c
-          echo 'b4b7d5bf8299590c0c6f7b180c10c5f4fc70e447e17e27d3f5740c5605321ffc  '"$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" | sha256sum -c
+          echo 'd34c174a388ee375164035fc580a90aa67de2fb9db52dd62b37e46aa6438ec12  '"$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" | sha256sum -c
+          echo '43f02d668ecb1dd96cba96f0228833e8644e3e4a86b48e42be4105ecad213a6f  '"$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" | sha256sum -c
           mkdir -p dist build
           python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" dist/EdgeSwitch-1.0.83.apk release-assets/1.0.83/main-signature.json
           cp "$RUNNER_TEMP/unsigned/Compatibility-signed.apk" dist/EdgeSwitch-Compatibility-1.0.83.apk
           cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
           echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  dist/EdgeSwitch-Compatibility-1.0.83.apk' | sha256sum -c
-          echo '2ffbddd69f8445bfcf90a1c6eab461cddc5c94af4a3ce3e7ec6afefee9676b50  dist/EdgeSwitch-1.0.83.apk' | sha256sum -c
+          echo 'c9cf555cffe99cbbb198a13a055677f1d09e91de9df7363ce260c0439c4cd0e3  dist/EdgeSwitch-1.0.83.apk' | sha256sum -c
           unzip -p dist/EdgeSwitch-1.0.83.apk assets/compat/porter-compat.apk | cmp - dist/EdgeSwitch-Compatibility-1.0.83.apk
       - name: Verify release signer, package and create matching archive
         run: |
