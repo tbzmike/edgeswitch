@@ -46,7 +46,7 @@ public final class ScreenAiProbe extends Instrumentation {
             if("defaults".equals(mode)){
                 require(enabled(c)&&!capture(c),"manual tools available by default, capture off");
                 require(!(boolean)call("ScreenAiPrefs","allSupported",new Class[]{Context.class},c),"broad scope is off by default");
-                require(!c.getPackageManager().getServiceInfo(service,PackageManager.MATCH_DISABLED_COMPONENTS).enabled,"service disabled in manifest");
+                require(c.getPackageManager().getServiceInfo(service,PackageManager.MATCH_DISABLED_COMPONENTS).enabled==(actualApi>=34),"Service registered only on supported API; not authorized");
                 require(call("ScreenAiAccessService","current",new Class[]{})==null&&dormant(),"no work or bound service");
                 require(c.getPackageManager().getActivityInfo(alias,PackageManager.MATCH_DISABLED_COMPONENTS).enabled,"explicit share entry available by default");
             }else if("setup".equals(mode)){
@@ -66,7 +66,7 @@ public final class ScreenAiProbe extends Instrumentation {
                 require(allowed.contains("za.co.edgeswitch.screenfixture"),"allowlist persisted");
                 require(c.getPackageManager().getComponentEnabledSetting(alias)==PackageManager.COMPONENT_ENABLED_STATE_ENABLED,"share entry still authorized");
                 require(dormant(),"no automatic capture");
-                require(c.getPackageManager().getComponentEnabledSetting(service)==(actualApi>=34?PackageManager.COMPONENT_ENABLED_STATE_ENABLED:PackageManager.COMPONENT_ENABLED_STATE_DISABLED),"service consent persisted in PackageManager");
+                require(c.getPackageManager().getServiceInfo(service,PackageManager.MATCH_DISABLED_COMPONENTS).enabled==(actualApi>=34),"supported service registration persisted");
             }else if("installed".equals(mode)){
                 AccessibilityManager manager=c.getSystemService(AccessibilityManager.class);
                 boolean registered=false;
@@ -101,7 +101,7 @@ public final class ScreenAiProbe extends Instrumentation {
                 call("ScreenAiPrefs","enable",new Class[]{Context.class,boolean.class},c,false);
                 require(!enabled(c)&&!capture(c),"opt out");
                 require(!(boolean)call("ScreenAiPrefs","allSupported",new Class[]{Context.class},c),"wide scope disabled");
-                require(c.getPackageManager().getComponentEnabledSetting(service)==PackageManager.COMPONENT_ENABLED_STATE_DISABLED,"service explicitly disabled");
+                require(call("ScreenAiAccessService","current",new Class[]{})==null,"service not running");
                 require(dormant(),"no pending content");
             }else throw new AssertionError("Unknown mode");
             require(semantic==semantic(c),"existing AI semantic toggle unchanged");

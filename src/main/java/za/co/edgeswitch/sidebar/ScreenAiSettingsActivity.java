@@ -67,7 +67,7 @@ public final class ScreenAiSettingsActivity extends Activity {
                 });
                 line(ScreenAiPrefs.captureAllowed(this)
                         ?(ScreenAiAccessService.current()!=null?"Screen-reading permission connected. Nothing is read until you tap Screen AI.":"Enable EdgeSwitch Screen AI separately in Android Accessibility.")
-                        :"Off. The service is disabled and no protection check runs.");
+                        :"Off. No screen reading or protection check runs.");
                 if(ScreenAiPrefs.captureAllowed(this))action("Android Accessibility authorization",this::openAccessibility);
                 if(ScreenAiPrefs.captureAllowed(this)){
                     Switch all=toggle("Read supported apps when I tap Screen AI",ScreenAiPrefs.allSupported(this));
@@ -105,6 +105,7 @@ public final class ScreenAiSettingsActivity extends Activity {
     }
     static void requestSupportedApps(Activity owner){
         if(Build.VERSION.SDK_INT<34||!ScreenAiController.unlocked(owner))return;
+        ScreenAiPrefs.ensureRegistered(owner);
         new AlertDialog.Builder(owner).setTitle("Read the current screen")
                 .setMessage("When you explicitly tap Screen AI, EdgeSwitch can read visible text from a supported foreground app. Android requires you to turn on the separate Screen AI accessibility permission. Protected windows, password fields, identified sensitive apps, keyboards and lock screens remain excluded. Screen text stays local unless you review and confirm a cloud action. No screen events, background reading or logging.")
                 .setNegativeButton("Cancel",(d,w)->{if(owner instanceof ScreenAiSettingsActivity)((ScreenAiSettingsActivity)owner).render();})
@@ -145,10 +146,10 @@ public final class ScreenAiSettingsActivity extends Activity {
         }
         new AlertDialog.Builder(this).setTitle("Allowed apps · tap Screen AI to read")
                 .setMultiChoiceItems(titles,checked,(d,i,on)->checked[i]=on)
-                .setNegativeButton("Cancel",null).setNeutralButton("Remove all",(d,w)->{ScreenAiPrefs.apps(this,new HashSet<>());ScreenAiPrefs.allSupported(this,false);render();})
+                .setNegativeButton("Cancel",null).setNeutralButton("Remove all",(d,w)->{ScreenAiPrefs.apps(this,new HashSet<>());render();})
                 .setPositiveButton("Save choices",(d,w)->{
                     Set<String> result=new HashSet<>();for(int i=0;i<checked.length;i++)if(checked[i])result.add(packages.get(i));
-                    ScreenAiPrefs.apps(this,result);ScreenAiPrefs.allSupported(this,false);render();
+                    ScreenAiPrefs.apps(this,result);render();
                 }).show();
     }
 }

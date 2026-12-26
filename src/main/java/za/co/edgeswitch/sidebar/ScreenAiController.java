@@ -35,6 +35,7 @@ final class ScreenAiController {
             result(app,new Handoff(null,null,"Android 11–13: use selected or manually pasted text; protected-window checks aren't available."));
             return;
         }
+        ScreenAiPrefs.ensureRegistered(app);
         ScreenAiAccessService service=ScreenAiAccessService.current();
         if(!ScreenAiPrefs.captureAllowed(app)||service==null){
             result(app,new Handoff(null,null,"Screen access has not been granted. Tap Enable screen reading, approve EdgeSwitch Screen AI in Android Accessibility, then return to the app and tap Screen AI."));

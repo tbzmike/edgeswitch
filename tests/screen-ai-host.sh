@@ -12,7 +12,9 @@ A='{http://schemas.android.com/apk/res/android}'
 root=E.parse('src/main/AndroidManifest.xml')
 services={x.attrib[A+'name']:x for x in root.findall('./application/service')}
 screen=services['.ScreenAiAccessService']
-assert screen.attrib[A+'enabled']=='false'
+assert screen.attrib[A+'enabled']=='@bool/screen_ai_access_registered'
+assert '<bool name="screen_ai_access_registered">false</bool>' in Path('src/main/res/values/screen_ai_access.xml').read_text()
+assert '<bool name="screen_ai_access_registered">true</bool>' in Path('src/main/res/values-v34/screen_ai_access.xml').read_text()
 assert screen.attrib[A+'permission']=='android.permission.BIND_ACCESSIBILITY_SERVICE'
 alias=next(x for x in root.findall('./application/activity-alias') if x.attrib[A+'name']=='.ScreenAiShare')
 assert alias.attrib[A+'enabled']=='true'
@@ -78,5 +80,5 @@ assert 'closePanelWithoutStopping();\n                ScreenAiController.open(th
 assert 'if(ScreenAiPrefs.enabled(this))ScreenAiController.cancel();' in sidebar
 assert 'if(running&&!searchOnly&&ScreenAiPrefs.enabled(this)){' in sidebar
 assert not any('ScreenAi' in x.attrib.get(A+'name','') for x in root.findall('./application/receiver'))
-print('PASS: default disabled capture service, explicit-share entry available, independent old accessibility, no background events/worker/telemetry, secure check order, cleanup and existing AI preserved.')
+print('PASS: registered but unauthorized capture service, explicit-share entry available, independent old accessibility, no background events/worker/telemetry, secure check order, cleanup and existing AI preserved.')
 PY

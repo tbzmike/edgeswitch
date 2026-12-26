@@ -45,7 +45,19 @@ final class ScreenAiPrefs {
         boolean persisted=prefs(c).edit().putBoolean(CAPTURE,granted).commit();
         if(granted&&!persisted){granted=false;prefs(c).edit().putBoolean(CAPTURE,false).commit();}
         if(!granted){prefs(c).edit().remove(ALL_SUPPORTED).commit();ScreenAiController.cancel();ScreenAiAccessService.disableCurrent();}
-        set(c,new ComponentName(c,ScreenAiAccessService.class),granted);
+        // Registration does not authorize or start Accessibility. Leave the component visible
+        // on Android 14+ so the system Settings list is ready before the first consent.
+        ensureRegistered(c);
+    }
+    static void ensureRegistered(Context c){
+        if(Build.VERSION.SDK_INT<34)return;
+        ComponentName service=new ComponentName(c,ScreenAiAccessService.class);
+        try{
+            PackageManager pm=c.getPackageManager();
+            int current=pm.getComponentEnabledSetting(service);
+            if(current==PackageManager.COMPONENT_ENABLED_STATE_DISABLED||current==PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER)
+                pm.setComponentEnabledSetting(service,PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,PackageManager.DONT_KILL_APP);
+        }catch(RuntimeException unavailable){}
     }
     private static void set(Context c,ComponentName component,boolean on){
         try{c.getPackageManager().setComponentEnabledSetting(component,on?
