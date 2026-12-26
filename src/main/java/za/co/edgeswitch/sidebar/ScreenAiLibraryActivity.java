@@ -29,7 +29,7 @@ public final class ScreenAiLibraryActivity extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         if(!ScreenAiController.unlocked(this)||!ScreenAiPrefs.enabled(this)){finish();return;}
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        ScreenAiPrefs.applyScreenshotProtection(this,getWindow());
         colors=new Ui.Palette(this);library=new ScreenAiLibrary(this);
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(Ui.dp(this,16),Ui.dp(this,14),Ui.dp(this,16),Ui.dp(this,12));body.setBackgroundColor(colors.bg);
@@ -50,7 +50,7 @@ public final class ScreenAiLibraryActivity extends Activity {
         unread.setOnCheckedChangeListener((v,on)->render());render();
     }
     @Override protected void onResume(){
-        super.onResume();if(!ScreenAiController.unlocked(this)||!ScreenAiPrefs.enabled(this)){finish();return;}
+        super.onResume();ScreenAiPrefs.applyScreenshotProtection(this,getWindow());if(!ScreenAiController.unlocked(this)||!ScreenAiPrefs.enabled(this)){finish();return;}
         if(rows!=null)render();
     }
     private void render(){

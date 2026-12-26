@@ -340,3 +340,8 @@ Simple mode now shares universal search with Full and Compact, including Android
 - Optional Screen AI: native preview, manual/selected/shared text, offline read aloud, validated extraction, private Save and Read later. Separate opt-in from semantic phone search.
 - Android 14+ only: explicit one-shot capture in individually allowed foreground apps, with Android secure-window check. Android 11–13 use text entry, selection or Share. No background reading; deliberate stop and permission revocation are respected.
 - Optional private invitation-only Groq/Supabase cloud text pilot, off by default. Exact per-request preview and consent, text actions, custom prompts and local flashcard review. Live synthetic summary and authentication/idempotency smoke checks passed; a shared free allowance limits use. No public unrestricted access, paid plan, background inference, image/audio upload or automatic sending. Local tools remain offline.
+
+## 1.0.85
+
+- Make Screen AI screenshot protection optional and off by default.
+- Keep the expiring authorized cloud session across popup dismissal, without storing invitation credentials or starting background inference.

@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.app.Application;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.BroadcastReceiver;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Build;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
@@ -50,7 +54,38 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     private final List<EditText> editors=new ArrayList<>();
     private final List<ScreenAiCloudPolicy.Turn> history=new ArrayList<>();
     private final SharedPreferences prefs;
-    private ScreenAiCloudClient.Session session;
+    // Process-local capability only. No invitation or token saved to disk.
+    // Accessed exclusively by the main/UI thread; the client synchronizes token access.
+    private static ScreenAiCloudClient.Session session;
+    private static Context authContext;
+    private static BroadcastReceiver lockReceiver;
+    private static final Handler AUTH_MAIN=new Handler(Looper.getMainLooper());
+    private static Runnable authExpiry;
+    static void clearAuthentication(){
+        if(authExpiry!=null){AUTH_MAIN.removeCallbacks(authExpiry);authExpiry=null;}
+        if(lockReceiver!=null&&authContext!=null)try{authContext.unregisterReceiver(lockReceiver);}catch(RuntimeException ignored){}
+        lockReceiver=null;authContext=null;
+        if(session!=null){session.close();session=null;}
+    }
+    static void rememberAuthentication(Context context,ScreenAiCloudClient.Session value){
+        clearAuthentication();
+        session=value;authContext=context.getApplicationContext();
+        authExpiry=ScreenAiCloudSheet::clearAuthentication;
+        AUTH_MAIN.postDelayed(authExpiry,value.remainingMs());
+        lockReceiver=new BroadcastReceiver(){
+            @Override public void onReceive(Context c,Intent i){if(Intent.ACTION_SCREEN_OFF.equals(i.getAction()))clearAuthentication();}
+        };
+        try{
+            IntentFilter filter=new IntentFilter(Intent.ACTION_SCREEN_OFF);
+            if(Build.VERSION.SDK_INT>=33)authContext.registerReceiver(lockReceiver,filter,Context.RECEIVER_NOT_EXPORTED);
+            else authContext.registerReceiver(lockReceiver,filter);
+        }catch(RuntimeException unavailable){clearAuthentication();}
+    }
+    static boolean signedIn(){
+        if(session==null)return false;
+        if(!session.ready()){clearAuthentication();return false;}
+        return true;
+    }
     private ScreenAiCloudClient.Control operation;
     private Thread worker,cancelWorker;
     private ScreenAiCloudClient.Control cancellationNotice;
@@ -109,7 +144,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         if(!alive()){dispose();return;}
         Window window=dialog.getWindow();
         if(window!=null){
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            ScreenAiPrefs.applyScreenshotProtection(owner,window);
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
@@ -215,7 +250,8 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         }
         if(!client.configured())say("No approved cloud endpoint. This action cannot submit.");
         else if(!enabled())say("Cloud AI is off. Enable it in Cloud AI settings first.");
-        else if(session==null||!session.ready())say("Sign in with your pilot invitation before making a cloud request.");
+        else if(!signedIn())say("Sign in with your pilot invitation before making a cloud request.");
+        else say("Signed in · review your request before sending.");
         button("Review cloud request",true,()->{
             remember(input,instructions,lang,"chat".equals(mode)&&carry.isChecked());
             ScreenAiCloudPolicy.Draft d=new ScreenAiCloudPolicy.Draft(mode,selected,prompt,language,
@@ -223,7 +259,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
             if(!d.valid()){say("Check text, instructions, language and history. Sensitive or oversized content is refused.");return;}
             consent(d);
         });
-        if(client.configured()&&enabled()&&(session==null||!session.ready()))
+        if(client.configured()&&enabled()&&!signedIn())
             button("Sign in with invitation",false,()->{remember(input,instructions,lang,carry.isChecked());login();});
         button("Use saved prompt",false,()->{remember(input,instructions,lang,carry.isChecked());templatePage();});
         two("Cloud settings",()->{remember(input,instructions,lang,carry.isChecked());settingsPage();},"Back to actions",this::menu);
@@ -250,10 +286,10 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         plain(request.preview());
         if(!client.configured())say("Unavailable: no operator-approved provider is configured.");
         else if(!enabled())say("Cloud AI is off.");
-        else if(session==null||!session.ready())say("Sign in before a new explicit request.");
-        if(client.configured()&&enabled()&&session!=null&&session.ready())
+        else if(!signedIn())say("Sign in before a new explicit request.");
+        if(client.configured()&&enabled()&&signedIn())
             button("Send to cloud AI",true,()->{
-                if(!alive()||!enabled()||session==null||!session.ready()||!request.valid()){say("Request no longer authorized.");return;}
+                if(!alive()||!enabled()||!signedIn()||!request.valid()){say("Request no longer authorized.");return;}
                 final String id=request.requestId();
                 final ScreenAiCloudClient.Session auth=session;
                 busy("Cloud request",id,control->client.assist(auth,request,id,true,control),
@@ -273,6 +309,13 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         page("Cloud AI settings",client.configured()?"The operator-approved HTTPS endpoint is "+ScreenAiCloudConfig.origin()
                 :"Not configured. There is no active provider or endpoint in this build.");
         label("No automatic capture, upload, provider fallback, polling or background refresh. Selected requests only. Groq receives only content explicitly reviewed and sent through Supabase. Inference Zero Data Retention is enabled for the pilot; normal network metadata such as IP, approximate location, device user agent, request timing and status can be retained. Invitation-only shared free allowance, not an unlimited free service.",14,colors.sub);
+        CheckBox screenshot=new CheckBox(owner);screenshot.setText("Protect Screen AI from screenshots");
+        screenshot.setTextColor(colors.text);screenshot.setChecked(ScreenAiPrefs.screenshotProtected(owner));
+        screenshot.setOnCheckedChangeListener((v,on)->{
+            ScreenAiPrefs.screenshotProtected(owner,on);
+            ScreenAiPrefs.applyScreenshotProtection(owner,owner.getWindow());
+            ScreenAiPrefs.applyScreenshotProtection(owner,dialog.getWindow());
+        });Ui.place(owner,body,screenshot,5);
         CheckBox cloud=new CheckBox(owner);cloud.setText("Allow cloud AI");
         cloud.setTextColor(colors.text);cloud.setChecked(enabled());cloud.setEnabled(client.configured());
         cloud.setOnCheckedChangeListener((v,on)->{
@@ -282,9 +325,9 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
             settingsPage();
         });Ui.place(owner,body,cloud,5);
         if(enabled()){
-            label(session!=null&&session.ready()?"Invitation session active in this dialog only.":"No invitation session.",13,colors.sub);
-            button("Sign in with invitation",false,this::login);
-            if(session!=null)button("Sign out and clear chat",false,()->{stopNotice();forgetSession();history.clear();includeHistory=false;settingsPage();});
+            label(signedIn()?"Signed in · session stays active when the popup closes.":"No invitation session.",13,colors.sub);
+            if(!signedIn())button("Sign in with invitation",false,this::login);
+            if(signedIn())button("Sign out and clear chat",false,()->{stopNotice();forgetSession();history.clear();includeHistory=false;settingsPage();});
         }
         label("Visual and audio modes remain disabled. They require separately verified provider capability plus an authorized, reviewed media selection; no microphone or screen recording is started here.",13,colors.sub);
         two("Manage prompts",this::templatePage,"Saved flashcards",()->reviewCard(0,false,false));
@@ -292,14 +335,14 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     }
     private void login(){
         if(!enabled()){settingsPage();return;}
-        page("Pilot sign in","The invitation is exchanged only with the approved operator over HTTPS. Session lasts up to 15 minutes in memory and is cleared when this dialog closes. No previous request will be sent automatically.");
+        page("Pilot sign in","The invitation is exchanged only with the approved operator over HTTPS. Session lasts up to 15 minutes in memory, including across popup closures. Sign out or turn off Screen AI to end it; the screen turning off also clears it. No previous request will be sent automatically.");
         EditText code=field("Invitation", "",128,false,true);
         button("Exchange invitation",true,()->{
             String invitation=code.getText().toString().trim();
             if(!ScreenAiCloudPolicy.invite(invitation)){say("Invitation format is invalid.");return;}
             if(!enabled()||!alive())return;
             forgetSession();
-            busy("Sign in",null,control->client.signIn(invitation,true,control),value->{session=value;edit();say("Signed in. Review and confirm a new request when ready.");});
+            busy("Sign in",null,control->client.signIn(invitation,true,control),value->{rememberAuthentication(owner,value);if(!signedIn()){error("Could not retain the invitation session. Sign in again.");return;}edit();say("Signed in. Review and confirm a new request when ready.");});
         });
         button("Back",false,this::settingsPage);
     }
@@ -370,7 +413,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
         if(current!=null)current.cancel();
         if(worker!=null){worker.interrupt();worker=null;}
     }
-    private void forgetSession(){if(session!=null){session.close();session=null;}}
+    private void forgetSession(){clearAuthentication();}
     private void error(String message){page("Cloud AI",message);button("Back to editor",false,this::edit);button("Cloud settings",false,this::settingsPage);}
     private void resultPage(String note){
         final ScreenAiCloudProtocol.Result r=response;
@@ -523,7 +566,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     }
     private void dispose(){
         if(closed)return;closed=true;
-        stop();stopNotice();forgetSession();history.clear();selected="";prompt="";language="";response=null;wipeEditors();
+        stop();stopNotice();history.clear();selected="";prompt="";language="";response=null;wipeEditors();
         body.removeAllViews();
         if(OPEN.get(owner)==this)OPEN.remove(owner);
         owner.getApplication().unregisterActivityLifecycleCallbacks(this);
@@ -531,6 +574,7 @@ final class ScreenAiCloudSheet implements Application.ActivityLifecycleCallbacks
     }
     // A dialog does not pause its owning Activity. Leaving the app, locking,
     // or destroying the owner revokes the in-memory operation immediately.
+    // Only the expiring cloud authentication capability survives popup dismissal.
     public void onActivityPaused(Activity a){if(a==owner)dispose();}
     public void onActivityStopped(Activity a){if(a==owner)dispose();}
     public void onActivityDestroyed(Activity a){if(a==owner)dispose();}

@@ -68,7 +68,8 @@ final class ScreenAiCloudClient {
         private final long expires;
         private final String destination;
         Session(ScreenAiCloudProtocol.Auth auth,String destination){token=auth.token.toCharArray();this.destination=destination;expires=SystemClock.elapsedRealtime()+auth.seconds*1000L;}
-        synchronized boolean ready(){return token!=null&&SystemClock.elapsedRealtime()+5000<expires;}
+        synchronized long remainingMs(){return token==null?0:Math.max(0,expires-SystemClock.elapsedRealtime()-5000);}
+        synchronized boolean ready(){return remainingMs()>0;}
         synchronized String access(String requested){return ready()&&destination.equals(requested)?new String(token):null;}
         @Override public synchronized void close(){if(token!=null){Arrays.fill(token,'\0');token=null;}}
     }

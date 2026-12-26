@@ -34,7 +34,7 @@ public final class ScreenAiActivity extends Activity {
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
         if(!ScreenAiPrefs.enabled(this)||!ScreenAiController.unlocked(this)){finish();return;}
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        ScreenAiPrefs.applyScreenshotProtection(this,getWindow());
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         setFinishOnTouchOutside(true);
@@ -165,7 +165,7 @@ public final class ScreenAiActivity extends Activity {
     }
     private void open(Class<?> activity){speech.close();startActivity(new Intent(this,activity));finish();}
     @Override protected void onPause(){if(speech!=null)speech.close();super.onPause();}
-    @Override protected void onResume(){super.onResume();if(!ScreenAiPrefs.enabled(this)||!ScreenAiController.unlocked(this))finish();}
+    @Override protected void onResume(){super.onResume();ScreenAiPrefs.applyScreenshotProtection(this,getWindow());if(!ScreenAiPrefs.enabled(this)||!ScreenAiController.unlocked(this))finish();}
     @Override protected void onStop(){super.onStop();if(!isChangingConfigurations())finish();}
     @Override protected void onDestroy(){
         ScreenAiCloudSheet.close(this);

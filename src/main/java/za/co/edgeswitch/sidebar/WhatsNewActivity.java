@@ -34,7 +34,7 @@ public final class WhatsNewActivity extends Activity {
         info("Try the changes directly from the guide. You can return to What's new or Update log from EdgeSwitch Settings anytime.");
         button("Done",true,this::finish);
         button("Update log · all documented releases",false,()->startActivity(new Intent(this,ReleaseLogActivity.class)));
-        if("1.0.84".equals(version)){
+        if("1.0.84".equals(version)||"1.0.85".equals(version)){
             button("Open Screen AI settings",false,()->startActivity(new Intent(this,ScreenAiSettingsActivity.class)));
             button("Open Recents",false,()->panel(true));
         }
@@ -44,7 +44,11 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
-        if("1.0.84".equals(version)){
+        if("1.0.85".equals(version)){
+            heading("Screen AI popup privacy and sign-in",19);
+            info("Screenshots of Screen AI work by default. To block them, open Screen AI settings and turn on Protect Screen AI from screenshots. Other apps' secure windows are unaffected. The invitation session now survives closing and reopening the popup until expiry, sign-out, screen-off or the app process ending. Your invitation remains masked and is not saved.");
+        }
+        if("1.0.84".equals(version)||"1.0.85".equals(version)){
             heading("Screen AI · optional offline tools",19);
             info("Open Screen AI settings and enable Show Screen AI tools in the sidebar. The separate Screen AI action appears in Full, Compact and Simple. Enter text, use Android selection or Share, then read aloud with an installed offline voice, extract information to copy or save text to Read later.");
             info("On Android 14+, optionally enable Read permitted foreground screens, approve the separate Android Accessibility service and individually allow apps. A tap reads only the current permitted screen after Android's protection check. Android 11–13 use manual, selected or shared text.");

@@ -27,10 +27,10 @@ public final class ScreenAiSettingsActivity extends Activity {
     private Ui.Palette colors;private LinearLayout body;
     @Override protected void attachBaseContext(Context base){super.attachBaseContext(Ui.themedContext(base));}
     @Override protected void onCreate(Bundle saved){
-        super.onCreate(saved);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        super.onCreate(saved);ScreenAiPrefs.applyScreenshotProtection(this,getWindow());
     }
     @Override protected void onResume(){
-        super.onResume();if(!ScreenAiController.unlocked(this)){finish();return;}render();
+        super.onResume();ScreenAiPrefs.applyScreenshotProtection(this,getWindow());if(!ScreenAiController.unlocked(this)){finish();return;}render();
     }
     private void render(){
         colors=new Ui.Palette(this);
@@ -43,6 +43,12 @@ public final class ScreenAiSettingsActivity extends Activity {
         enabled.setOnCheckedChangeListener((v,on)->{
             ScreenAiPrefs.enable(this,on);render();
         });
+        Switch screenshot=toggle("Protect Screen AI from screenshots",ScreenAiPrefs.screenshotProtected(this));
+        screenshot.setOnCheckedChangeListener((v,on)->{
+            ScreenAiPrefs.screenshotProtected(this,on);
+            ScreenAiPrefs.applyScreenshotProtection(this,getWindow());
+        });
+        line("Off by default. Turn on to block screenshots of Screen AI settings, popups and library. This does not change protection on other apps.");
         if(ScreenAiPrefs.enabled(this)){
             action("Open manual text tools",()->{ScreenAiController.manual(this);finish();});
             action("Saved library and read later",()->startActivity(new Intent(this,ScreenAiLibraryActivity.class)));

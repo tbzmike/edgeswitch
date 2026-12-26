@@ -1,6 +1,11 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.85
+
+- Screen AI screenshots work by default; optional **Protect Screen AI from screenshots** in Screen AI and Cloud AI settings. Other apps' secure-window protection is unchanged.
+- A successful private pilot invitation session survives closing/reopening the popup for its existing maximum 15 minutes, without saving the invitation or running background inference. Sign-out, screen-off, disabling Screen AI or process exit clears it.
+
 ## New in 1.0.84
 
 - **Optional Screen AI**, separate from the existing AI semantic phone-search button. Turn it on in Settings → Screen AI; it adds a Screen AI action to the normal Full, Compact and Simple panels. The tools stay dormant when disabled.

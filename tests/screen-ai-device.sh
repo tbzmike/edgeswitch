@@ -97,7 +97,7 @@ capture(){
   open_panel
   if [[ ${1:-} == synthetic-preview ]];then
     # The only screenshot is the real sidebar entry over our own harmless test fixture.
-    # Screen AI preview has FLAG_SECURE and we never disable it for screenshots.
+    # Screen AI screenshot protection is optional; fixtures contain synthetic text only.
     local xml;xml=$(dump)
     grep -Fq 'ES FIRST FOREGROUND READER' <<<"$xml" || {
       # UIAutomator may expose only the active overlay. Confirm the underlying

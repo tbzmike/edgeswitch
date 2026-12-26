@@ -1,0 +1,1 @@
+Screen AI screenshots are now allowed by default; optional screenshot protection in Settings. Successful invitation sessions survive reopening the popup until expiry, screen-off or sign-out, without storing the invitation.

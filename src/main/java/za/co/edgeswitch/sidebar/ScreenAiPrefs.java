@@ -11,10 +11,17 @@ import java.util.HashSet;
 import java.util.Set;
 
 final class ScreenAiPrefs {
-    private static final String ENABLE="enabled",CAPTURE="capture_consent",APPS="allowed_apps";
+    private static final String ENABLE="enabled",CAPTURE="capture_consent",APPS="allowed_apps",SCREENSHOT="protect_screenshots";
     private ScreenAiPrefs(){}
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("screen_ai_controls",Context.MODE_PRIVATE);}
     static boolean enabled(Context c){return prefs(c).getBoolean(ENABLE,false);}
+    static boolean screenshotProtected(Context c){return prefs(c).getBoolean(SCREENSHOT,false);}
+    static void screenshotProtected(Context c,boolean on){prefs(c).edit().putBoolean(SCREENSHOT,on).apply();}
+    static void applyScreenshotProtection(Context c,android.view.Window w){
+        if(w==null)return;
+        if(screenshotProtected(c))w.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    }
     static boolean captureAllowed(Context c){return Build.VERSION.SDK_INT>=34&&enabled(c)&&prefs(c).getBoolean(CAPTURE,false);}
     static Set<String> allowed(Context c){return new HashSet<>(prefs(c).getStringSet(APPS,java.util.Collections.emptySet()));}
     static void apps(Context c,Set<String> list){
@@ -27,7 +34,7 @@ final class ScreenAiPrefs {
         boolean persisted=prefs(c).edit().putBoolean(ENABLE,on).commit();
         if(on&&!persisted){on=false;prefs(c).edit().putBoolean(ENABLE,false).commit();}
         set(c,new ComponentName(c.getPackageName(),c.getPackageName()+".ScreenAiShare"),on);
-        if(!on)capture(c,false);
+        if(!on){capture(c,false);ScreenAiCloudSheet.clearAuthentication();}
     }
     static void capture(Context c,boolean on){
         boolean granted=on&&enabled(c)&&Build.VERSION.SDK_INT>=34;

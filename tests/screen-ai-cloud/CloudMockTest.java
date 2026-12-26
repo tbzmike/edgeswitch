@@ -21,6 +21,7 @@ public final class CloudMockTest extends Instrumentation {
         try{
             require(isolated.mkdirs(),"Fixture directory");
             test();
+            testPopup();
             library.clearTemplates();library.clearCards();
             require(library.editTemplate(null,"Lesson","✦","Explain plainly."),"Save template");
             require(library.editTemplate(null,"Draft","✎","Reply politely."),"Second template");
@@ -35,7 +36,7 @@ public final class CloudMockTest extends Instrumentation {
             require(library.saveCards(cards)&&library.saveCards(cards)&&library.cards().size()==1,"Explicit deduplicated flashcard save");
             require(!ScreenAiCloudLibrary.hint(cards.get(0).second).equals(cards.get(0).second),"Hint is partial reveal");
             require(library.deleteCard(cards.get(0))&&library.cards().isEmpty(),"Local study delete");
-            result.putString("stream","\nPASS: Screen AI exact mocked session and all text modes, consent/history, response validation, cancellation, templates/import and private flashcards. No HTTP or provider calls.\n");
+            result.putString("stream","\nPASS: Screen AI exact mocked session and all text modes, consent/history, response validation, cancellation, templates/import, private flashcards, optional screenshots and retained popup sign-in. No HTTP or provider calls.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
             // Generic diagnostic, never print raw requests, responses, or tokens.
@@ -43,6 +44,76 @@ public final class CloudMockTest extends Instrumentation {
                     (failure instanceof AssertionError?" · "+failure.getMessage():"")+"\n");
             finish(Activity.RESULT_CANCELED,result);
         }finally{library.clearTemplates();library.clearCards();isolated.delete();}
+    }
+    private static android.widget.TextView find(android.view.View v,String target){
+        if(v instanceof android.widget.TextView&&target.contentEquals(((android.widget.TextView)v).getText()))return (android.widget.TextView)v;
+        if(v instanceof android.view.ViewGroup){
+            android.view.ViewGroup g=(android.view.ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++){android.widget.TextView found=find(g.getChildAt(i),target);if(found!=null)return found;}
+        }
+        return null;
+    }
+    private static android.app.Dialog dialog(Activity owner)throws Exception{
+        java.lang.reflect.Field open=ScreenAiCloudSheet.class.getDeclaredField("OPEN");
+        open.setAccessible(true);
+        Object sheet=((java.util.Map<?,?>)open.get(null)).get(owner);
+        require(sheet!=null,"Cloud popup open");
+        java.lang.reflect.Field field=ScreenAiCloudSheet.class.getDeclaredField("dialog");field.setAccessible(true);
+        return (android.app.Dialog)field.get(sheet);
+    }
+    private static boolean secure(android.view.Window w){return (w.getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0;}
+    private void testPopup()throws Exception{
+        android.content.Context c=getTargetContext();
+        android.content.SharedPreferences p=c.getSharedPreferences("screen_ai_controls",0);
+        android.content.SharedPreferences cloud=c.getSharedPreferences("screen_ai_cloud_controls",0);
+        boolean oldEnabled=ScreenAiPrefs.enabled(c),oldCapture=ScreenAiPrefs.captureAllowed(c),oldProtected=ScreenAiPrefs.screenshotProtected(c),oldCloud=cloud.getBoolean("allow_cloud",false);
+        try{
+            ScreenAiPrefs.enable(c,true);
+            p.edit().remove("protect_screenshots").commit();
+            cloud.edit().putBoolean("allow_cloud",true).commit();
+            android.content.Intent intent=new android.content.Intent(c,ScreenAiSettingsActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            Activity a=startActivitySync(intent);
+            final Throwable[] fail={null};
+            runOnMainSync(()->{
+                try{
+                    require(!secure(a.getWindow()),"Default settings screenshot allowed");
+                    android.widget.TextView toggle=find(a.getWindow().getDecorView(),"Protect Screen AI from screenshots");
+                    require(toggle!=null,"Screenshot protection switch visible");
+                    toggle.performClick();
+                    require(ScreenAiPrefs.screenshotProtected(c)&&secure(a.getWindow()),"Protection enabled immediately");
+                    ScreenAiCloudSheet.settings(a);
+                    require(secure(dialog(a).getWindow()),"Protection reaches cloud popup");
+                    android.widget.TextView dialogToggle=find(dialog(a).getWindow().getDecorView(),"Protect Screen AI from screenshots");
+                    require(dialogToggle!=null,"Cloud popup has optional screenshot control");
+                    dialogToggle.performClick();
+                    require(!secure(dialog(a).getWindow())&&!secure(a.getWindow())&&!ScreenAiPrefs.screenshotProtected(c),"Protection off restores screenshots");
+                    // Synthetic token only; no real key, invitation or HTTP.
+                    ScreenAiCloudClient.Session token=new ScreenAiCloudClient.Session(new ScreenAiCloudProtocol.Auth("synthetic_session_only_for_fixture",60),ScreenAiCloudConfig.origin());
+                    ScreenAiCloudSheet.rememberAuthentication(a,token);
+                    require(ScreenAiCloudSheet.signedIn(),"Authentication established");
+                    ScreenAiCloudSheet.close(a);
+                    require(token.ready()&&ScreenAiCloudSheet.signedIn(),"Closing popup retains valid authentication");
+                    ScreenAiCloudSheet.open(a,"Synthetic text","summary",null);
+                    require(find(dialog(a).getWindow().getDecorView(),"Sign in with invitation")==null,"Reopened action does not request sign-in");
+                    ScreenAiCloudSheet.close(a);
+                    ScreenAiCloudSheet.settings(a);
+                    require(find(dialog(a).getWindow().getDecorView(),"Sign out and clear chat")!=null,"Reopened settings display signed-in state");
+                    find(dialog(a).getWindow().getDecorView(),"Sign out and clear chat").performClick();
+                    require(!token.ready()&&!ScreenAiCloudSheet.signedIn(),"Explicit sign-out erases shared token");
+                    ScreenAiCloudSheet.close(a);
+                    ScreenAiCloudClient.Session expired=new ScreenAiCloudClient.Session(new ScreenAiCloudProtocol.Auth("synthetic_expired_session_for_fixture",0),ScreenAiCloudConfig.origin());
+                    ScreenAiCloudSheet.rememberAuthentication(a,expired);
+                    require(!ScreenAiCloudSheet.signedIn()&&!expired.ready(),"Expired authentication erased");
+                }catch(Throwable x){fail[0]=x;}
+                finally{ScreenAiCloudSheet.close(a);ScreenAiCloudSheet.clearAuthentication();a.finish();}
+            });
+            if(fail[0]!=null)throw new AssertionError("Popup UI: "+fail[0].getClass().getSimpleName()+": "+fail[0].getMessage());
+        }finally{
+            ScreenAiPrefs.screenshotProtected(c,oldProtected);
+            ScreenAiPrefs.enable(c,oldEnabled);
+            if(oldEnabled&&oldCapture)ScreenAiPrefs.capture(c,true);
+            cloud.edit().putBoolean("allow_cloud",oldCloud).commit();
+        }
     }
     private static ScreenAiCloudPolicy.Draft draft(String mode,List<ScreenAiCloudPolicy.Turn> history){
         return new ScreenAiCloudPolicy.Draft(mode,"Synthetic lesson","Explain the main idea.","translate".equals(mode)?"English":"",history);
