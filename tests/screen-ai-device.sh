@@ -169,8 +169,9 @@ focus(){
 start_fixture(){
   local target=${2:-$fixture}
   a shell am force-stop "$target"
-  a shell am start -n "$target/za.co.edgeswitch.screenfixture.Reader" --es mode "$1" >/dev/null
+  a shell am start -W -n "$target/za.co.edgeswitch.screenfixture.Reader" --es mode "$1" >/dev/null
   waitfor focus "$target"
+  sleep 1
   source_fixture=$target
 }
 start_reader(){

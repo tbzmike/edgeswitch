@@ -181,6 +181,10 @@ final class SearchAction {
         ActivityInfo target=resolve(c,route,exactMime);
         if(target==null) return false;
         Intent open=new Intent(route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // Reusing an existing task can otherwise just foreground its last remote.
+        // Only the validated publisher route receives a fresh exact intent.
+        if(PulseLinks.publishedId(packageName,shortcutId))
+            open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if (packageName!=null) open.setComponent(new ComponentName(target.packageName,target.name));
         c.startActivity(open);
         return true;

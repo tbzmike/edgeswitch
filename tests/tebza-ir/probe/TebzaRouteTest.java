@@ -74,7 +74,13 @@ public class TebzaRouteTest extends Instrumentation {
             List<SearchAction> rows=entries();
             checkpoint("Read "+rows.size()+" rows");
             if(real){
-                require(rows.stream().filter(a->PulseLinks.remote(a.packageName,a.shortcutId())).count()==101,"Actual publisher must expose all 100 IR names and one Android TV");
+                long publishedUntil=SystemClock.elapsedRealtime()+15000;
+                while(rows.stream().filter(a->PulseLinks.remote(a.packageName,a.shortcutId())).count()!=101
+                        && SystemClock.elapsedRealtime()<publishedUntil){
+                    SystemClock.sleep(300);rows=entries();
+                }
+                require(rows.stream().filter(a->PulseLinks.remote(a.packageName,a.shortcutId())).count()==101,
+                        "Actual publisher must expose all 100 IR names and one Android TV; got "+rows.stream().filter(a->PulseLinks.remote(a.packageName,a.shortcutId())).count());
                 SearchAction ir=byId(rows,"remote-50000"),tv=null;
                 for(SearchAction a:rows)if("Bedroom Android TV".equals(a.label)&&a.shortcutId().startsWith("remote-tv-"))tv=a;
                 require(ir!=null&&"Samsung Smart".equals(ir.label)&&tv!=null,"Actual publisher omitted named IR or Android TV");

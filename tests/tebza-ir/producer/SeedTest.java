@@ -50,6 +50,11 @@ public class SeedTest extends Instrumentation {
             }
             String answer=evaluate(w.get(),"(function(){for(let i=0;i<100;i++){devices[String(50000+i)]={profile:415,name:i===0?'Samsung Smart':'IR Remote '+i,type:'Smart TV',room:'',brand:'Samsung',model:'Fixture'};}save();tvName='Android TV';tvMode='wifi';tvAddress='192.0.2.1';tvIP=tvAddress;tvRoom='Bedroom Android TV';live=true;tvPage();document.querySelector('#tvroom').value='Bedroom Android TV';tvSave();live=false;return Object.keys(devices).length===100&&state.tvs.filter(t=>t.name==='Bedroom Android TV').length===1;})()");
             if(!"true".equals(answer))throw new AssertionError("IR/TV persistence failed: "+answer);
+            // Let the WebView and native publisher persist the final TV row before
+            // Android terminates instrumentation. Do not count a transient JS-only row.
+            SystemClock.sleep(1500);
+            String saved=evaluate(w.get(),"(function(){const s=JSON.parse(localStorage.pulse);return Object.keys(s.devices||{}).length===100 && s.tvs.some(t=>t.name==='Bedroom Android TV' && t.key);})()");
+            if(!"true".equals(saved))throw new AssertionError("Saved IR/TV state not persisted: "+saved);
             out.putString("stream","\nPASS: actual public remote application saved 100 IR remotes and named Android TV via its WebView publisher.\n");
             code=Activity.RESULT_OK;
         }catch(Throwable e){out.putString("stream","\nFAIL: "+android.util.Log.getStackTraceString(e));}
