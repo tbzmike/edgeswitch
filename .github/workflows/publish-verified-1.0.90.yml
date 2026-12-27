@@ -1,0 +1,57 @@
+name: Publish verified EdgeSwitch 1.0.90
+on:
+  push:
+    branches: [release/publish-verified-1.0.90]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify successful regression run and exact artifact
+        run: |
+          set -euo pipefail
+          tested=88be380f90e833a31a1f3df4dc52d21fc56901c2
+          run=52028130042
+          artifact=17942852424
+          test "$(gh api repos/$GH_REPO/actions/runs/$run --jq .head_sha)" = "$tested"
+          test "$(gh api repos/$GH_REPO/actions/runs/$run --jq .conclusion)" = success
+          test "$(gh api repos/$GH_REPO/actions/runs/$run/jobs --jq '[.jobs[] | select(.conclusion=="success")] | length')" = 15
+          test "$(gh api repos/$GH_REPO/actions/artifacts/$artifact --jq .workflow_run.head_sha)" = "$tested"
+          gh api repos/$GH_REPO/actions/artifacts/$artifact/zip > verified.zip
+          echo 'c2aa80dc8de208095e54165eb352fbc83e1c2aedfc737d6691597e228bf3018d  verified.zip' | sha256sum -c
+          unzip -q verified.zip 'dist/*'
+          (cd dist; sha256sum -c SHA256SUMS.txt)
+          echo '42f026b341404a063a081ea1236255fd3a0ac816ac86aab28ffc84dca433ec18  dist/EdgeSwitch-1.0.90.apk' | sha256sum -c
+          echo '4179770c242e1701b06e6ed2859552b1cd390687cc6e1e476eb93c73cb3358e3  dist/EdgeSwitch-1.0.90-source.zip' | sha256sum -c
+          if gh release view v1.0.90 >/dev/null 2>&1; then echo 'Release already exists: stop for inspection'; exit 1; fi
+          cat > notes.md <<'NOTES'
+          ### Named saved remotes in universal search
+          - Search the actual names of saved IR and Android TV remotes published by Tebza IR (formerly Pulse IR), without requiring pinning or Android's dynamic-shortcut quota.
+          - Opening the panel refreshes the remote publisher only; new names and renamed/deleted remotes update without continuous background polling or a full semantic reindex.
+          - Select a result to open the exact remote or feature. Cached frozen-app results are revalidated after thaw; existing built-in Shizuku/root providers handle unfreezing.
+          - Existing Screen AI, engine, and in-app updater remain supported.
+          
+          Verification: 14 Android regression groups and build verification passed, including real public Pulse IR 1.2.5 on Android 14, 100 saved IR remotes and one named Android TV remote, exact foreground destinations, synthetic tests on Android 11/14/16, embedded/root engine, upgrades and updater, and Screen AI. Physical IR transmission/TV device pairing were not tested. No private remote data was scraped.
+          
+          On affected Android 16 builds, use built-in Shizuku or root instead of Dhizuku if the OS device-policy service is unstable.
+          NOTES
+          gh release create v1.0.90 dist/EdgeSwitch-1.0.90.apk dist/EdgeSwitch-1.0.90-source.zip dist/SHA256SUMS.txt --target "$tested" --title 'EdgeSwitch 1.0.90' --notes-file notes.md --draft
+          gh release view v1.0.90 --json assets,tagName,isDraft --jq '{tagName,isDraft,assets:[.assets[]|{name,size}]}'
+          gh release download v1.0.90 --dir downloaded
+          cmp dist/EdgeSwitch-1.0.90.apk downloaded/EdgeSwitch-1.0.90.apk
+          cmp dist/EdgeSwitch-1.0.90-source.zip downloaded/EdgeSwitch-1.0.90-source.zip
+          cmp dist/SHA256SUMS.txt downloaded/SHA256SUMS.txt
+          gh release edit v1.0.90 --draft=false --latest
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v1.0.90
+          mkdir public
+          curl -fL --retry 3 https://github.com/$GH_REPO/releases/download/v1.0.90/EdgeSwitch-1.0.90.apk -o public/EdgeSwitch-1.0.90.apk
+          curl -fL --retry 3 https://github.com/$GH_REPO/releases/download/v1.0.90/EdgeSwitch-1.0.90-source.zip -o public/EdgeSwitch-1.0.90-source.zip
+          cmp dist/EdgeSwitch-1.0.90.apk public/EdgeSwitch-1.0.90.apk
+          cmp dist/EdgeSwitch-1.0.90-source.zip public/EdgeSwitch-1.0.90-source.zip
+          echo 'PASS: public latest APK and source ZIP exactly match verified assets'
