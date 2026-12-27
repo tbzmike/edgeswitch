@@ -1,7 +1,7 @@
 name: Verify signed EdgeSwitch 1.0.92
 on:
   push:
-    branches: [release/more-apps-1.0.92]
+    branches: [release/more-apps-1.0.92-r2]
 permissions:
   contents: read
   actions: read
@@ -32,7 +32,7 @@ jobs:
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
-            case "$p" in .github/workflows/verify-engine-1.0.92.yml|release-assets/1.0.92/main-signature.json|tests/update-install-fixture.sh|tests/update-install-device.sh|tests/update-from-79-device.sh|embedded-engine/release-test.sh|tests/shizuku-runtime/DirectTest.java) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
+            case "$p" in .github/workflows/verify-engine-1.0.92.yml|release-assets/1.0.92/main-signature.json|tests/update-install-fixture.sh|tests/update-install-device.sh|tests/update-from-79-device.sh|embedded-engine/release-test.sh|tests/shizuku-runtime/DirectTest.java|tests/more-apps-device.sh) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
           done < changed.txt
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52136816299 --jq .head_sha)" == "$prior" ]]
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/161216241430 --jq .conclusion)" == success ]]
@@ -114,7 +114,7 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        group: [tebza-11, tebza-14, tebza-16, tebza-real-14, embedded-publisher-14, embedded-publisher-16, embedded-root-publisher-16, screen-ai-ui-14, screen-ai-ui-16, screen-ai-cloud-mock-16, upgrade-from-83-11, upgrade-from-83-14, upgrade-from-83-16, updater-install, embedded-cards, more-apps-14, more-apps-16]
+        group: [more-apps-14, more-apps-16]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

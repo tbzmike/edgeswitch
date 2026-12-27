@@ -16,6 +16,7 @@ import re,sys,xml.etree.ElementTree as E
 needle,pkg=sys.argv[1:]
 for n in E.parse(sys.stdin).iter("node"):
  if n.get("package")!=pkg:continue
+ if n.get("class")=="android.widget.EditText" and needle!="Search EdgeSwitch settings":continue
  if not any(v==needle or needle.endswith("*") and v.startswith(needle[:-1]) for v in (n.get("text",""),n.get("content-desc",""))):continue
  l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
  if l<r and t<b:print((l+r)//2,(t+b)//2);break
@@ -37,6 +38,7 @@ tap 'Search EdgeSwitch settings'
 a shell input text 'More%sapps%sby%sTebza'
 a shell input keyevent KEYCODE_BACK
 tap 'More apps by Tebza'
+waitxy 'Tebza IR*' >/dev/null
 waitxy 'More apps by Tebza' >/dev/null
 dump >diagnostics/more-apps-page.xml
 a exec-out screencap -p > diagnostics/more-apps-page.png
@@ -52,7 +54,7 @@ for pair in 'Tebza IR|PulseIR' 'Tebza Toolbox|TebzaToolbox' 'Smart S Launcher|sm
  tap "$name*"
  waitxy "Normal: https://github.com/tbzmike/$repo/releases/latest" "$browser" >/dev/null
  a shell input keyevent KEYCODE_BACK
- waitxy 'More apps by Tebza' >/dev/null
+ waitxy 'Tebza IR*' >/dev/null
 done
 tap Back
 waitxy 'Search EdgeSwitch settings' >/dev/null || waitxy 'More apps by Tebza' >/dev/null
