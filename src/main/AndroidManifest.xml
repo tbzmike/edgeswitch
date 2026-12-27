@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="205" android:versionName="1.0.91">
+    package="za.co.edgeswitch.sidebar" android:versionCode="206" android:versionName="1.0.92">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -158,6 +158,7 @@
         <activity android:name=".FeatureHelpActivity" android:exported="false" />
         <activity android:name=".WhatsNewActivity" android:exported="false" />
         <activity android:name=".ReleaseLogActivity" android:exported="false" />
+        <activity android:name=".MoreAppsActivity" android:exported="false" />
         <receiver android:name=".WhatsNewReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
         </receiver>

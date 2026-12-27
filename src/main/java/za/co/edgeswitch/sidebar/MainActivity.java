@@ -213,6 +213,9 @@ public final class MainActivity extends Activity {
         TextView updateLog=Ui.action(this,"Update log",false,colors);
         updateLog.setOnClickListener(v->startActivity(new Intent(this,ReleaseLogActivity.class)));
         Ui.place(this,staging,updateLog,8);
+        TextView moreApps=Ui.action(this,MoreAppsActivity.TITLE,false,colors);
+        moreApps.setOnClickListener(v->startActivity(new Intent(this,MoreAppsActivity.class)));
+        Ui.place(this,staging,moreApps,8);
         TextView featureHelp=Ui.action(this,"Help & tutorials",false,colors);
         featureHelp.setOnClickListener(v->startActivity(new Intent(this,FeatureHelpActivity.class)));
         Ui.place(this,staging,featureHelp,8);
@@ -556,6 +559,9 @@ public final class MainActivity extends Activity {
         sectionByView.put(updateLog,5);
         finder.add(updateLog,5,"Update log","release notes history changelog version changes",
                 target->updateLog.performClick());
+        sectionByView.put(moreApps,5);
+        finder.add(moreApps,5,MoreAppsActivity.TITLE,"other apps by developer tebza ir toolbox smart s launcher",
+                target->moreApps.performClick());
         sectionByView.put(featureHelp,0);
         finder.add(featureHelp,0,"Help & tutorials","guide manual feature tutorials help learn instructions",
                 target->featureHelp.performClick());
