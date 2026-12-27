@@ -28,6 +28,7 @@ jobs:
           node-version: '24'
       - name: Verify Screen AI and shortcut regression tests
         run: |
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" bash tests/host-checks.sh
           bash tests/ai-refresh-host.sh
           bash tests/screen-ai-host.sh
           bash tests/screen-ai-cloud-host.sh

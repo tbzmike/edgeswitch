@@ -3,7 +3,7 @@
 
 ## New in 1.0.91
 
-- Panel performance: reuse compatible card layouts, cache native icons within the panel, and coalesce history-driven redraws. Unchanged Tebza IR publisher results no longer rebuild and repaint the catalog. Shortcut identities are indexed in memory while in use; no new background service. Existing shortcut validation, freeze/defrost, theme and all three panel modes are retained.
+- Panel performance: reuse compatible card layouts, cache native icons within the panel, and coalesce history-driven redraws. Unchanged Tebza IR publisher results no longer rebuild and repaint the catalog. Shortcut identities are indexed in memory while in use; no new background service. Live Recents waits until scrolling settles; repeated keyboard opening no longer causes frequent full-device scans. Existing shortcut validation, freeze/defrost, theme and all three panel modes are retained.
 
 ## New in 1.0.90
 

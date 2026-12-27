@@ -2,7 +2,11 @@ package za.co.edgeswitch.sidebar;
 
 /** Limits expensive scans caused by repeated panel and keyboard openings. */
 final class PanelRefreshPolicy {
-    private static final long KEYBOARD_REFRESH_MS=120_000L;
+    // Opening the keyboard repeatedly must not trigger a phone-wide settings,
+    // links, shortcuts and contacts scan. Package add/remove/update separately
+    // invalidates the timestamp, and Refresh remains immediate.
+    private static final long KEYBOARD_REFRESH_MS=15*60_000L;
+    static final int SCROLL_RETRY_MS=1200;
     private PanelRefreshPolicy() {}
 
     static boolean keyboardDue(long lastSuccess, long now) {

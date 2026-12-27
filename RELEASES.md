@@ -375,3 +375,4 @@ Simple mode now shares universal search with Full and Compact, including Android
 ## 1.0.91
 
 - Reduce card allocation during scrolling, cache native icons, skip redundant remote-publisher catalog rebuilds, and coalesce launch-history redraws. Keep exact shortcut and frozen-app validation. No new always-running processes.
+- Delay Live Recents snapshots during active scrolling and reduce redundant automatic keyboard-triggered full scans; manual refresh and package-change invalidation remain immediate.

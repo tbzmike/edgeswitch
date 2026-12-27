@@ -2664,6 +2664,12 @@ public final class SidebarService extends Service {
     private void refreshRecentTasks(){
         if((!liveTabsVisible()&&!runningSearchVisible())||!RecentTaskSnapshot.allowed(this)){stopRecentTasks();return;}
         if(closingBackgroundRecent){main.postDelayed(recentTaskRefresh,PanelRefreshPolicy.recentDelay(0));return;}
+        // Binder/shell snapshots compete with an active fling. Retain the last
+        // confirmed badges and refresh when the user has finished scrolling.
+        if(list!=null&&list.interacting()){
+            main.postDelayed(recentTaskRefresh,PanelRefreshPolicy.SCROLL_RETRY_MS);
+            return;
+        }
         final int epoch=recentTaskEpoch;
         if(recentShizuku==null&&RecentTaskSnapshot.shizukuAllowed(this))
             recentShizuku=new ShizukuRecents(this,"panel");
@@ -5159,6 +5165,7 @@ public final class SidebarService extends Service {
 
     @Override public void onConfigurationChanged(Configuration change) {
         super.onConfigurationChanged(change);
+        nativeIconStates.evictAll();
         // Wait for the window context's configuration, not a second catalog/index load.
         main.removeCallbacks(resizeOverlays);
         main.post(resizeOverlays);

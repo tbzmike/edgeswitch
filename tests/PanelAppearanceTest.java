@@ -103,8 +103,10 @@ public final class PanelAppearanceTest {
         eq(360,PanelEntrance.durationMs(0));
         eq(360,PanelEntrance.durationMs(21));
         check(PanelRefreshPolicy.keyboardDue(-1,50));
-        check(!PanelRefreshPolicy.keyboardDue(100,120099));
-        check(PanelRefreshPolicy.keyboardDue(100,120100));
+        check(!PanelRefreshPolicy.keyboardDue(100,120100));
+        check(!PanelRefreshPolicy.keyboardDue(100,900099));
+        check(PanelRefreshPolicy.keyboardDue(100,900100));
+        eq(1200,PanelRefreshPolicy.SCROLL_RETRY_MS);
         check(PanelRefreshPolicy.keyboardDue(101,100));
         eq(3500,PanelRefreshPolicy.recentDelay(0));
         eq(6000,PanelRefreshPolicy.recentDelay(2));

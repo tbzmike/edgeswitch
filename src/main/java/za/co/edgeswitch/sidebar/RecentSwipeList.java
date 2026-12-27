@@ -118,6 +118,7 @@ final class RecentSwipeList extends ListView {
             deferred.put(key,change);scheduleDrain();
         }else change.run();
     }
+    boolean interacting(){return touching||scrolling;}
     void discardDeferred(){deferred.clear();removeCallbacks(drain);}
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         int action=event.getActionMasked();

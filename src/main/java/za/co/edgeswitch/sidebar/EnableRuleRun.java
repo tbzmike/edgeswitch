@@ -40,6 +40,7 @@ final class EnableRuleRun {
     static EnableRuleRun forRule(Context c,String pkg,String source,Result result){
         if(!EnableRules.valid(c,pkg))return null;
         String rule=EnableRules.prefs(c).getString(pkg,"");
+        if(rule.isEmpty())return null; // ordinary launcher tap: no helper parsing or queries
         List<String> configured=EnableRules.helpers(c,pkg);
         boolean games=EnableRules.allGames(c,pkg);
         if(configured.isEmpty()&&!games)return null;
