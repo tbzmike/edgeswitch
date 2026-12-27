@@ -39,6 +39,7 @@ final class ManualData {
                 new Snapshot(snapshot.catalog,ContactSearch.Index.EMPTY,snapshot.iconKey,snapshot.icons);
     }
     static void releaseSnapshot() {
+        SavedShortcuts.clearReadCache();
         current=new Snapshot(null,ContactSearch.Index.EMPTY,"",null);
     }
 

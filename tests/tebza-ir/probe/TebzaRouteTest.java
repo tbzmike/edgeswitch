@@ -118,7 +118,14 @@ public class TebzaRouteTest extends Instrumentation {
             SidebarService.Catalog oldCatalog=new SidebarService.Catalog(oldRows,Collections.emptyMap(),Collections.emptyList(),Collections.emptyList(),false);
             SidebarService.Catalog panelRefreshed=SidebarService.refreshRemotePublisherCatalog(c,oldCatalog,new CancellationSignal());
             require(panelRefreshed!=null&&"Lounge Samsung".equals(catalogId(panelRefreshed,"remote-50000").label)&&catalogId(panelRefreshed,"remote-tv-a1-b2")!=null,"On-open publisher refresh did not replace stale remote names");
+            require(SidebarService.refreshRemotePublisherCatalog(c,panelRefreshed,new CancellationSignal())==null,
+                    "Identical publisher refresh rebuilt the catalog");
             SearchAction cached=SavedShortcuts.find(c,ShortcutSearch.key(PKG,"remote-50000"));
+            for(int i=0;i<100;i++){
+                SearchAction indexed=SavedShortcuts.find(c,ShortcutSearch.key(PKG,"remote-"+(50000+i)));
+                require(indexed!=null,"Indexed shortcut missing "+i);
+            }
+            checkpoint("Identical publisher refresh skipped catalog rebuild; 100 persisted identities found");
             require(cached!=null,"Missing cached publisher ID");
             shell("pm disable-user --user 0 "+PKG);
             long until=SystemClock.elapsedRealtime()+10000;

@@ -7,6 +7,7 @@ import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
 import java.util.LinkedHashMap;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Set;
 import java.util.Collections;
 import android.os.Process;
@@ -119,10 +120,38 @@ final class SavedShortcuts {
         return new Item(pkg,id,label,captured);
     }
 
+    private static final class ReadIndex {
+        final String data;
+        final List<Item> rows;
+        final Map<String,Item> keys=new HashMap<>();
+        ReadIndex(String data,List<Item> rows){
+            this.data=data;this.rows=rows;
+            for(Item row:rows)keys.put(row.key,row);
+        }
+    }
+    private static volatile ReadIndex readIndex;
+    static void clearReadCache(){readIndex=null;}
+    private static ReadIndex index(Context c){
+        String data=Ui.prefs(c).getString(PREF,"[]");
+        ReadIndex prior=readIndex;
+        if(prior!=null&&prior.data.equals(data))return prior;
+        ReadIndex fresh=new ReadIndex(data,parse(data));
+        readIndex=fresh;
+        return fresh;
+    }
     static List<Item> list(Context c) {
+        List<Item> copies=new ArrayList<>();
+        for(Item row:index(c).rows){
+            Item copy=new Item(row.pkg,row.id,row.label,row.captured);
+            copy.version=row.version;copy.source=row.source;
+            copies.add(copy);
+        }
+        return copies;
+    }
+    private static List<Item> parse(String data) {
         List<Item> result=new ArrayList<>();
         try {
-            JSONArray rows=new JSONArray(Ui.prefs(c).getString(PREF,"[]"));
+            JSONArray rows=new JSONArray(data);
             int capturedCount=0, indexCount=0;
             Set<String> seen=new HashSet<>();
             for(int i=0;i<rows.length()&&i<CAPTURE_LIMIT+INDEX_LIMIT;i++) {
@@ -258,14 +287,21 @@ final class SavedShortcuts {
 
     /** Only prune after a complete successful read of this exact publisher. */
     static synchronized void prunePublisherRoutes(Context c,String pkg,Set<String> live){
-        List<Item> rows=list(c);
-        boolean changed=rows.removeIf(item->!item.captured&&pkg.equals(item.pkg)
-                &&PulseLinks.publishedId(item.pkg,item.id)&&!live.contains(item.key));
-        if(changed)Ui.prefs(c).edit().putString(PREF,json(rows)).commit();
+        List<Item> rows=index(c).rows;
+        List<Item> retained=null;
+        for(int i=0;i<rows.size();i++){
+            Item item=rows.get(i);
+            boolean obsolete=!item.captured&&pkg.equals(item.pkg)
+                    &&PulseLinks.publishedId(item.pkg,item.id)&&!live.contains(item.key);
+            if(obsolete){if(retained==null)retained=new ArrayList<>(rows.subList(0,i));}
+            else if(retained!=null)retained.add(item);
+        }
+        if(retained!=null)Ui.prefs(c).edit().putString(PREF,json(retained)).commit();
     }
 
     static SearchAction find(Context c,String key) {
-        for(Item item:list(c)) if(item.key.equals(key)) {
+        Item item=index(c).keys.get(key);
+        if(item!=null) {
             SearchAction a=action(c,item,Collections.emptyMap());
             // Reject an outdated cached activity even if a stale UI still
             // holds its key. Captured pins are kept as user-owned records.

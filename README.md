@@ -1,6 +1,10 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.91
+
+- Panel performance: reuse compatible card layouts, cache native icons within the panel, and coalesce history-driven redraws. Unchanged Tebza IR publisher results no longer rebuild and repaint the catalog. Shortcut identities are indexed in memory while in use; no new background service. Existing shortcut validation, freeze/defrost, theme and all three panel modes are retained.
+
 ## New in 1.0.90
 
 - Tebza IR (formerly Pulse IR) publisher integration: search each named saved remote, saved scene, device category, and publisher-provided settings and features. Exact remote IDs are revalidated after thawing; they open their actual saved remote, not a generic app page. No Android dynamic shortcut-count cap for live provider results.

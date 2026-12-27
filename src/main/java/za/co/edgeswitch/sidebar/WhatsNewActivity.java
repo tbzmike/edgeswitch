@@ -44,6 +44,11 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.91".equals(version)){
+            heading("Faster panel and app launching",19);
+            info("Full, Compact and Simple reuse compatible card layouts and avoid repeated icon and shortcut work. Search and launch as usual; no new setting required. Tebza IR still refreshes when opening the panel and valid app shortcuts stay searchable.");
+            button("Open panel",false,()->panel(false));
+        }
         if("1.0.90".equals(version)){
             heading("Search named Tebza IR remotes",19);
             info("Install Tebza IR (formerly Pulse IR) and save your remotes. Opening the panel refreshes Tebza IR's published remote names. Hold the shortcuts button or tap Refresh app shortcuts in Settings for a full shortcut refresh. Search a remote by its exact saved name or search its features and settings. Tap the result to open the exact destination, even if the app needs to be unfrozen first.");

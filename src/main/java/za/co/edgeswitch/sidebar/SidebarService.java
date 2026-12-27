@@ -320,10 +320,19 @@ public final class SidebarService extends Service {
             reevaluateIdle();
             if(panel!=null)renderList();
         } else if (panel!=null&&("pins".equals(key)||(("recent".equals(key)||RecentLaunchTime.isKey(key))&&selected==1&&searchKey.isEmpty()))) {
+            queueHistoryRowsRefresh();
+        }
+    };
+    private final Runnable historyRowsRefresh=()->{
+        if(panel!=null&&list!=null&&!destroyed){
             updateContactSearch();
             renderList();
         }
     };
+    private void queueHistoryRowsRefresh(){
+        main.removeCallbacks(historyRowsRefresh);
+        main.post(historyRowsRefresh);
+    }
     private final AppOpsManager.OnOpChangedListener opListener = (op,pkg) -> {
         if (getPackageName().equals(pkg)) getMainExecutorCompat(() -> {
             if (!destroyed && !Settings.canDrawOverlays(this)) { HonorSidebarRecovery.stopped(this); stopSelf(); }
@@ -347,7 +356,8 @@ public final class SidebarService extends Service {
                 FreezeBatchUndo.observePackageChange(app,pkg);
                 UseOnceSession.observePackageChange(app,pkg);
             }
-            if(!destroyed&&panel!=null&&!inSplitPicker()&&catalog!=null)renderList();
+            nativeIconStates.evictAll();
+            if(!destroyed&&panel!=null&&!inSplitPicker()&&catalog!=null)queueHistoryRowsRefresh();
         }
     };
     private final BroadcastReceiver screenReceiver=new BroadcastReceiver() {
@@ -1272,6 +1282,7 @@ public final class SidebarService extends Service {
         }
         panelAppearance=Ui.appearance(windowContext);
         panelAppearanceDirty=false;
+        nativeIconStates.evictAll();
         colors = new Ui.Palette(windowContext,true,panelAppearance);
         int buttonHeight=PanelButtonSize.pixels(windowContext,48);
         Panel frame = new Panel(windowContext);
@@ -2119,17 +2130,37 @@ public final class SidebarService extends Service {
         if(!PulseLinks.add(c,previous.labels.get(PulseLinks.PKG),current,signal))return null;
         signal.throwIfCanceled();
         Map<String,SearchAction> valid=ShortcutSearch.clean(c,current);
-        SavedShortcuts.rememberDurable(c,valid);
         List<Entry> rows=new ArrayList<>();
+        Map<String,SearchAction> old=new HashMap<>();
         for(Entry row:previous.items){
             signal.throwIfCanceled();
             SearchAction a=row.action;
             if(a==null||a.savedPin||!PulseLinks.publishedId(a.packageName,a.shortcutId()))rows.add(row);
+            else old.put(a.key,a);
         }
+        // Identical provider results need no disk rewrite, sorting, adapter
+        // invalidation or redraw. Keep exact route changes and thaw semantics.
+        if(old.size()==valid.size()){
+            boolean same=true;
+            for(SearchAction a:valid.values()){
+                SearchAction before=old.get(a.key);
+                if(before==null||!TextUtils.equals(before.label,a.label)
+                        ||!TextUtils.equals(before.owner,a.owner)
+                        ||!TextUtils.equals(before.publisherSource,a.publisherSource)
+                        ||!TextUtils.equals(before.detail,a.detail)
+                        ||!sameRemoteIntent(before.publicIntent(),a.publicIntent())){same=false;break;}
+            }
+            if(same)return null;
+        }
+        SavedShortcuts.rememberDurable(c,valid);
         for(SearchAction action:valid.values())rows.add(new Entry(action,false));
         Collator collator=Collator.getInstance();
         rows.sort((a,b)->{int cmp=collator.compare(a.label,b.label);return cmp==0?a.key.compareTo(b.key):cmp;});
         return new Catalog(rows,previous.labels,previous.deepSettings,previous.appFeatures,false);
+    }
+
+    private static boolean sameRemoteIntent(Intent a,Intent b){
+        return a==null?b==null:b!=null&&a.filterEquals(b);
     }
 
     private void refreshPublishedShortcuts() {
@@ -3158,10 +3189,11 @@ public final class SidebarService extends Service {
         String semanticTerm=smartSearch.term;
         boolean semanticTagOnly=semanticTerm.startsWith("tag ");
         if(semanticTagOnly)semanticTerm=semanticTerm.substring(4);
-        boolean semanticApps=!smartSearch.scoped()&&!semanticTagOnly&&semanticFiles.usable(this);
-        boolean semanticFeatures=(!smartSearch.scoped()||smartSearch.mode==SmartSearchScope.Mode.SETTINGS)
+        boolean meaningQuery=semanticTerm.length()>=3;
+        boolean semanticApps=meaningQuery&&!smartSearch.scoped()&&!semanticTagOnly&&semanticFiles.usable(this);
+        boolean semanticFeatures=meaningQuery&&(!smartSearch.scoped()||smartSearch.mode==SmartSearchScope.Mode.SETTINGS)
                 &&!semanticTagOnly&&semanticFiles.featuresUsable(this);
-        boolean semanticTags=(!smartSearch.scoped()||smartSearch.mode==SmartSearchScope.Mode.SETTINGS)
+        boolean semanticTags=meaningQuery&&(!smartSearch.scoped()||smartSearch.mode==SmartSearchScope.Mode.SETTINGS)
                 &&semanticFiles.tagsUsable(this);
         boolean semanticEligible=semanticTerm.length()>=3&&(semanticApps||semanticFeatures||semanticTags);
         if(!semanticEligible){if(semanticSession!=null)clearSemanticSearch();}
@@ -4585,9 +4617,12 @@ public final class SidebarService extends Service {
                     return;
                 }
                 if(!app.action.contact&&app.action.shortcutId()!=null){
-                    if(SavedShortcuts.find(this,app.key)==null)
+                    SearchAction saved=SavedShortcuts.find(this,app.key);
+                    if(saved==null){
                         SavedShortcuts.remember(this,java.util.Collections.singletonMap(app.key,app.action));
-                    if(SavedShortcuts.find(this,app.key)==null){
+                        saved=SavedShortcuts.find(this,app.key);
+                    }
+                    if(saved==null){
                         Toast.makeText(this,"This shortcut identity is no longer available.",Toast.LENGTH_SHORT).show();
                         return;
                     }
@@ -4972,6 +5007,8 @@ public final class SidebarService extends Service {
     }
 
     private void closePanelWithoutStopping() {
+        main.removeCallbacks(historyRowsRefresh);
+        nativeIconStates.evictAll();
         if(ScreenAiPrefs.enabled(this))ScreenAiController.cancel();
         PanelNotifications.forget(onPanelNotificationsChanged);
         PanelNotifications.forgetAvatars(onAvatarChanged);
@@ -5151,6 +5188,8 @@ public final class SidebarService extends Service {
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         if (panel==null&&level>=TRIM_MEMORY_RUNNING_LOW&&level!=TRIM_MEMORY_UI_HIDDEN) {
+            SavedShortcuts.clearReadCache();
+            nativeIconStates.evictAll();
             catalog=null;clearQuickGroups();
             iconPack=null;
             ManualData.clearContacts();
@@ -6069,7 +6108,7 @@ public final class SidebarService extends Service {
         @Override public int getCount() { return entries.size(); }
         @Override public Entry getItem(int index) { return entries.get(reversed?entries.size()-1-index:index); }
         @Override public long getItemId(int index) { return index; }
-        @Override public int getViewTypeCount() { return 2; }
+        @Override public int getViewTypeCount() { return 4; }
         private boolean quickRow(int index){
             return !pickingSplit && (panel==null||!panel.simple) && getItem(index).name!=null
                     &&(windowFloatingReady||windowSplitReady);
@@ -6078,13 +6117,10 @@ public final class SidebarService extends Service {
             Entry entry=getItem(index);
             List<SearchAction> actions=!pickingSplit&&entry.name!=null
                     ?shortcutGroups().get(entry.name.getPackageName()):null;
-            // Shortcut cards change their hierarchy and measured height as
-            // they bind. Keep them out of ListView's detached scrap heap; only
-            // ordinary fixed-structure rows use its fast recycler.
-            if(panelAppearance.floatingCards()||panel!=null&&panel.simple&&!pickingSplit
-                    ||actions!=null&&!actions.isEmpty())
-                return android.widget.Adapter.IGNORE_ITEM_VIEW_TYPE;
-            return quickRow(index)?1:0;
+            // Separate the actual row hierarchies so variable-height cards
+            // can reuse matching views without inheriting incompatible layouts.
+            boolean roomy=panelAppearance.floatingCards()||actions!=null&&!actions.isEmpty();
+            return (quickRow(index)?1:0)+(roomy?2:0);
         }
         private Map<String,Integer> notificationBadges=java.util.Collections.emptyMap();
         void readNotificationBadges(){
@@ -6255,7 +6291,22 @@ public final class SidebarService extends Service {
         return android.text.format.DateUtils.formatDateTime(windowContext,launched,fields)+"\n"+time;
     }
 
+    private final android.util.LruCache<String,Drawable.ConstantState> nativeIconStates=
+            new android.util.LruCache<>(64);
     private Drawable nativeIcon(Entry entry) {
+        String key=entry.name!=null?"app:"+entry.key+":"+entry.disabled
+                :entry.page!=null||entry.action!=null&&entry.action.appFeature?"route:"+entry.key
+                :entry.infoPackage!=null?"pkg:"+entry.infoPackage
+                :entry.action!=null&&entry.action.packageName!=null?"pkg:"+entry.action.packageName
+                :entry.web!=null?"glyph:web":"glyph:tune";
+        Drawable.ConstantState cached=nativeIconStates.get(key);
+        if(cached!=null)try{return cached.newDrawable().mutate();}
+        catch(RuntimeException unavailable){nativeIconStates.remove(key);}
+        Drawable fresh=loadNativeIcon(entry);
+        if(fresh!=null&&fresh.getConstantState()!=null)nativeIconStates.put(key,fresh.getConstantState());
+        return fresh;
+    }
+    private Drawable loadNativeIcon(Entry entry) {
         PackageManager pm=getPackageManager();
         if(entry.page!=null){
             Drawable deviceIcon=SystemSettingsIndex.nativeIcon(windowContext,entry.page);
@@ -6461,10 +6512,13 @@ public final class SidebarService extends Service {
             shortcuts.removeAllViews();
             shortcuts.setVisibility(actions==null||actions.isEmpty()?View.GONE:View.VISIBLE);
             if(actions==null||actions.isEmpty())return;
-            List<SearchAction> ordered=new ArrayList<>(actions);
-            if(!query.isEmpty())ordered.sort((a,b)->Integer.compare(
-                    SearchRank.score(query,SearchRank.key(a.label),""),
-                    SearchRank.score(query,SearchRank.key(b.label),"")));
+            List<SearchAction> ordered=actions;
+            if(!query.isEmpty()){
+                ordered=new ArrayList<>(actions);
+                Map<SearchAction,Integer> ranks=new HashMap<>();
+                for(SearchAction a:ordered)ranks.put(a,SearchRank.score(query,SearchRank.key(a.label),""));
+                ordered.sort((a,b)->Integer.compare(ranks.get(a),ranks.get(b)));
+            }
             final int limit=Math.min(4,ordered.size());
             // Narrow Simple mode stacks shortcuts; a wider panel uses two columns.
             LinearLayout line=null;

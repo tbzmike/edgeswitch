@@ -371,3 +371,7 @@ Simple mode now shares universal search with Full and Compact, including Android
 - Integrate the Tebza IR publisher index for named remotes, scenes, features and settings; exact destination validation after thaw, removal of obsolete publisher IDs, and on-demand refresh.
 
 - On-demand Tebza IR publisher refresh when the panel opens; saved IR and Android TV names appear without a full refresh or background polling.
+
+## 1.0.91
+
+- Reduce card allocation during scrolling, cache native icons, skip redundant remote-publisher catalog rebuilds, and coalesce launch-history redraws. Keep exact shortcut and frozen-app validation. No new always-running processes.

@@ -60,6 +60,10 @@ final class ResultAvatars {
         view.setTag(null);
         bound.remove(view);
         if(closed||action==null||(!action.contact&&action.shortcutId()==null))return;
+        // This provider exposes named remote routes, not avatar resources.
+        // Do not repeatedly query Android's capped launcher shortcut list
+        // or re-read static publisher metadata for every remote card.
+        if("pulse-provider".equals(action.publisherSource)&&PulseLinks.publishedId(action.packageName,action.shortcutId()))return;
         final String identity=action.contact?action.key:ShortcutSearch.key(action.packageName,action.shortcutId());
         view.setTag(identity);
         bound.put(view,new Binding(identity,fallback));
