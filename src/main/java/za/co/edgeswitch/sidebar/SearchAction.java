@@ -24,10 +24,13 @@ final class SearchAction {
     String publisherSource="";
     private android.net.Uri contactPhoto;
     private int declaredIcon;
+    private String publisherIcon="";
     SearchAction withContactPhoto(android.net.Uri lookup){contactPhoto=lookup;return this;}
     SearchAction withDeclaredIcon(int icon){declaredIcon=icon;return this;}
     android.net.Uri contactPhoto(){return contactPhoto;}
     int declaredIcon(){return declaredIcon;}
+    SearchAction withPublisherIcon(String icon){publisherIcon=PulseLinks.validIcon(icon)?icon:"";return this;}
+    String publisherIcon(){return publisherIcon;}
 
     private SearchAction(String key,String label,String owner,String detail,String packageName,
                          Intent intent,String shortcutId,UserHandle user,String exactMime,boolean contact,boolean savedPin) {

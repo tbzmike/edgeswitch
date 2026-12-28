@@ -28,6 +28,13 @@ final class ShortcutMenuRequest {
             screen.finish();
             return;
         }
+        if(PulseLinks.publishedId(shortcut.packageName,shortcut.shortcutId())
+                &&!PulseLinks.confirmedMissing(screen,shortcut.shortcutId())){
+            android.widget.Toast.makeText(screen,"Remote temporarily unavailable. Shortcut retained; try again.",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            screen.finish();
+            return;
+        }
         SavedShortcuts.failed(screen,shortcut);
         android.widget.Toast.makeText(screen,shortcut.savedPin?
                 "Shortcut unavailable. Hidden from the panel; manage saved pins in Settings.":

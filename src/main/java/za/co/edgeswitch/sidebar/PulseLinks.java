@@ -3,6 +3,7 @@ package za.co.edgeswitch.sidebar;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ProviderInfo;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.CancellationSignal;
@@ -16,6 +17,17 @@ import java.util.Locale;
 /** Publisher-owned Tebza IR/Pulse IR destinations, independent of Android's dynamic shortcut quota. */
 final class PulseLinks {
     static final String PKG="za.co.tbzmike.pulseir";
+    static boolean validIcon(String icon){
+        return icon!=null&&icon.matches("device_art_(ac|amp|camera|computer|decoder|disc|fan|heater|lighting|projector|radio|remote|solar|soundbar|theatre|tv|tvbox|vacuum|vcr)");
+    }
+    static android.graphics.drawable.Drawable icon(Context c,String name) {
+        if(!validIcon(name))return null;
+        try {
+            android.content.res.Resources r=c.getPackageManager().getResourcesForApplication(PKG);
+            int id=r.getIdentifier(name,"drawable",PKG);
+            return id==0?null:r.getDrawable(id,null);
+        }catch(PackageManager.NameNotFoundException|RuntimeException e){return null;}
+    }
     private static final Uri TABLE=Uri.parse("content://"+PKG+".links/items");
     static boolean remote(String pkg,String id) {
         return PKG.equals(pkg)&&id!=null&&id.startsWith("remote-");
@@ -30,9 +42,10 @@ final class PulseLinks {
             if(p==null||!PKG.equals(p.packageName)||!p.exported)return null;
             Intent route=new Intent(Intent.ACTION_VIEW).setClassName(PKG,PKG+".Routes");
             if(SearchAction.resolve(c,route,null)==null)return null;
-            try(Cursor rows=c.getContentResolver().query(TABLE,new String[]{"id","name","type","uri"},null,null,null,cancel)) {
+            try(Cursor rows=c.getContentResolver().query(TABLE,null,null,null,null,cancel)) {
                 if(rows==null)return null;
                 int idCol=rows.getColumnIndexOrThrow("id"),nameCol=rows.getColumnIndexOrThrow("name"),uriCol=rows.getColumnIndexOrThrow("uri");
+                int iconCol=rows.getColumnIndex("icon");
                 Map<String,SearchAction> out=new LinkedHashMap<>();
                 Set<String> labels=new HashSet<>();
                 Map<String,Integer> duplicates=new HashMap<>();
@@ -55,6 +68,7 @@ final class PulseLinks {
                     duplicates.put(norm,n);
                     SearchAction entry=SearchAction.shortcut(key,label,owner,PKG,id,new Intent(route).setData(Uri.parse(uri)));
                     entry.publisherSource="pulse-provider";
+                    if(iconCol>=0&&remote(PKG,id))entry.withPublisherIcon(rows.getString(iconCol));
                     out.put(key,entry);
                 }
                 return out;
@@ -65,8 +79,14 @@ final class PulseLinks {
     static boolean add(Context c,String owner,Map<String,SearchAction> out,CancellationSignal cancel){
         if(owner==null)owner=SavedShortcuts.owner(c,PKG,java.util.Collections.emptyMap());
         Map<String,SearchAction> rows=read(c,owner,cancel);
-        if(rows==null)return false;
+        if(rows==null){
+            // A stopped/cold/temporarily unavailable provider is not deletion.
+            // Last verified identities remain searchable without opening Tebza IR.
+            for(SearchAction saved:SavedShortcuts.cachedPulseActions(c,owner))out.putIfAbsent(saved.key,saved);
+            return false;
+        }
         SavedShortcuts.prunePublisherRoutes(c,PKG,rows.keySet());
+        SavedShortcuts.recoveredPublisher(c,rows.values());
         // Authoritative publisher rows outrank Android aliases and cached dynamic IDs.
         out.putAll(rows);
         return true;
@@ -74,6 +94,16 @@ final class PulseLinks {
     static SearchAction exact(Context c,String owner,String id){
         if(!publishedId(PKG,id))return null;
         Map<String,SearchAction> rows=read(c,owner,null);
-        return rows==null?null:rows.get(ShortcutSearch.key(PKG,id));
+        if(rows==null)return null;
+        SavedShortcuts.prunePublisherRoutes(c,PKG,rows.keySet());
+        return rows.get(ShortcutSearch.key(PKG,id));
+    }
+    // Unavailable and present are both retryable; only a successful read
+    // explicitly missing the exact ID proves that the publisher removed it.
+    static boolean confirmedMissing(Context c,String id){
+        Map<String,SearchAction> rows=read(c,SavedShortcuts.owner(c,PKG,java.util.Collections.emptyMap()),null);
+        if(rows==null)return false;
+        SavedShortcuts.prunePublisherRoutes(c,PKG,rows.keySet());
+        return !rows.containsKey(ShortcutSearch.key(PKG,id));
     }
 }

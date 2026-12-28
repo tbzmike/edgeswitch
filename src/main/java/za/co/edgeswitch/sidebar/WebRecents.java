@@ -12,7 +12,7 @@ import java.util.List;
 final class WebRecents {
     static final String ENABLED="web_search_recents";
     private static final String PREFS="edge_web_recents", ROWS="rows";
-    private static final int CAP=100;
+    private static final int CAP=RecentLimit.HISTORY_CAP;
     static final class Item {
         final WebSearchPolicy.Engine engine;
         final String query;
@@ -31,7 +31,7 @@ final class WebRecents {
         try{
             List<Item> items=new ArrayList<>();
             String raw=store(c).getString(ROWS,"[]");
-            if(raw.length()>160000)return items;
+            if(raw.length()>2_000_000)return items;
             JSONArray data=new JSONArray(raw);
             for(int i=0;i<Math.min(CAP,data.length());i++){
                 JSONObject row=data.optJSONObject(i); if(row==null)continue;

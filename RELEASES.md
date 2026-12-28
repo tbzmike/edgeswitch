@@ -380,3 +380,9 @@ Simple mode now shares universal search with Full and Compact, including Android
 ## 1.0.92
 
 - Add an optional More apps by Tebza page in Settings → Backup & help. This local page lists related developer apps; release links open only after a tap. No new services, background checks, or permissions.
+
+## 1.0.93
+
+- Retain up to 1,000 distinct launches and independently show the configured 1–100 Recents rows in all panel modes. Optional web history increases to 1,000; no new background activity.
+- Keep verified Tebza IR named routes searchable even during temporary provider unavailability. Maintain a separate publisher catalog allowance and revalidate exact routes before launch; successful publisher reads remove deleted IDs.
+- Display updated Tebza IR device artwork in search and Recents using validated local drawable resources, falling back safely for older versions.

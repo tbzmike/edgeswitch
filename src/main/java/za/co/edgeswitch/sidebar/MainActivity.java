@@ -583,7 +583,7 @@ public final class MainActivity extends Activity {
                 target->rescanDevice.performClick());
         sectionByView.put(compactPanel,0); finder.add(compactPanel,0,"Compact panel","recent apps immersive small");
         sectionByView.put(panelMode,0); finder.add(panelMode,0,"Panel mode","full compact simple slim shortcut mode",target->panelMode.performClick());
-        sectionByView.put(recentLimit,4); finder.add(recentLimit,4,"Recents limit","show up to 100 recent items count");
+        sectionByView.put(recentLimit,4); finder.add(recentLimit,4,"Recents limit","show up to 100 recent items count retain 1000 history");
         sectionByView.put(webSearch,2); finder.add(webSearch,2,"Web search","search engines google bing duckduckgo",target->webSearch.performClick());
         sectionByView.put(searchHistory,4); finder.add(searchHistory,4,"Search history","save phone web local searches",target->searchHistory.performClick());
         sectionByView.put(linkRouting,3); finder.add(linkRouting,3,"Web and email link routing","intent default browser mailto",target->linkRouting.performClick());

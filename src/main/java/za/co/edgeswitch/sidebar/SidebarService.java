@@ -2119,7 +2119,7 @@ public final class SidebarService extends Service {
                 if(refreshed==null)return;
                 if(!ManualData.isCurrentRevision(revision))return;
                 ManualData.commit(this,revision,refreshed);
-                adoptSnapshot();renderList();
+                adoptSnapshot();if(resultAvatars!=null)resultAvatars.clear();renderList();
             });
         });
     }
@@ -2148,6 +2148,7 @@ public final class SidebarService extends Service {
                         ||!TextUtils.equals(before.owner,a.owner)
                         ||!TextUtils.equals(before.publisherSource,a.publisherSource)
                         ||!TextUtils.equals(before.detail,a.detail)
+                        ||!TextUtils.equals(before.publisherIcon(),a.publisherIcon())
                         ||!sameRemoteIntent(before.publicIntent(),a.publicIntent())){same=false;break;}
             }
             if(same)return null;
@@ -3947,8 +3948,9 @@ public final class SidebarService extends Service {
                 complete[0]=true;
                 SavedShortcuts.opened(this,action);
                 SavedShortcuts.remember(this,java.util.Collections.singletonMap(key,action));
+                publisherRecents.remove(key);
                 publisherRecents.put(key,action);
-                if(publisherRecents.size()>RecentLimit.MAX) publisherRecents.remove(publisherRecents.keySet().iterator().next());
+                if(publisherRecents.size()>RecentLimit.HISTORY_CAP) publisherRecents.remove(publisherRecents.keySet().iterator().next());
                 AppLaunch.remember(this,key,pkg);
                 if(sameMenu) closePanel();
             } else fail.run();

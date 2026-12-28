@@ -82,12 +82,13 @@ final class SavedShortcuts {
         Ui.prefs(c).edit().putLong(FAILED,System.currentTimeMillis()).apply();
     }
 
-    static final int CAPTURE_LIMIT=100, INDEX_LIMIT=4096;
+    static final int CAPTURE_LIMIT=100, INDEX_LIMIT=4096, PULSE_INDEX_LIMIT=4096;
     static final class Item {
         final String pkg,id,label,key;
         final boolean captured;
-        String source="";
+        String source="",icon="";
         long version=-1;
+        boolean pulse(){return !captured&&"pulse-provider".equals(source)&&PulseLinks.publishedId(pkg,id);}
         Item(String pkg,String id,String label,boolean captured) {
             this.pkg=pkg;this.id=id;this.label=label;this.captured=captured;
             key=captured?"captured:"+encode(pkg)+":"+encode(id):ShortcutSearch.key(pkg,id);
@@ -143,7 +144,7 @@ final class SavedShortcuts {
         List<Item> copies=new ArrayList<>();
         for(Item row:index(c).rows){
             Item copy=new Item(row.pkg,row.id,row.label,row.captured);
-            copy.version=row.version;copy.source=row.source;
+            copy.version=row.version;copy.source=row.source;copy.icon=row.icon;
             copies.add(copy);
         }
         return copies;
@@ -152,9 +153,9 @@ final class SavedShortcuts {
         List<Item> result=new ArrayList<>();
         try {
             JSONArray rows=new JSONArray(data);
-            int capturedCount=0, indexCount=0;
+            int capturedCount=0, indexCount=0, pulseCount=0;
             Set<String> seen=new HashSet<>();
-            for(int i=0;i<rows.length()&&i<CAPTURE_LIMIT+INDEX_LIMIT;i++) {
+            for(int i=0;i<rows.length()&&i<CAPTURE_LIMIT+INDEX_LIMIT+PULSE_INDEX_LIMIT;i++) {
                 JSONObject row=rows.optJSONObject(i);
                 if(row==null) continue;
                 boolean captured=!"shortcut".equals(row.optString("type"));
@@ -162,10 +163,13 @@ final class SavedShortcuts {
                 if(item!=null&&!captured){
                     item.source=row.optString("source","");
                     item.version=row.optLong("version",-1);
+                    String icon=row.optString("icon","");
+                    if(item.pulse()&&PulseLinks.validIcon(icon))item.icon=icon;
                 }
-                if(item!=null&&seen.add(item.key)&&(captured?capturedCount<CAPTURE_LIMIT:indexCount<INDEX_LIMIT)) {
+                if(item!=null&&seen.add(item.key)&&(captured?capturedCount<CAPTURE_LIMIT:
+                        item.pulse()?pulseCount<PULSE_INDEX_LIMIT:indexCount<INDEX_LIMIT)) {
                     result.add(item);
-                    if(captured) capturedCount++; else indexCount++;
+                    if(captured) capturedCount++; else if(item.pulse())pulseCount++;else indexCount++;
                 }
             }
         } catch(org.json.JSONException ignored) {}
@@ -211,6 +215,7 @@ final class SavedShortcuts {
             try {
                 row.put("pkg",item.pkg).put("id",item.id).put("label",item.label);
                 if(!item.captured) row.put("type","shortcut").put("source",item.source).put("version",item.version);
+                if(item.pulse()&&!item.icon.isEmpty())row.put("icon",item.icon);
             }
             catch(org.json.JSONException impossible) { throw new IllegalStateException(impossible); }
             rows.put(row);
@@ -250,7 +255,8 @@ final class SavedShortcuts {
         // Keep prior records when Android hides a frozen app or this process loses Home access.
         // Captures, pins and tags take priority if an unusually large catalog reaches its limit.
         for(Item item:rows) if(item.captured||keys.contains(item.key)) saved.put(item.key,item);
-        int count=(int)saved.values().stream().filter(item->!item.captured).count();
+        int count=(int)saved.values().stream().filter(item->!item.captured&&!item.pulse()).count();
+        int pulseCount=(int)saved.values().stream().filter(Item::pulse).count();
         Map<String,Long> versions=new LinkedHashMap<>();
         boolean authorizedHost=host(c),authorizedBridge=NativeSplitRequest.compatible(c);
         for(SearchAction action:visible.values()) {
@@ -258,16 +264,19 @@ final class SavedShortcuts {
             Item item=checked(action.packageName,action.shortcutId(),action.label,false);
             if(item==null||suppressed(c,action)) continue;
             item.source=action.publisherSource;
+            if(item.pulse())item.icon=action.publisherIcon();
             item.version=versions.computeIfAbsent(item.pkg,pkg->stamp(c,pkg));
             // No promotion of old, metadata-only records into trusted records.
             if(item.version<0||item.source.isEmpty()
                     ||"host".equals(item.source)&&!authorizedHost
                     ||"bridge".equals(item.source)&&!authorizedBridge)continue;
             if(saved.containsKey(item.key)) saved.put(item.key,item);
-            else if(count<INDEX_LIMIT) {saved.put(item.key,item);count++;}
+            else if(item.pulse()&&pulseCount<PULSE_INDEX_LIMIT){saved.put(item.key,item);pulseCount++;}
+            else if(!item.pulse()&&count<INDEX_LIMIT){saved.put(item.key,item);count++;}
         }
-        for(Item item:rows) if(!item.captured&&!item.source.isEmpty()&&!saved.containsKey(item.key)&&count<INDEX_LIMIT) {
-            saved.put(item.key,item);count++;
+        for(Item item:rows) if(!item.captured&&!item.source.isEmpty()&&!saved.containsKey(item.key)){
+            if(item.pulse()&&pulseCount<PULSE_INDEX_LIMIT){saved.put(item.key,item);pulseCount++;}
+            else if(!item.pulse()&&count<INDEX_LIMIT){saved.put(item.key,item);count++;}
         }
         List<Item> ordered=new ArrayList<>();
         for(Item item:rows) {
@@ -339,7 +348,10 @@ final class SavedShortcuts {
         String label=owner(c,item.pkg,owners);
         SearchAction a=item.captured?SearchAction.saved(item.key,item.label,label,item.pkg,item.id,Process.myUserHandle())
                 :SearchAction.hosted(item.key,item.label,label,item.pkg,item.id,Process.myUserHandle());
-        if(!item.captured)a.publisherSource=item.source;
+        if(!item.captured){
+            a.publisherSource=item.source;
+            if(item.pulse())a.withPublisherIcon(item.icon);
+        }
         return a;
     }
 
@@ -356,6 +368,37 @@ final class SavedShortcuts {
         if("host".equals(item.source))return host(c);
         if("bridge".equals(item.source))return NativeSplitRequest.compatible(c);
         return false; // pre-1.0.80 metadata-only caches are not authoritative
+    }
+
+    // Independent publisher cache: only used if today's full query is unavailable.
+    // Do not trust an uninstalled or changed package, and always revalidate on launch.
+    static List<SearchAction> cachedPulseActions(Context c,String owner){
+        List<SearchAction> result=new ArrayList<>();
+        long version=stamp(c,PulseLinks.PKG);
+        if(version<0)return result;
+        Map<String,String> labels=Collections.singletonMap(PulseLinks.PKG,owner);
+        for(Item item:index(c).rows){
+            if(Thread.currentThread().isInterrupted())break;
+            if(item.pulse()&&item.version==version){
+                SearchAction a=action(c,item,labels);
+                if(!suppressed(c,a))result.add(a);
+            }
+        }
+        return result;
+    }
+    // A complete current provider response repairs old transient suppressions:
+    // a live, validated exact ID is stronger evidence than a previous outage.
+    static synchronized void recoveredPublisher(Context c,java.util.Collection<SearchAction> live){
+        SharedPreferences f=failures(c);
+        SharedPreferences.Editor e=null;
+        for(SearchAction action:live){
+            String key=failureKey(action.packageName,action.label,action.shortcutId());
+            String alias=failureKey(action.packageName,action.label,"");
+            if(!f.contains(key)&&!f.contains(alias))continue;
+            if(e==null)e=f.edit();
+            e.remove(key).remove(alias);
+        }
+        if(e!=null){e.commit();Ui.prefs(c).edit().putLong(FAILED,System.currentTimeMillis()).apply();}
     }
 
     static List<SearchAction> actions(Context c,Map<String,String> owners) {

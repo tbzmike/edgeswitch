@@ -133,6 +133,34 @@ public class TebzaRouteTest extends Instrumentation {
             }
             checkpoint("Identical publisher refresh skipped catalog rebuild; 100 persisted identities found");
             require(cached!=null,"Missing cached publisher ID");
+            require("device_art_theatre".equals(cached.publisherIcon()),"Device art not retained with exact identity");
+            require("".equals(byId(catalog,"remote-50004").publisherIcon()),"Untrusted art accepted");
+            ResultAvatars.Picture theatre=ResultAvatars.load(c,cached),tvArt=ResultAvatars.load(c,byId(catalog,"remote-tv-a1-b2"));
+            require(theatre.bitmap!=null&&tvArt.bitmap!=null&&theatre.bitmap.getPixel(63,63)!=tvArt.bitmap.getPixel(63,63),"Device-specific icon resources not rendered");
+            // History's display cap must never truncate the publisher catalogue.
+            List<String> previous=new ArrayList<>();previous.add(cached.key);
+            for(int i=0;i<989;i++)previous.add("retained-"+i);
+            Ui.prefs(c).edit().putInt(RecentLimit.PREF,100).putString("recent",AppOrder.encode(previous)).commit();
+            for(int i=0;i<15;i++)AppLaunch.remember(c,"new-recent-"+i);
+            List<String> history=AppOrder.decode(Ui.prefs(c).getString("recent",""));
+            require(history.size()==1000&&history.indexOf(cached.key)==15&&AppLaunch.recentLimit(Ui.prefs(c))==100,"1000 retained / 100 display");
+            for(int i=0;i<100;i++)AppLaunch.remember(c,"new-recent-batch-"+i);
+            history=AppOrder.decode(Ui.prefs(c).getString("recent",""));
+            require(history.size()==1000&&history.indexOf(cached.key)>=100,"Remote outside visible history");
+            SavedShortcuts.failed(c,cached);
+            require(SavedShortcuts.suppressed(c,cached),"Fixture did not seed old failure");
+            require(byId(entries(),"remote-50000")!=null,"Valid provider could not repair old suppression");
+            c.getContentResolver().call(URI,"unavailable",null,null);
+            require(!SearchAction.frozen(c,PKG),"Fixture unexpectedly frozen");
+            ManualData.releaseSnapshot();
+            List<SearchAction> cold=ShortcutSearch.collect(c,launchers,new CancellationSignal(),true);
+            require(byId(cold,"remote-50000")!=null&&byId(cold,"remote-tv-a1-b2")!=null,"Cold unavailable publisher discarded remotes");
+            require("device_art_theatre".equals(byId(cold,"remote-50000").publisherIcon()),"Cold cache lost exact artwork");
+            require(!PulseLinks.confirmedMissing(c,"remote-50000"),"Temporary provider error treated as deletion");
+            require(byId(entries(),"remote-50000")!=null,"Unavailable package menu discarded verified remote");
+            c.getContentResolver().call(URI,"available",null,null);
+            require(byId(ShortcutSearch.collect(c,launchers,new CancellationSignal(),true),"remote-50000")!=null,"Recovery lost remote");
+            checkpoint("1000 persistent history, 100 display; cold unavailable provider preserves independent remote catalog and device artwork");
             shell("pm disable-user --user 0 "+PKG);
             long until=SystemClock.elapsedRealtime()+10000;
             while(!SearchAction.frozen(c,PKG)&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(200);

@@ -44,6 +44,12 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.93".equals(version)){
+            heading("Longer history and persistent remote search",19);
+            info("EdgeSwitch retains the newest 1,000 distinct launches separately from the 1–100 Recents display limit. Saved remote shortcuts remain searchable independently of history. A temporarily unavailable Tebza IR publisher keeps its last verified names; actual deletions are removed when the publisher is available again. Updated Tebza IR publishes device-specific remote artwork.");
+            button("Recents settings",false,()->settings("Recents limit"));
+            button("Open Search phone",false,()->panel(false));
+        }
         if("1.0.91".equals(version)){
             heading("Faster panel and app launching",19);
             info("Full, Compact and Simple reuse compatible card layouts and avoid repeated icon and shortcut work. Search and launch as usual; no new setting required. Tebza IR still refreshes when opening the panel and valid app shortcuts stay searchable.");

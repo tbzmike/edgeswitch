@@ -19,19 +19,20 @@ public class Routes extends Activity {
         public boolean onCreate(){return true;}
         public Cursor query(Uri uri,String[] p,String w,String[] a,String sort){
             if(!uri.toString().equals("content://za.co.tbzmike.pulseir.links/items"))throw new IllegalArgumentException();
-            MatrixCursor rows=new MatrixCursor(new String[]{"id","name","type","uri"});
-            rows.addRow(new Object[]{"feature-Haptics","Button haptics","Feature","pulseir://feature/Haptics"});
-            rows.addRow(new Object[]{"feature-Category0","Smart TV","Feature","pulseir://feature/Category0"});
-            rows.addRow(new Object[]{"remote-99999","Untrusted route","TV","https://example.invalid"});
+            android.content.SharedPreferences prefs=getContext().getSharedPreferences("fixture",0);
+            if(prefs.getBoolean("unavailable",false))return null;
+            MatrixCursor rows=new MatrixCursor(new String[]{"id","name","type","uri","icon"});
+            rows.addRow(new Object[]{"feature-Haptics","Button haptics","Feature","pulseir://feature/Haptics",null});
+            rows.addRow(new Object[]{"feature-Category0","Smart TV","Feature","pulseir://feature/Category0",null});
+            rows.addRow(new Object[]{"remote-99999","Untrusted route","TV","https://example.invalid","device_art_tv"});
             if("za.co.edgeswitch.sidebar".equals(getCallingPackage())){
-                android.content.SharedPreferences prefs=getContext().getSharedPreferences("fixture",0);
                 for(int i=0;i<100;i++){
                     if(i==0&&prefs.getBoolean("removed",false))continue;
                     String id=Integer.toString(50000+i), name=i==0?prefs.getString("name","Samsung Smart"):i==1?"Bedroom TV":i==2?"Bedroom TV":"Remote "+i;
-                    rows.addRow(new Object[]{"remote-"+id,name,"TV","pulseir://open/"+id});
+                    rows.addRow(new Object[]{"remote-"+id,name,"TV","pulseir://open/"+id,i==0?"device_art_theatre":i==4?"untrusted_icon":"device_art_tv"});
                 }
-                rows.addRow(new Object[]{"remote-scene-a1","Movie night","Scene","pulseir://open/scene-a1"});
-                rows.addRow(new Object[]{"remote-tv-a1-b2","Bedroom Android TV","Android TV","pulseir://open/tv-a1-b2"});
+                rows.addRow(new Object[]{"remote-scene-a1","Movie night","Scene","pulseir://open/scene-a1","device_art_remote"});
+                rows.addRow(new Object[]{"remote-tv-a1-b2","Bedroom Android TV","Android TV","pulseir://open/tv-a1-b2","device_art_tv"});
             }
             return rows;
         }
@@ -39,6 +40,7 @@ public class Routes extends Activity {
             if(!"za.co.edgeswitch.sidebar".equals(getCallingPackage()))throw new SecurityException();
             if("rename".equals(method))getContext().getSharedPreferences("fixture",0).edit().putString("name","Lounge Samsung").commit();
             else if("remove".equals(method))getContext().getSharedPreferences("fixture",0).edit().putBoolean("removed",true).commit();
+            else if("unavailable".equals(method)||"available".equals(method))getContext().getSharedPreferences("fixture",0).edit().putBoolean("unavailable","unavailable".equals(method)).commit();
             else throw new IllegalArgumentException();
             return new Bundle();
         }
