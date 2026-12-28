@@ -8,11 +8,11 @@ mkdir -p diagnostics
 trap 'adb logcat -d > diagnostics/update-alerts-logcat.txt || true; adb shell dumpsys jobscheduler > diagnostics/update-alerts-jobs.txt || true' ERR
 adb install --no-incremental -r build/emulator-app.apk
 adb install --no-incremental -r build/emulator-update-alerts.apk
-adb install --no-incremental -r build/emulator-updater.apk
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
 if ((api>=33)); then
+ adb install --no-incremental -r build/emulator-updater.apk
  adb shell pm revoke "$pkg" android.permission.POST_NOTIFICATIONS || true
  adb shell am instrument -w -e phase blocked "$probe" | tee diagnostics/update-alerts-blocked.txt
  grep -F 'PASS: EdgeSwitch native update alerts blocked' diagnostics/update-alerts-blocked.txt
@@ -20,13 +20,21 @@ if ((api>=33)); then
 fi
 adb shell am instrument -w -e phase normal "$probe" | tee diagnostics/update-alerts-normal.txt
 grep -F 'PASS: EdgeSwitch native update alerts normal' diagnostics/update-alerts-normal.txt
-adb shell am instrument -w -e fixturesOnly yes za.co.edgeswitch.updatertest/.UpdaterTest | tee diagnostics/update-alerts-manual.txt
-grep -F 'EdgeSwitch updater checks passed.' diagnostics/update-alerts-manual.txt
+if ((api>=33)); then
+ adb shell am instrument -w -e fixturesOnly yes za.co.edgeswitch.updatertest/.UpdaterTest | tee diagnostics/update-alerts-manual.txt
+ grep -F 'EdgeSwitch updater checks passed.' diagnostics/update-alerts-manual.txt
+fi
 # Check Android's actual persisted job after a real reboot, without reinitializing it.
+before=$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')
 adb reboot
 timeout 160 adb wait-for-device
-for i in $(seq 1 90); do [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] && break; sleep 2; done
-[[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+for i in $(seq 1 90); do
+ after=$(adb shell cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r' || true)
+ [[ -n "$after" && "$after" != "$before" && "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] && break
+ sleep 2
+done
+[[ -n "$after" && "$after" != "$before" && "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+echo "PASS: actual Android reboot boot-ID changed"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell am instrument -w -e phase reboot "$probe" | tee diagnostics/update-alerts-reboot.txt

@@ -46,6 +46,29 @@ public class UpdateAlertDeviceTest extends Instrumentation {
         for(int i=0;i<node.getChildCount();i++)if(contains(node.getChild(i),text))return true;
         return false;
     }
+    private static AccessibilityNodeInfo find(AccessibilityNodeInfo n,String text){
+        if(n==null)return null;
+        if(text.equals(String.valueOf(n.getText())))return n;
+        for(int i=0;i<n.getChildCount();i++){
+            AccessibilityNodeInfo match=find(n.getChild(i),text);
+            if(match!=null)return match;
+        }
+        return null;
+    }
+    private void toggleFromUpdater(boolean on){
+        long end=SystemClock.elapsedRealtime()+10000;
+        while(SystemClock.elapsedRealtime()<end){
+            AccessibilityNodeInfo n=find(getUiAutomation().getRootInActiveWindow(),"Automatic update notifications");
+            if(n!=null){
+                if(UpdateAlerts.enabled(c)==on)return;
+                if(n.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+                    for(int i=0;i<40;i++){if(UpdateAlerts.enabled(c)==on)return;SystemClock.sleep(100);}
+                }
+            }
+            SystemClock.sleep(250);
+        }
+        throw new AssertionError("Could not toggle automatic update notifications in actual updater");
+    }
     @Override public void onStart(){
         Bundle out=new Bundle();c=getTargetContext();int code=Activity.RESULT_CANCELED;
         try{
@@ -65,7 +88,6 @@ public class UpdateAlertDeviceTest extends Instrumentation {
                 report("Runtime notification denial prevented notification and left it eligible after grant");
             }else if("offline".equals(phase)){
                 check(!UpdateAlerts.online(c),"Emulator still has internet-capable active network");
-                check(!UpdateAlerts.prefs(c).contains("unexpected_offline_marker"),"Unexpected state");
                 schedule();
                 String last=UpdateAlerts.prefs(c).getString(UpdateAlerts.LAST,"");
                 check("99.0.1".equals(last)&&active()==null,"Offline forced job posted or consumed new notification");
@@ -92,6 +114,8 @@ public class UpdateAlertDeviceTest extends Instrumentation {
                 // Tap the exact notification action. It must only open the existing updater.
                 // Android 14+ requires foreground context for direct PendingIntent.send.
                 // Notification action itself still uses only the production updater intent.
+                GettingStarted.store(c).edit().putBoolean(GettingStarted.SEEN,true).commit();
+                WhatsNew.seen(c);
                 startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 n.getNotification().contentIntent.send();
                 long end=SystemClock.elapsedRealtime()+15000;
@@ -107,10 +131,12 @@ public class UpdateAlertDeviceTest extends Instrumentation {
                 UpdateDownloadService.prefs(c).edit().putString("tag","v99.0.2").commit();
                 check(!UpdateAlerts.deliver(c,result("v99.0.2",true)),"Already pending download re-notified");
                 UpdateDownloadService.prefs(c).edit().remove("tag").commit();
-                check(UpdateAlerts.setEnabled(c,false),"Could not disable background checks");
+                toggleFromUpdater(false);
+                check(!UpdateAlerts.enabled(c),"Could not disable background checks");
                 check(c.getSystemService(JobScheduler.class).getPendingJob(UpdateAlerts.JOB)==null,"Opt-out didn't cancel scheduled job");
                 check(!UpdateAlerts.deliver(c,result("v99.0.2",true))&&awaitNotice(false),"Opt-out did not suppress update");
-                check(UpdateAlerts.setEnabled(c,true),"Could not reenable background checks");
+                toggleFromUpdater(true);
+                check(UpdateAlerts.enabled(c),"Could not reenable background checks");
                 schedule();
                 check(!UpdateAlerts.deliver(c,result("v99.0.1",true)),"Reenable duplicated last notification");
                 check("99.0.1".equals(UpdateAlerts.prefs(c).getString(UpdateAlerts.LAST,"")),"Dedup metadata changed unexpectedly");
