@@ -2,7 +2,9 @@
 
 EdgeSwitch brings **universal phone search with real, offline semantic search and HNSW (Hierarchical Navigable Small World) vector indexing** to compatible Android phones. Search by meaning, not just exact words, across installed apps (including frozen apps), app descriptions, Android settings and phone features, and your saved tags. EdgeSwitch is also an Android multitasking sidebar, app freezer and smart link router with its own **built-in Shizuku-compatible engine**. On Android 11 and newer, compatible devices can use privileged features through Wireless debugging without root or a separate Shizuku download. The optional bundled compatibility component lets other compatible Shizuku apps use the EdgeSwitch Engine too, with your approval.
 
-[Download the latest release (APK and source ZIP)](https://github.com/tbzmike/edgeswitch/releases/latest) · [Current release notes and source](https://github.com/tbzmike/edgeswitch/releases/tag/v1.0.76) · [Current source tree and documentation](https://github.com/tbzmike/edgeswitch/tree/v1.0.76)
+[Latest stable release — signed APK, matching source ZIP and release notes](https://github.com/tbzmike/edgeswitch/releases/latest)
+
+**Try it without root:** install the latest APK, open the sidebar and search for an Android setting such as Bluetooth. The optional built-in engine can then be enabled for freezing and other privileged features.
 
 ## Universal semantic search and HNSW for Android
 
@@ -43,6 +45,6 @@ EdgeSwitch does not replace your home launcher. Some advanced functions depend o
 
 ## Source and release documentation
 
-The actively published APK and matching source ZIP are available on [GitHub Releases](https://github.com/tbzmike/edgeswitch/releases/latest). For the exact code, build instructions, changelog and license information of version 1.0.76, see its [tagged source tree](https://github.com/tbzmike/edgeswitch/tree/v1.0.76). This repository's default branch contains older development history.
+The actively published APK and matching source ZIP are available on [GitHub Releases](https://github.com/tbzmike/edgeswitch/releases/latest). Download the matching named source ZIP from the same release as the APK; its release tag identifies the corresponding source tree and documentation. This repository's default branch contains older development history. For historical reference, see the [1.0.76 tagged source tree](https://github.com/tbzmike/edgeswitch/tree/v1.0.76).
 
 For historical setup instructions, see the [0.1.63 README](https://github.com/tbzmike/edgeswitch/blob/v0.1.63/README.md). Those instructions predate the built-in engine.
