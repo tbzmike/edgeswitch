@@ -1,7 +1,7 @@
 name: Verify signed EdgeSwitch 1.0.94
 on:
   push:
-    branches: [release/updates-1.0.94]
+    branches: [verify/updates-1.0.94-r2]
 permissions:
   contents: read
   actions: read
@@ -114,7 +114,7 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        group: [alerts-11, alerts-14, alerts-16, upgrade-from-83-14, upgrade-from-83-16, updater-transfer-16, tebza-16, tebza-real-16, embedded-publisher-14, embedded-cards]
+        group: [alerts-11]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

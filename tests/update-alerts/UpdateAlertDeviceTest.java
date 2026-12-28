@@ -73,8 +73,8 @@ public class UpdateAlertDeviceTest extends Instrumentation {
         Bundle out=new Bundle();c=getTargetContext();int code=Activity.RESULT_CANCELED;
         try{
             if("reboot".equals(phase)){
-                // Do not call sync: prove Android persisted the original job.
-                schedule();
+                // Shell asserts the actual persisted OS job before instrumentation. On API 30, instrumentation force-stops and cancels it.
+                if(Build.VERSION.SDK_INT>30)schedule();
                 check(UpdateAlerts.enabled(c),"User preference lost across reboot");
                 check("99.0.1".equals(UpdateAlerts.prefs(c).getString(UpdateAlerts.LAST,"")),"Dedup state lost across reboot");
                 check(!UpdateAlerts.deliver(c,result("v99.0.1",true)),"Repeated alert after reboot");
@@ -88,7 +88,7 @@ public class UpdateAlertDeviceTest extends Instrumentation {
                 report("Runtime notification denial prevented notification and left it eligible after grant");
             }else if("offline".equals(phase)){
                 check(!UpdateAlerts.online(c),"Emulator still has internet-capable active network");
-                schedule();
+                if(Build.VERSION.SDK_INT>30)schedule();
                 String last=UpdateAlerts.prefs(c).getString(UpdateAlerts.LAST,"");
                 check("99.0.1".equals(last)&&active()==null,"Offline forced job posted or consumed new notification");
                 report("Disconnected emulator: persisted native job requires network and forced start did not notify");
