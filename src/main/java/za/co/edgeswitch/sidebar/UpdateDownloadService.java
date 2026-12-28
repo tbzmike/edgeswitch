@@ -59,6 +59,7 @@ public final class UpdateDownloadService extends Service {
     static void begin(Context c,ReleaseUpdater.Result r){
         if(active()||!r.downloadable())return;
         String tag=r.tag;
+        UpdateAlerts.clear(c);
         SharedPreferences p=prefs(c);
         if(!tag.equals(p.getString("tag",""))||r.size!=p.getLong("size",0)||
                 !r.digest.isEmpty()&&!r.digest.equals(p.getString("sha",""))){

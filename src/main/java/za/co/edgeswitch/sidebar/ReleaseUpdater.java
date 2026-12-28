@@ -28,7 +28,7 @@ final class ReleaseUpdater {
         screen.startActivity(new Intent(screen,UpdateActivity.class));
     }
 
-    static String installed(Activity screen) throws Exception {
+    static String installed(android.content.Context screen) throws Exception {
         String current=screen.getPackageManager().getPackageInfo(screen.getPackageName(),0).versionName;
         ReleasePolicy.displayVersion(current);return current;
     }
@@ -52,6 +52,7 @@ final class ReleaseUpdater {
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
                 byte[] chunk = new byte[8192];
                 for (int n; (n = in.read(chunk)) != -1;) {
+                    if (Thread.currentThread().isInterrupted())throw new IOException("Release check cancelled");
                     if (output.size() + n > MAX_RESPONSE_BYTES || SystemClock.elapsedRealtime() > deadline) {
                         throw new IOException("Release metadata exceeded its size or time limit");
                     }

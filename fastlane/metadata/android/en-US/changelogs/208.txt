@@ -1,0 +1,1 @@
+Optional daily background update notifications, on by default. Tap to use the verified built-in updater; no auto-download or install.

@@ -14,7 +14,7 @@ public final class UpdateActivity extends Activity {
     private LinearLayout body;
     private TextView status,transfer;
     private ProgressBar progress;
-    private TextView check,download,pause,stop,install,close;
+    private TextView check,download,pause,stop,install,close,allowAlerts;
     private ReleaseUpdater.Result release;
     private boolean checking,visible;
     private final Runnable observer=this::refresh;
@@ -30,6 +30,19 @@ public final class UpdateActivity extends Activity {
         transfer=Ui.label(this,"",15,colors.sub);Ui.place(this,body,transfer,8);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);Ui.place(this,body,progress,8);
         check=action("Check for updates",false,v->fetch());
+        Switch alerts=new Switch(this);
+        alerts.setText("Automatic update notifications");
+        alerts.setTextColor(colors.text);alerts.setMinHeight(Ui.dp(this,48));
+        alerts.setChecked(UpdateAlerts.enabled(this));
+        Ui.place(this,body,alerts,8);
+        Ui.place(this,body,Ui.label(this,"About once a day Android checks the official release metadata when connected. One notification for each new version; no automatic downloads or installation.",13,colors.sub),6);
+        allowAlerts=action("Allow update notifications",false,v->allowAvailabilityNotifications());
+        alerts.setOnCheckedChangeListener((v,on)->{
+            if(!UpdateAlerts.setEnabled(this,on))Toast.makeText(this,"Android could not schedule the check yet. Reopen EdgeSwitch to retry.",Toast.LENGTH_LONG).show();
+            if(on&&!UpdateAlerts.canNotify(this))allowAvailabilityNotifications();
+            refresh();
+        });
+        UpdateAlerts.sync(this);
         download=action("Download update",true,v->{
             if(release==null||!release.downloadable())return;
             askNotifications();
@@ -66,6 +79,29 @@ public final class UpdateActivity extends Activity {
     private TextView action(String label,boolean primary,View.OnClickListener listener){
         TextView v=Ui.action(this,label,primary,colors);v.setOnClickListener(listener);Ui.place(this,body,v,8);return v;
     }
+    private void allowAvailabilityNotifications(){
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+            if(!UpdateAlerts.prefs(this).getBoolean("permission_asked",false)
+                    ||shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)){
+                UpdateAlerts.prefs(this).edit().putBoolean("permission_asked",true).apply();
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},125);return;
+            }
+            try{startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));}
+            catch(RuntimeException ignored){}
+            return;
+        }
+        if(!UpdateAlerts.canNotify(this)){
+            try{startActivity(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,UpdateAlerts.CHANNEL));}
+            catch(RuntimeException ignored){}
+        }
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(request,permissions,grants);
+        if(request==125){UpdateAlerts.sync(this);refresh();}
+    }
     private void askNotifications(){
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},124);
@@ -100,6 +136,7 @@ public final class UpdateActivity extends Activity {
         progress.setIndeterminate(verifying||installing);if(!verifying&&!installing)progress.setProgress(percent);
         transfer.setText(exists?"Version "+ReleasePolicy.displayVersion(tag)+" · "+phase+"\n"+percent+"% · "+
                 String.format(java.util.Locale.getDefault(),"%.1f / %.1f MB",done/1048576.0,total/1048576.0)+"\n"+p.getString("message",""):"");
+        if(allowAlerts!=null)display(allowAlerts,UpdateAlerts.enabled(this)&&!UpdateAlerts.canNotify(this));
         display(progress,exists);display(transfer,exists);display(check,!checking&&!running&&!verifying&&!installing);
         display(download,!exists&&release!=null&&release.downloadable());
         display(pause,exists&&!ready&&!verifying&&!installing&&!stopping);

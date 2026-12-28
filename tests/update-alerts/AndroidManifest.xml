@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.alerttest">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+    <application android:label="EdgeSwitch update alert tests" />
+    <instrumentation android:name="za.co.edgeswitch.sidebar.UpdateAlertDeviceTest" android:targetPackage="za.co.edgeswitch.sidebar" />
+</manifest>

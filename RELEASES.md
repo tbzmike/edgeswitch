@@ -386,3 +386,8 @@ Simple mode now shares universal search with Full and Compact, including Android
 - Retain up to 1,000 distinct launches and independently show the configured 1–100 Recents rows in all panel modes. Optional web history increases to 1,000; no new background activity.
 - Keep verified Tebza IR named routes searchable even during temporary provider unavailability. Maintain a separate publisher catalog allowance and revalidate exact routes before launch; successful publisher reads remove deleted IDs.
 - Display updated Tebza IR device artwork in search and Recents using validated local drawable resources, falling back safely for older versions.
+
+## 1.0.94
+
+- Daily Android-scheduled release metadata checks survive reboot, require a network and avoid low-battery work. A notification is sent once per newer stable verified release; tapping it opens EdgeSwitch's existing updater. No background downloading/installing, no persistent worker and no new permissions.
+- Automatic update notifications are on by default, respect Android notification permission and can be disabled under Check for updates. Manual checks remain available regardless.

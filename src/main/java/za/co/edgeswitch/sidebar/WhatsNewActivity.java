@@ -44,6 +44,11 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.94".equals(version)){
+            heading("Automatic update notifications",19);
+            info("EdgeSwitch checks the official GitHub release metadata about once per day when Android allows a connected background job. It notifies once per new verified release. Tap the alert to open the built-in updater. No automatic downloads or installations. Open Check for updates to turn alerts off or allow notification permission.");
+            button("Check for updates",false,()->startActivity(new Intent(this,UpdateActivity.class)));
+        }
         if("1.0.93".equals(version)){
             heading("Longer history and persistent remote search",19);
             info("EdgeSwitch retains the newest 1,000 distinct launches separately from the 1–100 Recents display limit. Saved remote shortcuts remain searchable independently of history. A temporarily unavailable Tebza IR publisher keeps its last verified names; actual deletions are removed when the publisher is available again. Updated Tebza IR publishes device-specific remote artwork.");

@@ -51,6 +51,7 @@
 
 ## New in 1.0.82
 
+- **Automatic update notifications:** Android-scheduled metadata check about daily, connected and not low on battery. No automatic downloads/installations. Tap the notification to open Check for updates; the switch there controls background checks.
 - Universal Recents across Full, Compact and Simple modes: recently opened apps, valid app shortcuts, phone settings, features, contacts and other supported results remain available under the existing history preferences. Hiding inline app shortcuts does not hide explicitly opened recent results.
 - Device-specific Android settings and icons: discover the actual installed ROM's supported and accessible settings routes, including deeper settings offered by its Settings app. Android-protected private screens are not bypassed.
 - **AI** button on every panel: tap to toggle smart semantic search; long-press to refresh apps, descriptions, settings, features and shortcuts and rebuild the local semantic/HNSW indexes. The notification shows progress and provides Pause, Resume and Stop. Existing index remains usable during refresh; no permanent indexing service when idle.

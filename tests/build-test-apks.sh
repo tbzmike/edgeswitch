@@ -88,6 +88,9 @@ if [[ "${TEST_SAVED_ENABLE:-0}" == 1 ]]; then
     build_test tests/shizuku-runtime/AndroidManifest.xml "$ANDROID_JAR" build/emulator-saved-enable.apk \
         tests/shizuku-runtime/DirectTest.java
 fi
+if [[ "${TEST_UPDATE_ALERTS:-0}" == 1 ]]; then
+    TEST_D8_MIN_API=28 build_test tests/update-alerts/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-update-alerts.apk tests/update-alerts/UpdateAlertDeviceTest.java
+fi
 if [[ "${TEST_UPDATER:-0}" == 1 ]]; then
     build_test tests/release-updater/AndroidManifest.xml "$ANDROID_JAR" build/emulator-updater.apk \
         tests/release-updater/UpdaterTest.java

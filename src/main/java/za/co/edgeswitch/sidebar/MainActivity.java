@@ -66,6 +66,7 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         Shizuku.addRequestPermissionResultListener(recentPermission);
         BackupActivity.recoverInterruptedRestore(this);
+        UpdateAlerts.sync(this);
         renderedAppearance=Ui.appearance(this).encode();
         Ui.Palette colors = new Ui.Palette(this);
         ScrollView page = new ScrollView(this);
@@ -529,7 +530,7 @@ public final class MainActivity extends Activity {
         Ui.place(this,staging,Ui.label(this,
                 "• Tap the handle over any app. Hold and drag it to move it.\n• Search for apps or settings. Press Enter to open the top match, or hold a result for options.\n• Tap Refresh in the sidebar header to update searchable data. Recent updates when you open an item.\n• Tap an app under Disabled to enable and open it.\n• To stop the sidebar, search these settings for Stop EdgeSwitch. If optional Device Admin is active, deactivate it first.",15,colors.sub),8);
         Ui.place(this,staging,Ui.label(this,
-                "EdgeSwitch contacts GitHub only when you check for updates. App Usage is optional and requires Android Usage Access. Some secure screens hide overlays.",13,colors.sub),18);
+                "EdgeSwitch checks GitHub for new releases about daily when enabled, or on request. Turn automatic alerts off in Check for updates. App Usage is optional and requires Android Usage Access. Some secure screens hide overlays.",13,colors.sub),18);
         sectionByView.put(appearance,1); finder.add(appearance,1,"Appearance","theme colors palette styles dark light",target->appearance.performClick());
         sectionByView.put(widgets,0);
         finder.add(widgets,0,"Sidebar widgets","android widget calendar calculator floating add",target->widgets.performClick());
@@ -627,7 +628,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(rollback,5); finder.add(rollback,5,"Undo last settings change",
                 "rollback restore previous layout search arrangement sleep settings",target->rollback.performClick());
         sectionByView.put(exportApps,5); finder.add(exportApps,5,"Export app list","installed packages versions frozen status");
-        sectionByView.put(updates,5); finder.add(updates,5,"Check for updates","github updater version update apk");
+        sectionByView.put(updates,5); finder.add(updates,5,"Check for updates","github updater version update apk automatic background daily update notifications");
         sectionByView.put(notifications,0); finder.add(notifications,0,"Allow sidebar notification","foreground notification permission");
         sectionByView.put(enableMethod,3); finder.add(enableMethod,3,"Frozen app launch method",
                 "enable defrost shizuku root magisk manual permissions");

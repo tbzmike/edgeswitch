@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="207" android:versionName="1.0.93">
+    package="za.co.edgeswitch.sidebar" android:versionCode="208" android:versionName="1.0.94">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -186,6 +186,8 @@
         <service android:name=".AppDescriptionDownloadService" android:exported="false"
             android:foregroundServiceType="dataSync" />
         <activity android:name=".UpdateActivity" android:exported="false" />
+        <service android:name=".UpdateCheckJob" android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".UpdateDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <receiver android:name=".UpdateInstallReceiver" android:exported="false" />
         <activity android:name=".AppDescriptionsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />

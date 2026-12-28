@@ -392,6 +392,7 @@ public final class SidebarService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         BackupActivity.recoverInterruptedRestore(this);
+        UpdateAlerts.sync(this);
         prefs = Ui.prefs(this);
         tags = new Tags(this);
         if (Build.VERSION.SDK_INT >= 30) {
