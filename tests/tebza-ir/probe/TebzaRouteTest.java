@@ -84,6 +84,15 @@ public class TebzaRouteTest extends Instrumentation {
                 SearchAction ir=byId(rows,"remote-50000"),tv=null;
                 for(SearchAction a:rows)if("Bedroom Android TV".equals(a.label)&&a.shortcutId().startsWith("remote-tv-"))tv=a;
                 require(ir!=null&&"Samsung Smart".equals(ir.label)&&tv!=null,"Actual publisher omitted named IR or Android TV");
+                SearchAction theatre=byId(rows,"remote-50001");
+                require(theatre!=null&&"Home Theatre Room".equals(theatre.label),"Actual home theatre missing");
+                require("device_art_tv".equals(ir.publisherIcon())&&"device_art_tv".equals(tv.publisherIcon())
+                        &&"device_art_theatre".equals(theatre.publisherIcon()),"Actual publisher did not expose the correct device-art metadata");
+                ResultAvatars.Picture pictureTv=ResultAvatars.load(c,ir),pictureTheatre=ResultAvatars.load(c,theatre);
+                require(pictureTv.bitmap!=null&&pictureTheatre.bitmap!=null&&!pictureTv.bitmap.sameAs(pictureTheatre.bitmap),
+                        "Actual TV and home theatre artwork was missing or identical");
+                require("device_art_theatre".equals(SavedShortcuts.find(c,theatre.key).publisherIcon()),"Actual artwork wasn't persisted");
+                checkpoint("Actual TV, theatre and Android TV icons read from the signed app's drawable resources");
                 Map<ActivityInfo,String> launchers=new LinkedHashMap<>();
                 Intent launch=c.getPackageManager().getLaunchIntentForPackage(PKG);
                 require(launch!=null&&launch.getComponent()!=null,"Actual remote launcher missing");
@@ -94,6 +103,7 @@ public class TebzaRouteTest extends Instrumentation {
                 SidebarService.Catalog empty=new SidebarService.Catalog(Collections.emptyList(),Collections.emptyMap(),Collections.emptyList(),Collections.emptyList(),false);
                 SidebarService.Catalog reopened=SidebarService.refreshRemotePublisherCatalog(c,empty,new CancellationSignal());
                 require(catalogId(reopened,ir.shortcutId())!=null&&catalogId(reopened,tv.shortcutId())!=null,"Panel reopen failed to refresh actual IR/TV names into previously empty catalog");
+                openExpected(theatre,"pulseir://open/50001","Home Theatre Room");
                 openExpected(ir,"pulseir://open/50000","Samsung Smart");
                 String tvUri=tv.publicIntent().getDataString();
                 openExpected(tv,tvUri,"192.0.2.1");
@@ -166,7 +176,9 @@ public class TebzaRouteTest extends Instrumentation {
             while(!SearchAction.frozen(c,PKG)&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(200);
             require(SearchAction.frozen(c,PKG),"App was not frozen");
             require(!cached.open(c),"Tried launch before thaw");
-            require(byId(SavedShortcuts.actions(c,Collections.emptyMap()),"remote-50000")!=null,"Frozen cached remote lost");
+            SearchAction frozenRemote=byId(SavedShortcuts.actions(c,Collections.emptyMap()),"remote-50000");
+            require(frozenRemote!=null&&"device_art_theatre".equals(frozenRemote.publisherIcon()),"Frozen cached remote or artwork identity lost");
+            require(ResultAvatars.load(c,frozenRemote).bitmap!=null,"Frozen publisher drawable no longer shown");
             shell("pm enable --user 0 "+PKG);
             until=SystemClock.elapsedRealtime()+10000;
             while(SearchAction.frozen(c,PKG)&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(200);

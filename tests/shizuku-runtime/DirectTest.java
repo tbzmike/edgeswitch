@@ -1534,8 +1534,9 @@ public final class DirectTest extends Instrumentation {
         final String previousPins=prefs.getString("pins","");
         final int previousTab=prefs.getInt("tab",2);
         final boolean previousLive=prefs.getBoolean("live_recents_enabled",false);
+        final int previousLimit=prefs.getInt("recent_limit",20);
         try{
-            prefs.edit().putString("pins","").putInt("tab",1).putBoolean("live_recents_enabled",false)
+            prefs.edit().putString("pins","").putInt("tab",1).putInt("recent_limit",100).putBoolean("live_recents_enabled",false)
                     .putBoolean("panel_show_app_shortcuts",false).commit();
             tapPublishedResult("display",setting);
             awaitRadio("actual Android Display settings opened",()->prefs.getString("recent","").startsWith(setting)
@@ -1560,6 +1561,17 @@ public final class DirectTest extends Instrumentation {
                     List<String> keys=resultKeys();
                     return keys.contains(appShortcut)&&keys.contains(setting)&&keys.indexOf(appShortcut)<keys.indexOf(setting);
                 },20000);
+                prefs.edit().putInt("recent_limit",1).commit();
+                awaitRadio("display cap hides older real setting without throwing history away",()->{
+                    List<String> keys=resultKeys();
+                    return keys.contains(appShortcut)&&!keys.contains(setting);
+                },15000);
+                require(java.util.Arrays.asList(prefs.getString("recent","").split("\n")).contains(setting),"Changing Recents display cap deleted retained setting");
+                prefs.edit().putInt("recent_limit",100).commit();
+                awaitRadio("restoring display cap exposes retained setting",()->{
+                    List<String> keys=resultKeys();
+                    return keys.contains(setting)&&keys.contains(appShortcut);
+                },15000);
                 tapExactResult(setting);
                 awaitRadio("actual settings route reopened from Recent",()->prefs.getString("recent","").startsWith(setting)
                         &&settingsTop(),15000);
@@ -1567,7 +1579,7 @@ public final class DirectTest extends Instrumentation {
                 status("PASS: real opened Settings and frozen exact shortcut in Recents, chronology, native publisher icon, mode "+mode);
             }
         }finally{
-            prefs.edit().putString("pins",previousPins).putInt("tab",previousTab)
+            prefs.edit().putString("pins",previousPins).putInt("tab",previousTab).putInt("recent_limit",previousLimit)
                     .putBoolean("live_recents_enabled",previousLive).commit();
         }
     }

@@ -48,7 +48,7 @@ public class SeedTest extends Instrumentation {
                 if(SystemClock.elapsedRealtime()>until)throw new AssertionError("Publisher JavaScript not ready");
                 SystemClock.sleep(400);
             }
-            String answer=evaluate(w.get(),"(function(){for(let i=0;i<100;i++){devices[String(50000+i)]={profile:415,name:i===0?'Samsung Smart':'IR Remote '+i,type:'Smart TV',room:'',brand:'Samsung',model:'Fixture'};}save();tvName='Android TV';tvMode='wifi';tvAddress='192.0.2.1';tvIP=tvAddress;tvRoom='Bedroom Android TV';live=true;tvPage();document.querySelector('#tvroom').value='Bedroom Android TV';tvSave();live=false;return Object.keys(devices).length===100&&state.tvs.filter(t=>t.name==='Bedroom Android TV').length===1;})()");
+            String answer=evaluate(w.get(),"(function(){for(let i=0;i<100;i++){devices[String(50000+i)]={profile:i===1?14606:1785,name:i===0?'Samsung Smart':i===1?'Home Theatre Room':'IR Remote '+i,type:i===1?'Home theatre':'Smart TV',room:'',brand:'Samsung',model:i===1?'Samsung Home Theatre':'Samsung Smart Remote'};}save();tvName='Android TV';tvMode='wifi';tvAddress='192.0.2.1';tvIP=tvAddress;tvRoom='Bedroom Android TV';live=true;tvPage();document.querySelector('#tvroom').value='Bedroom Android TV';tvSave();live=false;return Object.keys(devices).length===100&&state.tvs.filter(t=>t.name==='Bedroom Android TV').length===1;})()");
             if(!"true".equals(answer))throw new AssertionError("IR/TV persistence failed: "+answer);
             // Let the WebView and native publisher persist the final TV row before
             // Android terminates instrumentation. Do not count a transient JS-only row.
