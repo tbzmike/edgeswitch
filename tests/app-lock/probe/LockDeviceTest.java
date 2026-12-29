@@ -46,7 +46,7 @@ public final class LockDeviceTest extends Instrumentation {
             shell("settings put secure accessibility_enabled 1");
             waitUntil(()->ready("AppLockService")&&ready("AppLockScreenService"),25000,"both services connected");
             waitUntil(()->eventTypes("AppLockService")==0&&eventTypes("AppLockScreenService")==0,8000,"idle accessibility callbacks disabled");
-            if("whole".equals(mode)||"all".equals(mode)){
+            if("whole-simple".equals(mode)||"whole".equals(mode)||"all".equals(mode)){
             phase="authenticated settings and whole app UI";
             unlockSettings();
             switchPreference("Enable App Lock","enabled",true);
@@ -55,6 +55,20 @@ public final class LockDeviceTest extends Instrumentation {
             waitUntil(()->prefs.getStringSet("whole_apps",Collections.emptySet()).contains(FIX),6000,"selected app");
             waitUntil(()->eventTypes("AppLockService")==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,8000,"metadata observer listening with selected rule");
             home();
+            if("whole-simple".equals(mode)){
+                phase="first whole app external native auth";
+                checkpoint("authenticated settings selected whole app; metadata observer active");
+                startFixture();waitCredential();checkpoint("external app native challenge visible");
+                long before=historyCount("success");authenticate();
+                waitFixture("Fixture home");waitGrant(FIX);
+                waitUntil(()->historyCount("success")>before,8000,"actual whole-app native success history");
+                checkpoint("exact protected whole app native grant and visible fixture");
+                phase="screen off revokes native grant";
+                shell("input keyevent KEYCODE_SLEEP");
+                waitUntil(()->!hasGrant(FIX),10000,"screen off revokes grant");
+                checkpoint("screen off revoked whole app grant");
+                done(result,"first whole app external native PIN auth, exact grant and screen-off revoke");return;
+            }
             phase="whole app external launch cancel/reopen";
             startFixture();waitCredential();
             long priorCancel=historyCount("cancel");cancelNative();
@@ -129,6 +143,9 @@ public final class LockDeviceTest extends Instrumentation {
             finish(Activity.RESULT_CANCELED,result);
         }
     }
+    private void checkpoint(String message){
+        Bundle out=new Bundle();out.putString("stream","\nCHECKPOINT: "+message+"\n");sendStatus(1,out);
+    }
     private void done(Bundle result,String summary){
         result.putString("stream","\nPASS: "+summary+"\n");finish(Activity.RESULT_OK,result);
     }
@@ -189,15 +206,6 @@ public final class LockDeviceTest extends Instrumentation {
     }
     private void waitCredential(){waitUntil(()->isCredential()||label("Use PIN")!=null||label("Use screen lock")!=null,18000,"Android native device credential");}
     private void authenticate(){
-        // Android 11 can disconnect or deadlock UiAutomation while inspecting a
-        // secure BiometricPrompt during a subsequent credential Activity. The
-        // emulator is explicitly configured for device PIN, so use focused native
-        // window and its standard key input without querying protected UI nodes.
-        if(Build.VERSION.SDK_INT==30){
-            waitUntil(this::nativeFocused,20000,"Android 11 native PIN focused");
-            SystemClock.sleep(1300);shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");
-            waitUntil(()->!nativeFocused(),20000,"Android 11 native PIN completed");return;
-        }
         waitCredential();
         // Match the independently passing native PIN controls fixture: the Settings
         // credential Activity appears before Android has drawn/focused its keypad.
