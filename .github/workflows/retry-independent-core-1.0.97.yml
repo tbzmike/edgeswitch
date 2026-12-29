@@ -1,0 +1,91 @@
+name: Independently retest exact 1.0.97 App Lock runtime scopes
+on:
+  push:
+    branches: [stage/core-independent-retest-1.0.97]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify exact already-built stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api /repos/tbzmike/edgeswitch/actions/artifacts/18173105058/zip > stage.zip
+          echo '4dcf84196fb533d07c5923624fd7ad88f4d7e394bfc37c6a8b649558ddf90a22  stage.zip' | sha256sum -c
+          unzip -q stage.zip -d stage-dist
+          echo '10fa7573669ccaf1565b6fce8d36c4ef3f1b48312b249d6b8e793926a7b2fbde  stage-dist/EdgeSwitch-unsigned.apk' | sha256sum -c
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build fixture-only instrumentation and confirm unchanged APK contents
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          TEST_FIXTURES_ONLY=1 TEST_D8_MIN_API=28 TEST_APP_LOCK=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk bash tests/build-test-apks.sh
+          python - <<'PY'
+          import zipfile
+          def entries(path):
+              with zipfile.ZipFile(path) as z:
+                  return {n:z.read(n) for n in z.namelist() if not n.startswith('META-INF/')}
+          assert entries('stage-dist/EdgeSwitch-unsigned.apk') == entries('build/emulator-app.apk'), 'Production payload changed'
+          print('PASS: all non-signature APK entries byte-identical')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-independent-lock-fixtures
+          path: |
+            build/emulator-app.apk
+            build/emulator-app-lock-fixture.apk
+            build/emulator-app-lock-probe.apk
+  runtime:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 9
+      matrix:
+        api: [30, 34, 36]
+        group: [whole, advanced, header]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-independent-lock-fixtures
+          path: build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm settle
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          CORE_GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/app-lock-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-independent-${{ matrix.api }}-${{ matrix.group }}
+          path: diagnostics/
