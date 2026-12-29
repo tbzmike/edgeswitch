@@ -32,10 +32,15 @@ jobs:
           git fetch --depth=1 --no-tags origin "$prior"
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r p; do
-            case "$p" in .github/workflows/verify-engine-1.0.96.yml|release-assets/1.0.96/main-signature.json|tests/bluetooth-upgrade-device.sh) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
+            case "$p" in .github/workflows/verify-engine-1.0.96.yml|release-assets/1.0.96/main-signature.json|tests/bluetooth-upgrade-device.sh|tests/shizuku-runtime/DirectTest.java) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
           done < changed.txt
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52539388311 --jq .head_sha)" == "$prior" ]]
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52539388311/jobs --jq '.jobs[] | select(.name=="unsigned") | .conclusion')" == success ]]
+          # Exact production bytes were already verified by nine successful
+          # runtime groups; only the three fixture-affected groups are replayed.
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52541381686 --jq .head_sha)" == 31d7c79d9d4458bd2427dfcaf855297ec2ccdc8f ]]
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/52541381686/jobs > previous-jobs.json
+          python3 -c 'import json; j={x["name"]:x["conclusion"] for x in json.load(open("previous-jobs.json"))["jobs"]}; expected={"prepare", *("regression ("+g+")" for g in ("embedded-bluetooth-14","embedded-freezer14","embedded-freezer16","upgrade-14","upgrade-16","alerts-16","keyboard-16","tebza-16","avatars-16"))}; assert all(j.get(x)=="success" for x in expected)'
           # Benchmarks in the stage run are a separate mandatory publication gate.
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18152896319/zip" > "$RUNNER_TEMP/unsigned.zip"
           echo '8008a8b196bb492e7f086a53a587be3a00c8c63e915910e78f96d6004179af49  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
@@ -101,7 +106,7 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        group: [embedded-bluetooth-14, embedded-bluetooth-16, embedded-freezer14, embedded-freezer16, upgrade-14, upgrade-16, alerts-16, embedded-panels-14, embedded-panels-16, keyboard-16, tebza-16, avatars-16]
+        group: [embedded-bluetooth-16, embedded-panels-14, embedded-panels-16]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -140,7 +145,8 @@ jobs:
             grep -F "PASS: screen-off Auto Freeze protected the active Bluetooth rule only; unrelated app froze." diagnostics/saved-enable.txt;
             grep -F "PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app" diagnostics/saved-enable.txt ;;
             embedded-freezer*) TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh ;;
-            embedded-panels-*) TEST_THREE_PANEL_MODES=1 TEST_CARD_RUNNING=1 bash tests/saved-enable-device.sh ;;
+            embedded-panels-14) TEST_THREE_PANEL_MODES=1 bash tests/saved-enable-device.sh ;;
+            embedded-panels-16) TEST_THREE_PANEL_MODES=1 TEST_CARD_RUNNING=1 bash tests/saved-enable-device.sh ;;
             keyboard-*) bash tests/keyboard-launch-device.sh ;;
             tebza-*) bash tests/tebza-ir-device.sh ;;
             avatars-*) adb install -r --no-incremental build/emulator-app.apk; adb install -r --no-incremental build/emulator-contact-avatars.apk; adb shell am instrument -w -r za.co.edgeswitch.contactindextest/za.co.edgeswitch.sidebar.ContactIndexDeviceTest | tee diagnostics/contact-avatars.txt; grep -F "PASS: Android Contacts provider" diagnostics/contact-avatars.txt ;;

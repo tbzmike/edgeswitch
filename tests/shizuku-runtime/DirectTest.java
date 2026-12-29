@@ -187,6 +187,8 @@ public final class DirectTest extends Instrumentation {
             if(pinnedFoldersTest)featureCheck("Pinned folders",this::verifyPinnedFolders,failures);
             if(publisherShortcutTest)featureCheck("Actual publisher shortcuts",this::verifyPublisherShortcuts,failures);
             if(threePanelModesTest)featureCheck("Three panel modes",this::verifyThreePanelModes,failures);
+            if(threePanelModesTest&&!cardRunningTest&&android.os.Build.VERSION.SDK_INT<35)
+                featureCheck("Real card scrolling on Android 14",this::verifyScrollAllModes,failures);
             if(cardRunningTest)featureCheck("Card styles and running controls",this::verifyCardRunning,failures);
             if(floatingCardsTest)featureCheck("Floating separate cards",this::verifyFloatingCards,failures);
             if(swipeUpTest)featureCheck("Expanded swipe-up native controls",this::verifyExpandedSwipeUpActions,failures);
@@ -881,6 +883,13 @@ public final class DirectTest extends Instrumentation {
             bluetoothEvent(event,instance[0],id,1,true);
             awaitBluetooth(rulePrefs,id,"Connected: 1 enabled");
             shell("cmd battery set usb 1");
+            // The emulator battery shell command can return before Android's
+            // sticky broadcast reaches apps. Wait for the exact state the
+            // production charging exception reads, then exercise disconnect.
+            awaitRadio("charging sticky broadcast visible to EdgeSwitch",()->{
+                Intent battery=context.registerReceiver(null,new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                return battery!=null&&battery.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED,0)!=0;
+            },8000);
             bluetoothEvent(event,instance[0],id,1,false);
             awaitBluetooth(rulePrefs,id,"Disconnected: 0 refrozen");
             require(shell("pm list packages -e").contains("package:"+BROWSER),"Charging must prevent refreeze");
@@ -1511,7 +1520,7 @@ public final class DirectTest extends Instrumentation {
     // move row coordinates between a test tap and screenshot.
     private void settleSearchKeyboard() throws Exception {
         awaitRadio("keyboard state is visible",()->description(ui.getRootInActiveWindow(),"Hide keyboard")!=null,15000);
-        require(tapText("Hide keyboard"),"Keyboard hide button did not accept tap");
+        tapCurrentAccessibleControl("Hide keyboard");
         awaitRadio("keyboard fully hidden",()->description(ui.getRootInActiveWindow(),"Show keyboard")!=null,15000);
         SystemClock.sleep(600);
     }
