@@ -1,0 +1,55 @@
+name: Retest exact 1.0.97 Android 14 enrollment via visible settings
+on:
+  push:
+    branches: [stage/enrollment14-1.0.97-ui-retry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  enrollment-14:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get exact stage fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52576598339 --jq .head_sha)" = e7c40b076e17898fe37a1f4700a4f7e7e1c4900b
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18170020027/zip > "$RUNNER_TEMP/fixtures.zip"
+          echo 'c9120e36ed74de17789c97bf3a09505e8ccafe61e63e042c9d5d5a0f51784919  '"$RUNNER_TEMP/fixtures.zip" | sha256sum -c
+          mkdir -p build
+          unzip -q "$RUNNER_TEMP/fixtures.zip" -d build
+          test -f build/emulator-app.apk
+          test -f build/auto-enroll-fixtures/live.apk
+          test -f build/auto-enroll-fixtures/lockonly.apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm settle
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TEST_AUTO_ENROLL: '1'
+          TEST_INDEPENDENT_ENROLL: '1'
+          TEST_EMBEDDED_ENGINE: '1'
+          TEST_RELEASE_ENGINE: '1'
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/saved-enable-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: enrollment14-retry-diagnostics
+          path: diagnostics/
