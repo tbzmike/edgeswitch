@@ -12,3 +12,72 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
       - run: bash tests/app-lock-controls-host.sh
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: android-actions/setup-android@v3
+        with: {packages: platform-tools}
+      - name: Compile isolated standalone control integration for Android
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          python3 - <<'PY'
+          from pathlib import Path
+          doc=Path('docs/APP_LOCK_CONTROLS_INTEGRATION.md').read_text()
+          manifest=Path('src/main/AndroidManifest.xml')
+          addition=doc.split('```xml\n',1)[1].split('```',1)[0]
+          manifest.write_text(manifest.read_text().replace('</application>',addition+'\n</application>'))
+          script=Path('tests/build-test-apks.sh')
+          stanza=doc.split('```bash\n',1)[1].split('```',1)[0]
+          with script.open('a') as out:out.write('\n'+stanza+'\n')
+          PY
+          bash build.sh
+          TEST_LOCK_CONTROLS=1 TEST_D8_MIN_API=28 bash tests/build-test-apks.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-controls-fixture
+          path: |
+            build/emulator-app.apk
+            build/emulator-app-lock-controls.apk
+  android:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: {api: [34, 36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: standalone-controls-fixture
+          path: build
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || true; sudo modprobe kvm_amd || true; fi
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/app-lock-controls-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-lock-controls-android-${{ matrix.api }}
+          path: diagnostics/
