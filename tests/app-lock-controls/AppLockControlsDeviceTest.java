@@ -31,6 +31,10 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         Bundle result=new Bundle();
         try{
             context=getTargetContext();ui=getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+            android.accessibilityservice.AccessibilityServiceInfo info=ui.getServiceInfo();
+            info.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                |android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+            ui.setServiceInfo(info);
             check("1".equals(shell("getprop ro.kernel.qemu").trim())||"1".equals(shell("getprop ro.boot.qemu").trim()),"Emulator only");
             // Setup is confined to the disposable emulator, never a physical device.
             shell("svc power stayon true");
@@ -89,7 +93,10 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             result.putString("stream","\nPASS: actual native PIN, auth cancellation, temporary screen-off suspension, bounded local history, protected tile and launcher widget.\n"+(backupTest?"PASS: native-authenticated SAF export and validated merge, cancellation, invalid rules and preserved settings.\n":""));
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
-            result.putString("stream","\nERROR: "+failure+"\n"+android.util.Log.getStackTraceString(failure)+"\n");
+            String diagnostic="";
+            try{diagnostic=shell("dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp|BiometricPrompt'");}
+            catch(Exception ignored){}
+            result.putString("stream","\nERROR: "+failure+"\n"+android.util.Log.getStackTraceString(failure)+"\n"+diagnostic+"\n");
             finish(Activity.RESULT_CANCELED,result);
         }finally{
             try{shell("locksettings clear --old "+PIN);}catch(Throwable ignored){}
@@ -214,12 +221,23 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         waitVisible(expected);
     }
     private void awaitCredential() throws Exception{
-        await(()->find("PIN area")!=null||find("Use PIN")!=null||find("Confirm your PIN")!=null||find("Enter PIN")!=null,
-            "native credential prompt missing");
+        // Android 14+ credential-only prompt may be a protected SystemUI window with no
+        // accessible title/field. Verify the actual focused native window through emulator
+        // system diagnostics; the subsequent successful UI/Callback remains mandatory.
+        for(int i=0;i<50;i++){
+            if(find("PIN area")!=null||find("Use PIN")!=null||find("Confirm your PIN")!=null||find("Enter PIN")!=null)return;
+            String focus=shell("dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp'");
+            if(focus.contains("BiometricPrompt")||focus.contains("ConfirmDeviceCredentialActivity")
+                    ||focus.contains("ConfirmLockPassword"))return;
+            SystemClock.sleep(300);
+        }
+        throw new AssertionError("native credential prompt missing");
     }
     private void authenticate() throws Exception{
         awaitCredential();
+        SystemClock.sleep(750);
         if(find("Use PIN")!=null){tap("Use PIN");SystemClock.sleep(400);}
+        else if(find("Use screen lock")!=null){tap("Use screen lock");SystemClock.sleep(400);}
         AccessibilityNodeInfo area=find("PIN area");
         if(area!=null){Rect b=new Rect();area.getBoundsInScreen(b);shell("input tap "+b.centerX()+" "+b.centerY());area.recycle();}
         shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");
