@@ -1,0 +1,102 @@
+package za.co.edgeswitch.sidebar;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.TextView;
+import java.io.FileInputStream;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public final class AppLockTrustDeviceTest extends Instrumentation {
+    @Override public void onCreate(Bundle args){super.onCreate(args);start();}
+    static void require(boolean ok,String text){if(!ok)throw new AssertionError(text);}
+    private void shell(String command)throws Exception{
+        ParcelFileDescriptor fd=getUiAutomation().executeShellCommand(command);
+        try(FileInputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd)){byte[] b=new byte[1024];while(in.read(b)>=0){}}
+    }
+    private View find(View root,String text){
+        if(root instanceof TextView&&text.contentEquals(((TextView)root).getText()))return root;
+        if(root instanceof ViewGroup){ViewGroup g=(ViewGroup)root;for(int i=0;i<g.getChildCount();i++){View v=find(g.getChildAt(i),text);if(v!=null)return v;}}
+        return null;
+    }
+    private boolean has(Activity a,String text){
+        final boolean[] result={false};runOnMainSync(()->result[0]=find(a.getWindow().getDecorView(),text)!=null);return result[0];
+    }
+    private void await(Activity a,String text)throws Exception{
+        long end=SystemClock.elapsedRealtime()+20_000L;
+        while(!has(a,text)&&SystemClock.elapsedRealtime()<end)Thread.sleep(200);
+        require(has(a,text),"missing UI: "+text);
+    }
+    private void tap(Activity a,String text)throws Exception{
+        await(a,text);final boolean[] ok={false};runOnMainSync(()->{View v=find(a.getWindow().getDecorView(),text);if(v!=null&&v.isEnabled())ok[0]=v.performClick();});
+        require(ok[0],"could not tap "+text);
+    }
+    private void auth(Activity a,boolean cancel)throws Exception{
+        tap(a,"Unlock trusted settings");
+        Thread.sleep(1800L);
+        AccessibilityNodeInfo window=getUiAutomation().getRootInActiveWindow();
+        if(window!=null){
+            for(AccessibilityNodeInfo n:window.findAccessibilityNodeInfosByText("Use PIN"))if(n.performAction(AccessibilityNodeInfo.ACTION_CLICK))break;
+            window.recycle();
+        }
+        if(cancel)shell("input keyevent KEYCODE_BACK");
+        else{shell("input text 4826");shell("input keyevent KEYCODE_ENTER");}
+        Thread.sleep(700L);
+    }
+    @Override public void onStart(){
+        Bundle result=new Bundle();
+        Activity a=null;
+        AppLockTrust.Monitor monitor=null;
+        try{
+            Context c=getTargetContext();
+            require(AppLockTrust.secure(c),"emulator must have enrolled PIN and be unlocked");
+            require(!AppLockTrust.enabled(c)&&!AppLockTrust.trusted(c),"trust must default off");
+            a=startActivitySync(new Intent(c,AppLockTrustActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            await(a,"Unlock trusted settings");
+            require(!has(a,"Enable trusted context unlocking"),"private settings visible before auth");
+            auth(a,true);await(a,"Unlock trusted settings");
+            require(!has(a,"Enable trusted context unlocking"),"cancel exposed private settings");
+            auth(a,false);await(a,"Enable trusted context unlocking");
+            await(a,"Add current Wi-Fi connection");
+            await(a,"Choose paired Bluetooth devices");
+            await(a,"Set trusted location using current position");
+            LinkedHashSet<String>wifi=new LinkedHashSet<>();wifi.add("2\nAA:BB:CC:DD:EE:11\nTrust fixture");
+            LinkedHashMap<String,String> bt=new LinkedHashMap<>();bt.put("AA:BB:CC:DD:EE:22","Bond fixture");
+            AppLockTrust.Rules rules=new AppLockTrust.Rules(wifi,bt,new AppLockTrust.Place(0,0,100));
+            require(AppLockTrust.save(c,true,rules),"could not seal test rules");
+            require(AppLockTrust.enabled(c)&&AppLockTrust.rules(c).wifi.equals(wifi),"sealed rules not persisted");
+            String stored=AppLockTrust.prefs(c).getAll().toString();
+            require(!stored.contains("Trust fixture")&&!stored.contains("AA:BB:CC:DD:EE"),"rule identities were stored in clear text");
+            require(!AppLockTrust.trusted(c),"no monitor but trust granted");
+            AtomicInteger changes=new AtomicInteger();monitor=new AppLockTrust.Monitor(c,changes::incrementAndGet);
+            final AppLockTrust.Monitor m=monitor;runOnMainSync(m::start);Thread.sleep(700L);
+            require(!AppLockTrust.trusted(c),"synthetic identities or missing grants erroneously trusted");
+            require(changes.get()>0,"monitor did not signal initial context");
+            runOnMainSync(m::stop);monitor=null;
+            require(!AppLockTrust.trusted(c),"trust continued after monitor stop");
+            require(AppLockTrust.clear(c)&&!AppLockTrust.enabled(c)&&!AppLockTrust.trusted(c),"clear failed closed");
+            // Leaving the settings page must never keep a permanent configuration grant.
+            final Activity activity=a;runOnMainSync(activity::finish);a=null;
+            Activity reopened=startActivitySync(new Intent(c,AppLockTrustActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            try{await(reopened,"Unlock trusted settings");require(!has(reopened,"Enable trusted context unlocking"),"new entry reused stale auth");}
+            finally{runOnMainSync(reopened::finish);}
+            result.putString("stream","\nPASS: Android trusted-context settings gate, native PIN cancellation and success, encrypted local rule record, fail-closed without a matching context, and monitor teardown.\n");
+            finish(Activity.RESULT_OK,result);
+        }catch(Throwable t){
+            result.putString("stream","\nFAIL: "+t.toString()+"\n");
+            finish(Activity.RESULT_CANCELED,result);
+        }finally{
+            if(monitor!=null){final AppLockTrust.Monitor m=monitor;runOnMainSync(m::stop);}
+            if(a!=null){final Activity activity=a;runOnMainSync(activity::finish);}
+        }
+    }
+}
