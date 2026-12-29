@@ -153,6 +153,11 @@ public final class AutoFreezeActivity extends Activity {
         exception(body,colors,"Charging",AutoFreeze.CHARGE,true);
         exception(body,colors,"Apps with notifications",AutoFreeze.KEEP_NOTIFICATIONS,false);
         exception(body,colors,"Apps on foreground",AutoFreeze.KEEP_FOREGROUND,true);
+        exception(body,colors,"Apps enabled by Bluetooth rules",AutoFreeze.KEEP_BLUETOOTH,true);
+        Ui.place(this,body,Ui.label(this,"Protects only the apps selected to enable on a configured Bluetooth connection, until the device disconnects. Does not change your disconnect actions or other Auto Freeze selections.",13,colors.sub),4);
+        TextView bluetooth=Ui.action(this,"Manage Bluetooth rules",false,colors);
+        bluetooth.setOnClickListener(v->startActivity(new Intent(this,EnableRulesActivity.class)));
+        Ui.place(this,body,bluetooth,4);
         Ui.place(this,body,Ui.label(this,
                 "Exceptions apply to user and system apps. Notification exceptions check once at freeze time with Shizuku or connected Notification Access. Foreground exceptions need Usage Access. If Live Recents is on, they also keep live apps in Recents.",
                 13,colors.sub),4);

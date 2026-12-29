@@ -827,6 +827,29 @@ public final class DirectTest extends Instrumentation {
                     .putBoolean("skip_active_notifications",false).putBoolean("freezer_root_fallback",false)
                     .putString("freeze_provider","SHIZUKU").putInt("delay",1).commit();
             prefs.edit().putBoolean("freeze_controls_reasons",true).commit();
+            // The new control must be on this exact Auto Freeze screen, default on,
+            // writable and reversible without modifying the Bluetooth rule.
+            Activity exceptionsScreen=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".AutoFreezeActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            java.lang.reflect.Method protectedMethod=receiver.getDeclaredMethod("protects", android.content.Context.class,String.class);
+            protectedMethod.setAccessible(true);
+            try{
+                runOnMainSync(()->{
+                    TextView row=ruleView(exceptionsScreen.getWindow().getDecorView(),"Apps enabled by Bluetooth rules",false);
+                    require(row instanceof android.widget.Switch,"Missing Auto Freeze Bluetooth exception switch");
+                    android.widget.Switch toggle=(android.widget.Switch)row;
+                    require(toggle.isChecked(),"Bluetooth exception is not default on");
+                    toggle.setChecked(false);
+                });
+                require(!(Boolean)protectedMethod.invoke(null,context,BROWSER),"Switch off did not release the exception");
+                runOnMainSync(()->{
+                    android.widget.Switch row=(android.widget.Switch)ruleView(exceptionsScreen.getWindow().getDecorView(),"Apps enabled by Bluetooth rules",false);
+                    row.setChecked(true);
+                    require(ruleView(exceptionsScreen.getWindow().getDecorView(),"Manage Bluetooth rules",false)!=null,"Manage Bluetooth rules link missing");
+                });
+                require((Boolean)protectedMethod.invoke(null,context,BROWSER),"Switch on did not restore the exception");
+                require(!(Boolean)protectedMethod.invoke(null,context,FIXTURE),"Unrelated app protected");
+                status("PASS: Auto Freeze Bluetooth exception switch defaults on and toggles the connected rule only.");
+            }finally{runOnMainSync(exceptionsScreen::finish);}
             shell("pm enable --user 0 "+FIXTURE);
             try {
                 runDueFreeze(context,freeze,"last_freeze_decisions");

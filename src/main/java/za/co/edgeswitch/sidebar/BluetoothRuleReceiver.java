@@ -33,7 +33,8 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
     private int profileQueryGeneration;
     static boolean protects(Context c,String pkg){
         BluetoothRuleReceiver receiver=active;
-        return receiver!=null&&!receiver.closed&&receiver.radioOn&&BluetoothRules.permitted(c)
+        return AutoFreeze.prefs(c).getBoolean(AutoFreeze.KEEP_BLUETOOTH,true)
+                &&receiver!=null&&!receiver.closed&&receiver.radioOn&&BluetoothRules.permitted(c)
                 &&receiver.protectedApps.contains(pkg);
     }
     private void refreshProtection(){

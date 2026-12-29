@@ -35,7 +35,7 @@ public final class AutoFreeze extends BroadcastReceiver {
         }
     }
     static final String ROOT_FALLBACK="freezer_root_fallback";
-    static final String KEEP_NOTIFICATIONS="skip_active_notifications", KEEP_FOREGROUND="skip_foreground_apps";
+    static final String KEEP_NOTIFICATIONS="skip_active_notifications", KEEP_FOREGROUND="skip_foreground_apps", KEEP_BLUETOOTH="skip_bluetooth_rule_apps";
     private static final String SYSTEM_SELECTION="manual_system_selection";
     private static final String ACTION="za.co.edgeswitch.sidebar.AUTO_FREEZE";
     private static final java.util.concurrent.atomic.AtomicLong ARMED=new java.util.concurrent.atomic.AtomicLong(-1);

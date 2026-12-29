@@ -11,11 +11,13 @@ import java.util.Set;
 /** Reads only on save. No access requests, device probes, rule execution or settings changes. */
 final class RuleConflicts {
     private final int delay;
+    private final boolean keepBluetooth;
     private final Set<String> eligible=new LinkedHashSet<>();
     private final Set<String> games=new LinkedHashSet<>();
 
     private RuleConflicts(Context c,Set<String> requested,boolean includeGames){
         delay=AutoFreeze.prefs(c).getInt(AutoFreeze.DELAY,0);
+        keepBluetooth=AutoFreeze.prefs(c).getBoolean(AutoFreeze.KEEP_BLUETOOTH,true);
         if(!AutoFreezePolicy.validDelay(delay))return;
         PackageManager pm=c.getPackageManager();
         Set<String> users=AutoFreeze.selected(c,false), systems=AutoFreeze.selected(c,true);
@@ -69,7 +71,7 @@ final class RuleConflicts {
                 out.append("\n• ").append(label.apply(pkg)).append(" (").append(pkg).append(")");
         }
         if(overlaps.stream().anyMatch(o->o.action==RuleConflictPolicy.Action.CONNECT))
-            out.append("\n\nAn active Bluetooth rule keeps the EdgeSwitch panel awake and protects its connection apps from Auto Freeze until the last disconnect. Other selected apps keep their usual schedule.");
+            out.append(keepBluetooth?"\n\nAn active Bluetooth rule keeps the EdgeSwitch panel awake and protects its connection apps from Auto Freeze until the last disconnect. Other selected apps keep their usual schedule.":"\n\nAn active Bluetooth rule keeps the EdgeSwitch panel awake. The Bluetooth exception is off, so connection apps can still be auto-frozen.");
         return out.toString();
     }
 }
