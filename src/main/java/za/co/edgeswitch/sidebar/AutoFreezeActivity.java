@@ -57,10 +57,16 @@ public final class AutoFreezeActivity extends Activity {
         super.onActivityResult(request,result,data);
         auth.result(request,result);
     }
-    @Override protected void onDestroy(){Shizuku.removeRequestPermissionResultListener(permission);auth.destroy();super.onDestroy();}
-    private TextView delayText;
+    @Override protected void onDestroy(){Shizuku.removeRequestPermissionResultListener(permission);auth.destroy();AutoFreeze.prefs(this).unregisterOnSharedPreferenceChangeListener(selectionListener);super.onDestroy();}
+    private TextView delayText,appsCount;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener selectionListener=(p,key)->{
+        if(AutoFreeze.APPS.equals(key)&&appsCount!=null&&!isFinishing()&&!isDestroyed())
+            appsCount.setText("Choose user apps to freeze ("+AutoFreeze.selected(this).size()+")");
+    };
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        NewAppEnrollment.sync(this);
+        AutoFreeze.prefs(this).registerOnSharedPreferenceChangeListener(selectionListener);
         shortcut=FreezerBulkAction.fromAction(getIntent().getAction());
         Shizuku.addRequestPermissionResultListener(permission);
         if(shortcut!=null&&!entryLocked(this)){openApps();return;}
@@ -143,6 +149,8 @@ public final class AutoFreezeActivity extends Activity {
         TextView apps=Ui.action(this,"Choose user apps to freeze ("+AutoFreeze.selected(this).size()+")",false,colors);
         apps.setOnClickListener(v->chooseApps());
         Ui.place(this,body,apps,8);
+        appsCount=apps;
+        newAppEnrollment(body,colors);
         int selected=AutoFreeze.prefs(this).getInt(AutoFreeze.DELAY,0);
         delayText=Ui.action(this,"Screen-off delay: "+label(selected),true,colors);
         delayText.setOnClickListener(v->delay());
@@ -165,6 +173,31 @@ public final class AutoFreezeActivity extends Activity {
         Ui.place(this,body,Ui.label(this,"To thaw a frozen app, tap it in EdgeSwitch’s Disabled tab. Turning Auto Freeze off cancels future runs but does not thaw apps already frozen.",14,colors.sub),10);
         TextView back=Ui.action(this,"Back",false,colors);back.setOnClickListener(v->finish());Ui.place(this,body,back,8);
         SettingsFinder.reveal(this,body);
+    }
+    private void newAppEnrollment(LinearLayout body,Ui.Palette colors){
+        Switch option=new Switch(this);
+        option.setText(NewAppEnrollment.LABEL);
+        option.setTextColor(colors.text);
+        option.setMinHeight(Ui.dp(this,48));
+        option.setChecked(NewAppEnrollment.enabled(this));
+        option.setEnabled(!busy);
+        option.setOnCheckedChangeListener((v,on)->{
+            if(busy)return;
+            busy=true;option.setEnabled(false);
+            new Thread(()->{
+                boolean ok=NewAppEnrollment.configure(getApplicationContext(),on);
+                runOnUiThread(()->{
+                    busy=false;
+                    if(isFinishing()||isDestroyed())return;
+                    if(!ok)toast("Could not update new app enrollment. Please try again.");
+                    draw();
+                });
+            },"EdgeSwitch new app preference").start();
+        });
+        Ui.place(this,body,option,4);
+        Ui.place(this,body,Ui.label(this,
+                "Adds newly installed eligible user apps to the checked list, not existing apps or app updates. Does not freeze them immediately. Your normal delay, provider and exceptions still apply; you can uncheck any app. Turning this off keeps your existing selections.",
+                13,colors.sub),4);
     }
     private void googleMaintenance(LinearLayout body,Ui.Palette colors){
         boolean enabled=GoogleCacheMaintenance.enabled(this);
@@ -243,7 +276,7 @@ public final class AutoFreezeActivity extends Activity {
                         .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{
                             Set<String> chosen=new HashSet<>();
                             for(int i=0;i<checked.length;i++)if(checked[i])chosen.add(ids.get(i));
-                            AutoFreeze.save(this,chosen);
+                            AutoFreeze.selectRows(this,ids,chosen,false);
                             draw();
                         }).show();
             });
@@ -290,7 +323,9 @@ public final class AutoFreezeActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Screen-off delay").setSingleChoiceItems(rows,selected,(d,which)->{
             d.dismiss();
             if(which==0){commitDelay(0);return;}
-            if(AutoFreeze.scheduled(this).isEmpty()){toast("Choose apps before enabling Auto Freeze.");return;}
+            if(AutoFreeze.scheduled(this).isEmpty()&&!NewAppEnrollment.enabled(this)){
+                toast("Choose apps or automatically add new apps before enabling Auto Freeze.");return;
+            }
             if(AutoFreeze.prefs(this).getBoolean(AutoFreeze.KEEP_FOREGROUND,true)&&!AutoFreeze.usageGranted(this)){toast("Allow Usage Access to protect foreground apps.");return;}
             int minutes=AutoFreezePolicy.MINUTES[which-1];
             new AlertDialog.Builder(this).setTitle("Enable Auto Freeze?")

@@ -409,7 +409,15 @@ public final class FreezeAppsActivity extends Activity {
             clearPressed();
             removeCallbacks(edge);
             if(didPaint&&commit){
-                if(!system||mayUseSystem(tabEpoch))AutoFreeze.save(FreezeAppsActivity.this,batch,system);
+                if(!system||mayUseSystem(tabEpoch)){
+                    Set<String> changed=new HashSet<>(batch);
+                    changed.removeAll(selected);
+                    Set<String> removed=new HashSet<>(selected);
+                    removed.removeAll(batch);
+                    Set<String> rows=new HashSet<>(changed);
+                    rows.addAll(removed);
+                    AutoFreeze.selectRows(FreezeAppsActivity.this,rows,changed,system);
+                }
             }
             batch=null;
             anchorPackage=null;
@@ -468,7 +476,8 @@ public final class FreezeAppsActivity extends Activity {
         Set<String> next=new HashSet<>(selected);
         boolean changed=add?next.add(row.app.packageName):next.remove(row.app.packageName);
         if(changed){
-            AutoFreeze.save(this,next,system);
+            AutoFreeze.selectRows(this,Collections.singleton(row.app.packageName),
+                    add?Collections.singleton(row.app.packageName):Collections.emptySet(),system);
             selectionHaptic(feedback,add);
         }
         render();

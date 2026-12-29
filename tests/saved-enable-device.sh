@@ -55,6 +55,12 @@ if [[ ${TEST_FREEZER_MANY_APPS:-0} == 1 ]]; then
     for apk in build/freezer-fixtures/*.apk; do a install --no-incremental -r "$apk"; done
     instrument_args+=(-e freezerManyAppsTest true)
 fi
+if [[ ${TEST_AUTO_ENROLL:-0} == 1 ]]; then
+    for name in live home after offline; do
+        a push "build/auto-enroll-fixtures/$name.apk" "/data/local/tmp/edgeswitch-enroll-$name.apk"
+    done
+    instrument_args+=(-e autoEnrollTest true)
+fi
 if [[ ${TEST_FREEZE_RELIABILITY:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
     instrument_args+=(-e freezeReliabilityTest true)
@@ -108,6 +114,13 @@ if [[ ${TEST_ROOT_ENGINE:-0} == 1 ]]; then
   grep -F 'PASS: root engine enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
 else
   grep -F 'PASS: non-root Shizuku enabled and opened the exact disabled app on first use and on the next tap.' diagnostics/saved-enable.txt
+fi
+if [[ ${TEST_AUTO_ENROLL:-0} == 1 ]]; then
+    grep -F 'PASS: Auto Freeze new app opt-in, real installs, home exclusion, ordinary scheduled freeze and upgrade/deselection verified.' diagnostics/saved-enable.txt
+    a shell am force-stop za.co.edgeswitch.sidebar
+    a shell pm install --no-incremental /data/local/tmp/edgeswitch-enroll-offline.apk
+    a shell am instrument -w -r -e autoEnrollCatchup true za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/auto-enroll-catchup.txt
+    grep -F 'PASS: process-restart catch-up retained prior choices, enrolled a missed install and left it enabled.' diagnostics/auto-enroll-catchup.txt
 fi
 if [[ ${TEST_FREEZER_MANY_APPS:-0} == 1 ]]; then
     grep -F "PASS: 132 actual installed apps selected, frozen, defrosted, and auto-frozen across continuations." diagnostics/saved-enable.txt

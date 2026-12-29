@@ -67,6 +67,7 @@ public final class MainActivity extends Activity {
         Shizuku.addRequestPermissionResultListener(recentPermission);
         BackupActivity.recoverInterruptedRestore(this);
         UpdateAlerts.sync(this);
+        NewAppEnrollment.sync(this);
         renderedAppearance=Ui.appearance(this).encode();
         Ui.Palette colors = new Ui.Palette(this);
         ScrollView page = new ScrollView(this);
@@ -664,6 +665,7 @@ public final class MainActivity extends Activity {
                 "Optional root fallback|magisk","Manage user and system apps|choose freezer apps",
                 "Freeze controls|use once end session refreeze undo freeze all green dot explanations report",
                 "Lock Freezer on entry|biometric password","Choose user apps to freeze|select apps",
+                "Automatically add new apps to Freezer|new installs auto enroll",
                 "Screen-off delay|time minutes auto freeze","Google apps cache maintenance (root)|play store play services wallet force stop cache clearing","Charging|skip when charging power",
                 "Apps with notifications|skip notification exceptions","Apps on foreground|skip active apps");
         sub(enableRules,3,EnableRulesActivity.class,"Add enable rule|edit delete helper apps every detected game",

@@ -72,8 +72,23 @@ public final class AutoFreeze extends BroadcastReceiver {
         return prefs(c).getStringSet(system?SYSTEM_SELECTION:APPS,Collections.emptySet()).contains(pkg);
     }
     static void save(Context c,Set<String> apps) { save(c,apps,false); }
-    static void save(Context c,Set<String> apps,boolean system) {
-        prefs(c).edit().putStringSet(system?SYSTEM_SELECTION:APPS,new HashSet<>(apps)).apply();
+    static synchronized void save(Context c,Set<String> apps,boolean system) {
+        SharedPreferences p=prefs(c);
+        SharedPreferences.Editor edit=p.edit().putStringSet(system?SYSTEM_SELECTION:APPS,new HashSet<>(apps));
+        if(!system){
+            Set<String> auto=new HashSet<>(p.getStringSet(NewAppEnrollment.AUTO_SELECTED,Collections.emptySet()));
+            auto.retainAll(apps);
+            edit.putStringSet(NewAppEnrollment.AUTO_SELECTED,auto);
+        }
+        edit.apply();
+    }
+    /** Merge just the rows edited by a picker or drag, preserving an app
+     * installed while a selection view was open. */
+    static synchronized void selectRows(Context c,Collection<String> rows,Set<String> checked,boolean system){
+        Set<String> next=selected(c,system);
+        next.removeAll(rows);
+        next.addAll(checked);
+        save(c,next,system);
     }
     static synchronized void arm(Context c) {
         cancel(c);
@@ -273,7 +288,7 @@ public final class AutoFreeze extends BroadcastReceiver {
             try{
                 ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
                 return AppLaunch.isDisabled(pm,info)||DhizukuFreezer.owns(c,pkg)||!manageable(c,info)
-                        ||!stillSelected(c,info)||(system(info)&&(provider(c)==Provider.DHIZUKU
+                        ||NewAppEnrollment.protectedSelection(c,info)||!stillSelected(c,info)||(system(info)&&(provider(c)==Provider.DHIZUKU
                         ||!FreezerSystemTargets.canAutoFreeze(c,pkg)));
             }catch(PackageManager.NameNotFoundException missing){return true;}
         });
@@ -506,6 +521,9 @@ public final class AutoFreeze extends BroadcastReceiver {
                             report.record(pkg,Decision.ALREADY_FROZEN);continue;
                         }
                         if(EnableCommand.providerProtected(pkg)){report.record(pkg,Decision.PROTECTED_PROVIDER);continue;}
+                        if(NewAppEnrollment.protectedSelection(app,info)){
+                            report.record(pkg,Decision.PROTECTED_SYSTEM);continue;
+                        }
                         if(!manageable(app,info)||!stillSelected(app,info)){
                             report.record(pkg,Decision.NOT_ELIGIBLE);continue;
                         }
@@ -529,6 +547,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                                     && stillDue(app,token,delay)&&safeState(app)&&stillSelected(app,info)
                                     && !BluetoothRuleReceiver.protects(app,pkg)
                                     && !UseOnceSession.owns(app,pkg)&&!FreezePause.active(app,pkg)
+                                    && !NewAppEnrollment.protectedSelection(app,info)
                                     && (!system(info)||FreezerSystemTargets.canAutoFreeze(app,pkg)));
                         }
                         if(BluetoothRuleReceiver.protects(app,pkg)){

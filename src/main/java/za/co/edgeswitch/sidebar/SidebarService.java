@@ -166,7 +166,9 @@ public final class SidebarService extends Service {
         lastIdleBlockAt=System.currentTimeMillis();
     }
     private final SharedPreferences.OnSharedPreferenceChangeListener idleFreezePrefs=(p,key)->{
-        if(!AutoFreeze.LAST.equals(key)&&!FreezeRunReport.KEY.equals(key)&&!GoogleCacheMaintenance.LAST.equals(key))reevaluateIdle();
+        if(!AutoFreeze.LAST.equals(key)&&!FreezeRunReport.KEY.equals(key)&&!GoogleCacheMaintenance.LAST.equals(key)
+                &&!NewAppEnrollment.SEEN.equals(key)&&!NewAppEnrollment.SINCE.equals(key)
+                &&!NewAppEnrollment.AUTO_SELECTED.equals(key))reevaluateIdle();
     };
     private final Runnable idleCheck=this::checkIdle;
     private final Runnable refreshHandle=this::replaceHandle;
@@ -396,6 +398,7 @@ public final class SidebarService extends Service {
         BackupActivity.recoverInterruptedRestore(this);
         UpdateAlerts.sync(this);
         prefs = Ui.prefs(this);
+        NewAppEnrollment.sync(this);
         tags = new Tags(this);
         if (Build.VERSION.SDK_INT >= 30) {
             android.hardware.display.DisplayManager displayManager = getSystemService(android.hardware.display.DisplayManager.class);

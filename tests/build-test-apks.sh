@@ -85,6 +85,24 @@ if [[ "${TEST_SCREEN_AI_CLOUD:-0}" == 1 ]]; then
     SIGNING_KEYSTORE="$temp/test.p12" SIGNING_PASSWORD_FILE="$temp/cloud-test-password" SIGNING_ALIAS=test \
         bash tests/screen-ai-cloud/build-device.sh
 fi
+if [[ "${TEST_AUTO_ENROLL:-0}" == 1 ]]; then
+    mkdir -p build/auto-enroll-fixtures
+    for name in live home after offline; do
+        activity=''
+        if [[ "$name" == home ]]; then
+            activity='<activity android:name="android.app.Activity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter></activity>'
+        fi
+        cat > "$temp/enroll-manifest.xml" <<EOF
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.enrollfixture.$name">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+  <application android:label="Auto Enrollment $name" android:hasCode="false">$activity</application>
+</manifest>
+EOF
+        "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$temp/enroll-manifest.xml" -o "$temp/enroll.apk"
+        "$BUILD_TOOLS/zipalign" -f 4 "$temp/enroll.apk" "$temp/enroll-aligned.apk"
+        sign "$temp/enroll-aligned.apk" "build/auto-enroll-fixtures/$name.apk"
+    done
+fi
 if [[ "${TEST_SAVED_ENABLE:-0}" == 1 ]]; then
     build_test tests/shizuku-runtime/AndroidManifest.xml "$ANDROID_JAR" build/emulator-saved-enable.apk \
         tests/shizuku-runtime/DirectTest.java
