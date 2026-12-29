@@ -70,17 +70,11 @@ final class FreezerDeviceAuth {
                 return;
             }
         }catch(RuntimeException unsupported){signal=null;}
-        if(appLock&&Build.VERSION.SDK_INT>=28&&Build.VERSION.SDK_INT<30)try{
-            // On API 28/29 use its native biometric prompt with a secure fallback button.
-            // Never attempt unsupported authenticators or collect credentials ourselves.
-            final boolean available;
-            if(Build.VERSION.SDK_INT>=29){
-                BiometricManager m=activity.getSystemService(BiometricManager.class);
-                available=m!=null&&m.canAuthenticate()==BiometricManager.BIOMETRIC_SUCCESS;
-            }else{
-                android.hardware.fingerprint.FingerprintManager m=activity.getSystemService(android.hardware.fingerprint.FingerprintManager.class);
-                available=m!=null&&m.isHardwareDetected()&&m.hasEnrolledFingerprints();
-            }
+        if(appLock&&Build.VERSION.SDK_INT==29)try{
+            // Android 10 provides BiometricManager.canAuthenticate. Android 9 falls
+            // back to the OS device credential; FingerprintManager is absent in SDK 37.
+            BiometricManager m=activity.getSystemService(BiometricManager.class);
+            final boolean available=m!=null&&m.canAuthenticate()==BiometricManager.BIOMETRIC_SUCCESS;
             if(available){
                 signal=new CancellationSignal();final CancellationSignal attempt=signal;
                 new BiometricPrompt.Builder(activity).setTitle(title).setSubtitle("Use your phone’s screen lock")

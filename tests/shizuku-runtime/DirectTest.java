@@ -3737,8 +3737,9 @@ public final class DirectTest extends Instrumentation {
         },10000);
     }
     private void installNewFixture(String name,boolean upgrade) throws Exception {
-        require(shell("pm install --no-incremental "+(upgrade?"-r ":"")+
-                "/data/local/tmp/edgeswitch-enroll-"+name+".apk").contains("Success"),"Install failed for "+name);
+        String outcome=shell("pm install "+(upgrade?"-r ":"")+
+                "/data/local/tmp/edgeswitch-enroll-"+name+".apk");
+        require(outcome.contains("Success"),"Install failed for "+name+": "+outcome);
     }
     private void verifyAutoEnroll() throws Exception {
         android.content.Context c=getTargetContext();

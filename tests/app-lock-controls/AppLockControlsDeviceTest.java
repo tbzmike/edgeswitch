@@ -141,11 +141,20 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         scrollTo("Add secure home screen widget");tap("Add secure home screen widget");authenticate();
         String[] labels={"Add automatically","Add to Home screen","Add to home screen","Add"};
         String chosen=awaitOne(labels);
-        tap(chosen);shell("input keyevent KEYCODE_HOME");
-        for(int i=0;i<8&&find("Open secure App Lock controls")==null;i++){
-            shell("input swipe 900 1200 160 1200 350");SystemClock.sleep(300);
+        tap(chosen);
+        ComponentName widget=new ComponentName(context,AppLockWidget.class);
+        AppWidgetManager manager=AppWidgetManager.getInstance(context);
+        // Give the launcher time to bind the actual widget. HOME immediately after confirmation
+        // can cancel a still-running launcher placement. Retry only if the original confirmation remains.
+        SystemClock.sleep(1100);
+        if(manager.getAppWidgetIds(widget).length==0&&find(chosen)!=null)tap(chosen);
+        await(()->manager.getAppWidgetIds(widget).length>0,"launcher never bound requested App Lock widget");
+        shell("input keyevent KEYCODE_HOME");SystemClock.sleep(700);
+        for(int i=0;i<12&&find("Open secure App Lock controls")==null&&find("App Lock")==null;i++){
+            shell(i<6?"input swipe 900 1200 160 1200 350":"input swipe 160 1200 900 1200 350");SystemClock.sleep(400);
         }
-        waitVisible("Open secure App Lock controls");tap("Open secure App Lock controls");
+        String widgetLabel=awaitOne(new String[]{"Open secure App Lock controls","App Lock"});
+        tap(widgetLabel);
         waitVisible("Authenticate");
         check(find("Security history")==null,"widget bypassed authentication");
     }
