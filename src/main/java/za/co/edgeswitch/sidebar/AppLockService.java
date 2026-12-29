@@ -22,7 +22,7 @@ public final class AppLockService extends AccessibilityService {
     };
     private boolean active,receivers;
     private String pending,preGrant,lastPkg,lastClass,currentHeader;
-    private long preGrantUntil;
+    private long preGrantUntil,preGrantIssuedUptime,preflightCutoffUptime;
     private long generation,visibilityEpoch;
     private Thread detection;
     private AppLockGateActivity gate;
@@ -32,16 +32,16 @@ public final class AppLockService extends AccessibilityService {
         if(k==null||AppLockConfig.ENABLED.equals(k)||AppLockConfig.ADVANCED.equals(k)||AppLockConfig.APPS.equals(k)
             ||AppLockConfig.FEATURES.equals(k)||AppLockScreenRules.ENABLED.equals(k)||AppLockScreenRules.RULES.equals(k)
             ||AppLockConfig.USE_BIOMETRICS.equals(k)||AppLockDetection.ENABLED.equals(k)
-            ||k.startsWith(AppLockConfig.AUTH_PREFIX)||k.startsWith(AppLockConfig.TIMEOUT_PREFIX)){AppLockControls.clearSuspension();configure();}
+            ||k.startsWith(AppLockConfig.AUTH_PREFIX)||k.startsWith(AppLockConfig.TIMEOUT_PREFIX)){AppLockControls.clearSuspension();configure(true);}
     };
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
             if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())){lastPkg=null;lastClass=null;currentHeader=null;visibilityEpoch++;AppLockScreenService.screenOff();AppLockControls.clearSuspension();invalidate(false);}
-            else configure();
+            else configure(false);
         }
     };
     private final BroadcastReceiver packages=new BroadcastReceiver(){
-        @Override public void onReceive(Context c,Intent i){configure();}
+        @Override public void onReceive(Context c,Intent i){configure(false);}
     };
 
     static boolean ready(Context c){
@@ -75,40 +75,42 @@ public final class AppLockService extends AccessibilityService {
         receivers=true;
         AppLockControls.setStateListener(()->{if(connected==this)controlsChanged();});
         AppLockConfig.syncNewApps(this);
-        configure();
+        configure(true);
     }
     static void suspensionChanged(){if(connected!=null)connected.invalidate(false);}
-    private void configure(){
-        visibilityEpoch++;invalidate(false);activityCache.clear();
-        if(trustMonitor!=null){trustMonitor.stop();trustMonitor=null;}
+    private void configure(boolean forceReset){
+        visibilityEpoch++;activityCache.clear();
         boolean on=AppLockConfig.enabled(this)&&AppLockConfig.secure(this);
         boolean detail=AppLockConfig.advanced(this);
-        // No package scan while app locking is off.
         Set<String> excluded=on?AppLockConfig.excluded(this):Collections.emptySet();
         Set<String> homes=new HashSet<>();
         if(on)try{for(android.content.pm.ResolveInfo r:getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),AppLaunch.MATCH_INACTIVE))
             if(r.activityInfo!=null)homes.add(r.activityInfo.packageName);}catch(RuntimeException ignored){}
-        homePackages=homes;
-        whole=on?AppLockConfig.validApps(this,excluded):Collections.emptySet();
-        features=on&&detail?AppLockConfig.validFeatures(this,excluded):Collections.emptySet();
-        headers=on&&AppLockScreenRules.enabled(this)&&AppLockScreenService.ready(this)?AppLockScreenRules.validRules(this,excluded):Collections.emptySet();
-        HashSet<String> watched=new HashSet<>(whole);
-        for(String f:features){int i=f.indexOf('/');if(i>0)watched.add(f.substring(0,i));}
-        for(String k:headers){AppLockScreenRules.Rule r=AppLockScreenRules.parse(k);if(r!=null)watched.add(r.pkg);}
+        Set<String> nextWhole=on?AppLockConfig.validApps(this,excluded):Collections.emptySet();
+        Set<String> nextFeatures=on&&detail?AppLockConfig.validFeatures(this,excluded):Collections.emptySet();
+        Set<String> nextHeaders=on&&AppLockScreenRules.enabled(this)&&AppLockScreenService.ready(this)?AppLockScreenRules.validRules(this,excluded):Collections.emptySet();
+        HashSet<String> watched=new HashSet<>(nextWhole);
+        for(String f:nextFeatures){int i=f.indexOf('/');if(i>0)watched.add(f.substring(0,i));}
+        for(String k:nextHeaders){AppLockScreenRules.Rule r=AppLockScreenRules.parse(k);if(r!=null)watched.add(r.pkg);}
         boolean configured=on&&!watched.isEmpty();
         String enrollment=AppLockScreenService.enrollmentPackage();
         if(on&&enrollment!=null)watched.add(enrollment);
-        protectedPackages=watched;
-        active=on&&!watched.isEmpty();
+        boolean nextActive=on&&!watched.isEmpty();
+        // Package changes and USER_PRESENT can arrive during ordinary launches/credential
+        // teardown. Revalidate eligibility, but never erase a valid exact grant merely because
+        // Android broadcast a refresh unrelated to actual lock configuration.
+        if(!forceReset&&nextActive==active&&whole.equals(nextWhole)&&features.equals(nextFeatures)
+                &&headers.equals(nextHeaders)&&homePackages.equals(homes)&&protectedPackages.equals(watched))return;
+        invalidate(false);
+        if(trustMonitor!=null){trustMonitor.stop();trustMonitor=null;}
+        homePackages=homes;whole=nextWhole;features=nextFeatures;headers=nextHeaders;
+        protectedPackages=watched;active=nextActive;
         policy.configure(active,detail,whole,features);
         AppLockControls.setProtectionAvailable(configured);
         if(configured){trustMonitor=new AppLockTrust.Monitor(this,this::trustChanged);trustMonitor.start();}
-
         AccessibilityServiceInfo info=getServiceInfo();
         if(info!=null){
             info.eventTypes=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
-            // Observe leaving/re-entering a protected app to revoke the in-memory grant.
-            // Off: no other app's foreground metadata is delivered to this service.
             info.packageNames=active?null:new String[]{getPackageName()};
             setServiceInfo(info);
         }
@@ -127,17 +129,21 @@ public final class AppLockService extends AccessibilityService {
         long eventEpoch=++visibilityEpoch;
         if(!ManualData.interactive(this)||AppLockConfig.locked(this)){lastPkg=null;lastClass=null;invalidate(false);return;}
         String pkg=event.getPackageName().toString(),cls=event.getClassName().toString();
-        if(pkg.equals(getPackageName())&&(cls.equals(AppLockGateActivity.class.getName())||cls.endsWith(".AppLockPreflightActivity")))return;
-        // While native confirmation is active, its SystemUI/credential windows aren't target exits.
-        if((pending!=null||preGrant!=null)&&(pkg.equals("android")||pkg.equals("com.android.systemui")||pkg.equals("com.android.settings")))return;
+        if(AppLockForegroundPolicy.transientWindow(getPackageName(),pkg,cls))return;
+        // Ignore events generated before the now-authenticated preflight actually dispatched its
+        // destination. Later real Home, Recents or another Activity remains an immediate exit.
+        long cutoff=preGrant!=null?preGrantIssuedUptime:preflightCutoffUptime;
+        if(AppLockForegroundPolicy.queuedBeforeLaunch(event.getEventTime(),cutoff))return;
         String lower=cls.toLowerCase(Locale.ROOT);
-        if(homePackages.contains(pkg)||(pkg.equals("com.android.systemui")&&(lower.contains("recents")||lower.contains("overview")))){
-            handleActivity(pkg,cls);return;
-        }
-        if(!protectedPackages.contains(pkg)&&!isActivity(pkg,cls))return;
+        boolean real=isActivity(pkg,cls);
+        boolean recents=(homePackages.contains(pkg)||pkg.equals("com.android.systemui"))
+                &&(lower.contains("recents")||lower.contains("overview"));
+        if((homePackages.contains(pkg)&&real)||recents){handleActivity(pkg,cls);return;}
+        if(homePackages.contains(pkg))return; // launcher decoration/window while launching, not a destination
+        if(!protectedPackages.contains(pkg)&&!real)return;
         // Non-Activity windows of a protected package are enough for a whole-app rule,
         // but never count as a feature transition or match a feature rule.
-        if(!whole.contains(pkg)&&!isActivity(pkg,cls)){
+        if(!whole.contains(pkg)&&!real){
             if(protectedPackages.contains(pkg)&&AppLockDetection.enabled(this)&&!AppLockControls.suspended(this)
                 &&pending==null&&detection==null){
                 detection=new Thread(()->{
@@ -153,6 +159,13 @@ public final class AppLockService extends AccessibilityService {
                     });
                 },"EdgeSwitch lock corroboration");detection.start();
             }
+            return;
+        }
+        // Do not spend the preflight grant on an own-app splash, dialog or arbitrary window.
+        // Its next matching real Activity alone consumes it. A missing Activity event still
+        // gets a finite deadline instead of an indefinite implicit bypass.
+        if(!real&&preGrant!=null&&preGrant.equals(pkg)&&android.os.SystemClock.elapsedRealtime()<=preGrantUntil){
+            lastPkg=pkg;lastClass=null;
             return;
         }
         handleActivity(pkg,cls);
@@ -175,11 +188,13 @@ public final class AppLockService extends AccessibilityService {
         String next=evaluate(actual);
         if(preGrant!=null){
             if(preGrant.equals(actual)&&android.os.SystemClock.elapsedRealtime()<=preGrantUntil){
-                policy.authorize(preGrant);preGrant=null;return;
+                if(policy.authorize(preGrant))preflightCutoffUptime=preGrantIssuedUptime;
+                preGrant=null;preGrantIssuedUptime=0;return;
             }
             // Auth task disappearing may briefly return to an EdgeSwitch activity before launching.
-            if(!getPackageName().equals(lastPkg))preGrant=null;
+            if(!getPackageName().equals(lastPkg)){preGrant=null;preGrantIssuedUptime=0;}
         }
+        if(actual==null||!policy.authorized(actual,android.os.SystemClock.elapsedRealtime()))preflightCutoffUptime=0;
         if(next==null){
             if(pending!=null){AppLockGateActivity old=gate;pending=null;gate=null;generation++;if(old!=null)old.finishWithoutGrant();}
             return;
@@ -190,7 +205,7 @@ public final class AppLockService extends AccessibilityService {
     private void challenge(String next){
         if(next==null||AppLockControls.suspended(this))return;
         if(!AppLockConfig.eligible(this,packageOf(next),AppLockConfig.excluded(this))){invalidate(false);return;}
-        if(next.equals(pending)&&gate!=null&&gate.inForeground())return;
+        if(next.equals(pending)&&gate!=null&&gate.challengeActive())return;
         if(next.equals(pending)&&gate==null)return;
         if(pending!=null){AppLockGateActivity old=gate;gate=null;if(old!=null)old.finishWithoutGrant();}
         pending=next;long token=++generation;
@@ -221,13 +236,13 @@ public final class AppLockService extends AccessibilityService {
         challenge(next);
     }
     private void invalidate(boolean home){
-        policy.reset();pending=null;preGrant=null;generation++;
+        policy.reset();pending=null;preGrant=null;preGrantIssuedUptime=0;preflightCutoffUptime=0;generation++;
         AppLockGateActivity old=gate;gate=null;
         if(home)performGlobalAction(GLOBAL_ACTION_HOME);
         if(old!=null)old.finishWithoutGrant();
     }
     static void screenConfigurationChanged(){
-        AppLockService s=connected;if(s!=null){s.configure();}
+        AppLockService s=connected;if(s!=null){s.configure(false);}
     }
     static boolean needsHeaderScan(String pkg,String cls){
         AppLockService s=connected;
@@ -254,7 +269,14 @@ public final class AppLockService extends AccessibilityService {
         AppLockService s=connected;
         if(s==null||!s.active||key==null||AppLockControls.suspended(s))return false;
         if(!s.whole.contains(key)&&!s.features.contains(key))return false;
-        s.preGrant=key;s.preGrantUntil=android.os.SystemClock.elapsedRealtime()+5000;
+        s.preGrant=key;s.preGrantIssuedUptime=android.os.SystemClock.uptimeMillis();s.preGrantUntil=android.os.SystemClock.elapsedRealtime()+5000;
+        long issued=s.preGrantIssuedUptime;
+        new android.os.Handler(s.getMainLooper()).postDelayed(()->{
+            if(connected==s&&s.preGrant!=null&&s.preGrantIssuedUptime==issued&&android.os.SystemClock.elapsedRealtime()>=s.preGrantUntil){
+                s.preGrant=null;s.preGrantIssuedUptime=0;
+                if(s.active&&ManualData.interactive(s)&&!AppLockConfig.locked(s))s.processTarget(s.currentTarget());
+            }
+        },5050);
         return true;
     }
     static String attach(AppLockGateActivity activity,long token){

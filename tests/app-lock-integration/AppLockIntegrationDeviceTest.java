@@ -53,7 +53,7 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
             // Actual private pinned-laucher route. Before auth, app must not have reached target.
             open(FreezerShortcutActivity.intent(c,launch,null));
             awaitCredential();assertPreflight();check(!targetResumed(),"Protected target appeared before authentication");
-            shell("input keyevent KEYCODE_BACK");
+            cancelNative();
             await(()->find("App Lock")==null&&!credentialVisible(),"Cancelled credential dialog stayed active");
             check(!targetResumed(),"Cancelled preflight opened protected target");
             await(()->history("cancel"),"Cancel outcome not recorded");
@@ -62,7 +62,7 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
             authenticate();
             await(()->find("Edge Test App opened")!=null&&targetResumed(),"Successful native preflight did not open exact launcher");
             SystemClock.sleep(1200);
-            check(find("Edge Test App opened")!=null&&!credentialVisible(),"Unexpected duplicate auth prompt");
+            check(find("Edge Test App opened")!=null&&targetResumed()&&!credentialVisible(),"Unexpected duplicate auth prompt");
             check(history("success"),"Preflight success outcome missing");
             check(AppLockService.hasActiveGrant(FIXTURE),"Whole-app grant not consumed by target");
 
@@ -163,11 +163,33 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
         return AppLockControls.history(c).stream().anyMatch(e->FIXTURE.equals(e.pkg)&&value.equals(e.outcome));
     }
     private boolean credentialVisible(){
-        return find("PIN area")!=null||find("Use PIN")!=null||find("Confirm your PIN")!=null||find("Enter PIN")!=null;
+        if(find("PIN area")!=null||find("Use PIN")!=null||find("Use screen lock")!=null
+                ||find("Confirm your PIN")!=null||find("Enter PIN")!=null)return true;
+        return nativeFocused();
+    }
+    private boolean nativeFocused(){
+        // Credential-only sheets may prevent accessibility inspection. Check the real
+        // focused native window, rather than matching a stale activity in the back stack.
+        try{
+            for(String line:shell("dumpsys window").split("\n"))
+                if(line.contains("mCurrentFocus=")&&(line.contains("BiometricPrompt")
+                        ||line.contains("ConfirmDeviceCredentialActivity")||line.contains("ConfirmLockPassword")
+                        ||line.contains("ConfirmLockPattern")))return true;
+        }catch(Exception unavailable){}
+        return false;
+    }
+    private void cancelNative()throws Exception{
+        SystemClock.sleep(650);
+        shell("input keyevent KEYCODE_BACK");
+        SystemClock.sleep(650);
+        if(nativeFocused()){shell("input keyevent KEYCODE_BACK");SystemClock.sleep(450);}
     }
     private void awaitCredential(){await(this::credentialVisible,"Native credential prompt missing");}
     private void authenticate()throws Exception{
-        awaitCredential();if(find("Use PIN")!=null){tap("Use PIN");SystemClock.sleep(400);}
+        awaitCredential();
+        SystemClock.sleep(750);
+        if(find("Use PIN")!=null){tap("Use PIN");SystemClock.sleep(400);}
+        else if(find("Use screen lock")!=null){tap("Use screen lock");SystemClock.sleep(400);}
         AccessibilityNodeInfo area=find("PIN area");if(area!=null){Rect b=new Rect();area.getBoundsInScreen(b);
             shell("input tap "+b.centerX()+" "+b.centerY());area.recycle();}
         shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");SystemClock.sleep(650);

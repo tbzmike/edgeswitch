@@ -149,11 +149,21 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         SystemClock.sleep(1100);
         if(manager.getAppWidgetIds(widget).length==0&&find(chosen)!=null)tap(chosen);
         await(()->manager.getAppWidgetIds(widget).length>0,"launcher never bound requested App Lock widget");
-        shell("input keyevent KEYCODE_HOME");SystemClock.sleep(700);
-        for(int i=0;i<12&&find("Open secure App Lock controls")==null&&find("App Lock")==null;i++){
-            shell(i<6?"input swipe 900 1200 160 1200 350":"input swipe 160 1200 900 1200 350");SystemClock.sleep(400);
+        shell("input keyevent KEYCODE_HOME");
+        // Launcher may bind the widget immediately but queue workspace add until its UI
+        // is idle. Android 16 diagnostics showed the host view added ~20 seconds after
+        // binding during repeated page swipes; wait for placement before any gestures.
+        String widgetLabel=waitWidgetLabel(25_000);
+        if(widgetLabel==null){
+            shell("input keyevent KEYCODE_HOME");SystemClock.sleep(900);
+            widgetLabel=waitWidgetLabel(3_000);
+            // Move through later pages slowly. Do not enter the MinusOne/Discover feed.
+            for(int i=0;i<4&&widgetLabel==null;i++){
+                shell("input swipe 900 1200 160 1200 450");
+                widgetLabel=waitWidgetLabel(4_000);
+            }
         }
-        String widgetLabel=awaitOne(new String[]{"Open secure App Lock controls","App Lock"});
+        check(widgetLabel!=null,"bound App Lock widget not visible in launcher workspace");
         tap(widgetLabel);
         waitVisible("Authenticate");
         check(find("Security history")==null,"widget bypassed authentication");
@@ -188,7 +198,12 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         },"authenticated SAF export missing expected document");
         org.json.JSONObject exported=new org.json.JSONObject(shell("cat "+output));
         check("edgeswitch-applock-rules".equals(exported.getString("format"))&&exported.getInt("schema")==1,"unexpected export schema");
-        check(exported.getJSONArray("activities").toString().contains(existing),"missing existing activity in export");
+        org.json.JSONArray exportedActivities=exported.getJSONArray("activities");
+        check(exportedActivities.length()==1&&existing.equals(exportedActivities.getString(0)),"missing or unexpected existing activity in export");
+        org.json.JSONArray exportedOptions=exported.getJSONArray("options");
+        check(exportedOptions.length()==1,"unexpected export rule options");
+        org.json.JSONObject exportedOption=exportedOptions.getJSONObject(0);
+        check(existing.equals(exportedOption.getString("key"))&&exportedOption.getInt("auth")==2&&exportedOption.getInt("relock")==300,"export did not preserve exact rule options");
         check(exported.length()==5&&exported.has("apps")&&exported.has("options"),"export unexpectedly included other fields");
         check(!exported.toString().contains("private_app_lock_history"),"security history exported");
 
@@ -236,6 +251,15 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             SystemClock.sleep(400);
         }
         waitVisible(expected);
+    }
+    private String waitWidgetLabel(long maximum){
+        long end=SystemClock.uptimeMillis()+maximum;
+        do{
+            if(find("Open secure App Lock controls")!=null)return "Open secure App Lock controls";
+            if(find("App Lock")!=null)return "App Lock";
+            SystemClock.sleep(350);
+        }while(SystemClock.uptimeMillis()<end);
+        return null;
     }
     private void awaitCredential() throws Exception{
         // Android 14+ credential-only prompt may be a protected SystemUI window with no
@@ -312,9 +336,27 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         n.recycle();return null;
     }
     private void tap(String label) throws Exception{
+        waitVisible(label);
+        // A node may be reported before the Activity input channel or its final layout is
+        // ready, or an IME can temporarily cover a DocumentsUI button. Allow the native UI
+        // to settle, then invoke its real accessible click action where possible.
+        try{ui.waitForIdle(500,2500);}catch(java.util.concurrent.TimeoutException busy){}
+        SystemClock.sleep(1200);
         waitVisible(label);AccessibilityNodeInfo n=find(label);
         check(n!=null,"missing tap target "+label);Rect b=new Rect();n.getBoundsInScreen(b);
-        shell("input tap "+b.centerX()+" "+b.centerY());n.recycle();SystemClock.sleep(450);
+        boolean clicked=false;
+        AccessibilityNodeInfo target=n;
+        for(int i=0;i<4&&target!=null;i++){
+            if(target.isVisibleToUser()&&target.isEnabled()&&target.isClickable()&&target.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+                clicked=true;target.recycle();break;
+            }
+            AccessibilityNodeInfo parent=target.getParent();target.recycle();target=parent;
+        }
+        if(!clicked){
+            if(target!=null)target.recycle();
+            shell("input tap "+b.centerX()+" "+b.centerY());
+        }
+        SystemClock.sleep(650);
     }
     private void writeShellFile(String path,byte[] bytes)throws Exception{
         // Android UiAutomation's shell executor does not interpret redirection. tee uses

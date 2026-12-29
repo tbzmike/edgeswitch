@@ -22,10 +22,26 @@ public final class LockDeviceTest extends Instrumentation {
         try{
             c=getTargetContext();ui=getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
             android.accessibilityservice.AccessibilityServiceInfo automation=ui.getServiceInfo();
-            automation.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+            automation.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                |android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
             ui.setServiceInfo(automation);
             prefs=c.getSharedPreferences("private_app_lock",0);
-            phase="service permission";waitUntil(()->ready("AppLockService")&&ready("AppLockScreenService"),10000,"both services connected");
+            phase="disposable emulator credential setup";
+            if(!"1".equals(shell("getprop ro.kernel.qemu").trim())&&!"1".equals(shell("getprop ro.boot.qemu").trim()))throw new AssertionError("Emulator only");
+            shell("svc power stayon true");shell("input keyevent KEYCODE_WAKEUP");
+            shell("wm dismiss-keyguard");shell("input keyevent KEYCODE_HOME");
+            android.app.KeyguardManager keyguard=c.getSystemService(android.app.KeyguardManager.class);
+            waitUntil(()->keyguard!=null&&!keyguard.isDeviceLocked(),10000,"emulator initially unlocked");
+            shell("locksettings set-pin "+PIN);
+            waitUntil(()->keyguard.isDeviceSecure()&&!keyguard.isDeviceLocked(),8000,"emulator PIN configured");
+            phase="service permission";
+            // Bind after instrumenting the target process. Pre-binding in adb before
+            // am instrument can kill the service process and leave old-OS access disconnected.
+            shell("settings put secure accessibility_enabled 0");
+            shell("settings delete secure enabled_accessibility_services");
+            shell("settings put secure enabled_accessibility_services "+EDGE+"/"+EDGE+".AppLockService:"+EDGE+"/"+EDGE+".AppLockScreenService");
+            shell("settings put secure accessibility_enabled 1");
+            waitUntil(()->ready("AppLockService")&&ready("AppLockScreenService"),25000,"both services connected");
             phase="authenticated settings and whole app UI";
             startEdge("AppLockSettingsActivity");waitText("App Lock settings locked");
             press("Unlock App Lock settings");authenticate();waitText("Enable App Lock");
@@ -101,12 +117,24 @@ public final class LockDeviceTest extends Instrumentation {
     private boolean isCredential(){String t=shell("dumpsys activity activities");for(String line:t.split("\n"))
         if((line.contains("topResumedActivity")||line.contains("mResumedActivity"))&&(line.contains("ConfirmLock")||line.contains("ConfirmDeviceCredential")))return true;
         return false;}
-    private void waitCredential(){waitUntil(()->isCredential()||node("Use PIN",false)!=null,10000,"Android native device credential");}
+    private AccessibilityNodeInfo label(String value){
+        AccessibilityNodeInfo n=node(value,false);return n!=null?n:node(value,true);
+    }
+    private void waitCredential(){waitUntil(()->isCredential()||label("Use PIN")!=null||label("Use screen lock")!=null,18000,"Android native device credential");}
     private void authenticate(){
-        waitCredential();AccessibilityNodeInfo pin=node("Use PIN",false);
-        if(pin!=null){click(pin);SystemClock.sleep(500);}
+        waitCredential();
+        // Match the independently passing native PIN controls fixture: the Settings
+        // credential Activity appears before Android has drawn/focused its keypad.
+        SystemClock.sleep(1000);
+        AccessibilityNodeInfo pin=label("Use PIN");
+        if(pin==null)pin=label("Use screen lock");
+        if(pin!=null){click(pin);SystemClock.sleep(600);}
+        AccessibilityNodeInfo area=label("PIN area");
+        if(area!=null){Rect r=new Rect();area.getBoundsInScreen(r);shell("input tap "+r.centerX()+" "+r.centerY());area.recycle();}
+        // Allow a stable native input window, not merely the trampoline activity.
+        SystemClock.sleep(600);
         shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");
-        waitUntil(()->!isCredential(),10000,"native auth completed");
+        waitUntil(()->!isCredential()&&label("Use PIN")==null&&label("Use screen lock")==null,18000,"native auth completed");
     }
     private void assertNoGate(String where){SystemClock.sleep(800);if(isCredential()||node("Unlock with device authentication",false)!=null)throw new AssertionError(where+" unexpectedly gated");}
     private void filterApps(){

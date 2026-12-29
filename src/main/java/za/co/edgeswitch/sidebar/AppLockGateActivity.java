@@ -13,7 +13,7 @@ public final class AppLockGateActivity extends Activity {
     private long token;
     private String key;
     private boolean done,started,foreground;
-    boolean inForeground(){return foreground&&!done;}
+    boolean challengeActive(){return !done&&(foreground||(auth!=null&&auth.pending()));}
     private FreezerDeviceAuth auth;
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
