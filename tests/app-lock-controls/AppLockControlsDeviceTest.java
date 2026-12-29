@@ -280,11 +280,20 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         return false;
     }
     private void cancelNative() throws Exception{
-        SystemClock.sleep(650);
+        // Send only one native cancellation. A second Back queued while the SystemUI
+        // prompt is exiting can close EdgeSwitch itself after its input focus recovers.
+        // Wait for the owner app's actual focused window to be stable before proceeding.
+        SystemClock.sleep(1000);
         shell("input keyevent KEYCODE_BACK");
-        SystemClock.sleep(650);
-        // Some credential surfaces consume first Back to dismiss their IME.
-        if(nativeFocused()){shell("input keyevent KEYCODE_BACK");SystemClock.sleep(450);}
+        int stable=0;
+        for(int i=0;i<50;i++){
+            boolean own=false;
+            for(String line:shell("dumpsys window").split("\\n"))if(line.contains("mCurrentFocus=")&&line.contains(PKG+"/"))own=true;
+            stable=own?stable+1:0;
+            if(stable>=3)return;
+            SystemClock.sleep(350);
+        }
+        throw new AssertionError("Native cancellation did not return to the owner UI");
     }
     private void authenticate() throws Exception{
         awaitCredential();
