@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.app_lock_controls_test">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+    <application android:label="App Lock Controls runtime test"/>
+    <instrumentation android:name="za.co.edgeswitch.sidebar.AppLockControlsDeviceTest" android:targetPackage="za.co.edgeswitch.sidebar" android:label="App Lock Controls runtime test"/>
+</manifest>

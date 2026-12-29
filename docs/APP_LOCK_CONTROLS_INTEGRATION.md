@@ -25,3 +25,12 @@ Service integration:
 - No process persistence of suspension; app stop/reboot clears it. Authentication delegates to existing OS-native `FreezerDeviceAuth`. Device credential state must remain secure and currently unlocked.
 
 Limitations: the tile and widget are secure shortcuts, never direct toggles; no status is disclosed on their surfaces. Android/OEM can remove service, prevent background starts or disable accessibility. No fake system dialogs, camera data, or third-party private notifications are collected here. An Android app cannot guarantee anti-force-stop or uninstall; report detector availability and test physical ROMs separately.
+
+## Runtime fixture
+Include the following in `tests/build-test-apks.sh` beside other fixture branches (same test signer as build/emulator-app.apk):
+```bash
+if [[ "${TEST_LOCK_CONTROLS:-0}" == 1 ]]; then
+    TEST_D8_MIN_API=28 build_test tests/app-lock-controls/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-app-lock-controls.apk tests/app-lock-controls/AppLockControlsDeviceTest.java
+fi
+```
+Run `TEST_LOCK_CONTROLS=1` while preparing re-signed exact candidate fixture and run `bash tests/app-lock-controls-device.sh` on Android 14 and/or 16 Google APIs emulator. This tests native credential entry/cancellation, receiver exposure, secure UI, suspension with screen-off and callback, private bounded history, actual Quick Settings tile click, and launcher pin+click widget. It intentionally fails if the actual emulator launcher cannot pin widgets or statusbar cannot click the tile; do not report an unverified path as passing. The fixture simulates detection availability, so separate core tests still need to exercise actual AppLockService and gate behavior.
