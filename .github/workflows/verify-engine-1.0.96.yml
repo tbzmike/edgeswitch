@@ -1,7 +1,7 @@
 name: Verify signed EdgeSwitch 1.0.96
 on:
   push:
-    branches: [release/performance-1.0.96]
+    branches: [release/performance-1.0.96-final14]
 permissions:
   contents: read
   actions: read
@@ -41,7 +41,8 @@ jobs:
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52541381686 --jq .head_sha)" == 31d7c79d9d4458bd2427dfcaf855297ec2ccdc8f ]]
           gh api repos/$GITHUB_REPOSITORY/actions/runs/52541381686/jobs > previous-jobs.json
           python3 -c 'import json; j={x["name"]:x["conclusion"] for x in json.load(open("previous-jobs.json"))["jobs"]}; expected={"prepare", *("regression ("+g+")" for g in ("embedded-bluetooth-14","embedded-freezer14","embedded-freezer16","upgrade-14","upgrade-16","alerts-16","keyboard-16","tebza-16","avatars-16"))}; assert all(j.get(x)=="success" for x in expected)'
-          # Benchmarks in the stage run are a separate mandatory publication gate.
+          # The corrected Bluetooth16 job passed and panels16 runs separately on identical APK bytes. Stage benchmarks and all other jobs must pass before publication.
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/162566982964 --jq .conclusion)" == success ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18152896319/zip" > "$RUNNER_TEMP/unsigned.zip"
           echo '8008a8b196bb492e7f086a53a587be3a00c8c63e915910e78f96d6004179af49  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
@@ -84,7 +85,7 @@ jobs:
           set -euo pipefail
           bash build.sh
           cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
-          TEST_TEBZA_IR=1 TEST_CONTACT_AVATARS=1 TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 TEST_UPDATE_ALERTS=1 TEST_UPDATER=1 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=dist/EdgeSwitch-1.0.96.apk bash tests/build-test-apks.sh
+          TEST_D8_MIN_API=28 TEST_TEBZA_IR=1 TEST_CONTACT_AVATARS=1 TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 TEST_UPDATE_ALERTS=1 TEST_UPDATER=1 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=dist/EdgeSwitch-1.0.96.apk bash tests/build-test-apks.sh
           mapfile -t dex < <(unzip -Z1 dist/EdgeSwitch-1.0.96.apk | grep -E '^classes[0-9]*\.dex$')
           [[ ${#dex[@]} -ge 1 ]]
           for entry in "${dex[@]}" AndroidManifest.xml resources.arsc; do
@@ -106,7 +107,7 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        group: [embedded-bluetooth-16, embedded-panels-14, embedded-panels-16]
+        group: [embedded-panels-14, keyboard-14]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

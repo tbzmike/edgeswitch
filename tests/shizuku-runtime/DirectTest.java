@@ -1519,10 +1519,24 @@ public final class DirectTest extends Instrumentation {
     // its real appearance before dismissing it, otherwise the delayed request can
     // move row coordinates between a test tap and screenshot.
     private void settleSearchKeyboard() throws Exception {
-        awaitRadio("keyboard state is visible",()->description(ui.getRootInActiveWindow(),"Hide keyboard")!=null,15000);
-        tapCurrentAccessibleControl("Hide keyboard");
-        awaitRadio("keyboard fully hidden",()->description(ui.getRootInActiveWindow(),"Show keyboard")!=null,15000);
-        SystemClock.sleep(600);
+        // These layout/scroll assertions require a stable keyboard-free viewport,
+        // not necessarily an IME opening first. The dedicated keyboard test above
+        // still asserts a true opening for every enabled launch. Android 14 can
+        // legitimately leave the keyboard hidden after clearing a query or Home.
+        final long[] quietSince={0L};
+        awaitRadio("real panel with keyboard fully hidden and settled",()->{
+            if(!smartPanelVisible()){quietSince[0]=0;return false;}
+            if(keyboardActuallyVisible()){
+                quietSince[0]=0;
+                AccessibilityNodeInfo node=description(ui.getRootInActiveWindow(),"Hide keyboard");
+                if(node!=null&&node.isVisibleToUser()&&node.isClickable())node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                return false;
+            }
+            long now=SystemClock.elapsedRealtime();
+            if(quietSince[0]==0)quietSince[0]=now;
+            return now-quietSince[0]>=3500;
+        },22000);
+        require(!keyboardActuallyVisible(),"IME remained visible");
     }
 
     private void tapCurrentAccessibleControl(String label) throws Exception{
