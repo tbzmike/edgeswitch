@@ -24,8 +24,9 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
     private static final String PIN="4826";
     private static final String PKG="za.co.edgeswitch.sidebar";
     private UiAutomation ui;
+    private boolean backupTest,backupOnly;
     private Context context;
-    @Override public void onCreate(Bundle args){super.onCreate(args);start();}
+    @Override public void onCreate(Bundle args){super.onCreate(args);backupTest=args!=null&&"true".equals(args.getString("backupTest"));backupOnly=args!=null&&"true".equals(args.getString("backupOnly"));start();}
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -37,6 +38,11 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             shell("wm dismiss-keyguard");
             shell("locksettings set-pin "+PIN);
             verifyComponents();
+            if(backupOnly){
+                verifyBackup();
+                result.putString("stream","\nPASS: native-authenticated SAF export and validated merge, cancellation, invalid rules and preserved settings.\n");
+                finish(Activity.RESULT_OK,result);return;
+            }
             AtomicInteger changes=new AtomicInteger();
             runOnMainSync(()->{
                 AppLockControls.clearHistory(context);
@@ -73,13 +79,14 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             check(rows.stream().allMatch(r->"success".equals(r.outcome)),"history includes free-form content");
             verifyTile();
             verifyWidget(activity);
+            if(backupTest)verifyBackup();
             runOnMainSync(()->{
                 AppLockControls.setProtectionAvailable(false);
                 AppLockControls.setStateListener(null);
                 AppLockControls.clearHistory(context);
             });
             check(AppLockControls.history(context).isEmpty(),"history clear");
-            result.putString("stream","\nPASS: actual native PIN, auth cancellation, temporary screen-off suspension, bounded local history, protected tile and launcher widget.\n");
+            result.putString("stream","\nPASS: actual native PIN, auth cancellation, temporary screen-off suspension, bounded local history, protected tile and launcher widget.\n"+(backupTest?"PASS: native-authenticated SAF export and validated merge, cancellation, invalid rules and preserved settings.\n":""));
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
             result.putString("stream","\nERROR: "+failure+"\n"+android.util.Log.getStackTraceString(failure)+"\n");
@@ -127,6 +134,84 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         waitVisible("Open secure App Lock controls");tap("Open secure App Lock controls");
         waitVisible("Authenticate");
         check(find("Security history")==null,"widget bypassed authentication");
+    }
+    // Optional integrated-build path. Uses string component name so the standalone controls fixture
+    // remains compilable independently of the backup source.
+    private void verifyBackup() throws Exception{
+        String fixture="za.co.edgeswitch.testfixture", existing=fixture+"/"+fixture+".SecondActivity";
+        String added=fixture+"/"+fixture+".PrivateShortcutActivity";
+        android.content.SharedPreferences p=context.getSharedPreferences("private_app_lock",Context.MODE_PRIVATE);
+        p.edit().putBoolean("enabled",false).putBoolean("advanced",true)
+            .putStringSet("whole_apps",new java.util.HashSet<>())
+            .putStringSet("activity_features",new java.util.HashSet<>(java.util.Collections.singleton(existing)))
+            .putInt("auth:"+existing,2).putInt("relock:"+existing,300).apply();
+        ComponentName backup=new ComponentName(PKG,PKG+".AppLockBackupActivity");
+        check(!context.getPackageManager().getActivityInfo(backup,0).exported,"backup activity exported");
+        Activity target=startActivitySync(new Intent().setComponent(backup).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitVisible("Export protection rules");waitVisible("Restore protection rules");
+        check((target.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"backup screenshots not protected");
+        check(find(existing)==null,"backup UI disclosed private rules before auth");
+        tap("Export protection rules");awaitCredential();shell("input keyevent KEYCODE_BACK");
+        waitVisible("Export protection rules");
+        check(find("Save")==null,"cancelled export opened document picker");
+        final String output="/sdcard/Download/EdgeSwitch-AppLock-rules.json";
+        shell("mkdir -p /sdcard/Download; rm -f "+output);
+        tap("Export protection rules");authenticate();
+        openDownloads("Save");tap("Save");
+        awaitCredential();authenticate();
+        await(()->{
+            try{return shell("cat "+output).contains("edgeswitch-applock-rules");}
+            catch(Exception e){return false;}
+        },"authenticated SAF export missing expected document");
+        org.json.JSONObject exported=new org.json.JSONObject(shell("cat "+output));
+        check("edgeswitch-applock-rules".equals(exported.getString("format"))&&exported.getInt("schema")==1,"unexpected export schema");
+        check(exported.getJSONArray("activities").toString().contains(existing),"missing existing activity in export");
+        check(exported.length()==5&&exported.has("apps")&&exported.has("options"),"export unexpectedly included other fields");
+        check(!exported.toString().contains("private_app_lock_history"),"security history exported");
+
+        org.json.JSONObject incoming=new org.json.JSONObject().put("format","edgeswitch-applock-rules").put("schema",1)
+            .put("apps",new org.json.JSONArray().put(fixture).put("com.android.settings").put(PKG).put("absent.test.package"))
+            .put("activities",new org.json.JSONArray().put(added).put(fixture+"/NoSuchActivity"))
+            .put("options",new org.json.JSONArray().put(new org.json.JSONObject().put("key",fixture).put("auth",2).put("relock",60))
+                .put(new org.json.JSONObject().put("key",added).put("auth",1).put("relock",30)));
+        String fileName="EdgeSwitch-Lock-Import-Fixture.json";
+        String payload=android.util.Base64.encodeToString(incoming.toString().getBytes(StandardCharsets.UTF_8),android.util.Base64.NO_WRAP);
+        String file="/sdcard/Download/"+fileName;
+        shell("echo "+payload+" | base64 -d > "+file);
+        check(shell("cat "+file).contains("PrivateShortcutActivity"),"import fixture creation failed");
+        // Import picker and confirmation must separately authenticate. Cancel final authentication once.
+        restoreUntilConfirm(fileName);tap("Authenticate & restore");awaitCredential();shell("input keyevent KEYCODE_BACK");
+        waitVisible("Restore protection rules");
+        check(p.getStringSet("whole_apps",java.util.Collections.emptySet()).isEmpty(),"cancelled final auth merged rules");
+        restoreUntilConfirm(fileName);tap("Authenticate & restore");authenticate();
+        await(()->p.getStringSet("whole_apps",java.util.Collections.emptySet()).contains(fixture),"authenticated merge did not persist valid app");
+        check(p.getStringSet("whole_apps",java.util.Collections.emptySet()).equals(java.util.Collections.singleton(fixture)),"ineligible apps imported");
+        java.util.Set<String> expected=new java.util.HashSet<>(java.util.Arrays.asList(existing,added));
+        check(p.getStringSet("activity_features",java.util.Collections.emptySet()).equals(expected),"existing rule lost or invalid activity imported");
+        check(!p.getBoolean("enabled",true)&&p.getBoolean("advanced",false),"import changed master or mode");
+        check(p.getInt("auth:"+fixture,0)==2&&p.getInt("relock:"+fixture,0)==60&&p.getInt("auth:"+added,0)==1&&p.getInt("relock:"+added,0)==30,"validated rule options not imported");
+        check(p.getInt("auth:"+existing,0)==2&&p.getInt("relock:"+existing,0)==300,"existing options overwritten");
+        android.util.Log.i("EdgeSwitchTest","PASS: native-authenticated SAF export and validated merge, cancellation, invalid rules and preserved settings.");
+    }
+    private void restoreUntilConfirm(String name) throws Exception{
+        waitVisible("Restore protection rules");tap("Restore protection rules");authenticate();
+        openDownloads(name);tap(name);authenticate();
+        waitVisible("Merge protection rules?");
+    }
+    private void openDownloads(String expected) throws Exception{
+        // The system picker typically opens Downloads by default, but select its actual navigation root.
+        for(int i=0;i<15;i++){
+            if(find(expected)!=null&&!"Save".equals(expected))return;
+            String[] drawer={"Show roots","Open navigation drawer","Navigate up"};
+            for(String item:drawer)if(find(item)!=null){
+                tap(item);
+                if(find("Downloads")!=null){tap("Downloads");break;}
+                shell("input keyevent KEYCODE_BACK");
+            }
+            if(find(expected)!=null)return;
+            SystemClock.sleep(400);
+        }
+        waitVisible(expected);
     }
     private void awaitCredential() throws Exception{
         await(()->find("PIN area")!=null||find("Use PIN")!=null||find("Confirm your PIN")!=null||find("Enter PIN")!=null,

@@ -34,3 +34,7 @@ if [[ "${TEST_LOCK_CONTROLS:-0}" == 1 ]]; then
 fi
 ```
 Run `TEST_LOCK_CONTROLS=1` while preparing re-signed exact candidate fixture and run `bash tests/app-lock-controls-device.sh` on Android 14 and/or 16 Google APIs emulator. This tests native credential entry/cancellation, receiver exposure, secure UI, suspension with screen-off and callback, private bounded history, actual Quick Settings tile click, and launcher pin+click widget. It intentionally fails if the actual emulator launcher cannot pin widgets or statusbar cannot click the tile; do not report an unverified path as passing. The fixture simulates detection availability, so separate core tests still need to exercise actual AppLockService and gate behavior.
+
+On the integrated candidate (only when AppLockBackupActivity is present), set `TEST_APP_LOCK_BACKUP=1 bash tests/app-lock-controls-device.sh`; include build/emulator-fixture.apk. The extra path verifies nonexported secure backup UI, native authentication cancellation before SAF, actual authenticated export to Downloads, actual import from Downloads with second auth and third confirmation auth, final cancellation, eligibility filtering and preservation of existing rules/options and master/mode. Standalone controls CI leaves this optional flag off.
+
+Use `TEST_APP_LOCK_BACKUP_ONLY=1 bash tests/app-lock-controls-device.sh` in a separate emulator job to run only the integrated backup fixture even if the launcher/tile is unsupported. This is the preferred separate regression group.
