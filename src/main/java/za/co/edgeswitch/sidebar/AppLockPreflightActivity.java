@@ -15,9 +15,10 @@ import android.widget.TextView;
 public final class AppLockPreflightActivity extends Activity {
     private AppLockController.Request request;
     private FreezerDeviceAuth auth;
-    private boolean started,receiverRegistered,completed;
+    private boolean started,receiverRegistered,completed,resumed;
     private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable expiry=this::cancel;
+    private final Runnable begin=this::beginAuthentication;
     private final BroadcastReceiver screenOff=new BroadcastReceiver() {
         @Override public void onReceive(Context c,Intent i){cancel();}
     };
@@ -44,7 +45,26 @@ public final class AppLockPreflightActivity extends Activity {
     }
     @Override protected void onPostResume() {
         super.onPostResume();
-        if(started||request==null||isFinishing())return;
+        resumed=true;
+        scheduleAuthentication();
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused)scheduleAuthentication();
+        else main.removeCallbacks(begin);
+    }
+    private void scheduleAuthentication(){
+        main.removeCallbacks(begin);
+        if(!resumed||!hasWindowFocus()||started||completed||request==null||isFinishing())return;
+        // Native Settings credential activities can be evicted when launched before
+        // Android finishes the previous task's transition. Require a stable foreground
+        // opaque lock window first; no protected content is launched during this wait.
+        main.postDelayed(begin,200);
+    }
+    private void beginAuthentication(){
+        if(!resumed||!hasWindowFocus()||started||completed||request==null||isFinishing()||isDestroyed())return;
+        if(!request.live()||!AppLockConfig.secure(this)||AppLockConfig.locked(this)
+                ||!ManualData.interactive(this)||!AppLockService.ready(this)){cancel();return;}
         started=true;
         if(!auth.ready()){cancel();return;}
         auth.start("Unlock protected app",ok->{
@@ -53,6 +73,18 @@ public final class AppLockPreflightActivity extends Activity {
             AppLockController.complete(request,ok);
             finish();
         });
+    }
+    @Override protected void onPause(){
+        resumed=false;
+        main.removeCallbacks(begin);
+        super.onPause();
+    }
+    @Override protected void onStop(){
+        // If Home/another task takes the foreground before authentication ever started,
+        // revoke the one-shot request. Once native auth starts, the credential Activity
+        // itself may stop this window; native cancellation and screen-off handle that.
+        if(!started&&!completed)cancel();
+        super.onStop();
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
@@ -65,6 +97,7 @@ public final class AppLockPreflightActivity extends Activity {
     }
     @Override protected void onDestroy(){
         main.removeCallbacks(expiry);
+        main.removeCallbacks(begin);
         if(auth!=null)auth.destroy();
         if(receiverRegistered)unregisterReceiver(screenOff);
         if(!completed)AppLockController.complete(request,false);

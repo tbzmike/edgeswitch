@@ -53,10 +53,12 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
             // Actual private pinned-laucher route. Before auth, app must not have reached target.
             open(FreezerShortcutActivity.intent(c,launch,null));
             awaitCredential();assertPreflight();check(!targetResumed(),"Protected target appeared before authentication");
+            checkpoint("whole-app first preflight visible");
             cancelNative();
             await(()->find("App Lock")==null&&!credentialVisible(),"Cancelled credential dialog stayed active");
             check(!targetResumed(),"Cancelled preflight opened protected target");
             await(()->history("cancel"),"Cancel outcome not recorded");
+            checkpoint("whole-app cancellation recorded");
             open(FreezerShortcutActivity.intent(c,launch,null));
             awaitCredential();assertPreflight();check(!targetResumed(),"Protected target appeared during second preflight");
             authenticate();
@@ -65,6 +67,7 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
             check(find("Edge Test App opened")!=null&&targetResumed()&&!credentialVisible(),"Unexpected duplicate auth prompt");
             check(history("success"),"Preflight success outcome missing");
             check(AppLockService.hasActiveGrant(FIXTURE),"Whole-app grant not consumed by target");
+            checkpoint("whole-app exact preflight success");
 
             // Real static publisher shortcut loads from saved metadata and protects only its exact Activity.
             shell("input keyevent KEYCODE_HOME");SystemClock.sleep(350);
@@ -80,6 +83,7 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
             open(FreezerShortcutActivity.intent(c,launch,null));
             await(()->find("Edge Test App opened")!=null&&targetResumed(),"Unprotected launcher in advanced mode failed");
             check(!credentialVisible(),"Advanced rule unexpectedly locked entire app");
+            checkpoint("advanced unrelated launcher opened without lock");
             shell("input keyevent KEYCODE_HOME");SystemClock.sleep(350);
             SearchAction route=ShortcutSearch.staticAction(c,FIXTURE,"fixture-vault",false);
             check(route!=null,"Fixture static shortcut missing");
@@ -88,7 +92,9 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
             check(saved!=null&&VAULT.equals(AppLockController.componentClass(c,saved)),"Saved exact component cannot be preflighted");
             open(SavedShortcutLaunchActivity.intent(c,route.key));
             awaitCredential();assertPreflight();check(find("EXACT SHORTCUT: static-exact")==null,"Protected shortcut shown before auth");
+            checkpoint("advanced exact shortcut preflight visible");
             authenticate();
+            checkpoint("advanced exact shortcut native auth callback accepted");
             await(()->find("EXACT SHORTCUT: static-exact")!=null,"Exact publisher shortcut didn't open");
             SystemClock.sleep(1200);
             check(!credentialVisible()&&AppLockService.hasActiveGrant(exactKey)&&!AppLockService.hasActiveGrant(FIXTURE),
@@ -159,6 +165,12 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
     private void assertPreflight()throws Exception{
         check(shell("dumpsys activity activities").contains("AppLockPreflightActivity"),"Auth was not EdgeSwitch preflight");
     }
+    private long successCount(){
+        return AppLockControls.history(c).stream().filter(e->FIXTURE.equals(e.pkg)&&"success".equals(e.outcome)).count();
+    }
+    private void checkpoint(String phase){
+        Bundle out=new Bundle();out.putString("stream","\nCHECKPOINT: "+phase+"\n");sendStatus(1,out);
+    }
     private boolean history(String value){
         return AppLockControls.history(c).stream().anyMatch(e->FIXTURE.equals(e.pkg)&&value.equals(e.outcome));
     }
@@ -186,13 +198,19 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
     }
     private void awaitCredential(){await(this::credentialVisible,"Native credential prompt missing");}
     private void authenticate()throws Exception{
+        long before=successCount();
         awaitCredential();
-        SystemClock.sleep(750);
-        if(find("Use PIN")!=null){tap("Use PIN");SystemClock.sleep(400);}
-        else if(find("Use screen lock")!=null){tap("Use screen lock");SystemClock.sleep(400);}
+        // The native credential trampoline can take focus before the actual PIN input.
+        // Use a stable input window before sending keys; never accept mere activity resume.
+        SystemClock.sleep(1000);
+        if(find("Use PIN")!=null){tap("Use PIN");SystemClock.sleep(600);}
+        else if(find("Use screen lock")!=null){tap("Use screen lock");SystemClock.sleep(600);}
         AccessibilityNodeInfo area=find("PIN area");if(area!=null){Rect b=new Rect();area.getBoundsInScreen(b);
             shell("input tap "+b.centerX()+" "+b.centerY());area.recycle();}
-        shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");SystemClock.sleep(650);
+        SystemClock.sleep(600);
+        shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");
+        await(()->successCount()>before,"Native auth did not produce a new successful preflight callback");
+        SystemClock.sleep(650);
     }
     private AccessibilityNodeInfo find(String label){return find(ui.getRootInActiveWindow(),label);}
     private AccessibilityNodeInfo find(AccessibilityNodeInfo node,String label){

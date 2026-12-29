@@ -6,7 +6,7 @@ adb=${ADB:-adb}; ev=${EV:-emulator-5554}
 a(){ timeout 60 "$adb" -s "$ev" "$@"; }
 [[ $(a shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(a shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 mkdir -p diagnostics
-trap 'a shell logcat -d -s AndroidRuntime:E > diagnostics/app-lock-logcat.txt || true; a shell dumpsys activity activities > diagnostics/app-lock-activities.txt || true' ERR
+trap 'a shell logcat -d -s ActivityTaskManager:I ActivityManager:I AndroidRuntime:E > diagnostics/app-lock-logcat.txt || true; a shell dumpsys activity activities > diagnostics/app-lock-activities.txt || true; a shell dumpsys accessibility > diagnostics/app-lock-accessibility.txt || true; a shell dumpsys window > diagnostics/app-lock-windows.txt || true' ERR
 a install -r --no-streaming build/emulator-app.apk
 a install -r --no-streaming build/emulator-app-lock-fixture.apk
 a install -r --no-streaming build/emulator-app-lock-probe.apk

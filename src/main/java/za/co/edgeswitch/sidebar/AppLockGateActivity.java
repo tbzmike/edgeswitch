@@ -12,7 +12,15 @@ public final class AppLockGateActivity extends Activity {
     static final String TOKEN="lock_request";
     private long token;
     private String key;
-    private boolean done,started,foreground;
+    private boolean done,started,foreground,resumed;
+    // Native credential prompts must not start while the Activity is still transitioning
+    // from another task (Android 14 can evict an unfocused native AuthController client).
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final Runnable focusedRequest=()->{
+        if(!done&&!started&&resumed&&hasWindowFocus()&&key!=null&&!isFinishing()&&!isDestroyed()){
+            started=true;request();
+        }
+    };
     boolean challengeActive(){return !done&&(foreground||(auth!=null&&auth.pending()));}
     private FreezerDeviceAuth auth;
     @Override protected void onCreate(Bundle state){
@@ -24,6 +32,7 @@ public final class AppLockGateActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);show(intent);}
     private void show(Intent i){
+        main.removeCallbacks(focusedRequest);
         if(auth!=null)auth.destroy();
         started=false;done=false;
         token=i==null?-1:i.getLongExtra(TOKEN,-1);
@@ -41,16 +50,28 @@ public final class AppLockGateActivity extends Activity {
         TextView note=Ui.label(this,label+(key.contains("/")?" · Protected feature":" · Protected app"),17,p.text);note.setGravity(Gravity.CENTER);
         Ui.place(this,body,note,12);
         TextView unlock=Ui.action(this,"Unlock with device authentication",true,p);
-        unlock.setOnClickListener(v->request());Ui.place(this,body,unlock,18);
+        unlock.setOnClickListener(v->{
+            if(resumed&&hasWindowFocus()&&!done){main.removeCallbacks(focusedRequest);started=true;request();}
+            else scheduleFocusedRequest();
+        });Ui.place(this,body,unlock,18);
         TextView home=Ui.action(this,"Cancel and go Home",false,p);
         home.setOnClickListener(v->cancel());Ui.place(this,body,home,8);
-        setContentView(body);
+        setContentView(body);scheduleFocusedRequest();
+    }
+    private void scheduleFocusedRequest(){
+        main.removeCallbacks(focusedRequest);
+        if(!done&&!started&&resumed&&hasWindowFocus()&&key!=null)main.postDelayed(focusedRequest,220);
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused)scheduleFocusedRequest();else main.removeCallbacks(focusedRequest);
     }
     @Override protected void onStart(){super.onStart();foreground=true;}
     @Override protected void onStop(){foreground=false;super.onStop();}
-    @Override protected void onResume(){super.onResume();if(!done&&!started&&key!=null){started=true;getWindow().getDecorView().post(this::request);}}
+    @Override protected void onResume(){super.onResume();resumed=true;scheduleFocusedRequest();}
+    @Override protected void onPause(){resumed=false;main.removeCallbacks(focusedRequest);super.onPause();}
     private void request(){
-        if(done||key==null||auth==null||auth.pending())return;
+        if(done||!resumed||!hasWindowFocus()||key==null||auth==null||auth.pending())return;
         if(!AppLockConfig.secure(this)){cancel();return;}
         auth.start("Unlock protected app",ok->{
             if(done)return;
@@ -61,16 +82,17 @@ public final class AppLockGateActivity extends Activity {
     @Override public void onBackPressed(){cancel();}
     private void cancel(){
         if(done)return;
-        done=true;AppLockService.cancel(this,token);finishAndRemoveTask();
+        done=true;main.removeCallbacks(focusedRequest);AppLockService.cancel(this,token);finishAndRemoveTask();
     }
     void finishWithoutGrant(){
         if(done)return;
-        done=true;if(auth!=null)auth.destroy();finishAndRemoveTask();
+        done=true;main.removeCallbacks(focusedRequest);if(auth!=null)auth.destroy();finishAndRemoveTask();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);if(auth!=null)auth.result(request,result);
     }
     @Override protected void onDestroy(){
+        main.removeCallbacks(focusedRequest);
         if(!done)AppLockService.cancel(this,token);
         if(auth!=null)auth.destroy();super.onDestroy();
     }
