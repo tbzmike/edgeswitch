@@ -821,6 +821,25 @@ public final class DirectTest extends Instrumentation {
             bluetoothEvent(event,instance[0],id,2,true);
             require((Boolean)blocks.invoke(instance[0]),"Connected rule device should prevent idle sleep");
             awaitBluetooth(rulePrefs,id,"Connected: 1 enabled");
+            // Actual production screen-off alarm with one Bluetooth-owned and one unrelated app.
+            SharedPreferences freeze=context.getSharedPreferences("auto_freeze",0);
+            freeze.edit().putStringSet("apps",new java.util.HashSet<>(java.util.Arrays.asList(BROWSER,FIXTURE)))
+                    .putBoolean("skip_active_notifications",false).putBoolean("freezer_root_fallback",false)
+                    .putString("freeze_provider","SHIZUKU").putInt("delay",1).commit();
+            prefs.edit().putBoolean("freeze_controls_reasons",true).commit();
+            shell("pm enable --user 0 "+FIXTURE);
+            try {
+                runDueFreeze(context,freeze,"last_freeze_decisions");
+                require(!packageDisabled(BROWSER),"Connected Bluetooth helper was frozen while screen off");
+                require(packageDisabled(FIXTURE),"Unrelated app was not automatically frozen");
+                org.json.JSONObject report=new org.json.JSONObject(freeze.getString("last_freeze_decisions","{}")).getJSONObject("apps");
+                require("BLUETOOTH".equals(report.optString(BROWSER)),"Missing Bluetooth exception reason: "+report);
+                require("FROZEN".equals(report.optString(FIXTURE)),"Unexpected unrelated app decision: "+report);
+                status("PASS: screen-off Auto Freeze protected the active Bluetooth rule only; unrelated app froze.");
+            }finally{
+                freeze.edit().remove("apps").putInt("delay",0).remove("last_freeze_decisions").commit();
+                shell("pm enable --user 0 "+FIXTURE);
+            }
             bluetoothEvent(event,instance[0],id,1,false);
             require(shell("pm list packages -e").contains("package:"+BROWSER),"First transport prematurely refroze app");
             bluetoothEvent(event,instance[0],id,2,false);

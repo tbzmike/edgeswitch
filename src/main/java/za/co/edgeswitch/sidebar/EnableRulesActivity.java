@@ -427,7 +427,7 @@ public final class EnableRulesActivity extends Activity {
     private void showBluetoothRules(){
         Ui.place(this,content,Ui.label(this,"Bluetooth rules",22,colors.text),18);
         Ui.place(this,content,Ui.label(this,
-                "Runs on connection changes while the EdgeSwitch handle is on. A linked device keeps it awake. When Bluetooth is off, device listening pauses.",14,colors.sub),6);
+                "While a configured Bluetooth device is connected, its connection apps are automatically exempt from Auto Freeze and idle sleep, even with the screen off. Other apps follow their usual rules. Existing disconnect actions still apply.",14,colors.sub),6);
         action("Add Bluetooth rule",this::chooseBluetoothDevice);
         Map<String,String> names=pairedNames();
         for(String id:BluetoothRules.addresses(this)){
@@ -510,7 +510,7 @@ public final class EnableRulesActivity extends Activity {
         on.setOnClickListener(v->pickBluetoothApps("Apps to enable on connection",connect,refresh));
         off.setOnClickListener(v->pickBluetoothApps("Apps to enable on disconnect",other,refresh));
         Ui.place(this,form,on,8);
-        Ui.place(this,form,Ui.label(this,"Leave this empty for a disconnect-only rule.",13,colors.sub),4);
+        Ui.place(this,form,Ui.label(this,"These apps stay enabled while this device is connected, including when the screen is off. Leave empty for a disconnect-only rule.",13,colors.sub),4);
         form.addView(onPreview);
         Ui.place(this,form,Ui.label(this,"On disconnect",15,colors.text),12);
         RadioGroup modes=new RadioGroup(this);

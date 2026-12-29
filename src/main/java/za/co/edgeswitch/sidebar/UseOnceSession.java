@@ -297,6 +297,7 @@ final class UseOnceSession {
                         stale.put(pkg,raw);
                     }else if(detail==null){
                         if(!current.getAsBoolean())detail="This review is no longer active.";
+                        else if(BluetoothRuleReceiver.protects(c,pkg))detail=Decision.BLUETOOTH.text;
                         else if(exceptions.foreground.contains(pkg))detail=Decision.FOREGROUND.text;
                         else if(exceptions.notifications.contains(pkg))detail=Decision.NOTIFICATION.text;
                         else if(!manageable(c,pkg,now,FreezerSystemTargets.active(c)))
@@ -370,18 +371,21 @@ final class UseOnceSession {
                 State app=state(c,pkg);
                 if(app==null||!app.matches(record)){dropIfOwned(c,pkg,record);continue;}
                 if(!current.getAsBoolean()||!AutoFreeze.safeState(c)
-                        ||foreground.contains(pkg)||exceptions.notifications.contains(pkg)
+                        ||BluetoothRuleReceiver.protects(c,pkg)||foreground.contains(pkg)||exceptions.notifications.contains(pkg)
                         ||!manageable(c,pkg,app,protectedApps)){deferred++;continue;}
                 try{ShortcutSearch.beforeManualFreeze(c,pkg);}
                 catch(RuntimeException unavailable){/* Optional discovery must not block freezing. */}
                 BooleanSupplier stillOwned=()->{
                     State latest=state(c,pkg);
-                    return current.getAsBoolean()&&AutoFreeze.safeState(c)
+                    return current.getAsBoolean()&&AutoFreeze.safeState(c)&&!BluetoothRuleReceiver.protects(c,pkg)
                             &&record.encode().equals(prefs(c).getAll().get(pkg))&&latest!=null
                             &&matchesBeforeRestore(latest,record)
                             &&manageable(c,pkg,latest,FreezerSystemTargets.active(c));
                 };
-                if(!change(c,access,pkg,true,record.wasHidden,stillOwned)){failed++;continue;}
+                synchronized(BluetoothRuleReceiver.APP_CHANGE_LOCK){
+                    if(BluetoothRuleReceiver.protects(c,pkg)){deferred++;continue;}
+                    if(!change(c,access,pkg,true,record.wasHidden,stillOwned)){failed++;continue;}
+                }
                 State after=state(c,pkg);
                 if(record.wasHidden?!DhizukuFreezer.owns(c,pkg):
                         after==null||!app.sameInstall(after)

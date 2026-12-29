@@ -49,7 +49,7 @@ public final class AutoFreeze extends BroadcastReceiver {
         final long token;
         final AutoFreezePolicy.PassProgress progress=new AutoFreezePolicy.PassProgress();
         FreezeRunReport.Run report;
-        int frozen,failed,paused,foreground,notifications;
+        int frozen,failed,paused,foreground,notifications,bluetooth;
         Continuation(long token){this.token=token;}
     }
     private static final Set<String> RECHECK = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -449,10 +449,15 @@ public final class AutoFreeze extends BroadcastReceiver {
                             +(rescheduled?" Will retry while screen remains off.":" Check Freezer access."));
                     return;
                 }
-                int keptPaused=0;
+                int keptPaused=0, keptBluetooth=0;
                 for(Iterator<String> it=candidates.iterator();it.hasNext();) {
                     String pkg=it.next();
-                    if(FreezePause.active(app,pkg)){
+                    if(BluetoothRuleReceiver.protects(app,pkg)){
+                        keptBluetooth++;
+                        report.record(pkg,Decision.BLUETOOTH);
+                        session.progress.complete(pkg);
+                        it.remove();
+                    }else if(FreezePause.active(app,pkg)){
                         keptPaused++;
                         report.record(pkg,Decision.PAUSED);
                         session.progress.complete(pkg);
@@ -466,7 +471,8 @@ public final class AutoFreeze extends BroadcastReceiver {
                         if(candidates.remove(pkg)){report.record(pkg,Decision.MAINTENANCE);session.progress.complete(pkg);}
                 }
                 session.paused+=keptPaused;
-                keptPaused=0;
+                session.bluetooth+=keptBluetooth;
+                keptPaused=0;keptBluetooth=0;
                 ExceptionSnapshot protections=exceptions(app,candidates,offTime,access,deadline,
                         ()->stillDue(app,token,delay));
                 if(protections.error!=null){
@@ -494,6 +500,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                     boolean completed=true;
                     try {
                         ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
+                        if(BluetoothRuleReceiver.protects(app,pkg)){keptBluetooth++;report.record(pkg,Decision.BLUETOOTH);continue;}
                         if(UseOnceSession.owns(app,pkg)){report.record(pkg,Decision.SESSION);continue;}
                         if(AppLaunch.isDisabled(pm,info)||DhizukuFreezer.owns(app,pkg)){
                             report.record(pkg,Decision.ALREADY_FROZEN);continue;
@@ -516,10 +523,17 @@ public final class AutoFreeze extends BroadcastReceiver {
                             report.record(pkg,Decision.PROTECTED_SYSTEM);continue;
                         }
                         boolean useDhizuku=provider(app)==Provider.DHIZUKU;
-                        boolean changed=change(app,access,pkg,true,()->SystemClock.elapsedRealtime()<deadline
-                                && stillDue(app,token,delay)&&safeState(app)&&stillSelected(app,info)
-                                && !UseOnceSession.owns(app,pkg)&&!FreezePause.active(app,pkg)
-                                && (!system(info)||FreezerSystemTargets.canAutoFreeze(app,pkg)));
+                        boolean changed;
+                        synchronized(BluetoothRuleReceiver.APP_CHANGE_LOCK){
+                            changed=change(app,access,pkg,true,()->SystemClock.elapsedRealtime()<deadline
+                                    && stillDue(app,token,delay)&&safeState(app)&&stillSelected(app,info)
+                                    && !BluetoothRuleReceiver.protects(app,pkg)
+                                    && !UseOnceSession.owns(app,pkg)&&!FreezePause.active(app,pkg)
+                                    && (!system(info)||FreezerSystemTargets.canAutoFreeze(app,pkg)));
+                        }
+                        if(BluetoothRuleReceiver.protects(app,pkg)){
+                            keptBluetooth++;report.record(pkg,Decision.BLUETOOTH);continue;
+                        }
                         if(!changed&&!useDhizuku&&SearchAction.frozen(app,pkg))changed=true;
                         if(!changed){
                             if(!stillDue(app,token,delay)){completed=false;break;}
@@ -530,6 +544,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                             }
                             Decision nowUnsafe=safetyBlock(app);
                             if(nowUnsafe!=null){completed=false;report.blockRemaining(nowUnsafe);unsafeBreak=true;break;}
+                            if(BluetoothRuleReceiver.protects(app,pkg)){keptBluetooth++;report.record(pkg,Decision.BLUETOOTH);continue;}
                             if(UseOnceSession.owns(app,pkg)){report.record(pkg,Decision.SESSION);continue;}
                             if(FreezePause.active(app,pkg)){
                                 keptPaused++;report.record(pkg,Decision.PAUSED);continue;
@@ -549,7 +564,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                     }
                 }
                 session.frozen+=count;session.failed+=failed;session.paused+=keptPaused;
-                session.foreground+=keptForeground;session.notifications+=keptNotifications;
+                session.foreground+=keptForeground;session.notifications+=keptNotifications;session.bluetooth+=keptBluetooth;
                 if(maintenance&&stillDue(app,token,delay)&&!expired){
                     String result;
                     if(unsafeBreak||session.failed>0||!safeState(app))result="Skipped: Auto Freeze did not finish safely.";
@@ -564,6 +579,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                     GoogleCacheMaintenance.record(app,"Skipped: Auto Freeze did not finish safely.");
                 if(stillDue(app,token,delay))status(app,"Last run: "+session.frozen+" frozen."+ (session.failed>0?" "+session.failed+" could not be frozen. Check Freezer access.":"")
                         +(session.paused>0?" Paused: "+session.paused+".":"")
+                        +(session.bluetooth>0?" Bluetooth protected: "+session.bluetooth+".":"")
                         +(session.foreground>0?" Foreground kept: "+session.foreground+".":"")
                         +(session.notifications>0?" With notifications kept: "+session.notifications+".":"")
                         +(expired&&!rescheduled?" Stopped at the time limit.":"")

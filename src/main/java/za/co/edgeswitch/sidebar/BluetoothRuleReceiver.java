@@ -3,6 +3,7 @@ package za.co.edgeswitch.sidebar;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -15,7 +16,6 @@ import android.os.SystemClock;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,6 +26,27 @@ import java.util.concurrent.TimeUnit;
 /** One protected system listener for enabled rules and panel profiles while the sidebar runs. */
 final class BluetoothRuleReceiver extends BroadcastReceiver {
     private final Context app;
+    // Shared only by the automatic freeze and Bluetooth-rule workers, never the UI.
+    static final Object APP_CHANGE_LOCK = new Object();
+    private static volatile BluetoothRuleReceiver active;
+    private volatile Set<String> protectedApps=java.util.Collections.emptySet();
+    private int profileQueryGeneration;
+    static boolean protects(Context c,String pkg){
+        BluetoothRuleReceiver receiver=active;
+        return receiver!=null&&!receiver.closed&&receiver.radioOn&&BluetoothRules.permitted(c)
+                &&receiver.protectedApps.contains(pkg);
+    }
+    private void refreshProtection(){
+        Set<String> next=new HashSet<>();
+        synchronized(sessions){
+            for(Map.Entry<String,Session> entry:sessions.entrySet()){
+                if(entry.getValue().transports==0)continue;
+                BluetoothRules.Rule rule=BluetoothRules.load(app,entry.getKey());
+                if(rule!=null)next.addAll(rule.connect);
+            }
+            protectedApps=java.util.Collections.unmodifiableSet(next);
+        }
+    }
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(0,1,1,TimeUnit.SECONDS,
             new LinkedBlockingQueue<>(24),task->new Thread(task,"EdgeSwitch Bluetooth rule"));
     private final Map<String,Session> sessions=new HashMap<>();
@@ -44,17 +65,36 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
                     if(prior!=null&&prior.transports!=0&&BluetoothRules.load(appContext(),id)!=null){
                         Session replacement=new Session();
                         replacement.transports=prior.transports;
+                        replacement.thawed.putAll(prior.thawed);
+                        replacement.thawed.keySet().retainAll(BluetoothRules.load(appContext(),id).connect);
                         sessions.put(id,replacement);
                     }
                 }
             }
+            refreshProtection();
             update();
+            // Re-evaluate a changed rule while already connected, including newly selected apps.
+            if(key!=null){
+                String id=BluetoothRules.ruleId(key);
+                BluetoothRules.Rule rule=BluetoothRules.load(appContext(),id);
+                Session session;
+                long stamp;
+                synchronized(sessions){
+                    session=sessions.get(id);
+                    stamp=session==null?0:++session.change;
+                }
+                if(rule!=null&&session!=null&&session.transports!=0){
+                    try{worker.execute(()->run(rule,session,stamp,true));}
+                    catch(java.util.concurrent.RejectedExecutionException ignored){}
+                }
+            }
             sleepChanged();
         }
     };
     private final Runnable onSleepStateChanged,onPanelProfileChanged;
     private Context appContext(){return app;}
-    private boolean registered,stateRegistered,radioOn;
+    private boolean registered,stateRegistered;
+    private volatile boolean radioOn;
     private final BroadcastReceiver adapterState=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
             if(i!=null&&BluetoothAdapter.ACTION_STATE_CHANGED.equals(i.getAction()))
@@ -67,7 +107,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
         int transports;
         long change;
         // Only packages successfully thawed by this connection, with their original freezer.
-        final Map<String,Boolean> thawed=new LinkedHashMap<>();
+        final Map<String,Boolean> thawed=new java.util.concurrent.ConcurrentHashMap<>();
     }
 
     BluetoothRuleReceiver(Context context,Runnable onSleepStateChanged){
@@ -80,6 +120,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
         this.onPanelProfileChanged=onPanelProfileChanged;
         BluetoothRules.prefs(app).registerOnSharedPreferenceChangeListener(changes);
         BluetoothPanelProfiles.prefs(app).registerOnSharedPreferenceChangeListener(profileChanges);
+        active=this;
         update();
     }
 
@@ -131,9 +172,49 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
                 }catch(RuntimeException unavailable){radioOn=false;}
             }
         }
-        if(!want){radioOn=false;profileLinks.clear();}
+        if(!want){
+            radioOn=false;
+            ++profileQueryGeneration;
+            profileLinks.clear();
+            synchronized(sessions){sessions.clear();}
+            protectedApps=java.util.Collections.emptySet();
+        }
+        else refreshProtection();
         listenForLinks(want&&stateRegistered&&radioOn);
         updatePanelProfile();
+        if(want&&registered&&radioOn)recoverConnectedAudio();
+    }
+
+    // A car may already be connected when EdgeSwitch restarts or the rule is added.
+    // Public profile APIs provide a one-shot snapshot; no scan, poll or persistent proxy.
+    private void recoverConnectedAudio(){
+        final int generation=++profileQueryGeneration;
+        BluetoothManager manager=app.getSystemService(BluetoothManager.class);
+        BluetoothAdapter adapter=manager==null?null:manager.getAdapter();
+        if(adapter==null)return;
+        for(int profile:new int[]{BluetoothProfile.A2DP,BluetoothProfile.HEADSET}){
+            try{
+                adapter.getProfileProxy(app,new BluetoothProfile.ServiceListener(){
+                    @Override public void onServiceConnected(int type,BluetoothProfile proxy){
+                        try{
+                            if(closed||!radioOn||generation!=profileQueryGeneration||!BluetoothRules.permitted(app))return;
+                            for(BluetoothDevice device:proxy.getConnectedDevices()){
+                                String id=BluetoothRulePolicy.address(device.getAddress());
+                                if(id!=null&&watched.contains(id)&&device.getBondState()==BluetoothDevice.BOND_BONDED){
+                                    synchronized(sessions){
+                                        Session session=sessions.get(id);
+                                        if(session!=null&&session.transports!=0)continue;
+                                    }
+                                    onLink(id,1,true);
+                                }
+                            }
+                        }catch(RuntimeException unavailable){}
+                        finally{try{adapter.closeProfileProxy(type,proxy);}catch(RuntimeException ignored){}}
+                    }
+                    @Override public void onServiceDisconnected(int type){}
+                },profile);
+            }catch(RuntimeException unavailable){}
+        }
     }
 
     private void listenForLinks(boolean want){
@@ -151,8 +232,11 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
         if(state==BluetoothAdapter.STATE_ON){
             radioOn=true;
             listenForLinks(true);
+            recoverConnectedAudio();
         }else if(state==BluetoothAdapter.STATE_OFF){
             radioOn=false;
+            ++profileQueryGeneration;
+            protectedApps=java.util.Collections.emptySet();
             listenForLinks(false);
             profileLinks.clear();
             // Treat a switched-off radio as disconnecting all observed devices,
@@ -173,6 +257,9 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
 
     void close(){
         closed=true;
+        ++profileQueryGeneration;
+        protectedApps=java.util.Collections.emptySet();
+        if(active==this)active=null;
         BluetoothRules.prefs(app).unregisterOnSharedPreferenceChangeListener(changes);
         BluetoothPanelProfiles.prefs(app).unregisterOnSharedPreferenceChangeListener(profileChanges);
         update();
@@ -193,7 +280,12 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
             if(device==null)return;
             String id=BluetoothRulePolicy.address(device.getAddress());
             if(id==null)return;
-            if(unpaired){profileLinks.remove(id);updatePanelProfile();return;}
+            if(unpaired){
+                profileLinks.remove(id);updatePanelProfile();
+                synchronized(sessions){Session old=sessions.get(id);if(old!=null&&old.transports!=0)old.transports=4;}
+                onLink(id,0,false);
+                return;
+            }
             if(device.getBondState()!=BluetoothDevice.BOND_BONDED)return;
             onLink(id,intent.getIntExtra("android.bluetooth.device.extra.TRANSPORT",0),connect);
         }catch(RuntimeException unavailable){/* Permission or device changed before delivery. */}
@@ -214,6 +306,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
             if((previous==0)==(session.transports==0))return;
             stamp=++session.change;
         }
+        refreshProtection();
         sleepChanged();
         try{worker.execute(()->run(rule,session,stamp,connect));}
         catch(java.util.concurrent.RejectedExecutionException busy){/* User can see the last completed event. */}
@@ -250,12 +343,15 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
                     boolean shizukuReady=access!=null&&access.connected(35000);
                     for(String pkg:targets) {
                         if(!allowed.getAsBoolean())break;
-                        if(EnableRules.enabled(app,pkg))continue;
-                        boolean dhizuku=DhizukuFreezer.owns(app,pkg);
-                        if(change(pkg,false,dhizuku,access,shizukuReady,allowed)){
-                            changed++;
-                            if(connect)session.thawed.put(pkg,dhizuku);
-                        }else skipped++;
+                        synchronized(APP_CHANGE_LOCK){
+                            if(!allowed.getAsBoolean())break;
+                            if(EnableRules.enabled(app,pkg))continue;
+                            boolean dhizuku=DhizukuFreezer.owns(app,pkg);
+                            if(change(pkg,false,dhizuku,access,shizukuReady,allowed)){
+                                changed++;
+                                if(connect)session.thawed.put(pkg,dhizuku);
+                            }else skipped++;
+                        }
                     }
                 }
             }else if(rule.disconnect==BluetoothRulePolicy.RESTORE){
@@ -274,8 +370,11 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
                         if(!AutoFreeze.safeState(app)||neededByOtherDevice(rule.id,pkg)
                                 ||AutoFreezePolicy.exceptionFor(pkg,exceptions.foreground,exceptions.notifications)
                                     !=AutoFreezePolicy.ExceptionRule.NONE){skipped++;continue;}
-                        if(change(pkg,true,Boolean.TRUE.equals(session.thawed.get(pkg)),access,shizukuReady,allowed))changed++;
-                        else skipped++;
+                        synchronized(APP_CHANGE_LOCK){
+                            if(protects(app,pkg)){skipped++;continue;}
+                            if(change(pkg,true,Boolean.TRUE.equals(session.thawed.get(pkg)),access,shizukuReady,allowed))changed++;
+                            else skipped++;
+                        }
                     }
                 }
                 if(current(rule,session,stamp))session.thawed.clear();
@@ -292,7 +391,7 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
     private boolean change(String pkg,boolean freeze,boolean dhizuku,ShizukuRecents access,
                            boolean shizukuReady,java.util.function.BooleanSupplier allowed) throws InterruptedException {
         if(!allowed.getAsBoolean()||!EnableRules.valid(app,pkg)||freeze&&(UseOnceSession.owns(app,pkg)||EnableCommand.providerProtected(pkg)))return false;
-        java.util.function.BooleanSupplier permitted=()->allowed.getAsBoolean()&&(!freeze||!UseOnceSession.owns(app,pkg));
+        java.util.function.BooleanSupplier permitted=()->allowed.getAsBoolean()&&(!freeze||!UseOnceSession.owns(app,pkg)&&!protects(app,pkg));
         boolean ok;
         if(dhizuku){
             ok=DhizukuFreezer.change(app,pkg,null,freeze,permitted);

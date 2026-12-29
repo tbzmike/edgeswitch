@@ -1,3 +1,9 @@
+## 1.0.95
+
+- Connection-enabled Bluetooth apps now have a temporary Auto Freeze and idle exception until the last connection ends. No change to the configured disconnect behavior or other app selections.
+- Recover existing connected car audio/headset profiles when the sidebar starts or a rule is edited, without periodic Bluetooth polling.
+- Show Bluetooth protection in Auto Freeze decisions; preserve other foreground, notification, charging, provider and manual controls.
+
 ## 1.0.78
 
 - Built-in verified release download and package installation, pause/resume/stop controls in app and notification, byte-range resume and SHA-256/certificate checks.

@@ -44,6 +44,11 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.95".equals(version)){
+            heading("Bluetooth connection exceptions",19);
+            info("Apps selected to enable on a Bluetooth connection now stay exempt from Auto Freeze while the device remains connected, even with the screen off. Other apps follow their normal settings. Existing disconnect actions and manual controls are unchanged. Existing rules work automatically.");
+            button("Bluetooth rules",false,()->startActivity(new Intent(this,EnableRulesActivity.class)));
+        }
         if("1.0.94".equals(version)){
             heading("Automatic update notifications",19);
             info("EdgeSwitch checks the official GitHub release metadata about once per day when Android allows a connected background job. It notifies once per new verified release. Tap the alert to open the built-in updater. No automatic downloads or installations. Open Check for updates to turn alerts off or allow notification permission.");

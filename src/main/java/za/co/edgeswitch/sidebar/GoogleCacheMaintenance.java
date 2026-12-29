@@ -23,7 +23,7 @@ final class GoogleCacheMaintenance {
         Set<String> result=new HashSet<>(foreground);
         result.addAll(notifications);
         for(String pkg:GoogleCachePolicy.TARGETS){
-            if(FreezePause.active(c,pkg)||UseOnceSession.owns(c,pkg))result.add(pkg);
+            if(BluetoothRuleReceiver.protects(c,pkg)||FreezePause.active(c,pkg)||UseOnceSession.owns(c,pkg))result.add(pkg);
         }
         return result;
     }

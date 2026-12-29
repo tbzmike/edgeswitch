@@ -69,7 +69,7 @@ final class RuleConflicts {
                 out.append("\n• ").append(label.apply(pkg)).append(" (").append(pkg).append(")");
         }
         if(overlaps.stream().anyMatch(o->o.action==RuleConflictPolicy.Action.CONNECT))
-            out.append("\n\nAn active Bluetooth rule keeps the EdgeSwitch panel awake, but does not by itself stop Auto Freeze.");
+            out.append("\n\nAn active Bluetooth rule keeps the EdgeSwitch panel awake and protects its connection apps from Auto Freeze until the last disconnect. Other selected apps keep their usual schedule.");
         return out.toString();
     }
 }
