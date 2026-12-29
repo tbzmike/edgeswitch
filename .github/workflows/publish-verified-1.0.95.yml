@@ -1,0 +1,33 @@
+name: Publish verified EdgeSwitch 1.0.95
+on:
+  push:
+    branches: [publish/bluetooth-1.0.95]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish exact tested assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=52509034473
+          commit=284c350745a0dd368483782eee2bae67ef4fa63c
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .head_sha)" = "$commit"
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .conclusion)" = success
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs > jobs.json
+          python3 -c 'import json; j=json.load(open("jobs.json"))["jobs"]; expected={"prepare", *("regression ("+g+")" for g in ("embedded-bluetooth-14","embedded-bluetooth-16","embedded-freezer14","embedded-freezer16","upgrade-14","upgrade-16","alerts-16"))}; assert {x["name"] for x in j}==expected and all(x["conclusion"]=="success" for x in j)'
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18138393650/zip > candidate.zip
+          echo '75a20916cb36127877def9c07ae617249d8c78c5e34a1e5e0b4cb86c9b7df0f5  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip 'dist/*'
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          echo 'b1fe02c719505d1962fa532e375c5cfda3075a93c4801b0510bf35ac902ed4c6  EdgeSwitch-1.0.95.apk' | sha256sum -c
+          echo '7a62027b43f2610f0c0ae87ee9b02017633c02f4710acecac980a1768a745397  EdgeSwitch-1.0.95-source.zip' | sha256sum -c
+          unzip -tq EdgeSwitch-1.0.95-source.zip
+          if gh release view v1.0.95 >/dev/null 2>&1; then echo "Release already exists; refusing overwrite"; exit 1; fi
+          gh release create v1.0.95 EdgeSwitch-1.0.95.apk EdgeSwitch-1.0.95-source.zip SHA256SUMS.txt --target "$commit" --title "EdgeSwitch 1.0.95" --latest --notes 'Auto Freeze now has an Apps enabled by Bluetooth rules exception (on by default), with a Manage Bluetooth rules shortcut. Apps enabled for a connected device stay available when the screen turns off; unrelated apps still follow normal freeze settings. Disconnect actions, manual controls, existing exceptions and update alerts remain supported. Original signing identity preserved. Verified using Android 14 and 16 emulators; physical car test pending.'
