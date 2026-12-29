@@ -1,0 +1,291 @@
+package za.co.edgeswitch.sidebar;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.content.*;
+import android.os.Build;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityManager;
+import java.util.*;
+
+/**
+ * Explicitly enabled, metadata-only observer. No accessibility node retrieval, text, screenshots,
+ * network, or timers. Listens for actual activity changes only while a selected lock is active.
+ */
+public final class AppLockService extends AccessibilityService {
+    private static AppLockService connected;
+    private final AppLockPolicy policy=new AppLockPolicy();
+    private Set<String> whole=Collections.emptySet(),features=Collections.emptySet(),headers=Collections.emptySet();
+    private Set<String> protectedPackages=Collections.emptySet(),homePackages=Collections.emptySet();
+    private final Map<String,Boolean> activityCache=new LinkedHashMap<String,Boolean>(128,.75f,true){
+        @Override protected boolean removeEldestEntry(Map.Entry<String,Boolean> e){return size()>128;}
+    };
+    private boolean active,receivers;
+    private String pending,preGrant,lastPkg,lastClass,currentHeader;
+    private long preGrantUntil;
+    private long generation,visibilityEpoch;
+    private Thread detection;
+    private AppLockGateActivity gate;
+    private AppLockTrust.Monitor trustMonitor;
+    private SharedPreferences prefs;
+    private final SharedPreferences.OnSharedPreferenceChangeListener changes=(p,k)->{
+        if(k==null||AppLockConfig.ENABLED.equals(k)||AppLockConfig.ADVANCED.equals(k)||AppLockConfig.APPS.equals(k)
+            ||AppLockConfig.FEATURES.equals(k)||AppLockScreenRules.ENABLED.equals(k)||AppLockScreenRules.RULES.equals(k)
+            ||AppLockConfig.USE_BIOMETRICS.equals(k)||AppLockDetection.ENABLED.equals(k)
+            ||k.startsWith(AppLockConfig.AUTH_PREFIX)||k.startsWith(AppLockConfig.TIMEOUT_PREFIX)){AppLockControls.clearSuspension();configure();}
+    };
+    private final BroadcastReceiver screen=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent i){
+            if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())){lastPkg=null;lastClass=null;currentHeader=null;visibilityEpoch++;AppLockScreenService.screenOff();AppLockControls.clearSuspension();invalidate(false);}
+            else configure();
+        }
+    };
+    private final BroadcastReceiver packages=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent i){configure();}
+    };
+
+    static boolean ready(Context c){
+        AccessibilityManager m=c.getSystemService(AccessibilityManager.class);
+        if(m==null)return false;
+        ComponentName name=new ComponentName(c,AppLockService.class);
+        for(AccessibilityServiceInfo a:m.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
+            if(a.getResolveInfo()!=null&&a.getResolveInfo().serviceInfo!=null){
+                android.content.pm.ServiceInfo s=a.getResolveInfo().serviceInfo;
+                if(name.equals(new ComponentName(s.packageName,s.name)))return connected!=null;
+            }
+        }
+        return false;
+    }
+    @Override protected void onServiceConnected(){
+        super.onServiceConnected();
+        connected=this;
+        prefs=AppLockConfig.prefs(this);
+        prefs.registerOnSharedPreferenceChangeListener(changes);
+        IntentFilter screenFilter=new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        screenFilter.addAction(Intent.ACTION_USER_PRESENT);
+        IntentFilter packageFilter=new IntentFilter();
+        packageFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
+        packageFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        packageFilter.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        packageFilter.addDataScheme("package");
+        if(Build.VERSION.SDK_INT>=33){
+            registerReceiver(screen,screenFilter,Context.RECEIVER_NOT_EXPORTED);
+            registerReceiver(packages,packageFilter,Context.RECEIVER_NOT_EXPORTED);
+        }else{registerReceiver(screen,screenFilter);registerReceiver(packages,packageFilter);}
+        receivers=true;
+        AppLockControls.setStateListener(()->{if(connected==this)controlsChanged();});
+        AppLockConfig.syncNewApps(this);
+        configure();
+    }
+    static void suspensionChanged(){if(connected!=null)connected.invalidate(false);}
+    private void configure(){
+        visibilityEpoch++;invalidate(false);activityCache.clear();
+        if(trustMonitor!=null){trustMonitor.stop();trustMonitor=null;}
+        boolean on=AppLockConfig.enabled(this)&&AppLockConfig.secure(this);
+        boolean detail=AppLockConfig.advanced(this);
+        // No package scan while app locking is off.
+        Set<String> excluded=on?AppLockConfig.excluded(this):Collections.emptySet();
+        Set<String> homes=new HashSet<>();
+        if(on)try{for(android.content.pm.ResolveInfo r:getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),AppLaunch.MATCH_INACTIVE))
+            if(r.activityInfo!=null)homes.add(r.activityInfo.packageName);}catch(RuntimeException ignored){}
+        homePackages=homes;
+        whole=on?AppLockConfig.validApps(this,excluded):Collections.emptySet();
+        features=on&&detail?AppLockConfig.validFeatures(this,excluded):Collections.emptySet();
+        headers=on&&AppLockScreenRules.enabled(this)&&AppLockScreenService.ready(this)?AppLockScreenRules.validRules(this,excluded):Collections.emptySet();
+        HashSet<String> watched=new HashSet<>(whole);
+        for(String f:features){int i=f.indexOf('/');if(i>0)watched.add(f.substring(0,i));}
+        for(String k:headers){AppLockScreenRules.Rule r=AppLockScreenRules.parse(k);if(r!=null)watched.add(r.pkg);}
+        boolean configured=on&&!watched.isEmpty();
+        String enrollment=AppLockScreenService.enrollmentPackage();
+        if(on&&enrollment!=null)watched.add(enrollment);
+        protectedPackages=watched;
+        active=on&&!watched.isEmpty();
+        policy.configure(active,detail,whole,features);
+        AppLockControls.setProtectionAvailable(configured);
+        if(configured){trustMonitor=new AppLockTrust.Monitor(this,this::trustChanged);trustMonitor.start();}
+
+        AccessibilityServiceInfo info=getServiceInfo();
+        if(info!=null){
+            info.eventTypes=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+            // Observe leaving/re-entering a protected app to revoke the in-memory grant.
+            // Off: no other app's foreground metadata is delivered to this service.
+            info.packageNames=active?null:new String[]{getPackageName()};
+            setServiceInfo(info);
+        }
+    }
+    private boolean isActivity(String pkg,String cls){
+        String k=AppLockPolicy.feature(pkg,cls);
+        if(k==null)return false;
+        Boolean hit=activityCache.get(k);
+        if(hit!=null)return hit;
+        boolean result=AppLockConfig.declared(this,pkg,cls);
+        activityCache.put(k,result);return result;
+    }
+    @Override public void onAccessibilityEvent(AccessibilityEvent event){
+        if(!active||event==null||event.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                ||event.getPackageName()==null||event.getClassName()==null)return;
+        long eventEpoch=++visibilityEpoch;
+        if(!ManualData.interactive(this)||AppLockConfig.locked(this)){lastPkg=null;lastClass=null;invalidate(false);return;}
+        String pkg=event.getPackageName().toString(),cls=event.getClassName().toString();
+        if(pkg.equals(getPackageName())&&(cls.equals(AppLockGateActivity.class.getName())||cls.endsWith(".AppLockPreflightActivity")))return;
+        // While native confirmation is active, its SystemUI/credential windows aren't target exits.
+        if((pending!=null||preGrant!=null)&&(pkg.equals("android")||pkg.equals("com.android.systemui")||pkg.equals("com.android.settings")))return;
+        String lower=cls.toLowerCase(Locale.ROOT);
+        if(homePackages.contains(pkg)||(pkg.equals("com.android.systemui")&&(lower.contains("recents")||lower.contains("overview")))){
+            handleActivity(pkg,cls);return;
+        }
+        if(!protectedPackages.contains(pkg)&&!isActivity(pkg,cls))return;
+        // Non-Activity windows of a protected package are enough for a whole-app rule,
+        // but never count as a feature transition or match a feature rule.
+        if(!whole.contains(pkg)&&!isActivity(pkg,cls)){
+            if(protectedPackages.contains(pkg)&&AppLockDetection.enabled(this)&&!AppLockControls.suspended(this)
+                &&pending==null&&detection==null){
+                detection=new Thread(()->{
+                    ComponentName result=AppLockDetection.corroborate(this,pkg);
+                    new android.os.Handler(getMainLooper()).post(()->{
+                        detection=null;
+                        if(connected==this&&active&&visibilityEpoch==eventEpoch&&pending==null
+                            &&result!=null&&pkg.equals(result.getPackageName())&&ManualData.interactive(this)
+                            &&!AppLockConfig.locked(this)&&!AppLockControls.suspended(this)){
+                            String exact=result.getClassName();
+                            if(policy.target(pkg,exact)!=null)handleActivity(pkg,exact);
+                        }
+                    });
+                },"EdgeSwitch lock corroboration");detection.start();
+            }
+            return;
+        }
+        handleActivity(pkg,cls);
+    }
+    private String evaluate(String target){
+        return policy.observe(target,android.os.SystemClock.elapsedRealtime(),AppLockConfig.relockSeconds(this,policy.observed()));
+    }
+    private void handleActivity(String pkg,String cls){
+        boolean changed=!Objects.equals(lastPkg,pkg)||!Objects.equals(lastClass,cls);
+        lastPkg=pkg;lastClass=cls;if(changed)currentHeader=null;
+        AppLockScreenService.foreground(pkg,cls);
+        if(AppLockControls.suspended(this)){invalidate(false);return;}
+        processTarget(currentTarget());
+    }
+    private String currentTarget(){
+        String basic=policy.target(lastPkg,lastClass);
+        return basic!=null?basic:currentHeader!=null&&headers.contains(currentHeader)?currentHeader:null;
+    }
+    private void processTarget(String actual){
+        String next=evaluate(actual);
+        if(preGrant!=null){
+            if(preGrant.equals(actual)&&android.os.SystemClock.elapsedRealtime()<=preGrantUntil){
+                policy.authorize(preGrant);preGrant=null;return;
+            }
+            // Auth task disappearing may briefly return to an EdgeSwitch activity before launching.
+            if(!getPackageName().equals(lastPkg))preGrant=null;
+        }
+        if(next==null){
+            if(pending!=null){AppLockGateActivity old=gate;pending=null;gate=null;generation++;if(old!=null)old.finishWithoutGrant();}
+            return;
+        }
+        if(AppLockTrust.trusted(this))return;
+        challenge(next);
+    }
+    private void challenge(String next){
+        if(next==null||AppLockControls.suspended(this))return;
+        if(!AppLockConfig.eligible(this,packageOf(next),AppLockConfig.excluded(this))){invalidate(false);return;}
+        if(next.equals(pending)&&gate!=null&&gate.inForeground())return;
+        if(next.equals(pending)&&gate==null)return;
+        if(pending!=null){AppLockGateActivity old=gate;gate=null;if(old!=null)old.finishWithoutGrant();}
+        pending=next;long token=++generation;
+        Intent i=new Intent(this,AppLockGateActivity.class).putExtra(AppLockGateActivity.TOKEN,token)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        try{startActivity(i);
+            new android.os.Handler(getMainLooper()).postDelayed(()->{
+                if(active&&generation==token&&pending!=null&&gate==null){
+                    AppLockControls.record(this,packageOf(next),"unavailable");invalidate(true);
+                }
+            },1500);
+        }catch(RuntimeException blocked){
+            // Do not silently grant. Home is an accessibility action the user explicitly enabled.
+            AppLockControls.record(this,packageOf(next),"unavailable");
+            invalidate(false);
+            performGlobalAction(GLOBAL_ACTION_HOME);
+        }
+    }
+    private void controlsChanged(){
+        invalidate(false);
+        if(!AppLockControls.suspended(this))trustChanged();
+    }
+    private void trustChanged(){
+        if(!active||lastPkg==null||!ManualData.interactive(this)||AppLockConfig.locked(this)
+                ||AppLockControls.suspended(this))return;
+        String next=evaluate(currentTarget());
+        if(next==null||AppLockTrust.trusted(this))return;
+        challenge(next);
+    }
+    private void invalidate(boolean home){
+        policy.reset();pending=null;preGrant=null;generation++;
+        AppLockGateActivity old=gate;gate=null;
+        if(home)performGlobalAction(GLOBAL_ACTION_HOME);
+        if(old!=null)old.finishWithoutGrant();
+    }
+    static void screenConfigurationChanged(){
+        AppLockService s=connected;if(s!=null){s.configure();}
+    }
+    static boolean needsHeaderScan(String pkg,String cls){
+        AppLockService s=connected;
+        if(s==null||!s.active||!Objects.equals(s.lastPkg,pkg)||!Objects.equals(s.lastClass,cls)
+            ||s.policy.target(pkg,cls)!=null||AppLockControls.suspended(s)||!AppLockScreenRules.enabled(s))return false;
+        for(String key:s.headers){
+            AppLockScreenRules.Rule r=AppLockScreenRules.parse(key);
+            if(r!=null&&r.pkg.equals(pkg)&&r.cls.equals(cls))return true;
+        }
+        return false;
+    }
+    static void headerChanged(String pkg,String cls,String header){
+        AppLockService s=connected;
+        if(s==null||!s.active||!Objects.equals(s.lastPkg,pkg)||!Objects.equals(s.lastClass,cls)
+                ||!AppLockScreenRules.enabled(s)||AppLockControls.suspended(s))return;
+        if(header!=null&&!s.headers.contains(header))return;
+        s.currentHeader=header;s.processTarget(s.currentTarget());
+    }
+    static boolean hasActiveGrant(String key){
+        AppLockService s=connected;
+        return s!=null&&s.active&&s.policy.authorized(key,android.os.SystemClock.elapsedRealtime());
+    }
+    static boolean preAuthorize(String key){
+        AppLockService s=connected;
+        if(s==null||!s.active||key==null||AppLockControls.suspended(s))return false;
+        if(!s.whole.contains(key)&&!s.features.contains(key))return false;
+        s.preGrant=key;s.preGrantUntil=android.os.SystemClock.elapsedRealtime()+5000;
+        return true;
+    }
+    static String attach(AppLockGateActivity activity,long token){
+        AppLockService s=connected;
+        if(s==null||!s.active||token!=s.generation||!s.policy.current(s.pending))return null;
+        s.gate=activity;return s.pending;
+    }
+    static boolean authorize(AppLockGateActivity activity,long token){
+        AppLockService s=connected;
+        if(s==null||s.gate!=activity||token!=s.generation||!s.active
+            ||!ManualData.interactive(s)||AppLockConfig.locked(s)||AppLockControls.suspended(s)||!s.policy.authorize(s.pending))return false;
+        AppLockControls.record(s,packageOf(s.pending),"success");
+        s.pending=null;s.gate=null;
+        return true;
+    }
+    static void cancel(AppLockGateActivity activity,long token){
+        AppLockService s=connected;
+        if(s!=null&&s.gate==activity&&token==s.generation){AppLockControls.record(s,packageOf(s.pending),"cancel");s.invalidate(true);}
+    }
+    private static String packageOf(String key){return key==null?"":key.contains("/")?key.substring(0,key.indexOf('/')):key;
+    }
+    @Override public void onInterrupt(){invalidate(false);}
+    @Override public boolean onUnbind(Intent intent){release();return super.onUnbind(intent);}
+    @Override public void onDestroy(){release();super.onDestroy();}
+    private void release(){
+        active=false;invalidate(false);
+        visibilityEpoch++;
+        if(detection!=null){detection.interrupt();detection=null;}
+        if(connected==this){connected=null;AppLockControls.setStateListener(null);AppLockControls.setProtectionAvailable(false);}
+        if(trustMonitor!=null){trustMonitor.stop();trustMonitor=null;}
+        if(prefs!=null){prefs.unregisterOnSharedPreferenceChangeListener(changes);prefs=null;}
+        if(receivers){unregisterReceiver(screen);unregisterReceiver(packages);receivers=false;}
+    }
+}

@@ -717,7 +717,7 @@ final class FreeformSession {
             boolean explicit="explicitHomeMinimize".equals(action);
             if(task.display!=0||task.mode!=1||entry.minimized
                     ||(!explicit&&(!homeFocused(new Snapshot(tasks,entries))||task.focused)))return false;
-            if(FreeformMinimizeStyle.live(context))
+            if(FreeformMinimizeStyle.live(context)&&!za.co.edgeswitch.sidebar.AppLockController.suppressPreview(context,task.pkg))
                 return startMiniature(context,client,task,entries,fit(entry.popup,popupArea(context,area),1))==OpenResult.VERIFIED;
             boolean oldLive=entry.liveWindow;
             entry.liveWindow=false;entry.minimized=true;
@@ -728,7 +728,8 @@ final class FreeformSession {
             if(current!=null&&current.display==0){entry.liveWindow=oldLive;entry.minimized=false;save(context,entries);}
             return false;
         }
-        if (!entry.liveWindow && FreeformMinimizeStyle.live(context) && "minimize".equals(action)) {
+        if (!entry.liveWindow && FreeformMinimizeStyle.live(context) && "minimize".equals(action)
+                &&!za.co.edgeswitch.sidebar.AppLockController.suppressPreview(context,task.pkg)) {
             Rect saved = !entry.popup.isEmpty() ? entry.popup : task.bounds;
             return startMiniature(context, client, task, entries, fit(saved, popupArea(context, area), 1))
                     == OpenResult.VERIFIED;
@@ -948,7 +949,8 @@ final class FreeformSession {
             }
         }
         if(t==null){entries.remove(selected.id);return save(context,entries)?0:-1;}
-        if (selected.liveWindow && selected.minimized)
+        if (selected.liveWindow && selected.minimized
+                && !za.co.edgeswitch.sidebar.AppLockController.suppressPreview(context,t.pkg))
             return revealMiniature(context, client, t, selected, entries, area) ? 1 : -1;
         if(t.display==0&&t.mode==1&&t.visible)
             return t.focused||client.action("focus",t,null)?1:-1;

@@ -33,6 +33,7 @@ public final class FreezerShortcutActivity extends Activity {
         return c.getSharedPreferences("freezer_home_shortcuts",MODE_PRIVATE).edit().putStringSet("pinned",keys).commit();
     }
     private EnableRuleRun ruleRun;
+    private boolean appLockWaiting;
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
@@ -83,7 +84,7 @@ public final class FreezerShortcutActivity extends Activity {
         try{open.run();}
         catch(RuntimeException unavailable){
             Toast.makeText(this,"This launcher shortcut is unavailable.",Toast.LENGTH_SHORT).show();
-        }finally{finish();}
+        }finally{if(!appLockWaiting)finish();}
     }
 
     private void openComponent(ComponentName component,String target){
@@ -94,7 +95,14 @@ public final class FreezerShortcutActivity extends Activity {
         }
         Intent launch=AppLaunch.enabledIntent(getPackageManager(),component);
         if(launch==null)Toast.makeText(this,"This app has no launchable screen.",Toast.LENGTH_SHORT).show();
-        else{startActivity(launch);AppLaunch.remember(this,component);}
+        else{
+            ComponentName exact=launch.getComponent();
+            if(AppLockController.intercept(this,exact.getPackageName(),exact.getClassName(),()->{
+                appLockWaiting=false;
+                if(!isFinishing()&&!isDestroyed())finishLaunch(()->openComponent(component,target));
+            },this::finish)){appLockWaiting=true;return;}
+            startActivity(launch);AppLaunch.remember(this,exact);
+        }
     }
 
     @Override protected void onDestroy(){

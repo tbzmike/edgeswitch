@@ -64,9 +64,11 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        AppLockConfig.syncNewApps(this);
         Shizuku.addRequestPermissionResultListener(recentPermission);
         BackupActivity.recoverInterruptedRestore(this);
         UpdateAlerts.sync(this);
+        NewAppEnrollment.sync(this);
         renderedAppearance=Ui.appearance(this).encode();
         Ui.Palette colors = new Ui.Palette(this);
         ScrollView page = new ScrollView(this);
@@ -300,6 +302,9 @@ public final class MainActivity extends Activity {
         TextView autoFreeze=Ui.action(this,"Auto Freeze",false,colors);
         autoFreeze.setOnClickListener(v->startActivity(new Intent(this,AutoFreezeActivity.class)));
         Ui.place(this,staging,autoFreeze,8);
+        TextView appLock=Ui.action(this,"App Lock",false,colors);
+        appLock.setOnClickListener(v->startActivity(new Intent(this,AppLockSettingsActivity.class)));
+        Ui.place(this,staging,appLock,8);
         TextView batteryOptimization=Ui.action(this,"Battery optimization",false,colors);
         batteryOptimization.setOnClickListener(v->startActivity(new Intent(this,BatteryOptimizationActivity.class)));
         Ui.place(this,staging,batteryOptimization,8);
@@ -594,6 +599,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(screenAi,2); finder.add(screenAi,2,"Screen AI","read current screen accessibility offline speech text extract manual paste selected text private saved library read later",target->screenAi.performClick());
         sectionByView.put(enableRules,3); finder.add(enableRules,3,"Enable rules","helper apps games automatically enable",target->enableRules.performClick());
         sectionByView.put(autoFreeze,3); finder.add(autoFreeze,3,"Auto Freeze","defrost freezer frozen exclude screen off",target->autoFreeze.performClick());
+        sectionByView.put(appLock,3); finder.add(appLock,3,"App Lock","security biometrics face fingerprint pin password pattern standard advanced activity browser protected app feature",target->appLock.performClick());
         sectionByView.put(batteryOptimization,3); finder.add(batteryOptimization,3,"Battery optimization",
                 "optimize all user apps exempt unrestricted doze battery optimisation",target->batteryOptimization.performClick());
         sectionByView.put(dhizuku,3); finder.add(dhizuku,3,"Dhizuku freezer",
@@ -664,6 +670,7 @@ public final class MainActivity extends Activity {
                 "Optional root fallback|magisk","Manage user and system apps|choose freezer apps",
                 "Freeze controls|use once end session refreeze undo freeze all green dot explanations report",
                 "Lock Freezer on entry|biometric password","Choose user apps to freeze|select apps",
+                "Automatically add new apps to Freezer|new installs auto enroll",
                 "Screen-off delay|time minutes auto freeze","Google apps cache maintenance (root)|play store play services wallet force stop cache clearing","Charging|skip when charging power",
                 "Apps with notifications|skip notification exceptions","Apps on foreground|skip active apps");
         sub(enableRules,3,EnableRulesActivity.class,"Add enable rule|edit delete helper apps every detected game",

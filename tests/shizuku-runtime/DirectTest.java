@@ -29,7 +29,7 @@ public final class DirectTest extends Instrumentation {
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest;
-    private boolean freezerManyAppsTest;
+    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -52,6 +52,9 @@ public final class DirectTest extends Instrumentation {
         ruleConflictsTest=args!=null&&"true".equals(args.getString("ruleConflictsTest"));
         freezePauseTest=args!=null&&"true".equals(args.getString("freezePauseTest"));
         freezerManyAppsTest=args!=null&&"true".equals(args.getString("freezerManyAppsTest"));
+        autoEnrollTest=args!=null&&"true".equals(args.getString("autoEnrollTest"));
+        autoEnrollCatchup=args!=null&&"true".equals(args.getString("autoEnrollCatchup"));
+        independentEnrollTest=args!=null&&"true".equals(args.getString("independentEnrollTest"));
         freezeReliabilityTest=args!=null&&"true".equals(args.getString("freezeReliabilityTest"));
         smartFeaturesTest=args!=null&&"true".equals(args.getString("smartFeaturesTest"));
         batteryOptimizationTest=args!=null&&"true".equals(args.getString("batteryOptimizationTest"));
@@ -75,6 +78,16 @@ public final class DirectTest extends Instrumentation {
         Bundle out = new Bundle();
         try {
             ui=rulesTest?getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES):getUiAutomation();
+            if(independentEnrollTest){
+                verifyIndependentEnroll();
+                out.putString("stream","\nPASS: independent auto-lock and auto-freezer switches observed real new installations with neither, either or both features enabled.\n");
+                finish(Activity.RESULT_OK,out);return;
+            }
+            if(autoEnrollCatchup){
+                verifyAutoEnrollCatchup();
+                out.putString("stream","\nPASS: process-restart catch-up retained prior choices, enrolled a missed install and left it enabled.\n");
+                finish(Activity.RESULT_OK,out);return;
+            }
             if(panelPerformanceTest){
                 prefs=getTargetContext().getSharedPreferences("sidebar",0);
                 verifyPanelPerformance();
@@ -182,6 +195,7 @@ public final class DirectTest extends Instrumentation {
             if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
             if(freezePauseTest)featureCheck("Instant app freeze",this::verifyInstantFreeze,failures);
             if(freezerManyAppsTest)featureCheck("Large freezer list",this::verifyLargeFreezer,failures);
+            if(autoEnrollTest)featureCheck("New app freezer enrollment",this::verifyAutoEnroll,failures);
             if(freezeReliabilityTest)featureCheck("Real manual and bulk Freezer",this::verifyFreezeReliability,failures);
             if(handleSwipeTest)featureCheck("Handle swipe",this::verifyHandleSwipe,failures);
             if(pinnedFoldersTest)featureCheck("Pinned folders",this::verifyPinnedFolders,failures);
@@ -3695,6 +3709,151 @@ public final class DirectTest extends Instrumentation {
         for(String line:shell("pm list packages -d").split("\n"))
             if(line.trim().startsWith("package:"))result.add(line.trim().substring(8));
         return result;
+    }
+    private static final String NEW_ENROLL="za.co.edgeswitch.enrollfixture.";
+    private static final String AUTO_ENROLL_LABEL="Automatically add new apps to Freezer";
+    private java.util.Set<String> enrolled(SharedPreferences freeze) {
+        return freeze.getStringSet("apps",java.util.Collections.emptySet());
+    }
+    private Activity openAutoEnrollSettings(){
+        return startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".AutoFreezeActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+    private void setAutoEnroll(Activity screen,SharedPreferences freeze,boolean enabled) throws Exception {
+        runOnMainSync(()->{
+            TextView row=ruleView(screen.getWindow().getDecorView(),AUTO_ENROLL_LABEL,false);
+            require(row instanceof android.widget.Switch,"Auto Freeze new-app switch missing");
+            require(((android.widget.Switch)row).isChecked()!=enabled,"Auto-enrollment unexpected initial state");
+            ((android.widget.Switch)row).setChecked(enabled);
+        });
+        awaitRadio("new app opt-in switched "+enabled,()->freeze.getBoolean("auto_add_new_apps",false)==enabled,10000);
+        awaitRadio("new app option ready",()->{
+            AtomicBoolean done=new AtomicBoolean(false);
+            runOnMainSync(()->{
+                TextView row=ruleView(screen.getWindow().getDecorView(),AUTO_ENROLL_LABEL,false);
+                done.set(row instanceof android.widget.Switch&&row.isEnabled()&&((android.widget.Switch)row).isChecked()==enabled);
+            });
+            return done.get();
+        },10000);
+    }
+    private void installNewFixture(String name,boolean upgrade) throws Exception {
+        require(shell("pm install --no-incremental "+(upgrade?"-r ":"")+
+                "/data/local/tmp/edgeswitch-enroll-"+name+".apk").contains("Success"),"Install failed for "+name);
+    }
+    private void verifyAutoEnroll() throws Exception {
+        android.content.Context c=getTargetContext();
+        SharedPreferences freeze=c.getSharedPreferences("auto_freeze",0);
+        freeze.edit().putStringSet("apps",java.util.Collections.emptySet()).putInt("delay",0)
+                .putBoolean("skip_charging",false).putBoolean("skip_foreground_apps",false)
+                .putBoolean("skip_active_notifications",false).putBoolean("freezer_root_fallback",false)
+                .putString("freeze_provider","SHIZUKU").commit();
+        prefs.edit().putBoolean("freeze_controls_reasons",true).commit();
+        require(!freeze.getBoolean("auto_add_new_apps",false),"Opt-in must default to off");
+        Activity screen=openAutoEnrollSettings();
+        try{
+            setAutoEnroll(screen,freeze,true);
+            require(enrolled(freeze).isEmpty(),"Existing packages were enrolled");
+            installNewFixture("live",false);
+            awaitRadio("live PACKAGE_ADDED enrolled",()->enrolled(freeze).contains(NEW_ENROLL+"live"),10000);
+            require(!packageDisabled(NEW_ENROLL+"live"),"Install immediately froze new app");
+            installNewFixture("home",false);
+            awaitRadio("home addition was observed and rejected",()->{
+                for(String item:freeze.getStringSet("auto_add_seen",java.util.Collections.emptySet()))
+                    if(item.startsWith(NEW_ENROLL+"home@"))return true;
+                return false;
+            },10000);
+            require(!enrolled(freeze).contains(NEW_ENROLL+"home"),"Candidate launcher auto-enrolled");
+            require(enrolled(freeze).equals(java.util.Collections.singleton(NEW_ENROLL+"live")),
+                    "Other packages selected unexpectedly: "+enrolled(freeze));
+            freeze.edit().putInt("delay",1).commit();
+            Activity firstScreen=screen;
+            runOnMainSync(firstScreen::finish);
+            runDueFreeze(c,freeze,"last_freeze_decisions");
+            require(packageDisabled(NEW_ENROLL+"live"),"Normal scheduled freeze did not freeze enrolled target");
+            require(!packageDisabled(NEW_ENROLL+"home"),"Home candidate got frozen");
+            shell("pm enable --user 0 "+NEW_ENROLL+"live");
+            freeze.edit().putInt("delay",0).commit();
+            // Apply the same atomic row-selection operation used by the UI
+            // after the user unchecks an auto-enrolled app.
+            java.lang.reflect.Method select=c.getClassLoader().loadClass(EDGE+".AutoFreeze")
+                    .getDeclaredMethod("selectRows",android.content.Context.class,java.util.Collection.class,java.util.Set.class,boolean.class);
+            select.setAccessible(true);
+            select.invoke(null,c,java.util.Collections.singleton(NEW_ENROLL+"live"),java.util.Collections.emptySet(),false);
+            installNewFixture("live",true);
+            SystemClock.sleep(1200);
+            require(enrolled(freeze).isEmpty(),"Update reselected an unchecked app");
+            screen=openAutoEnrollSettings();
+            setAutoEnroll(screen,freeze,false);
+            installNewFixture("after",false);
+            SystemClock.sleep(1200);
+            require(enrolled(freeze).isEmpty(),"Disabled option enrolled a package");
+            setAutoEnroll(screen,freeze,true);
+            require(enrolled(freeze).isEmpty(),"Re-enable selected preexisting apps");
+            status("PASS: Auto Freeze new app opt-in, real installs, home exclusion, ordinary scheduled freeze and upgrade/deselection verified.");
+        }finally{
+            Activity finalScreen=screen;
+            runOnMainSync(finalScreen::finish);
+            freeze.edit().putInt("delay",0).commit();
+        }
+    }
+    private void verifyAutoEnrollCatchup() throws Exception {
+        android.content.Context c=getTargetContext();
+        SharedPreferences freeze=c.getSharedPreferences("auto_freeze",0);
+        require(freeze.getBoolean("auto_add_new_apps",false),"Opt-in lost across process death");
+        Activity screen=openAutoEnrollSettings();
+        try{
+            awaitRadio("missed install reconciled",()->enrolled(freeze).contains(NEW_ENROLL+"offline"),10000);
+            require(enrolled(freeze).equals(java.util.Collections.singleton(NEW_ENROLL+"offline")),
+                    "Restart reselected previously seen or protected packages: "+enrolled(freeze));
+            require(!packageDisabled(NEW_ENROLL+"offline"),"Reconciliation froze app immediately");
+            setAutoEnroll(screen,freeze,false);
+            require(enrolled(freeze).contains(NEW_ENROLL+"offline"),"Toggle off removed existing enrollment");
+        }finally{runOnMainSync(screen::finish);}
+    }
+
+    private void verifyIndependentEnroll() throws Exception {
+        android.content.Context c=getTargetContext();
+        SharedPreferences freeze=c.getSharedPreferences("auto_freeze",0);
+        SharedPreferences lock=c.getSharedPreferences("private_app_lock",0);
+        require(!freeze.getBoolean("auto_add_new_apps",false)&&!lock.getBoolean("auto_add_new_apps",false),
+                "Auto-enrollment switches not initially off");
+        java.lang.reflect.Method toggle=c.getClassLoader().loadClass(EDGE+".AppLockConfig")
+                .getDeclaredMethod("setNewAppsEnabled",android.content.Context.class,boolean.class);
+        toggle.setAccessible(true);
+        Activity screen=openAutoEnrollSettings();
+        try{
+            // Authentication and UI lock-toggle flow are verified separately
+            // by the App Lock runtime suite. This isolates independent settings
+            // and the actual shared PACKAGE_ADDED path with no mock broadcast.
+            toggle.invoke(null,c,true);
+            require(lock.getBoolean("auto_add_new_apps",false),"App Lock auto opt-in did not persist");
+            installNewFixture("lockonly",false);
+            awaitRadio("lock-only enrollment",()->lock.getStringSet("whole_apps",java.util.Collections.emptySet())
+                    .contains(NEW_ENROLL+"lockonly"),10000);
+            require(!enrolled(freeze).contains(NEW_ENROLL+"lockonly"),"Lock option modified freezer selection");
+            setAutoEnroll(screen,freeze,true);
+            installNewFixture("both",false);
+            awaitRadio("both independent enrollments",()->enrolled(freeze).contains(NEW_ENROLL+"both")
+                    &&lock.getStringSet("whole_apps",java.util.Collections.emptySet()).contains(NEW_ENROLL+"both"),10000);
+            toggle.invoke(null,c,false);
+            require(!lock.getBoolean("auto_add_new_apps",true),"App Lock opt-out did not persist");
+            installNewFixture("freezeronly",false);
+            awaitRadio("freezer-only enrollment",()->enrolled(freeze).contains(NEW_ENROLL+"freezeronly"),10000);
+            require(!lock.getStringSet("whole_apps",java.util.Collections.emptySet()).contains(NEW_ENROLL+"freezeronly"),
+                    "Freezer option modified lock selection");
+            setAutoEnroll(screen,freeze,false);
+            installNewFixture("neither",false);
+            SystemClock.sleep(1200);
+            require(!enrolled(freeze).contains(NEW_ENROLL+"neither")
+                    &&!lock.getStringSet("whole_apps",java.util.Collections.emptySet()).contains(NEW_ENROLL+"neither"),
+                    "An opt-out package was auto-added");
+            require(enrolled(freeze).contains(NEW_ENROLL+"both")
+                    &&lock.getStringSet("whole_apps",java.util.Collections.emptySet()).contains(NEW_ENROLL+"lockonly"),
+                    "An opt-out removed prior selections");
+        }finally{
+            runOnMainSync(screen::finish);
+            if(lock.getBoolean("auto_add_new_apps",false))toggle.invoke(null,c,false);
+        }
     }
     private void verifyLargeFreezer() throws Exception {
         android.content.Context c=getTargetContext();

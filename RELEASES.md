@@ -1,3 +1,9 @@
+## 1.0.97
+
+- Optional new-app freezer enrollment: only genuinely new eligible installations; no upgrades, existing apps, or protected roles are automatically added. Normal freeze rules and exceptions remain.
+- Optional standard whole-app and advanced independently identifiable activity/screen protection, with native device authentication, configurable rules and explicit permission diagnostics. See App Lock settings and [security/compatibility notes](docs/app-lock-acceptance.md).
+- Portable App Lock backup/restore authenticates both operations and merges valid app/activity rules and authentication/relock choices; no passwords, biometric information, private screen identifiers or trusted locations are exported.
+
 ## 1.0.96
 
 - Quicker floating-panel opening and scrolling: retain the 1,000-entry history, cache decoded histories and catalog keys, and merge only the newest web rows needed for the displayed limit. No history entry is removed.

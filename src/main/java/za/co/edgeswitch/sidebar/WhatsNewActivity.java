@@ -44,6 +44,15 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.97".equals(version)){
+            heading("App Lock",19);
+            info("Open App Lock settings to choose Standard whole-app protection or Advanced activity and supported screen rules. Use native device authentication. Protection depends on Android grants and supported foreground identity; review diagnostics and the documented limitations.");
+            button("Open App Lock settings",false,()->startActivity(new Intent(this,AppLockSettingsActivity.class)));
+            button("App Lock backup & restore",false,()->startActivity(new Intent(this,AppLockBackupActivity.class)));
+            heading("Automatically add new apps to Freezer",19);
+            info("In Auto Freeze, enable Automatically add new apps to Freezer to enroll future eligible user-installed apps. Existing apps, updates and protected system roles are not automatically selected. Apps still follow your normal screen-off schedule and exceptions.");
+            button("Auto Freeze settings",false,()->startActivity(new Intent(this,AutoFreezeActivity.class)));
+        }
         if("1.0.96".equals(version)){
             heading("Faster floating panel",19);
             info("Full, Compact and Simple retain up to 1,000 launches, with your chosen 1–100 Recents display limit. Visible icons load without blocking the first panel frame; existing shortcuts, search, freeze and window actions remain available. No setup changes are needed.");

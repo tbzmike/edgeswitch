@@ -166,7 +166,9 @@ public final class SidebarService extends Service {
         lastIdleBlockAt=System.currentTimeMillis();
     }
     private final SharedPreferences.OnSharedPreferenceChangeListener idleFreezePrefs=(p,key)->{
-        if(!AutoFreeze.LAST.equals(key)&&!FreezeRunReport.KEY.equals(key)&&!GoogleCacheMaintenance.LAST.equals(key))reevaluateIdle();
+        if(!AutoFreeze.LAST.equals(key)&&!FreezeRunReport.KEY.equals(key)&&!GoogleCacheMaintenance.LAST.equals(key)
+                &&!NewAppEnrollment.SEEN.equals(key)&&!NewAppEnrollment.SINCE.equals(key)
+                &&!NewAppEnrollment.AUTO_SELECTED.equals(key))reevaluateIdle();
     };
     private final Runnable idleCheck=this::checkIdle;
     private final Runnable refreshHandle=this::replaceHandle;
@@ -396,6 +398,7 @@ public final class SidebarService extends Service {
         BackupActivity.recoverInterruptedRestore(this);
         UpdateAlerts.sync(this);
         prefs = Ui.prefs(this);
+        NewAppEnrollment.sync(this);
         tags = new Tags(this);
         if (Build.VERSION.SDK_INT >= 30) {
             android.hardware.display.DisplayManager displayManager = getSystemService(android.hardware.display.DisplayManager.class);
@@ -407,6 +410,7 @@ public final class SidebarService extends Service {
         prefs.registerOnSharedPreferenceChangeListener(prefListener);
         AutoFreeze.prefs(this).registerOnSharedPreferenceChangeListener(idleFreezePrefs);
         NotificationArchiveStore.prefs(this).registerOnSharedPreferenceChangeListener(archivePrefs);
+        AppLockController.observe(this,appLockChanged);
         listenForArchivePower();
         watchPackages(true);
     }
@@ -2948,6 +2952,12 @@ public final class SidebarService extends Service {
             ((Rows)list.getAdapter()).notifyDataSetChanged();
     };
     private final Runnable refreshNotificationBadges=this::updateNotificationBadges;
+    private final SharedPreferences.OnSharedPreferenceChangeListener appLockChanged=(p,key)->{
+        if(resultAvatars!=null)resultAvatars.clear();
+        if(notificationPreviewEntry!=null)renderNotificationPreview();
+        if(panel!=null&&list!=null&&list.getAdapter() instanceof Rows)
+            ((Rows)list.getAdapter()).notifyDataSetChanged();
+    };
     private final Runnable onPanelNotificationsChanged=()->{
         main.removeCallbacks(refreshNotificationBadges);
         if(panel!=null)main.postDelayed(refreshNotificationBadges,220);
@@ -2988,6 +2998,11 @@ public final class SidebarService extends Service {
         notificationPreviewBody.removeAllViews();
         if(!PanelNotifications.readable(this)){
             dismissItemMenu();
+            return;
+        }
+        if(AppLockController.suppressNotification(this,notificationPreviewEntry.name.getPackageName())){
+            Ui.place(windowContext,notificationPreviewBody,Ui.label(windowContext,
+                    "Notification content hidden by App Lock.",14,colors.sub),4);
             return;
         }
         List<PanelNotifications.Preview> previews=PanelNotifications.previews(this,
@@ -3994,6 +4009,10 @@ public final class SidebarService extends Service {
             open(new Entry(action,true),FloatActivity.NORMAL);
             return;
         }
+        if(AppLockController.intercept(this,pkg,null,()->{
+            if(panel==owner&&menuGeneration==generation&&!destroyed)
+                openPublisherShortcut(owner,generation,pkg,id,label,appLabel);
+        }))return;
         menuLaunching=true;
         final boolean[] complete={false};
         final Runnable fail=()->{
@@ -4468,6 +4487,10 @@ public final class SidebarService extends Service {
                     Toast.LENGTH_SHORT).show();
             return;
         }
+        if(AppLockController.suppressPreview(this,first.getPackageName())||
+                AppLockController.suppressPreview(this,second.getPackageName())){
+            AppLockController.noticeWindow(this);return;
+        }
         final Panel owner=panel;
         final int ticket=++splitTicket,menu=menuGeneration;
         splitLaunching=true;
@@ -4504,6 +4527,10 @@ public final class SidebarService extends Service {
             splitLaunching=false;
             Toast.makeText(this,"Restore the miniature or floating app to fullscreen first.",Toast.LENGTH_SHORT).show();
             return;
+        }
+        if(AppLockController.suppressPreview(this,first.getPackageName())||
+                AppLockController.suppressPreview(this,second.getPackageName())){
+            splitLaunching=false;AppLockController.noticeWindow(this);return;
         }
         if(WindowControls.supportsAutomaticSplit(this)||!WindowControls.pixelReady(this)){
             platformSplit(first,second,fromSaved,owner,ticket,menu);
@@ -4707,6 +4734,11 @@ public final class SidebarService extends Service {
                     closePanel();
                     return;
                 }
+                Panel lockOwner=panel;
+                if(!app.action.contact&&AppLockController.intercept(this,app.action.packageName,
+                        AppLockController.componentClass(this,app.action),()->{
+                    if(panel==lockOwner&&!destroyed)openAfterEnableRule(app,mode);
+                }))return;
                 if (!app.action.open(this)) {
                     Toast.makeText(this,app.action.appFeature?(SearchAction.frozen(this,app.action.packageName)
                             ?"Enable the app to open this feature.":"This app no longer offers that feature. Tap Refresh to update search.")
@@ -4766,6 +4798,10 @@ public final class SidebarService extends Service {
     }
 
     private void dispatchEnabledApp(Intent intent,int mode){
+        ComponentName target=intent.getComponent();
+        if(mode==FloatActivity.NORMAL&&!FloatActivity.manages(target)
+                &&AppLockController.intercept(this,target.getPackageName(),target.getClassName(),
+                    ()->{if(!destroyed)dispatchEnabledApp(intent,mode);}))return;
         if(mode!=FloatActivity.NORMAL||FloatActivity.manages(intent.getComponent()))
             startActivity(FloatActivity.intent(this,intent.getComponent(),mode));
         else {
@@ -5296,6 +5332,7 @@ public final class SidebarService extends Service {
         AutoFreeze.prefs(this).unregisterOnSharedPreferenceChangeListener(idleFreezePrefs);
         prefs.unregisterOnSharedPreferenceChangeListener(prefListener);
         NotificationArchiveStore.prefs(this).unregisterOnSharedPreferenceChangeListener(archivePrefs);
+        AppLockController.forget(this,appLockChanged);
         listenForArchivePower();
         stopForeground(STOP_FOREGROUND_REMOVE);
         announce();

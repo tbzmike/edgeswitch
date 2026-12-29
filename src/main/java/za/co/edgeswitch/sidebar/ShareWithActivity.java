@@ -242,6 +242,8 @@ public final class ShareWithActivity extends Activity {
                 enabling=true;
                 return true;
             }
+            if(AppLockController.intercept(this,live.component.getPackageName(),live.component.getClassName(),
+                    ()->openLink(url,choice)))return true;
             if(!WebLinkRouting.open(this,url,choice.component,live.website)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
             report(HandoffReport.Outcome.OPENED);
             finish();return true;
@@ -266,6 +268,10 @@ public final class ShareWithActivity extends Activity {
                 enabling=true;
                 return true;
             }
+            final ShareRouting.Payload original=payload;
+            if(AppLockController.intercept(this,live.component.getPackageName(),live.component.getClassName(),()->{
+                if(payload==original)route(choice,remember);
+            }))return true;
             if(!ShareRouting.launch(this,payload,live.component)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
             report(HandoffReport.Outcome.OPENED);
             if(save)ShareRouting.remember(this,payload,live.component);

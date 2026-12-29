@@ -68,6 +68,10 @@ if [[ "${TEST_TEBZA_IR:-0}" == 1 ]]; then
         TEST_D8_MIN_API=28 build_test tests/tebza-ir/producer/AndroidManifest.xml "$ANDROID_JAR" build/emulator-tebza-producer.apk tests/tebza-ir/producer/SeedTest.java
     fi
 fi
+if [[ "${TEST_APP_LOCK:-0}" == 1 ]]; then
+    TEST_D8_MIN_API=28 build_test tests/app-lock/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-app-lock-fixture.apk tests/app-lock/fixture/*.java
+    TEST_D8_MIN_API=28 build_test tests/app-lock/probe/AndroidManifest.xml "$ANDROID_JAR" build/emulator-app-lock-probe.apk tests/app-lock/probe/LockDeviceTest.java
+fi
 if [[ "${TEST_CONTACT_AVATARS:-0}" == 1 ]]; then
     build_test tests/contact-index/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-contact-avatars.apk \
         tests/contact-index/ContactIndexDeviceTest.java
@@ -85,9 +89,39 @@ if [[ "${TEST_SCREEN_AI_CLOUD:-0}" == 1 ]]; then
     SIGNING_KEYSTORE="$temp/test.p12" SIGNING_PASSWORD_FILE="$temp/cloud-test-password" SIGNING_ALIAS=test \
         bash tests/screen-ai-cloud/build-device.sh
 fi
+if [[ "${TEST_AUTO_ENROLL:-0}" == 1 ]]; then
+    mkdir -p build/auto-enroll-fixtures
+    enroll_names=(live home after offline)
+    if [[ "${TEST_INDEPENDENT_ENROLL:-0}" == 1 ]]; then
+        enroll_names+=(lockonly both freezeronly neither)
+    fi
+    for name in "${enroll_names[@]}"; do
+        activity=''
+        if [[ "$name" == home ]]; then
+            activity='<activity android:name="android.app.Activity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter></activity>'
+        elif [[ "$name" == lockonly || "$name" == both || "$name" == freezeronly || "$name" == neither ]]; then
+            activity='<activity android:name="android.app.Activity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>'
+        fi
+        cat > "$temp/enroll-manifest.xml" <<EOF
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.enrollfixture.$name">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+  <application android:label="Auto Enrollment $name" android:hasCode="false">$activity</application>
+</manifest>
+EOF
+        "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$temp/enroll-manifest.xml" -o "$temp/enroll.apk"
+        "$BUILD_TOOLS/zipalign" -f 4 "$temp/enroll.apk" "$temp/enroll-aligned.apk"
+        sign "$temp/enroll-aligned.apk" "build/auto-enroll-fixtures/$name.apk"
+    done
+fi
 if [[ "${TEST_SAVED_ENABLE:-0}" == 1 ]]; then
     build_test tests/shizuku-runtime/AndroidManifest.xml "$ANDROID_JAR" build/emulator-saved-enable.apk \
         tests/shizuku-runtime/DirectTest.java
+fi
+if [[ "${TEST_LOCK_INTEGRATION:-0}" == 1 ]]; then
+    TEST_D8_MIN_API=28 build_test tests/app-lock-integration/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-app-lock-integration.apk tests/app-lock-integration/AppLockIntegrationDeviceTest.java
+fi
+if [[ "${TEST_LOCK_CONTROLS:-0}" == 1 ]]; then
+    TEST_D8_MIN_API=28 build_test tests/app-lock-controls/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-app-lock-controls.apk tests/app-lock-controls/AppLockControlsDeviceTest.java
 fi
 if [[ "${TEST_UPDATE_ALERTS:-0}" == 1 ]]; then
     TEST_D8_MIN_API=28 build_test tests/update-alerts/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-update-alerts.apk tests/update-alerts/UpdateAlertDeviceTest.java

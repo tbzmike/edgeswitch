@@ -15,11 +15,15 @@ import java.util.function.Consumer;
 final class FreezerDeviceAuth {
     private static final int REQUEST=269;
     private final Activity activity;
+    private final String lockRule;
+    private final boolean appLock;
     private CancellationSignal signal;
     private Consumer<Boolean> callback;
     private String title;
 
-    FreezerDeviceAuth(Activity activity){this.activity=activity;}
+    FreezerDeviceAuth(Activity activity){this.activity=activity;this.appLock=false;this.lockRule=null;}
+    FreezerDeviceAuth(Activity activity,boolean appLock){this.activity=activity;this.appLock=appLock;this.lockRule=null;}
+    FreezerDeviceAuth(Activity activity,String lockRule){this.activity=activity;this.appLock=true;this.lockRule=lockRule;}
     boolean pending(){return callback!=null;}
     boolean ready(){
         KeyguardManager lock=activity.getSystemService(KeyguardManager.class);
@@ -39,6 +43,7 @@ final class FreezerDeviceAuth {
         }
         callback=done;
         title=reason;
+        if(appLock&&!AppLockConfig.useBiometrics(activity,lockRule)){credential();return;}
         if(Build.VERSION.SDK_INT>=30)try{
             BiometricManager biometrics=activity.getSystemService(BiometricManager.class);
             if(biometrics!=null&&biometrics.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
@@ -65,6 +70,34 @@ final class FreezerDeviceAuth {
                 return;
             }
         }catch(RuntimeException unsupported){signal=null;}
+        if(appLock&&Build.VERSION.SDK_INT>=28&&Build.VERSION.SDK_INT<30)try{
+            // On API 28/29 use its native biometric prompt with a secure fallback button.
+            // Never attempt unsupported authenticators or collect credentials ourselves.
+            final boolean available;
+            if(Build.VERSION.SDK_INT>=29){
+                BiometricManager m=activity.getSystemService(BiometricManager.class);
+                available=m!=null&&m.canAuthenticate()==BiometricManager.BIOMETRIC_SUCCESS;
+            }else{
+                android.hardware.fingerprint.FingerprintManager m=activity.getSystemService(android.hardware.fingerprint.FingerprintManager.class);
+                available=m!=null&&m.isHardwareDetected()&&m.hasEnrolledFingerprints();
+            }
+            if(available){
+                signal=new CancellationSignal();final CancellationSignal attempt=signal;
+                new BiometricPrompt.Builder(activity).setTitle(title).setSubtitle("Use your phone’s screen lock")
+                    .setNegativeButton("Use PIN, pattern or password",activity.getMainExecutor(),(d,w)->{
+                        if(signal==attempt){signal=null;attempt.cancel();credential();}
+                    }).build().authenticate(attempt,activity.getMainExecutor(),new BiometricPrompt.AuthenticationCallback(){
+                        @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){if(signal==attempt)finish(true);}
+                        @Override public void onAuthenticationError(int code,CharSequence message){
+                            if(signal!=attempt)return;
+                            if(code==BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE||code==BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS
+                                ||code==BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT){signal=null;credential();}
+                            else finish(false);
+                        }
+                    });
+                return;
+            }
+        }catch(RuntimeException unavailable){signal=null;}
         credential();
     }
     @SuppressWarnings("deprecation") private void credential(){

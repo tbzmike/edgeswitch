@@ -1,6 +1,17 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.97
+
+- App Lock is an optional, owner-configured additional protection layer. Standard mode targets whole eligible apps and Advanced mode targets individually selected activities or supported identifiable screens. Android's native authentication handles device credentials and available enrolled biometrics; EdgeSwitch does not store those credentials.
+- Auto Freeze can optionally enroll genuinely new, eligible user-installed apps in its existing selected-app list. No immediate freeze; existing charging, notification, foreground, Bluetooth and other exceptions keep their usual behavior.
+- See [App Lock acceptance and Android limitations](docs/app-lock-acceptance.md). App-level protection does not replace Android's secure device lock, and external foreground events may be delayed or unavailable on some devices.
+
+## New in 1.0.96
+
+- Faster Full, Compact and Simple floating panel opening with bounded, deferred artwork loading while retaining 1,000 history entries.
+- The Bluetooth connection exception keeps apps enabled by connected-device rules exempt from Auto Freeze until disconnect.
+
 ## New in 1.0.91
 
 - Panel performance: reuse compatible card layouts, cache native icons within the panel, and coalesce history-driven redraws. Unchanged Tebza IR publisher results no longer rebuild and repaint the catalog. Shortcut identities are indexed in memory while in use; no new background service. Live Recents waits until scrolling settles; repeated keyboard opening no longer causes frequent full-device scans. Existing shortcut validation, freeze/defrost, theme and all three panel modes are retained.

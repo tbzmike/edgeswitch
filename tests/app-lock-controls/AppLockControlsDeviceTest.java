@@ -1,0 +1,329 @@
+package za.co.edgeswitch.sidebar;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.app.UiAutomation;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
+import android.view.accessibility.AccessibilityNodeInfo;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Emulator only. The fixture models an available detector; core service auth/gating tests run separately. */
+public final class AppLockControlsDeviceTest extends Instrumentation {
+    private static final String PIN="4826";
+    private static final String PKG="za.co.edgeswitch.sidebar";
+    private UiAutomation ui;
+    private boolean backupTest,backupOnly;
+    private Context context;
+    @Override public void onCreate(Bundle args){super.onCreate(args);backupTest=args!=null&&"true".equals(args.getString("backupTest"));backupOnly=args!=null&&"true".equals(args.getString("backupOnly"));start();}
+    @Override public void onStart(){
+        Bundle result=new Bundle();
+        try{
+            context=getTargetContext();ui=getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+            android.accessibilityservice.AccessibilityServiceInfo info=ui.getServiceInfo();
+            info.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                |android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+            ui.setServiceInfo(info);
+            check("1".equals(shell("getprop ro.kernel.qemu").trim())||"1".equals(shell("getprop ro.boot.qemu").trim()),"Emulator only");
+            // Setup is confined to the disposable emulator, never a physical device.
+            shell("svc power stayon true");
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("wm dismiss-keyguard");
+            shell("locksettings set-pin "+PIN);
+            android.app.KeyguardManager km=context.getSystemService(android.app.KeyguardManager.class);
+            check(km!=null&&km.isDeviceSecure(),"emulator PIN setup failed");
+            verifyComponents();
+            if(backupOnly){
+                verifyBackup();
+                result.putString("stream","\nPASS: native-authenticated SAF export and validated merge, cancellation, invalid rules and preserved settings.\n");
+                finish(Activity.RESULT_OK,result);return;
+            }
+            AtomicInteger changes=new AtomicInteger();
+            runOnMainSync(()->{
+                AppLockControls.clearHistory(context);
+                AppLockControls.setProtectionAvailable(true);
+                AppLockControls.setStateListener(changes::incrementAndGet);
+            });
+            Intent intent=AppLockControlsActivity.intent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Activity activity=startActivitySync(intent);
+            waitVisible("Authenticate");
+            check(find("Security history")==null,"history visible before owner authentication");
+            tap("Authenticate");awaitCredential();cancelNative();
+            waitVisible("Authenticate");
+            check(find("Protection diagnostics")==null,"cancelled auth disclosed protection status");
+            tap("Authenticate");authenticate();
+            waitVisible("Protection");waitVisible("Suspend for 5 minutes");
+            check((activity.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"sensitive controls did not set FLAG_SECURE");
+            tap("Suspend for 5 minutes");authenticate();
+            waitVisible("Resume protection now");
+            check(AppLockControls.suspended(context),"successful native auth did not suspend");
+            check(changes.get()>0,"detector did not receive state-change callback");
+            int prior=changes.get();
+            shell("input keyevent KEYCODE_SLEEP");
+            await(()->changes.get()>prior,"screen-off receiver did not trigger resume callback");
+            check(!AppLockControls.suspended(context),"screen-off did not clear suspension");
+            shell("input keyevent KEYCODE_WAKEUP");unlockDevice();
+            check(!AppLockControls.suspended(context),"suspension restored after unlock");
+            runOnMainSync(()->{
+                for(int i=0;i<105;i++)AppLockControls.record(context,"com.example.fixture_"+i,"success");
+                AppLockControls.record(context,"com.example.fixture/PrivateChat","success");
+                AppLockControls.record(context,"com.example.fixture","private message");
+            });
+            java.util.List<AppLockControls.Event> rows=AppLockControls.history(context);
+            check(rows.size()==100&&"com.example.fixture_104".equals(rows.get(0).pkg),"history cap, order, or validation");
+            check(rows.stream().allMatch(r->"success".equals(r.outcome)),"history includes free-form content");
+            verifyTile();
+            verifyWidget(activity);
+            if(backupTest)verifyBackup();
+            runOnMainSync(()->{
+                AppLockControls.setProtectionAvailable(false);
+                AppLockControls.setStateListener(null);
+                AppLockControls.clearHistory(context);
+            });
+            check(AppLockControls.history(context).isEmpty(),"history clear");
+            result.putString("stream","\nPASS: actual native PIN, auth cancellation, temporary screen-off suspension, bounded local history, protected tile and launcher widget.\n"+(backupTest?"PASS: native-authenticated SAF export and validated merge, cancellation, invalid rules and preserved settings.\n":""));
+            finish(Activity.RESULT_OK,result);
+        }catch(Throwable failure){
+            String diagnostic="";
+            try{
+                StringBuilder brief=new StringBuilder();
+                for(String line:shell("dumpsys window").split("\\n"))
+                    if(line.contains("mCurrentFocus")||line.contains("mFocusedApp")||line.contains("BiometricPrompt"))brief.append(line.trim()).append("\\n");
+                diagnostic=brief.toString();
+            }
+            catch(Exception ignored){}
+            result.putString("stream","\nERROR: "+failure+"\n"+android.util.Log.getStackTraceString(failure)+"\n"+diagnostic+"\n");
+            finish(Activity.RESULT_CANCELED,result);
+        }finally{
+            try{shell("locksettings clear --old "+PIN);}catch(Throwable ignored){}
+        }
+    }
+    private void verifyComponents() throws Exception{
+        PackageManager pm=context.getPackageManager();
+        check(!pm.getActivityInfo(new ComponentName(context,AppLockControlsActivity.class),0).exported,"controls activity exported");
+        android.content.pm.ServiceInfo tile=pm.getServiceInfo(new ComponentName(context,AppLockTileService.class),0);
+        check(tile.exported&&"android.permission.BIND_QUICK_SETTINGS_TILE".equals(tile.permission),"tile lacks system bind protection");
+        check(!pm.getReceiverInfo(new ComponentName(context,AppLockWidget.class),0).exported,"widget provider exported");
+        boolean widget=false;
+        for(AppWidgetProviderInfo info:AppWidgetManager.getInstance(context).getInstalledProviders()){
+            if(info.provider.equals(new ComponentName(context,AppLockWidget.class))){
+                check(info.updatePeriodMillis==0,"widget polls in background");widget=true;
+            }
+        }
+        check(widget,"non-exported AppWidget provider not discovered by Android");
+    }
+    private void verifyTile() throws Exception{
+        shell("input keyevent KEYCODE_HOME");
+        String name=PKG+"/.AppLockTileService";
+        shell("cmd statusbar add-tile "+name);
+        SystemClock.sleep(800);shell("cmd statusbar expand-settings");SystemClock.sleep(600);
+        shell("cmd statusbar click-tile "+name);
+        waitVisible("Authenticate");
+        check(find("Security history")==null,"tile bypassed authentication");
+        shell("cmd statusbar remove-tile "+name);
+    }
+    private void verifyWidget(Activity origin) throws Exception{
+        if(!AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported())
+            throw new AssertionError("Test launcher lacks widget pinning; cannot claim widget flow passed");
+        waitVisible("Authenticate");tap("Authenticate");authenticate();
+        waitVisible("Protection");
+        scrollTo("Add secure home screen widget");tap("Add secure home screen widget");authenticate();
+        String[] labels={"Add automatically","Add to Home screen","Add to home screen","Add"};
+        String chosen=awaitOne(labels);
+        tap(chosen);shell("input keyevent KEYCODE_HOME");
+        for(int i=0;i<8&&find("Open secure App Lock controls")==null;i++){
+            shell("input swipe 900 1200 160 1200 350");SystemClock.sleep(300);
+        }
+        waitVisible("Open secure App Lock controls");tap("Open secure App Lock controls");
+        waitVisible("Authenticate");
+        check(find("Security history")==null,"widget bypassed authentication");
+    }
+    // Optional integrated-build path. Uses string component name so the standalone controls fixture
+    // remains compilable independently of the backup source.
+    private void verifyBackup() throws Exception{
+        String fixture="za.co.edgeswitch.testfixture", existing=fixture+"/"+fixture+".SecondActivity";
+        String added=fixture+"/"+fixture+".PrivateShortcutActivity";
+        android.content.SharedPreferences p=context.getSharedPreferences("private_app_lock",Context.MODE_PRIVATE);
+        p.edit().putBoolean("enabled",false).putBoolean("advanced",true)
+            .putStringSet("whole_apps",new java.util.HashSet<>())
+            .putStringSet("activity_features",new java.util.HashSet<>(java.util.Collections.singleton(existing)))
+            .putInt("auth:"+existing,2).putInt("relock:"+existing,300).apply();
+        ComponentName backup=new ComponentName(PKG,PKG+".AppLockBackupActivity");
+        check(!context.getPackageManager().getActivityInfo(backup,0).exported,"backup activity exported");
+        Activity target=startActivitySync(new Intent().setComponent(backup).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitVisible("Export protection rules");waitVisible("Restore protection rules");
+        check((target.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"backup screenshots not protected");
+        check(find(existing)==null,"backup UI disclosed private rules before auth");
+        tap("Export protection rules");awaitCredential();cancelNative();
+        waitVisible("Export protection rules");
+        check(find("Save")==null,"cancelled export opened document picker");
+        final String output="/sdcard/Download/EdgeSwitch-AppLock-rules.json";
+        shell("mkdir -p /sdcard/Download");shell("rm -f "+output);
+        tap("Export protection rules");authenticate();
+        openDownloads("Save");tap("Save");
+        awaitCredential();authenticate();
+        await(()->{
+            try{return shell("cat "+output).contains("edgeswitch-applock-rules");}
+            catch(Exception e){return false;}
+        },"authenticated SAF export missing expected document");
+        org.json.JSONObject exported=new org.json.JSONObject(shell("cat "+output));
+        check("edgeswitch-applock-rules".equals(exported.getString("format"))&&exported.getInt("schema")==1,"unexpected export schema");
+        check(exported.getJSONArray("activities").toString().contains(existing),"missing existing activity in export");
+        check(exported.length()==5&&exported.has("apps")&&exported.has("options"),"export unexpectedly included other fields");
+        check(!exported.toString().contains("private_app_lock_history"),"security history exported");
+
+        org.json.JSONObject incoming=new org.json.JSONObject().put("format","edgeswitch-applock-rules").put("schema",1)
+            .put("apps",new org.json.JSONArray().put(fixture).put("com.android.settings").put(PKG).put("absent.test.package"))
+            .put("activities",new org.json.JSONArray().put(added).put(fixture+"/NoSuchActivity"))
+            .put("options",new org.json.JSONArray().put(new org.json.JSONObject().put("key",fixture).put("auth",2).put("relock",60))
+                .put(new org.json.JSONObject().put("key",added).put("auth",1).put("relock",30)));
+        // Reuse the actual SAF-exported document as import input so DocumentsUI already
+        // knows the file. The fixture intentionally injects valid+invalid synthetic rules.
+        String fileName="EdgeSwitch-AppLock-rules.json";
+        String file="/sdcard/Download/"+fileName;
+        writeShellFile(file,incoming.toString().getBytes(StandardCharsets.UTF_8));
+        check(shell("cat "+file).contains("PrivateShortcutActivity"),"import fixture creation failed");
+        // Import picker and confirmation must separately authenticate. Cancel final authentication once.
+        restoreUntilConfirm(fileName);tap("Authenticate & restore");awaitCredential();cancelNative();
+        waitVisible("Restore protection rules");
+        check(p.getStringSet("whole_apps",java.util.Collections.emptySet()).isEmpty(),"cancelled final auth merged rules");
+        restoreUntilConfirm(fileName);tap("Authenticate & restore");authenticate();
+        await(()->p.getStringSet("whole_apps",java.util.Collections.emptySet()).contains(fixture),"authenticated merge did not persist valid app");
+        check(p.getStringSet("whole_apps",java.util.Collections.emptySet()).equals(java.util.Collections.singleton(fixture)),"ineligible apps imported");
+        java.util.Set<String> expected=new java.util.HashSet<>(java.util.Arrays.asList(existing,added));
+        check(p.getStringSet("activity_features",java.util.Collections.emptySet()).equals(expected),"existing rule lost or invalid activity imported");
+        check(!p.getBoolean("enabled",true)&&p.getBoolean("advanced",false),"import changed master or mode");
+        check(p.getInt("auth:"+fixture,0)==2&&p.getInt("relock:"+fixture,0)==60&&p.getInt("auth:"+added,0)==1&&p.getInt("relock:"+added,0)==30,"validated rule options not imported");
+        check(p.getInt("auth:"+existing,0)==2&&p.getInt("relock:"+existing,0)==300,"existing options overwritten");
+        android.util.Log.i("EdgeSwitchTest","PASS: native-authenticated SAF export and validated merge, cancellation, invalid rules and preserved settings.");
+    }
+    private void restoreUntilConfirm(String name) throws Exception{
+        waitVisible("Restore protection rules");tap("Restore protection rules");authenticate();
+        openDownloads(name);tap(name);authenticate();
+        waitVisible("Merge protection rules?");
+    }
+    private void openDownloads(String expected) throws Exception{
+        // The system picker typically opens Downloads by default, but select its actual navigation root.
+        for(int i=0;i<15;i++){
+            if(find(expected)!=null&&(!"Save".equals(expected)||find("Downloads")!=null))return;
+            String[] drawer={"Show roots","Open navigation drawer","Navigate up"};
+            for(String item:drawer)if(find(item)!=null){
+                tap(item);
+                if(find("Downloads")!=null){tap("Downloads");break;}
+                shell("input keyevent KEYCODE_BACK");
+            }
+            if(find(expected)!=null)return;
+            SystemClock.sleep(400);
+        }
+        waitVisible(expected);
+    }
+    private void awaitCredential() throws Exception{
+        // Android 14+ credential-only prompt may be a protected SystemUI window with no
+        // accessible title/field. Verify the actual focused native window through emulator
+        // system diagnostics; the subsequent successful UI/Callback remains mandatory.
+        for(int i=0;i<50;i++){
+            if(find("PIN area")!=null||find("Use PIN")!=null||find("Confirm your PIN")!=null||find("Enter PIN")!=null)return;
+            if(nativeFocused())return;
+            SystemClock.sleep(300);
+        }
+        throw new AssertionError("native credential prompt missing");
+    }
+    private boolean nativeFocused() throws Exception{
+        // UiAutomation executes argv directly; do not use pipes or shell syntax in commands.
+        String windows=shell("dumpsys window");
+        for(String line:windows.split("\\n"))if(line.contains("mCurrentFocus=")&&
+                (line.contains("BiometricPrompt")||line.contains("ConfirmLockPassword")||line.contains("ConfirmLockPattern")))return true;
+        return false;
+    }
+    private void cancelNative() throws Exception{
+        SystemClock.sleep(650);
+        shell("input keyevent KEYCODE_BACK");
+        SystemClock.sleep(650);
+        // Some credential surfaces consume first Back to dismiss their IME.
+        if(nativeFocused()){shell("input keyevent KEYCODE_BACK");SystemClock.sleep(450);}
+    }
+    private void authenticate() throws Exception{
+        awaitCredential();
+        SystemClock.sleep(750);
+        if(find("Use PIN")!=null){tap("Use PIN");SystemClock.sleep(400);}
+        else if(find("Use screen lock")!=null){tap("Use screen lock");SystemClock.sleep(400);}
+        AccessibilityNodeInfo area=find("PIN area");
+        if(area!=null){Rect b=new Rect();area.getBoundsInScreen(b);shell("input tap "+b.centerX()+" "+b.centerY());area.recycle();}
+        shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");
+        SystemClock.sleep(650);
+    }
+    private void unlockDevice() throws Exception{
+        shell("input swipe 540 1800 540 400 400");
+        SystemClock.sleep(500);shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");SystemClock.sleep(500);
+    }
+    private interface Condition{boolean ready();}
+    private void await(Condition condition,String message){
+        for(int i=0;i<35;i++){if(condition.ready())return;SystemClock.sleep(300);}
+        throw new AssertionError(message);
+    }
+    private void waitVisible(String label){await(()->find(label)!=null,"Missing element "+label);}
+    private String awaitOne(String[] labels){
+        for(int i=0;i<35;i++){
+            for(String label:labels)if(find(label)!=null)return label;
+            SystemClock.sleep(300);
+        }throw new AssertionError("Missing widget pin confirmation");
+    }
+    private void scrollTo(String label) throws Exception{
+        for(int i=0;i<8&&find(label)==null;i++){
+            android.util.DisplayMetrics dm=context.getResources().getDisplayMetrics();
+            shell("input swipe "+(dm.widthPixels/2)+" "+(dm.heightPixels*4/5)+" "+(dm.widthPixels/2)+" "+(dm.heightPixels/3)+" 450");SystemClock.sleep(250);
+        }
+        waitVisible(label);
+    }
+    private AccessibilityNodeInfo find(String label){
+        AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+        if(root==null)return null;
+        return find(root,label);
+    }
+    private AccessibilityNodeInfo find(AccessibilityNodeInfo n,String label){
+        if(n==null)return null;
+        String text=n.getText()==null?"":n.getText().toString();
+        String desc=n.getContentDescription()==null?"":n.getContentDescription().toString();
+        if(n.isVisibleToUser()&&(label.equalsIgnoreCase(text)||label.equalsIgnoreCase(desc)))return n;
+        for(int i=0;i<n.getChildCount();i++){
+            AccessibilityNodeInfo child=find(n.getChild(i),label);
+            if(child!=null){n.recycle();return child;}
+        }
+        n.recycle();return null;
+    }
+    private void tap(String label) throws Exception{
+        waitVisible(label);AccessibilityNodeInfo n=find(label);
+        check(n!=null,"missing tap target "+label);Rect b=new Rect();n.getBoundsInScreen(b);
+        shell("input tap "+b.centerX()+" "+b.centerY());n.recycle();SystemClock.sleep(450);
+    }
+    private void writeShellFile(String path,byte[] bytes)throws Exception{
+        // Android UiAutomation's shell executor does not interpret redirection. tee uses
+        // the emulator shell UID's real stdin, writing only this synthetic test document.
+        ParcelFileDescriptor[] pipes=ui.executeShellCommandRw("tee "+path);
+        try(java.io.OutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(pipes[1])){
+            out.write(bytes);
+        }
+        try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(pipes[0])){
+            byte[] buf=new byte[4096];while(in.read(buf)>=0){}
+        }
+    }
+    private String shell(String command) throws Exception{
+        try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command));
+               ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] bytes=new byte[4096];int count;while((count=in.read(bytes))>=0)out.write(bytes,0,count);
+            return new String(out.toByteArray(),StandardCharsets.UTF_8);
+        }
+    }
+    private static void check(boolean condition,String message){if(!condition)throw new AssertionError(message);}
+}
