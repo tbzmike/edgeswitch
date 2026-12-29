@@ -57,8 +57,7 @@ def open_compat():
         entry=poll("engine dashboard or app settings after restoring launcher",lambda:locate_entry() or ("settings" if ui_has("Search EdgeSwitch settings") else None),seconds=15)
     if entry=="settings":
         if ui_has("Clear settings search"): tap("Clear settings search")
-        search_settings("privileged engine")
-        tap("Built-in privileged engine")
+        open_engine_settings()
         entry=poll("compatibility entry",locate_entry,seconds=20)
     tap(entry)
     poll("actual compatibility switch",lambda:ui_has("Allow other apps to use EdgeSwitch*"))
@@ -71,29 +70,24 @@ def expect(value):poll("Missing log: "+value,lambda:value in logs())
 def check_no_grant():
     assert "AUTHORIZED" not in logs(),logs()
     assert "USER_SERVICE uid=" not in logs(),logs()
-def search_settings(text):
-    def has_query_field(expected=None):
-        return any(n.get("class")=="android.widget.EditText"
-                   and (expected is None or n.get("text")==expected)
-                   and n.get("package")==pkg for n in nodes())
-    def to_search_top():
-        # On Android 14 the viewport may be scrolled down among search results
-        # after IME inset changes. Explicitly return to the actual query field.
-        for _ in range(5):
-            if has_query_field():return
-            shell("input","swipe","540","300","540","1700","300")
-        assert has_query_field(),"Settings query field not reachable"
-    to_search_top()
+def open_engine_settings():
+    """Follow the visible Sidebar settings group, avoiding the IME-dependent
+    settings search viewport. This is still real UI navigation and consent."""
+    label="Built-in privileged engine"
+    # Clear a possibly restored search before opening the settings group.
+    for _ in range(12):
+        if ui_has("Search EdgeSwitch settings"):break
+        shell("input","swipe","540","300","540","1600","350")
+    assert ui_has("Search EdgeSwitch settings"), "Could not return to the visible settings header"
     if ui_has("Clear settings search"):tap("Clear settings search")
-    tap("Search EdgeSwitch settings")
-    shell("input","text",text.replace(" ","%s"))
-    poll("Actual settings query entered: "+text,lambda:has_query_field(text),seconds=10)
-    # Back can clear an already-hidden search. Only send it if an actual IME
-    # is showing. Then check the field still contains the intended query.
-    if "mInputShown=true" in shell("dumpsys","input_method"):
-        shell("input","keyevent","KEYCODE_BACK")
-    to_search_top()
-    assert has_query_field(text),"IME dismissal unexpectedly changed settings query"
+    for _ in range(12):
+        if ui_has("Sidebar, collapsed"):
+            tap("Sidebar, collapsed")
+        if ui_has(label):
+            tap(label)
+            return
+        shell("input","swipe","540","1590","540","460","350")
+    raise AssertionError("Could not locate actual Built-in privileged engine settings button")
 
 try:
     assert shell("getprop","ro.kernel.qemu")=="1"
@@ -108,8 +102,7 @@ try:
     assert not shell("pidof",pkg+":engine",check=False), "Engine manager process started before opt-in"
     assert "package:moe.shizuku.privileged.api" not in shell("pm","list","packages").splitlines()
     print("PASS: original launcher and onboarding remain, engine off by default.",flush=True)
-    search_settings("privileged engine")
-    tap("Built-in privileged engine")
+    open_engine_settings()
     poll("Explicit engine consent dialog",lambda:ui_has("Enable built-in privileged engine?"))
     for attempt in range(4):
         tap("Enable")
