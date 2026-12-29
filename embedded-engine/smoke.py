@@ -72,9 +72,29 @@ def check_no_grant():
     assert "AUTHORIZED" not in logs(),logs()
     assert "USER_SERVICE uid=" not in logs(),logs()
 def search_settings(text):
+    def has_query_field(expected=None):
+        return any(n.get("class")=="android.widget.EditText"
+                   and (expected is None or n.get("text")==expected)
+                   and n.get("package")==pkg for n in nodes())
+    def to_search_top():
+        # On Android 14 the viewport may be scrolled down among search results
+        # after IME inset changes. Explicitly return to the actual query field.
+        for _ in range(5):
+            if has_query_field():return
+            shell("input","swipe","540","300","540","1700","300")
+        assert has_query_field(),"Settings query field not reachable"
+    to_search_top()
+    if ui_has("Clear settings search"):tap("Clear settings search")
     tap("Search EdgeSwitch settings")
-    shell("input","text",text.replace(" ","%s"));time.sleep(0.6)
-    shell("input","keyevent","KEYCODE_BACK")
+    shell("input","text",text.replace(" ","%s"))
+    poll("Actual settings query entered: "+text,lambda:has_query_field(text),seconds=10)
+    # Back can clear an already-hidden search. Only send it if an actual IME
+    # is showing. Then check the field still contains the intended query.
+    if "mInputShown=true" in shell("dumpsys","input_method"):
+        shell("input","keyevent","KEYCODE_BACK")
+    to_search_top()
+    assert has_query_field(text),"IME dismissal unexpectedly changed settings query"
+
 try:
     assert shell("getprop","ro.kernel.qemu")=="1"
     assert shell("id","-u")=="2000"

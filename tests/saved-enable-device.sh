@@ -118,7 +118,7 @@ fi
 if [[ ${TEST_AUTO_ENROLL:-0} == 1 ]]; then
     grep -F 'PASS: Auto Freeze new app opt-in, real installs, home exclusion, ordinary scheduled freeze and upgrade/deselection verified.' diagnostics/saved-enable.txt
     a shell am force-stop za.co.edgeswitch.sidebar
-    a shell pm install --no-incremental /data/local/tmp/edgeswitch-enroll-offline.apk
+    a shell pm install /data/local/tmp/edgeswitch-enroll-offline.apk
     a shell am instrument -w -r -e autoEnrollCatchup true za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/auto-enroll-catchup.txt
     grep -F 'PASS: process-restart catch-up retained prior choices, enrolled a missed install and left it enabled.' diagnostics/auto-enroll-catchup.txt
     if [[ ${TEST_INDEPENDENT_ENROLL:-0} == 1 ]]; then
