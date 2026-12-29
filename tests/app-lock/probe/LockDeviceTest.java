@@ -189,6 +189,15 @@ public final class LockDeviceTest extends Instrumentation {
     }
     private void waitCredential(){waitUntil(()->isCredential()||label("Use PIN")!=null||label("Use screen lock")!=null,18000,"Android native device credential");}
     private void authenticate(){
+        // Android 11 can disconnect or deadlock UiAutomation while inspecting a
+        // secure BiometricPrompt during a subsequent credential Activity. The
+        // emulator is explicitly configured for device PIN, so use focused native
+        // window and its standard key input without querying protected UI nodes.
+        if(Build.VERSION.SDK_INT==30){
+            waitUntil(this::nativeFocused,20000,"Android 11 native PIN focused");
+            SystemClock.sleep(1300);shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");
+            waitUntil(()->!nativeFocused(),20000,"Android 11 native PIN completed");return;
+        }
         waitCredential();
         // Match the independently passing native PIN controls fixture: the Settings
         // credential Activity appears before Android has drawn/focused its keypad.
