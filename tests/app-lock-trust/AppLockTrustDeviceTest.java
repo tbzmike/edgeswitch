@@ -40,17 +40,58 @@ public final class AppLockTrustDeviceTest extends Instrumentation {
         await(a,text);final boolean[] ok={false};runOnMainSync(()->{View v=find(a.getWindow().getDecorView(),text);if(v!=null&&v.isEnabled())ok[0]=v.performClick();});
         require(ok[0],"could not tap "+text);
     }
-    private void auth(Activity a,boolean cancel)throws Exception{
-        tap(a,"Unlock trusted settings");
-        Thread.sleep(1800L);
-        AccessibilityNodeInfo window=getUiAutomation().getRootInActiveWindow();
-        if(window!=null){
-            for(AccessibilityNodeInfo n:window.findAccessibilityNodeInfosByText("Use PIN"))if(n.performAction(AccessibilityNodeInfo.ACTION_CLICK))break;
-            window.recycle();
+    private boolean focused(Activity a){
+        final boolean[] focused={false};runOnMainSync(()->focused[0]=a.hasWindowFocus());return focused[0];
+    }
+    private void awaitOwnFocus(Activity a)throws Exception{
+        long end=SystemClock.elapsedRealtime()+20_000L;
+        while(!focused(a)&&SystemClock.elapsedRealtime()<end)Thread.sleep(200L);
+        require(focused(a),"target settings did not regain window focus");
+    }
+    private boolean pinEntry(AccessibilityNodeInfo node){
+        if(node==null||!node.isVisibleToUser())return false;
+        String cls=String.valueOf(node.getClassName()),desc=String.valueOf(node.getContentDescription());
+        String id=String.valueOf(node.getViewIdResourceName());
+        if("PIN area".equalsIgnoreCase(desc)||"PIN area".equalsIgnoreCase(String.valueOf(node.getText()))
+                ||(cls.endsWith("EditText")&&node.isEnabled())
+                ||id.endsWith("/pinEntry")||id.endsWith("/pin_entry"))return true;
+        for(int i=0;i<node.getChildCount();i++){
+            AccessibilityNodeInfo child=node.getChild(i);
+            try{if(pinEntry(child))return true;}finally{if(child!=null)child.recycle();}
         }
+        return false;
+    }
+    private void awaitNativePin()throws Exception{
+        long end=SystemClock.elapsedRealtime()+25_000L;
+        while(SystemClock.elapsedRealtime()<end){
+            AccessibilityNodeInfo window=getUiAutomation().getRootInActiveWindow();
+            if(window!=null)try{
+                String pkg=String.valueOf(window.getPackageName());
+                boolean system=pkg.equals("com.android.systemui")||pkg.equals("com.android.settings")||pkg.equals("android");
+                if(system){
+                    boolean opened=false;
+                    for(AccessibilityNodeInfo n:window.findAccessibilityNodeInfosByText("Use PIN")){
+                        try{if("Use PIN".equals(String.valueOf(n.getText()))&&n.isVisibleToUser()&&n.isEnabled()
+                                &&n.performAction(AccessibilityNodeInfo.ACTION_CLICK)){opened=true;break;}}
+                        finally{n.recycle();}
+                    }
+                    if(!opened&&pinEntry(window)){Thread.sleep(350L);return;}
+                }
+            }finally{window.recycle();}
+            Thread.sleep(200L);
+        }
+        throw new AssertionError("native PIN entry never became visible");
+    }
+    private void auth(Activity a,boolean cancel)throws Exception{
+        awaitOwnFocus(a);
+        tap(a,"Unlock trusted settings");
+        // Credential launch can be followed by a SystemUI dialog on Android 16. Do not
+        // press Back/input until that actual dialog is visible, or two prompt sessions can race.
+        awaitNativePin();
         if(cancel)shell("input keyevent KEYCODE_BACK");
         else{shell("input text 4826");shell("input keyevent KEYCODE_ENTER");}
-        Thread.sleep(700L);
+        awaitOwnFocus(a);
+        Thread.sleep(300L);
     }
     @Override public void onStart(){
         Bundle result=new Bundle();
