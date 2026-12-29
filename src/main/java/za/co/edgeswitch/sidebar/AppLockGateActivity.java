@@ -82,7 +82,15 @@ public final class AppLockGateActivity extends Activity {
     @Override public void onBackPressed(){cancel();}
     private void cancel(){
         if(done)return;
-        done=true;main.removeCallbacks(focusedRequest);AppLockService.cancel(this,token);finishAndRemoveTask();
+        done=true;main.removeCallbacks(focusedRequest);
+        if(!AppLockService.cancel(this,token))finishAndRemoveTask();
+    }
+    void finishCancelled(){
+        done=true;main.removeCallbacks(focusedRequest);if(auth!=null)auth.destroy();finishAndRemoveTask();
+    }
+    void retryCancelled(long retry){
+        Intent intent=new Intent(this,AppLockGateActivity.class).putExtra(TOKEN,retry);
+        setIntent(intent);show(intent);
     }
     void finishWithoutGrant(){
         if(done)return;

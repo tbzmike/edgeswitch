@@ -27,6 +27,16 @@ final class AppLockForegroundPolicy {
         }
         return false;
     }
+    /** Cancel stays opaque until a real destination confirms departure. Never grants. */
+    static final class Cancellation {
+        private long started,exit;
+        void begin(long now){started=now;exit=0;}
+        boolean waiting(){return started>0;}
+        boolean canConfirmExit(long observed){return waiting()&&observed>0&&observed>=started;}
+        void confirm(long observed){if(canConfirmExit(observed)){started=0;exit=observed;}}
+        boolean stale(long observed){return observed>0&&observed<Math.max(started,exit);}
+        void reset(){started=0;exit=0;}
+    }
     /** AccessibilityEvent timestamps use uptime; preflight launch happens after the native result. */
     static boolean queuedBeforeLaunch(long eventUptime,long authorizedUptime){
         return authorizedUptime>0&&eventUptime>0&&eventUptime<authorizedUptime;

@@ -54,7 +54,11 @@ public final class LockDeviceTest extends Instrumentation {
             waitUntil(()->eventTypes("AppLockService")==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,8000,"metadata observer listening with selected rule");
             home();
             phase="whole app external launch cancel/reopen";
-            startFixture();waitCredential();shell("input keyevent KEYCODE_BACK");
+            startFixture();waitCredential();
+            // The native credential Activity may be top before its real window
+            // receives input. Cancel after the visible OS prompt is drawn.
+            waitUntil(()->isCredential()&&label("Unlock protected app")!=null,15000,"visible native credential prompt before cancel");
+            SystemClock.sleep(850);shell("input keyevent KEYCODE_BACK");
             // While the credential task is still closing, !isTop(FIX) is already true.
             // Wait for actual cancellation completion and the real Home destination, not
             // merely for a protected app to be obscured by the credential Activity.

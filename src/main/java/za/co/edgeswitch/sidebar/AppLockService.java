@@ -21,11 +21,12 @@ public final class AppLockService extends AccessibilityService {
         @Override protected boolean removeEldestEntry(Map.Entry<String,Boolean> e){return size()>128;}
     };
     private boolean active,receivers;
-    private String pending,preGrant,lastPkg,lastClass,currentHeader;
+    private String pending,preGrant,lastPkg,lastClass,currentHeader,cancelExitKey,cancelExitClass;
     private long preGrantUntil,preGrantIssuedUptime,preflightCutoffUptime;
     private long generation,visibilityEpoch;
     private Thread detection;
-    private AppLockGateActivity gate;
+    private AppLockGateActivity gate,cancelExitGate;
+    private final AppLockForegroundPolicy.Cancellation cancellation=new AppLockForegroundPolicy.Cancellation();
     private AppLockTrust.Monitor trustMonitor;
     private SharedPreferences prefs;
     private final SharedPreferences.OnSharedPreferenceChangeListener changes=(p,k)->{
@@ -136,12 +137,26 @@ public final class AppLockService extends AccessibilityService {
         // Ignore events generated before the now-authenticated preflight actually dispatched its
         // destination. Later real Home, Recents or another Activity remains an immediate exit.
         long cutoff=preGrant!=null?preGrantIssuedUptime:preflightCutoffUptime;
-        if(AppLockForegroundPolicy.queuedBeforeLaunch(event.getEventTime(),cutoff))return;
+        if(AppLockForegroundPolicy.queuedBeforeLaunch(event.getEventTime(),cutoff)||cancellation.stale(event.getEventTime()))return;
         String lower=cls.toLowerCase(Locale.ROOT);
         boolean real=isActivity(pkg,cls);
         boolean recents=(homePackages.contains(pkg)||pkg.equals("com.android.systemui"))
                 &&(lower.contains("recents")||lower.contains("overview"));
-        if((homePackages.contains(pkg)&&real)||recents){handleActivity(pkg,cls);return;}
+        boolean homeExit=(homePackages.contains(pkg)&&real)||recents;
+        if(cancelExitGate!=null){
+            // Keep the gate opaque during asynchronous HOME, including callbacks
+            // briefly exposing the previous route as the native credential closes.
+            boolean sameTarget=Objects.equals(cancelExitKey,policy.target(pkg,cls));
+            // A header-lock is scoped to its original Activity until another real
+            // Activity confirms departure. Whole-app rules cover all its activities.
+            boolean sameHeader=cancelExitKey!=null&&headers.contains(cancelExitKey)
+                    &&packageOf(cancelExitKey).equals(pkg)&&Objects.equals(cancelExitClass,cls);
+            boolean actualExit=homeExit||(real&&!sameTarget&&!sameHeader);
+            if(!actualExit||!cancellation.canConfirmExit(event.getEventTime()))return;
+            cancellation.confirm(event.getEventTime());
+            AppLockGateActivity old=cancelExitGate;cancelExitGate=null;cancelExitKey=null;cancelExitClass=null;old.finishCancelled();
+        }
+        if(homeExit){handleActivity(pkg,cls);return;}
         if(homePackages.contains(pkg))return; // launcher decoration/window while launching, not a destination
         if(!protectedPackages.contains(pkg)&&!real)return;
         // Non-Activity windows of a protected package are enough for a whole-app rule,
@@ -188,6 +203,7 @@ public final class AppLockService extends AccessibilityService {
         return basic!=null?basic:currentHeader!=null&&headers.contains(currentHeader)?currentHeader:null;
     }
     private void processTarget(String actual){
+        if(cancelExitGate!=null)return;
         String next=evaluate(actual);
         if(preGrant!=null){
             if(preGrant.equals(actual)&&android.os.SystemClock.elapsedRealtime()<=preGrantUntil){
@@ -206,7 +222,7 @@ public final class AppLockService extends AccessibilityService {
         challenge(next);
     }
     private void challenge(String next){
-        if(next==null||AppLockControls.suspended(this))return;
+        if(next==null||cancelExitGate!=null||AppLockControls.suspended(this))return;
         if(!AppLockConfig.eligible(this,packageOf(next),AppLockConfig.excluded(this))){invalidate(false);return;}
         if(next.equals(pending)&&gate!=null&&gate.challengeActive())return;
         if(next.equals(pending)&&gate==null)return;
@@ -241,7 +257,9 @@ public final class AppLockService extends AccessibilityService {
     private void invalidate(boolean home){
         policy.reset();pending=null;preGrant=null;preGrantIssuedUptime=0;preflightCutoffUptime=0;generation++;
         AppLockGateActivity old=gate;gate=null;
+        AppLockGateActivity canceled=cancelExitGate;cancelExitGate=null;cancelExitKey=null;cancelExitClass=null;cancellation.reset();
         if(home)performGlobalAction(GLOBAL_ACTION_HOME);
+        if(canceled!=null)canceled.finishCancelled();
         if(old!=null)old.finishWithoutGrant();
     }
     static void screenConfigurationChanged(){
@@ -295,9 +313,30 @@ public final class AppLockService extends AccessibilityService {
         s.pending=null;s.gate=null;
         return true;
     }
-    static void cancel(AppLockGateActivity activity,long token){
+    static boolean cancel(AppLockGateActivity activity,long token){
         AppLockService s=connected;
-        if(s!=null&&s.gate==activity&&token==s.generation){AppLockControls.record(s,packageOf(s.pending),"cancel");s.invalidate(true);}
+        if(s==null||s.gate!=activity||token!=s.generation)return false;
+        AppLockControls.record(s,packageOf(s.pending),"cancel");
+        s.cancelExitKey=s.pending;s.cancelExitClass=s.lastClass;
+        s.policy.reset();s.pending=null;s.preGrant=null;s.preGrantIssuedUptime=0;s.preflightCutoffUptime=0;
+        s.gate=null;long cancelToken=++s.generation;
+        s.cancelExitGate=activity;s.cancellation.begin(android.os.SystemClock.uptimeMillis());
+        boolean accepted=s.performGlobalAction(GLOBAL_ACTION_HOME);
+        new android.os.Handler(s.getMainLooper()).postDelayed(()->{
+            if(connected!=s||s.generation!=cancelToken||s.cancelExitGate!=activity)return;
+            s.cancelExitGate=null;s.cancelExitKey=null;s.cancelExitClass=null;s.cancellation.reset();
+            if(!s.active||!ManualData.interactive(s)||AppLockConfig.locked(s)){
+                activity.finishCancelled();return;
+            }
+            String next=s.evaluate(s.currentTarget());
+            if(next==null){activity.finishCancelled();return;}
+            // HOME was not confirmed. Restore the opaque challenge in place;
+            // user may retry authentication or HOME. No grant is minted.
+            if(!activity.isDestroyed()&&!activity.isFinishing()){
+                s.pending=next;long retry=++s.generation;activity.retryCancelled(retry);
+            }else s.challenge(next);
+        },accepted?1500:0);
+        return true;
     }
     private static String packageOf(String key){return key==null?"":key.contains("/")?key.substring(0,key.indexOf('/')):key;
     }

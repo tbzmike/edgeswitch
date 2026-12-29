@@ -26,6 +26,17 @@ public final class AppLockForegroundPolicyTest {
         check(!policy.authorized(fixture,0),"Home revoked exact grant");
         check(fixture.equals(policy.activity(fixture,app)),"reenter challenged");
         check(!policy.authorize("other.pkg"),"never authorize unrelated target");
-        System.out.println("PASS exact preflight/auth transition policy");
+        AppLockForegroundPolicy.Cancellation exit=new AppLockForegroundPolicy.Cancellation();
+        exit.begin(200);
+        check(exit.waiting()&&exit.stale(199),"queued pre-cancel callback cannot confirm exit");
+        check(!exit.canConfirmExit(199)&&!exit.canConfirmExit(0),"old or unknown Home cannot confirm exit");
+        check(exit.canConfirmExit(201),"real Home after cancel can confirm exit");
+        exit.confirm(201);
+        check(!exit.waiting()&&exit.stale(200),"queued task transition remains stale after Home");
+        check(!exit.stale(202),"genuine re-entry after Home is never ignored");
+        exit.begin(300);exit.reset();
+        check(!exit.waiting()&&!exit.stale(301),"unconfirmed Home retry or screen off resets fence");
+        check(!policy.authorized(fixture,0),"cancel state never issues grant");
+        System.out.println("PASS exact preflight/auth and cancellation transition policy");
     }
 }
