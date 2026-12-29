@@ -181,7 +181,9 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             .put("activities",new org.json.JSONArray().put(added).put(fixture+"/NoSuchActivity"))
             .put("options",new org.json.JSONArray().put(new org.json.JSONObject().put("key",fixture).put("auth",2).put("relock",60))
                 .put(new org.json.JSONObject().put("key",added).put("auth",1).put("relock",30)));
-        String fileName="EdgeSwitch-Lock-Import-Fixture.json";
+        // Reuse the actual SAF-exported document as import input so DocumentsUI already
+        // knows the file. The fixture intentionally injects valid+invalid synthetic rules.
+        String fileName="EdgeSwitch-AppLock-rules.json";
         String payload=android.util.Base64.encodeToString(incoming.toString().getBytes(StandardCharsets.UTF_8),android.util.Base64.NO_WRAP);
         String file="/sdcard/Download/"+fileName;
         shell("echo "+payload+" | base64 -d > "+file);
@@ -208,7 +210,7 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
     private void openDownloads(String expected) throws Exception{
         // The system picker typically opens Downloads by default, but select its actual navigation root.
         for(int i=0;i<15;i++){
-            if(find(expected)!=null&&!"Save".equals(expected))return;
+            if(find(expected)!=null&&(!"Save".equals(expected)||find("Downloads")!=null))return;
             String[] drawer={"Show roots","Open navigation drawer","Navigate up"};
             for(String item:drawer)if(find(item)!=null){
                 tap(item);
@@ -226,9 +228,9 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         // system diagnostics; the subsequent successful UI/Callback remains mandatory.
         for(int i=0;i<50;i++){
             if(find("PIN area")!=null||find("Use PIN")!=null||find("Confirm your PIN")!=null||find("Enter PIN")!=null)return;
-            String focus=shell("dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp'");
-            if(focus.contains("BiometricPrompt")||focus.contains("ConfirmDeviceCredentialActivity")
-                    ||focus.contains("ConfirmLockPassword"))return;
+            String focus=shell("dumpsys window windows | grep 'mCurrentFocus'");
+            if(focus.contains("BiometricPrompt")||focus.contains("ConfirmLockPassword")
+                    ||focus.contains("ConfirmLockPattern"))return;
             SystemClock.sleep(300);
         }
         throw new AssertionError("native credential prompt missing");
