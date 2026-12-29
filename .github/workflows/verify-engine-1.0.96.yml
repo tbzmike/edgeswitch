@@ -146,7 +146,7 @@ jobs:
             grep -F "PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app" diagnostics/saved-enable.txt ;;
             embedded-freezer*) TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh ;;
             embedded-panels-14) TEST_THREE_PANEL_MODES=1 bash tests/saved-enable-device.sh ;;
-            embedded-panels-16) TEST_THREE_PANEL_MODES=1 TEST_CARD_RUNNING=1 bash tests/saved-enable-device.sh ;;
+            embedded-panels-16) TEST_THREE_PANEL_MODES=1 TEST_CARD_RUNNING=1 TEST_FLOATING_CARDS=1 bash tests/saved-enable-device.sh ;;
             keyboard-*) bash tests/keyboard-launch-device.sh ;;
             tebza-*) bash tests/tebza-ir-device.sh ;;
             avatars-*) adb install -r --no-incremental build/emulator-app.apk; adb install -r --no-incremental build/emulator-contact-avatars.apk; adb shell am instrument -w -r za.co.edgeswitch.contactindextest/za.co.edgeswitch.sidebar.ContactIndexDeviceTest | tee diagnostics/contact-avatars.txt; grep -F "PASS: Android Contacts provider" diagnostics/contact-avatars.txt ;;
