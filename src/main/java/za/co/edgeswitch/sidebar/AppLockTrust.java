@@ -143,7 +143,9 @@ final class AppLockTrust {
     }
     static synchronized boolean clear(Context c){
         if(!secure(c))return false;cached=null;
-        return prefs(c).edit().clear().commit();
+        boolean ok=prefs(c).edit().clear().commit();
+        if(ok)try{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);ks.deleteEntry(KEY_ALIAS);}catch(Exception ignored){}
+        return ok;
     }
     static boolean locationPermitted(Context c){
         return c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;
@@ -246,6 +248,7 @@ final class AppLockTrust {
         private BluetoothAdapter profileAdapter;
         private volatile boolean running,networkRegistered,registered;
         private boolean profileStarted;
+        private volatile int receiverMask;
         private int generation;
         private final Runnable notify=()->{if(running)signalChanged();};
         private final Runnable locationExpired=()->{expiry=-1;if(running)signalChanged();};
@@ -274,38 +277,59 @@ final class AppLockTrust {
                 if(BluetoothAdapter.ACTION_STATE_CHANGED.equals(a)){
                     stopProfiles();if(enabled(c)&&!rules(c).bluetooth.isEmpty())startProfiles();
                 }
-                if(Intent.ACTION_SCREEN_OFF.equals(a)){cached=null;main.removeCallbacks(locationExpired);expiry=-1;}
+                if(Intent.ACTION_SCREEN_OFF.equals(a)){
+                    cached=null;main.removeCallbacks(locationExpired);expiry=-1;
+                    stopProfiles();setWifiMonitoring(false);setReceiverMask(enabled(c)?1:0);
+                }
                 signal(); // recheck actual current state, never trust a broadcast payload.
             }
         };
         Monitor(Context context,Runnable changed){this.c=context.getApplicationContext();this.changed=changed;}
         void start(){
-            if(running)return;running=true;activeMonitor=this;
+            if(running)return;
+            Monitor prior=activeMonitor;if(prior!=null&&prior!=this)prior.stop();
+            running=true;activeMonitor=this;
             prefs(c).registerOnSharedPreferenceChangeListener(prefListener);refresh();
         }
         private void signalChanged(){changed.run();}
         private void signal(){main.removeCallbacks(notify);main.post(notify);}
-        private void refresh(){
-            if(!running)return;
-            Rules r=enabled(c)?rules(c):Rules.empty();boolean needed=enabled(c);
-            if(needed&&!registered){
-                IntentFilter f=new IntentFilter();
-                f.addAction(Intent.ACTION_SCREEN_OFF);f.addAction(Intent.ACTION_USER_PRESENT);
-                f.addAction(LocationManager.MODE_CHANGED_ACTION);
-                f.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+        private void setReceiverMask(int mask){
+            if(mask==receiverMask&&(mask==0||registered))return;
+            if(registered)try{c.unregisterReceiver(radio);}catch(RuntimeException ignored){}
+            registered=false;receiverMask=0;
+            if(mask==0)return;
+            IntentFilter f=new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_OFF);f.addAction(Intent.ACTION_USER_PRESENT);
+            if((mask&(2|8))!=0)f.addAction(LocationManager.MODE_CHANGED_ACTION);
+            if((mask&2)!=0)f.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+            if((mask&4)!=0){
                 f.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);f.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
                 f.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);f.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
                 f.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED);f.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
-                try{if(Build.VERSION.SDK_INT>=33)c.registerReceiver(radio,f,Context.RECEIVER_EXPORTED);else c.registerReceiver(radio,f);registered=true;}catch(RuntimeException ignored){}
-            }else if(!needed&&registered){try{c.unregisterReceiver(radio);}catch(RuntimeException ignored){}registered=false;}
-            boolean wantWifi=!r.wifi.isEmpty();
-            ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
-            if(wantWifi&&!networkRegistered&&cm!=null){
-                try{cm.registerDefaultNetworkCallback(network);networkRegistered=true;}catch(RuntimeException ignored){}
-            }else if(!wantWifi&&networkRegistered){
-                if(cm!=null)try{cm.unregisterNetworkCallback(network);}catch(RuntimeException ignored){}networkRegistered=false;
             }
-            if(!r.bluetooth.isEmpty())startProfiles();else stopProfiles();
+            try{
+                if(Build.VERSION.SDK_INT>=33)c.registerReceiver(radio,f,Context.RECEIVER_EXPORTED);else c.registerReceiver(radio,f);
+                registered=true;receiverMask=mask;
+            }catch(RuntimeException ignored){}
+        }
+        private void setWifiMonitoring(boolean wanted){
+            ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
+            if(wanted&&!networkRegistered&&cm!=null){
+                try{cm.registerDefaultNetworkCallback(network);networkRegistered=true;}catch(RuntimeException ignored){}
+            }else if(!wanted&&networkRegistered){
+                if(cm!=null)try{cm.unregisterNetworkCallback(network);}catch(RuntimeException ignored){}
+                networkRegistered=false;
+            }
+        }
+        private void refresh(){
+            if(!running)return;
+            boolean on=enabled(c);
+            // rules() returns empty when not securely unlocked and interactive. Keep only
+            // the unlock/screen receiver in that state; no radio/profile bindings when idle.
+            Rules r=on?rules(c):Rules.empty();
+            setReceiverMask(on?(1|(!r.wifi.isEmpty()?2:0)|(!r.bluetooth.isEmpty()?4:0)|(r.place!=null?8:0)):0);
+            setWifiMonitoring(registered&&Build.VERSION.SDK_INT>=31&&locationPermitted(c)&&!r.wifi.isEmpty());
+            if(registered&&!r.bluetooth.isEmpty())startProfiles();else stopProfiles();
             if(r.place==null){main.removeCallbacks(locationExpired);expiry=-1;}
             signal();
         }
@@ -339,7 +363,7 @@ final class AppLockTrust {
             }
         }
         boolean connectedBond(Set<String> ids){
-            if(!running||!registered||!btPermitted(c))return false;
+            if(!running||!registered||(receiverMask&4)==0||!btPermitted(c))return false;
             BluetoothAdapter a=adapter(c);
             try{
                 if(a==null||!a.isEnabled())return false;
@@ -363,11 +387,7 @@ final class AppLockTrust {
             if(!running)return;running=false;
             if(activeMonitor==this)activeMonitor=null;
             prefs(c).unregisterOnSharedPreferenceChangeListener(prefListener);
-            if(registered)try{c.unregisterReceiver(radio);}catch(RuntimeException ignored){}
-            registered=false;
-            ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
-            if(networkRegistered&&cm!=null)try{cm.unregisterNetworkCallback(network);}catch(RuntimeException ignored){}
-            networkRegistered=false;stopProfiles();main.removeCallbacksAndMessages(null);expiry=-1;cached=null;
+            setReceiverMask(0);setWifiMonitoring(false);stopProfiles();main.removeCallbacksAndMessages(null);expiry=-1;cached=null;
         }
     }
 }

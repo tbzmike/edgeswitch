@@ -47,7 +47,7 @@ public final class AppLockTrustActivity extends Activity {
     }
     @Override protected void onPause(){visible=false;super.onPause();}
     @Override protected void onStop(){
-        cancelPosition();if(!auth.pending()&&!permissionPending)unlocked=false;
+        cancelPosition();if(!auth.pending())unlocked=false;
         super.onStop();
     }
     @Override protected void onDestroy(){
