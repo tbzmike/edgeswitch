@@ -44,8 +44,8 @@ public final class LockDeviceTest extends Instrumentation {
             waitUntil(()->ready("AppLockService")&&ready("AppLockScreenService"),25000,"both services connected");
             phase="authenticated settings and whole app UI";
             startEdge("AppLockSettingsActivity");waitText("App Lock settings locked");
-            press("Unlock App Lock settings");authenticate();waitText("Enable App Lock");
-            press("Enable App Lock");waitUntil(()->prefs.getBoolean("enabled",false),4000,"master toggle");
+            press("Unlock App Lock settings");authenticate();waitSettings("Enable App Lock");
+            switchPreference("Enable App Lock","enabled",true);
             press("Choose whole apps (0)");waitText("Choose whole apps");
             filterApps();waitText("Lock Fixture");
             pressDescription("Protect Lock Fixture "+FIX);
@@ -53,20 +53,24 @@ public final class LockDeviceTest extends Instrumentation {
             home();
             phase="whole app external launch cancel/reopen";
             startFixture();waitCredential();shell("input keyevent KEYCODE_BACK");
-            waitUntil(()->!isTop(FIX),5000,"cancel must leave protected app");
-            startFixture();authenticate();waitText("Fixture home");
-            home();startFixture();authenticate();waitText("Fixture home");
+            // While the credential task is still closing, !isTop(FIX) is already true.
+            // Wait for actual cancellation completion and the real Home destination, not
+            // merely for a protected app to be obscured by the credential Activity.
+            waitUntil(()->homeIsTop()&&!isCredential()&&!isTop(FIX)&&!hasGrant(FIX),18000,"cancel returns to launcher without granting the protected app");
+            SystemClock.sleep(650);
+            startFixture();authenticate();waitFixture("Fixture home");
+            home();startFixture();authenticate();waitFixture("Fixture home");
             phase="advanced exact activity UI";
             home();startEdge("AppLockSettingsActivity");waitText("Unlock App Lock settings");press("Unlock App Lock settings");authenticate();
-            waitText("Advanced mode");press("Advanced mode");
+            waitSettings("Advanced mode");switchPreference("Advanced mode","advanced",true);
             press("Choose whole apps (1)");filterApps();waitText("Lock Fixture");pressDescription("Protect Lock Fixture "+FIX);
             waitUntil(()->prefs.getStringSet("whole_apps",Collections.emptySet()).isEmpty(),4000,"whole rule removed");
             press("Back");press("Activity Browser (0 rules)");filterApps();waitText("Lock Fixture");press("Lock Fixture");
             waitText("Protected feature");pressDescription("Protect Protected feature "+FIX+".FeatureActivity · Internal");
             waitUntil(()->prefs.getStringSet("activity_features",Collections.emptySet()).contains(FIX+"/"+FIX+".FeatureActivity"),4000,"selected exact Activity");
-            home();startFixture();waitText("Fixture home");assertNoGate("unprotected fixture main");
-            press("Open protected feature");authenticate();waitText("Fixture protected feature");
-            back();waitText("Fixture home");press("Open protected feature");authenticate();waitText("Fixture protected feature");
+            home();startFixture();waitFixture("Fixture home");assertNoGate("unprotected fixture main");
+            press("Open protected feature");authenticate();waitFixture("Fixture protected feature");
+            back();waitFixture("Fixture home");press("Open protected feature");authenticate();waitFixture("Fixture protected feature");
             phase="same-Activity exact screen header mark";
             home();
             runOnMainSync(()->{
@@ -76,25 +80,22 @@ public final class LockDeviceTest extends Instrumentation {
                     if(!Boolean.TRUE.equals(marked))throw new AssertionError("marker arm refused");
                 }catch(Exception e){throw new RuntimeException(e);}
             });
-            startFixture();waitText("Fixture home");press("Open shared screen A");
+            startFixture();waitFixture("Fixture home");press("Open shared screen A");
             waitText("Mark screen header");press("Mark screen header");
             waitUntil(()->prefs.getStringSet("screen_header_rules",Collections.emptySet()).size()==1,8000,"header rule stored");
-            if(isCredential())authenticate();
-            else{
-                SystemClock.sleep(700);
-                if(isCredential())authenticate();
-            }
-            waitText("Owner private conversation");
+            SystemClock.sleep(1000);
+            if(isCredential()||label("Use PIN")!=null||label("Unlock with device authentication")!=null)authenticate();
+            waitFixture("Owner private conversation");
             String stored=prefs.getAll().toString();
             if(stored.contains("Owner private conversation")||stored.contains("Fixture message body"))throw new AssertionError("plaintext screen material in rule store");
-            press("Switch to B");waitText("Public conversation");assertNoGate("distinct unprotected header same Activity");
-            press("Switch to A");authenticate();waitText("Owner private conversation");
-            press("Switch to B");waitText("Public conversation");press("Switch to A");authenticate();waitText("Owner private conversation");
+            press("Switch to B");waitFixture("Public conversation");assertNoGate("distinct unprotected header same Activity");
+            press("Switch to A");authenticate();waitFixture("Owner private conversation");
+            press("Switch to B");waitFixture("Public conversation");press("Switch to A");authenticate();waitFixture("Owner private conversation");
             phase="master toggle off/on";
             home();runOnMainSync(()->prefs.edit().putBoolean("enabled",false).apply());
-            startFixture();press("Open protected feature");waitText("Fixture protected feature");assertNoGate("master off");
+            startFixture();press("Open protected feature");waitFixture("Fixture protected feature");assertNoGate("master off");
             home();runOnMainSync(()->prefs.edit().putBoolean("enabled",true).apply());
-            startFixture();press("Open protected feature");authenticate();waitText("Fixture protected feature");
+            startFixture();press("Open protected feature");authenticate();waitFixture("Fixture protected feature");
             phase="backup export auth";
             home();startEdge("AppLockBackupActivity");waitText("Export protection rules");press("Export protection rules");waitCredential();
             shell("input keyevent KEYCODE_BACK");waitText("Export protection rules");
@@ -110,8 +111,20 @@ public final class LockDeviceTest extends Instrumentation {
     }
     private boolean ready(String service){try{return Boolean.TRUE.equals(invoke(service,"ready",new Class<?>[]{Context.class},c));}catch(Exception e){return false;}}
     private void startEdge(String activity){c.startActivity(new Intent().setClassName(EDGE,EDGE+"."+activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
-    private void startFixture(){shell("am start -n "+FIX+"/.MainActivity");}
-    private void home(){shell("input keyevent KEYCODE_HOME");SystemClock.sleep(500);}
+    private void startFixture(){shell("am start -W -n "+FIX+"/.MainActivity");}
+    private boolean homeIsTop(){
+        android.content.pm.ResolveInfo r=c.getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        if(r!=null&&r.activityInfo!=null)return isTop(r.activityInfo.packageName);
+        return isTop("com.google.android.apps.nexuslauncher")||isTop("com.android.launcher3");
+    }
+    private boolean hasGrant(String key){
+        try{return Boolean.TRUE.equals(invoke("AppLockService","hasActiveGrant",new Class<?>[]{String.class},key));}catch(Exception e){throw new AssertionError(e);}
+    }
+    private void home(){
+        shell("input keyevent KEYCODE_HOME");
+        waitUntil(()->homeIsTop()&&!isCredential()&&!isTop(FIX),15000,"actual launcher foreground");
+        SystemClock.sleep(500);
+    }
     private void back(){shell("input keyevent KEYCODE_BACK");SystemClock.sleep(400);}
     private boolean isTop(String pkg){try{for(String line:shell("dumpsys activity activities").split("\n"))if((line.contains("topResumedActivity")||line.contains("mResumedActivity"))&&line.contains(pkg+"/"))return true;return false;}catch(Exception x){return false;}}
     private boolean isCredential(){String t=shell("dumpsys activity activities");for(String line:t.split("\n"))
@@ -144,12 +157,33 @@ public final class LockDeviceTest extends Instrumentation {
         if(!n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b)){click(n);shell("input text Lock%sFixture");shell("input keyevent KEYCODE_BACK");}
         SystemClock.sleep(300);
     }
-    private void waitText(String text){waitUntil(()->node(text,false)!=null,10000,"visible "+text);}
-    private void press(String text){waitText(text);click(node(text,false));SystemClock.sleep(200);}
+    private void waitText(String text){waitUntil(()->node(text,false)!=null,12000,"visible "+text);}
+    private void waitSettings(String text){
+        waitUntil(()->isTop(EDGE)&&!isCredential()&&node(text,false)!=null,18000,"resumed App Lock settings with "+text);
+        SystemClock.sleep(650);
+    }
+    private void waitFixture(String text){
+        waitUntil(()->isTop(FIX)&&!isCredential()&&node(text,false)!=null,18000,"resumed fixture with "+text);
+    }
+    private void switchPreference(String text,String key,boolean value){
+        waitSettings(text);
+        if(prefs.getBoolean(key,false)!=value){
+            click(node(text,false));
+            long end=SystemClock.elapsedRealtime()+1800;
+            while(SystemClock.elapsedRealtime()<end&&prefs.getBoolean(key,false)!=value)SystemClock.sleep(100);
+            // Android 11 can expose the title text before the compound Switch gets focus.
+            // Retry only if still on the same settings page and still in the old state.
+            if(prefs.getBoolean(key,false)!=value&&isTop(EDGE)&&!isCredential()){
+                AccessibilityNodeInfo n=node(text,false);
+                if(n!=null){Rect r=new Rect();n.getBoundsInScreen(r);shell("input tap "+(r.right-Math.min(32,Math.max(8,r.width()/5)))+" "+r.centerY());}
+            }
+        }
+        waitUntil(()->prefs.getBoolean(key,false)==value,6000,"real setting changed: "+key);
+    }
+    private void press(String text){waitText(text);click(node(text,false));SystemClock.sleep(250);}
     private void pressDescription(String text){waitUntil(()->node(text,true)!=null,10000,"description "+text);click(node(text,true));SystemClock.sleep(200);}
     private void click(AccessibilityNodeInfo n){
         if(n==null)throw new AssertionError("target not visible");
-        if(n.performAction(AccessibilityNodeInfo.ACTION_CLICK))return;
         Rect r=new Rect();n.getBoundsInScreen(r);shell("input tap "+r.centerX()+" "+r.centerY());
     }
     private AccessibilityNodeInfo node(String value,boolean desc){
@@ -163,7 +197,7 @@ public final class LockDeviceTest extends Instrumentation {
     private AccessibilityNodeInfo find(AccessibilityNodeInfo n,String value,boolean desc){
         if(n==null)return null;CharSequence got=desc?n.getContentDescription():n.getText();
         if(!desc&&got==null&&Build.VERSION.SDK_INT>=26)got=n.getHintText();
-        if(got!=null&&got.toString().equals(value)&&n.isVisibleToUser())return n;
+        if(got!=null&&got.toString().equalsIgnoreCase(value)&&n.isVisibleToUser())return n;
         for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo match=find(n.getChild(i),value,desc);if(match!=null)return match;}
         return null;
     }
