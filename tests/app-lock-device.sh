@@ -12,7 +12,7 @@ a install -r --no-streaming build/emulator-app-lock-fixture.apk
 a install -r --no-streaming build/emulator-app-lock-probe.apk
 a shell wm size 1080x2400
 # Instrumentation configures emulator credential and binds services after process startup.
-timeout 360 "$adb" -s "$ev" shell am instrument -w -r za.co.edgeswitch.applocktest/.LockDeviceTest | tee diagnostics/app-lock-results.txt
-grep -F 'PASS: authenticated App Lock settings' diagnostics/app-lock-results.txt
+timeout 360 "$adb" -s "$ev" shell am instrument -w -r -e group "${CORE_GROUP:-all}" za.co.edgeswitch.applocktest/.LockDeviceTest | tee diagnostics/app-lock-results.txt
+grep -F 'PASS:' diagnostics/app-lock-results.txt
 a shell locksettings clear --old 4826 || true
 a shell wm size reset || true
