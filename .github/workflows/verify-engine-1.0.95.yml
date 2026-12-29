@@ -131,18 +131,18 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
-          script: |
-            set -euo pipefail
-            mkdir -p diagnostics
+          script: >-
+            bash -euo pipefail -c 'mkdir -p diagnostics;
             case "$GROUP" in
-              embedded-bluetooth-*) TEST_BLUETOOTH_RULES=1 bash tests/saved-enable-device.sh
-                grep -F 'PASS: Auto Freeze Bluetooth exception switch defaults on and toggles the connected rule only.' diagnostics/saved-enable.txt
-                grep -F 'PASS: screen-off Auto Freeze protected the active Bluetooth rule only; unrelated app froze.' diagnostics/saved-enable.txt
-                grep -F 'PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app' diagnostics/saved-enable.txt ;;
-              embedded-freezer*) TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh ;;
-              upgrade-*) bash tests/bluetooth-upgrade-device.sh ;;
-              alerts-*) bash tests/update-alerts-device.sh ;;
-            esac
+            embedded-bluetooth-*) TEST_BLUETOOTH_RULES=1 bash tests/saved-enable-device.sh;
+            grep -F "PASS: Auto Freeze Bluetooth exception switch defaults on and toggles the connected rule only." diagnostics/saved-enable.txt;
+            grep -F "PASS: screen-off Auto Freeze protected the active Bluetooth rule only; unrelated app froze." diagnostics/saved-enable.txt;
+            grep -F "PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app" diagnostics/saved-enable.txt ;;
+            embedded-freezer*) TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh ;;
+            upgrade-*) bash tests/bluetooth-upgrade-device.sh ;;
+            alerts-*) bash tests/update-alerts-device.sh ;;
+            *) exit 2 ;;
+            esac'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
