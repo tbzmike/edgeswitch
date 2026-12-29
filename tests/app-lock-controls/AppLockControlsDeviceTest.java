@@ -41,6 +41,8 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             shell("input keyevent KEYCODE_WAKEUP");
             shell("wm dismiss-keyguard");
             shell("locksettings set-pin "+PIN);
+            android.app.KeyguardManager km=context.getSystemService(android.app.KeyguardManager.class);
+            check(km!=null&&km.isDeviceSecure(),"emulator PIN setup failed");
             verifyComponents();
             if(backupOnly){
                 verifyBackup();
@@ -57,7 +59,7 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             Activity activity=startActivitySync(intent);
             waitVisible("Authenticate");
             check(find("Security history")==null,"history visible before owner authentication");
-            tap("Authenticate");awaitCredential();shell("input keyevent KEYCODE_BACK");
+            tap("Authenticate");awaitCredential();cancelNative();
             waitVisible("Authenticate");
             check(find("Protection diagnostics")==null,"cancelled auth disclosed protection status");
             tap("Authenticate");authenticate();
@@ -94,7 +96,12 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
             String diagnostic="";
-            try{diagnostic=shell("dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp|BiometricPrompt'");}
+            try{
+                StringBuilder brief=new StringBuilder();
+                for(String line:shell("dumpsys window").split("\\n"))
+                    if(line.contains("mCurrentFocus")||line.contains("mFocusedApp")||line.contains("BiometricPrompt"))brief.append(line.trim()).append("\\n");
+                diagnostic=brief.toString();
+            }
             catch(Exception ignored){}
             result.putString("stream","\nERROR: "+failure+"\n"+android.util.Log.getStackTraceString(failure)+"\n"+diagnostic+"\n");
             finish(Activity.RESULT_CANCELED,result);
@@ -158,11 +165,11 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         waitVisible("Export protection rules");waitVisible("Restore protection rules");
         check((target.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"backup screenshots not protected");
         check(find(existing)==null,"backup UI disclosed private rules before auth");
-        tap("Export protection rules");awaitCredential();shell("input keyevent KEYCODE_BACK");
+        tap("Export protection rules");awaitCredential();cancelNative();
         waitVisible("Export protection rules");
         check(find("Save")==null,"cancelled export opened document picker");
         final String output="/sdcard/Download/EdgeSwitch-AppLock-rules.json";
-        shell("mkdir -p /sdcard/Download; rm -f "+output);
+        shell("mkdir -p /sdcard/Download");shell("rm -f "+output);
         tap("Export protection rules");authenticate();
         openDownloads("Save");tap("Save");
         awaitCredential();authenticate();
@@ -184,12 +191,11 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         // Reuse the actual SAF-exported document as import input so DocumentsUI already
         // knows the file. The fixture intentionally injects valid+invalid synthetic rules.
         String fileName="EdgeSwitch-AppLock-rules.json";
-        String payload=android.util.Base64.encodeToString(incoming.toString().getBytes(StandardCharsets.UTF_8),android.util.Base64.NO_WRAP);
         String file="/sdcard/Download/"+fileName;
-        shell("echo "+payload+" | base64 -d > "+file);
+        writeShellFile(file,incoming.toString().getBytes(StandardCharsets.UTF_8));
         check(shell("cat "+file).contains("PrivateShortcutActivity"),"import fixture creation failed");
         // Import picker and confirmation must separately authenticate. Cancel final authentication once.
-        restoreUntilConfirm(fileName);tap("Authenticate & restore");awaitCredential();shell("input keyevent KEYCODE_BACK");
+        restoreUntilConfirm(fileName);tap("Authenticate & restore");awaitCredential();cancelNative();
         waitVisible("Restore protection rules");
         check(p.getStringSet("whole_apps",java.util.Collections.emptySet()).isEmpty(),"cancelled final auth merged rules");
         restoreUntilConfirm(fileName);tap("Authenticate & restore");authenticate();
@@ -228,12 +234,24 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         // system diagnostics; the subsequent successful UI/Callback remains mandatory.
         for(int i=0;i<50;i++){
             if(find("PIN area")!=null||find("Use PIN")!=null||find("Confirm your PIN")!=null||find("Enter PIN")!=null)return;
-            String focus=shell("dumpsys window windows | grep 'mCurrentFocus'");
-            if(focus.contains("BiometricPrompt")||focus.contains("ConfirmLockPassword")
-                    ||focus.contains("ConfirmLockPattern"))return;
+            if(nativeFocused())return;
             SystemClock.sleep(300);
         }
         throw new AssertionError("native credential prompt missing");
+    }
+    private boolean nativeFocused() throws Exception{
+        // UiAutomation executes argv directly; do not use pipes or shell syntax in commands.
+        String windows=shell("dumpsys window");
+        for(String line:windows.split("\\n"))if(line.contains("mCurrentFocus=")&&
+                (line.contains("BiometricPrompt")||line.contains("ConfirmLockPassword")||line.contains("ConfirmLockPattern")))return true;
+        return false;
+    }
+    private void cancelNative() throws Exception{
+        SystemClock.sleep(650);
+        shell("input keyevent KEYCODE_BACK");
+        SystemClock.sleep(650);
+        // Some credential surfaces consume first Back to dismiss their IME.
+        if(nativeFocused()){shell("input keyevent KEYCODE_BACK");SystemClock.sleep(450);}
     }
     private void authenticate() throws Exception{
         awaitCredential();
@@ -288,6 +306,17 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         waitVisible(label);AccessibilityNodeInfo n=find(label);
         check(n!=null,"missing tap target "+label);Rect b=new Rect();n.getBoundsInScreen(b);
         shell("input tap "+b.centerX()+" "+b.centerY());n.recycle();SystemClock.sleep(450);
+    }
+    private void writeShellFile(String path,byte[] bytes)throws Exception{
+        // Android UiAutomation's shell executor does not interpret redirection. tee uses
+        // the emulator shell UID's real stdin, writing only this synthetic test document.
+        ParcelFileDescriptor[] pipes=ui.executeShellCommandRw("tee "+path);
+        try(java.io.OutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(pipes[1])){
+            out.write(bytes);
+        }
+        try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(pipes[0])){
+            byte[] buf=new byte[4096];while(in.read(buf)>=0){}
+        }
     }
     private String shell(String command) throws Exception{
         try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command));
