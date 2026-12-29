@@ -33,7 +33,7 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
             check("1".equals(shell("getprop ro.kernel.qemu").trim())||
                     "1".equals(shell("getprop ro.boot.qemu").trim()),"Emulator only");
             shell("svc power stayon true");shell("input keyevent KEYCODE_WAKEUP");shell("wm dismiss-keyguard");
-            shell("input keyevent KEYCODE_HOME");shell("am force-stop "+FIXTURE);
+            goHome();shell("am force-stop "+FIXTURE);
             shell("locksettings set-pin "+PIN);
             check(AppLockConfig.secure(c),"Emulator PIN setup failed");
             runOnMainSync(()->{
@@ -70,7 +70,7 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
             checkpoint("whole-app exact preflight success");
 
             // Real static publisher shortcut loads from saved metadata and protects only its exact Activity.
-            shell("input keyevent KEYCODE_HOME");SystemClock.sleep(350);
+            goHome();
             final String exactKey=AppLockPolicy.feature(FIXTURE,VAULT);
             runOnMainSync(()->{
                 AppLockConfig.prefs(c).edit().putBoolean("advanced",true)
@@ -84,7 +84,7 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
             await(()->find("Edge Test App opened")!=null&&targetResumed(),"Unprotected launcher in advanced mode failed");
             check(!credentialVisible(),"Advanced rule unexpectedly locked entire app");
             checkpoint("advanced unrelated launcher opened without lock");
-            shell("input keyevent KEYCODE_HOME");SystemClock.sleep(350);
+            goHome();
             SearchAction route=ShortcutSearch.staticAction(c,FIXTURE,"fixture-vault",false);
             check(route!=null,"Fixture static shortcut missing");
             runOnMainSync(()->SavedShortcuts.rememberDurable(c,Collections.singletonMap(route.key,route)));
@@ -100,7 +100,7 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
             check(!credentialVisible()&&AppLockService.hasActiveGrant(exactKey)&&!AppLockService.hasActiveGrant(FIXTURE),
                     "Exact feature authentication leaked whole-app grant or repeated");
             // Actual active notification model: keep Android notification alive, mask EdgeSwitch content.
-            shell("input keyevent KEYCODE_HOME");SystemClock.sleep(400);
+            goHome();
             runOnMainSync(()->check(PanelNotifications.set(c,true),"Could not opt into fixture notification preview"));
             shell("pm grant "+FIXTURE+" android.permission.POST_NOTIFICATIONS");
             shell("cmd notification allow_listener "+EDGE+"/.PanelNotifications 0");
@@ -125,7 +125,7 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
                         runOnMainSync(()->AppLockConfig.prefs(c).edit().putBoolean("advanced",false)
                                 .putStringSet("whole_apps",new HashSet<>(Collections.singleton(FIXTURE))).commit());
                         await(()->FIXTURE.equals(AppLockConfig.match(c,FIXTURE,MAIN)),"Standard rule unavailable");
-                        shell("input keyevent KEYCODE_HOME");SystemClock.sleep(400);
+                        goHome();
                         shell("am force-stop "+FIXTURE);
                         await(()->AppLockControls.protectionAvailable(),"Core protection not available after fixture force-stop");
                         open(FloatActivity.intent(c,launch,FloatActivity.MINIATURE));
@@ -153,6 +153,32 @@ public final class AppLockIntegrationDeviceTest extends Instrumentation {
             if(c!=null)try{runOnMainSync(()->{AppLockConfig.prefs(c).edit().putBoolean("enabled",false).commit();PanelNotifications.set(c,false);});}catch(Throwable ignored){}
             try{shell("locksettings clear --old "+PIN);}catch(Throwable ignored){}
         }
+    }
+    private void goHome()throws Exception{
+        Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        android.content.pm.ResolveInfo resolver=c.getPackageManager().resolveActivity(home,0);
+        check(resolver!=null&&resolver.activityInfo!=null,"Cannot resolve emulator Home");
+        final String launcher=resolver.activityInfo.packageName+"/";
+        shell("input keyevent KEYCODE_HOME");
+        // KEYCODE_HOME is asynchronous, especially on busy emulators. Do not launch
+        // the next tested route until Android actually resumes and focuses Home.
+        for(int i=0;i<60;i++){
+            if(homeFocused(launcher)){
+                SystemClock.sleep(350);
+                if(homeFocused(launcher))return;
+            }
+            SystemClock.sleep(300);
+        }
+        throw new AssertionError("Emulator Home never became stable");
+    }
+    private boolean homeFocused(String launcher)throws Exception{
+        boolean resumed=false;
+        for(String line:shell("dumpsys activity activities").split("\n"))
+            if((line.contains("mResumedActivity")||line.contains("topResumedActivity"))&&line.contains(launcher))resumed=true;
+        if(!resumed)return false;
+        for(String line:shell("dumpsys window").split("\n"))
+            if(line.contains("mCurrentFocus=")&&line.contains(launcher))return true;
+        return false;
     }
     private void open(Intent intent){startActivitySync(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
     private boolean targetResumed(){
