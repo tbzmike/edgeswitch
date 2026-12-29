@@ -2270,6 +2270,9 @@ public final class SidebarService extends Service {
         Catalog(List<Entry> items,Map<String,String> labels,List<SystemPages.Page> deepSettings,
                 List<SearchAction> appFeatures,boolean searchIndexUpdated){
             this.items=items;this.labels=labels;this.deepSettings=deepSettings;
+            Map<String,Entry> keys=new HashMap<>();
+            for(Entry entry:items)keys.putIfAbsent(entry.key,entry);
+            this.byKey=java.util.Collections.unmodifiableMap(keys);
             this.appFeatures=appFeatures;this.searchIndexUpdated=searchIndexUpdated;
         }
     }
