@@ -91,9 +91,9 @@ public final class LockDeviceTest extends Instrumentation {
             phase="master toggle off/on";
             home();runOnMainSync(()->prefs.edit().putBoolean("enabled",false).apply());
             waitUntil(()->eventTypes("AppLockService")==0&&eventTypes("AppLockScreenService")==0,8000,"master off disables callback delivery");
-            startFixture();waitFixture("Fixture home");press("Open protected feature");waitFixture("Fixture protected feature");assertNoGate("master off");
+            freshFixture();waitFixture("Fixture home");press("Open protected feature");waitFixture("Fixture protected feature");assertNoGate("master off");
             home();runOnMainSync(()->prefs.edit().putBoolean("enabled",true).apply());
-            startFixture();waitFixture("Fixture home");press("Open protected feature");authenticate();waitFixture("Fixture protected feature");waitGrant(feature);
+            freshFixture();waitFixture("Fixture home");press("Open protected feature");authenticate();waitFixture("Fixture protected feature");waitGrant(feature);
             if("advanced".equals(mode)){done(result,"native settings, exact internal Activity, scope/relock and master off/on");return;}
             }
             if("header".equals(mode)||"all".equals(mode)){
@@ -157,6 +157,7 @@ public final class LockDeviceTest extends Instrumentation {
     private boolean ready(String service){try{return Boolean.TRUE.equals(invoke(service,"ready",new Class<?>[]{Context.class},c));}catch(Exception e){return false;}}
     private void startEdge(String activity){c.startActivity(new Intent().setClassName(EDGE,EDGE+"."+activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
     private void startFixture(){shell("am start -W -n "+FIX+"/.MainActivity");}
+    private void freshFixture(){shell("am force-stop "+FIX);startFixture();}
     private boolean homeIsTop(){
         android.content.pm.ResolveInfo r=c.getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
         if(r!=null&&r.activityInfo!=null)return focused(r.activityInfo.packageName);
@@ -216,7 +217,29 @@ public final class LockDeviceTest extends Instrumentation {
         SystemClock.sleep(650);
     }
     private void waitFixture(String text){
-        waitUntil(()->focused(FIX)&&!nativeFocused()&&node(text,false)!=null,18000,"resumed fixture with "+text);
+        // AOSP 36 dumpsys may take several seconds per invocation on a loaded
+        // emulator. Observe the actual focused active application window directly,
+        // and require the exact expected route within that same window.
+        waitUntil(()->activeFixture(text),30000,"active focused fixture with "+text);
+    }
+    private boolean activeFixture(String text){
+        AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+        if(root==null||root.getPackageName()==null||!FIX.contentEquals(root.getPackageName()))return false;
+        if(findRaw(root,text)==null)return false;
+        for(AccessibilityWindowInfo window:ui.getWindows()){
+            if(window.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION||!window.isActive()||!window.isFocused())continue;
+            AccessibilityNodeInfo active=window.getRoot();
+            if(active!=null&&active.getPackageName()!=null&&FIX.contentEquals(active.getPackageName())&&findRaw(active,text)!=null)return true;
+        }
+        return focused(FIX)&&!nativeFocused();
+    }
+    private AccessibilityNodeInfo findRaw(AccessibilityNodeInfo n,String value){
+        if(n==null)return null;
+        CharSequence got=n.getText();
+        if(got!=null&&got.toString().equalsIgnoreCase(value)){
+            Rect r=new Rect();n.getBoundsInScreen(r);if(!r.isEmpty())return n;
+        }
+        for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo match=findRaw(n.getChild(i),value);if(match!=null)return match;}return null;
     }
     private void switchPreference(String text,String key,boolean value){
         waitSettings(text);
@@ -243,6 +266,10 @@ public final class LockDeviceTest extends Instrumentation {
     private AccessibilityNodeInfo node(String value,boolean desc){
         AccessibilityNodeInfo root=ui.getRootInActiveWindow();AccessibilityNodeInfo match=find(root,value,desc);
         if(match!=null)return match;
+        // The fixture route itself is confirmed active before interactions.
+        if(!desc&&root!=null&&root.getPackageName()!=null&&FIX.contentEquals(root.getPackageName())){
+            match=findRaw(root,value);if(match!=null)return match;
+        }
         for(AccessibilityWindowInfo window:ui.getWindows()){
             match=find(window.getRoot(),value,desc);if(match!=null)return match;
         }
@@ -268,6 +295,10 @@ public final class LockDeviceTest extends Instrumentation {
     }
     private void waitUntil(java.util.function.BooleanSupplier rule,long ms,String why){
         long end=SystemClock.elapsedRealtime()+ms;while(SystemClock.elapsedRealtime()<end){if(rule.getAsBoolean())return;SystemClock.sleep(150);}
-        throw new AssertionError("Timed out: "+why);
+        String rootPkg="";
+        try{AccessibilityNodeInfo root=ui.getRootInActiveWindow();if(root!=null)rootPkg=String.valueOf(root.getPackageName());}catch(Exception ignored){}
+        StringBuilder focus=new StringBuilder();
+        try{for(String line:shell("dumpsys window windows").split("\n"))if(line.contains("mCurrentFocus="))focus.append(line.trim());}catch(Exception ignored){}
+        throw new AssertionError("Timed out: "+why+"; active root="+rootPkg+"; "+focus);
     }
 }
