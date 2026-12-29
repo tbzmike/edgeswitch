@@ -1,3 +1,9 @@
+## 1.0.96
+
+- Quicker floating-panel opening and scrolling: retain the 1,000-entry history, cache decoded histories and catalog keys, and merge only the newest web rows needed for the displayed limit. No history entry is removed.
+- Load visible app and settings artwork off the layout thread with bounded work, recycled-row identity checks and package/configuration invalidation. Release workers at close and caches at screen-off or idle; contact and notification avatars remain permission-gated.
+- Move the opening freeze-state reconciliation after the first paint. Preserve Bluetooth protection, all panel modes, search, shortcuts, and existing launch checks.
+
 ## 1.0.95
 
 - Auto Freeze → Except for includes a default-on Apps enabled by Bluetooth rules switch and a Manage Bluetooth rules button. When on, connection-enabled Bluetooth apps have a temporary freeze exception until the last connection ends. No change to the configured disconnect behavior or other app selections.

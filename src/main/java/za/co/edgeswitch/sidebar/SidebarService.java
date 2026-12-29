@@ -356,7 +356,8 @@ public final class SidebarService extends Service {
                 FreezeBatchUndo.observePackageChange(app,pkg);
                 UseOnceSession.observePackageChange(app,pkg);
             }
-            nativeIconStates.evictAll();
+            cancelPanelIcons(true);
+            clearQuickGroups();
             if(!destroyed&&panel!=null&&!inSplitPicker()&&catalog!=null)queueHistoryRowsRefresh();
         }
     };
@@ -367,6 +368,7 @@ public final class SidebarService extends Service {
                 handleRetryCount=0;
                 detachFloatingFiles();
                 closePanel();
+                clearPanelReadCaches();
                 detach(handle);
                 handle=null;
                 idleScreenOffAt=System.currentTimeMillis();
@@ -512,7 +514,7 @@ public final class SidebarService extends Service {
         main.removeCallbacks(applyPanelAppearance);
         main.removeCallbacks(resizeOverlays);
         watchPackages(false);
-        catalog=null;clearQuickGroups();
+        catalog=null;clearQuickGroups();clearPanelReadCaches();
         iconPack=null;
         tagSnapshot=java.util.Collections.emptyMap();
         initialRequested=false;
@@ -1209,6 +1211,7 @@ public final class SidebarService extends Service {
             return;
         }
         // Leave the service, launcher session, active queries and floating app windows alone.
+        cancelPanelIcons(true);
         PanelCopy keep=new PanelCopy(current,list,search);
         // A mode switch replaces the window, so an in-flight refresh bound to
         // the old window cannot finish there. Cancel and resume in the new one.
@@ -1281,9 +1284,12 @@ public final class SidebarService extends Service {
             }
             return;
         }
-        panelAppearance=Ui.appearance(windowContext);
+        AppearanceSpec requestedAppearance=Ui.appearance(windowContext);
+        boolean changedAppearance=panelAppearance!=null&&(!panelAppearance.encode().equals(requestedAppearance.encode())
+                ||colors!=null&&colors.night!=Ui.dark(windowContext));
+        panelAppearance=requestedAppearance;
         panelAppearanceDirty=false;
-        nativeIconStates.evictAll();
+        cancelPanelIcons(changedAppearance);
         colors = new Ui.Palette(windowContext,true,panelAppearance);
         int buttonHeight=PanelButtonSize.pixels(windowContext,48);
         Panel frame = new Panel(windowContext);
@@ -1796,7 +1802,7 @@ public final class SidebarService extends Service {
         tabs.showTab(new TextView[]{pinnedTab,recentTab,allTab,disabledTab,settingsTab}[selected]);
         tagSnapshot=tags.snapshot();
         appNames=PanelPreferences.names(prefs);
-        adoptSnapshot();
+        adoptSnapshot(false);
         updateContactSearch();
         renderList();
         if(subtab==5)showFiles(null);
@@ -1814,6 +1820,7 @@ public final class SidebarService extends Service {
         frame.openWork=()->{
             if(panel!=frame)return;
             checkWindowControls(false);
+            reconcileOpenFrozen(frame);
             if(catalog==null&&!initialRequested) {
                 initialRequested=true;
                 refreshData(false);
@@ -1913,9 +1920,7 @@ public final class SidebarService extends Service {
         if(panel==null||inSplitPicker()||smartSearch.scoped()||!ContactSearch.allowed(this)) return;
         ContactSearch.Index contacts=ManualData.current.contacts;
         if(contacts==ContactSearch.Index.EMPTY) return;
-        if(searchKey.isEmpty()&&selected==1)
-            contactMatches=contacts.recent(AppOrder.decode(prefs.getString("recent","")));
-        else if(searchKey.length()>=2)
+        if(searchKey.length()>=2)
             contactMatches=contacts.find(searchKey,Tags.matchingContacts(searchKey,tagSnapshot));
     }
 
@@ -1965,24 +1970,47 @@ public final class SidebarService extends Service {
         return worker;
     }
 
-    private void adoptSnapshot() {
+    private void adoptSnapshot() { adoptSnapshot(true); }
+    private void adoptSnapshot(boolean checkFrozen) {
         ManualData.Snapshot snapshot=ManualData.current;
         catalog=snapshot.catalog==null?null:snapshot.catalog.items;
+        if(indexedCatalog!=catalog){indexedCatalog=null;catalogByKey=java.util.Collections.emptyMap();}
         iconPack=IconPacks.selected(this).equals(snapshot.iconKey)?snapshot.icons:null;
-        if(catalog==null)return;
+        if(catalog==null||!checkFrozen)return;
+        List<Entry> updated=reconcileFrozen(catalog);
+        if(updated!=null)catalog=updated;
+    }
+
+    private void reconcileOpenFrozen(Panel owner){
+        final List<Entry> base=catalog;
+        if(base==null||AutoFreeze.recheck().isEmpty())return;
+        foregroundWorker().submit(()->{
+            List<Entry> updated=reconcileFrozen(base);
+            if(updated==null)return;
+            main.post(()->{
+                if(panel!=owner||catalog!=base||destroyed||!ManualData.interactive(this))return;
+                catalog=updated;renderList();
+            });
+        });
+    }
+
+    /** Reconcile only packages whose freeze state might have changed. */
+    private List<Entry> reconcileFrozen(List<Entry> base){
         java.util.Set<String> changed=AutoFreeze.recheck();
-        if(changed.isEmpty())return;
+        if(changed.isEmpty())return null;
         Map<String,Boolean> disabled=new HashMap<>();
-        List<Entry> updated=new ArrayList<>(catalog.size());
-        for(Entry entry:catalog){
+        List<Entry> updated=new ArrayList<>(base.size());
+        boolean any=false;
+        for(Entry entry:base){
+            if(Thread.currentThread().isInterrupted())return null;
             String pkg=entry.name!=null?entry.name.getPackageName()
                     :entry.action!=null?entry.action.packageName:null;
             if(!changed.contains(pkg)){updated.add(entry);continue;}
             boolean frozen=disabled.computeIfAbsent(pkg,p->SearchAction.frozen(this,p));
             if(entry.disabled==frozen)updated.add(entry);
-            else updated.add(entry.name!=null?new Entry(entry.name,entry.label,frozen):new Entry(entry.action,frozen));
+            else {any=true;updated.add(entry.name!=null?new Entry(entry.name,entry.label,frozen):new Entry(entry.action,frozen));}
         }
-        catalog=updated;
+        return any?updated:null;
     }
 
     private void applySelectedIconPack() {
@@ -2235,6 +2263,7 @@ public final class SidebarService extends Service {
     static final class Catalog {
         final List<Entry> items;
         final Map<String,String> labels;
+        final Map<String,Entry> byKey;
         final List<SystemPages.Page> deepSettings;
         final List<SearchAction> appFeatures;
         final boolean searchIndexUpdated;
@@ -3054,19 +3083,51 @@ public final class SidebarService extends Service {
         quickCatalog=null;quickGroups=java.util.Collections.emptyMap();
     }
 
+    private String recentOrderRaw;
+    private List<String> cachedRecentOrder=java.util.Collections.emptyList();
+    private List<Entry> indexedCatalog;
+    private Map<String,Entry> catalogByKey=java.util.Collections.emptyMap();
+    private List<String> recentOrder(){
+        String raw=prefs.getString("recent","");
+        if(!TextUtils.equals(raw,recentOrderRaw)){
+            recentOrderRaw=raw;cachedRecentOrder=AppOrder.decode(raw);
+        }
+        return cachedRecentOrder;
+    }
+    private Map<String,Entry> currentCatalogKeys(){
+        if(indexedCatalog!=catalog){
+            indexedCatalog=catalog;
+            Catalog snapshot=ManualData.current.catalog;
+            if(snapshot!=null&&snapshot.items==catalog)catalogByKey=snapshot.byKey;
+            else{
+                Map<String,Entry> keys=new HashMap<>();
+                if(catalog!=null)for(Entry row:catalog)keys.putIfAbsent(row.key,row);
+                catalogByKey=keys;
+            }
+        }
+        return catalogByKey;
+    }
+    private void clearPanelReadCaches(){
+        cancelPanelIcons(true);
+        recentOrderRaw=null;cachedRecentOrder=java.util.Collections.emptyList();
+        indexedCatalog=null;catalogByKey=java.util.Collections.emptyMap();
+        WebRecents.releaseReadCache();
+    }
+
     /** Exact recent identities, shared by all three presentations. Never fold a
      * settings, contact or publisher action into its destination app. */
     private List<Entry> recentRows(){
-        List<String> order=AppOrder.decode(prefs.getString("recent",""));
-        Map<String,Entry> byKey=new HashMap<>();
-        if(catalog!=null)for(Entry row:catalog)byKey.putIfAbsent(row.key,row);
+        List<String> order=recentOrder();
+        Map<String,Entry> byKey=currentCatalogKeys();
+        Map<String,Entry> contactRows=new HashMap<>();
         if(ContactSearch.allowed(this))for(ContactSearch.Result row:ManualData.current.contacts.recent(order))
-            byKey.put(row.action.key,new Entry(row.action));
+            contactRows.put(row.action.key,new Entry(row.action));
         List<Entry> visible=new ArrayList<>();
         Set<String> seen=new java.util.HashSet<>();
         int limit=AppLaunch.recentLimit(prefs);
         for(String key:order){
-            Entry row=byKey.get(key);
+            Entry row=contactRows.get(key);
+            if(row==null)row=byKey.get(key);
             // A current valid catalog route is preferred over the transient
             // publisher cache. Suppressed shortcuts must not come back here.
             if(row==null&&publisherRecents.containsKey(key))row=new Entry(publisherRecents.get(key));
@@ -3076,7 +3137,9 @@ public final class SidebarService extends Service {
             }
             if(visible.size()>=limit)break;
         }
-        for(WebRecents.Item item:WebRecents.read(this)){
+        // The newest 'limit' web rows are enough: older web rows cannot
+        // survive the final stable merge at this display limit.
+        for(WebRecents.Item item:WebRecents.newest(this,limit)){
             Entry row=new Entry(item);
             if(seen.add(row.key))visible.add(row);
         }
@@ -5017,7 +5080,7 @@ public final class SidebarService extends Service {
 
     private void closePanelWithoutStopping() {
         main.removeCallbacks(historyRowsRefresh);
-        nativeIconStates.evictAll();
+        cancelPanelIcons(false);
         if(ScreenAiPrefs.enabled(this))ScreenAiController.cancel();
         PanelNotifications.forget(onPanelNotificationsChanged);
         PanelNotifications.forgetAvatars(onAvatarChanged);
@@ -5168,7 +5231,7 @@ public final class SidebarService extends Service {
 
     @Override public void onConfigurationChanged(Configuration change) {
         super.onConfigurationChanged(change);
-        nativeIconStates.evictAll();
+        cancelPanelIcons(true);
         // Wait for the window context's configuration, not a second catalog/index load.
         main.removeCallbacks(resizeOverlays);
         main.post(resizeOverlays);
@@ -5199,7 +5262,7 @@ public final class SidebarService extends Service {
         super.onTrimMemory(level);
         if (panel==null&&level>=TRIM_MEMORY_RUNNING_LOW&&level!=TRIM_MEMORY_UI_HIDDEN) {
             SavedShortcuts.clearReadCache();
-            nativeIconStates.evictAll();
+            clearPanelReadCaches();
             catalog=null;clearQuickGroups();
             iconPack=null;
             ManualData.clearContacts();
@@ -5218,6 +5281,7 @@ public final class SidebarService extends Service {
         running = false;
         detachFloatingFiles();
         closePanel();
+        clearPanelReadCaches();
         detach(handle);
         handle = null;
         handleDrag = null;
@@ -6250,20 +6314,8 @@ public final class SidebarService extends Service {
                         ? Ui.segmented(windowContext,colors.bg,22,8,first,last)
                         : Ui.styled(windowContext,colors.bg,panelAppearance.radius(18),colors.outline,panelAppearance.style));
             }
-            Drawable d = null;
-            if (iconPack != null) {
-                if (e.name != null)
-                    d=iconPack.resolve(e.name.getPackageName(),e.name.getClassName());
-                else if (e.infoPackage != null)
-                    d=iconPack.resolve(e.infoPackage,null);
-                else if (e.action != null)
-                    d=iconPack.resolve(e.action.packageName,null);
-            }
-            if(d==null) d=nativeIcon(e);
-            row.icon.setImageDrawable(d);
+            bindPanelIcon(row,e);
             row.icon.setContentDescription(e.name==null&&e.page==null?null:(disabled?"Frozen icon: ":e.page!=null?"Settings icon: ":"App icon: ")+label);
-            if(resultAvatars==null)resultAvatars=new ResultAvatars(SidebarService.this);
-            resultAvatars.bind(row.icon,e.action,d);
             if(disabled) row.icon.setColorFilter(PanelPreferences.FROZEN_FILTER);
             else row.icon.clearColorFilter();
             boolean setting = e.page != null||e.web!=null||e.phoneHistory;
@@ -6301,17 +6353,87 @@ public final class SidebarService extends Service {
         return android.text.format.DateUtils.formatDateTime(windowContext,launched,fields)+"\n"+time;
     }
 
+    // Resource and PackageManager icon resolution can block on Binder or
+    // decode large app assets. Bind text immediately and load only visible row
+    // artwork on a short-lived bounded worker, not on the layout thread.
+    private java.util.concurrent.ThreadPoolExecutor panelIconWorker;
+    private int panelIconEpoch;
+    private void cancelPanelIcons(boolean clearCache){
+        ++panelIconEpoch;
+        if(panelIconWorker!=null){panelIconWorker.shutdownNow();panelIconWorker=null;}
+        if(clearCache)nativeIconStates.evictAll();
+    }
+    private Drawable cachedIcon(String key){
+        Drawable.ConstantState state=nativeIconStates.get(key);
+        if(state!=null)try{return state.newDrawable().mutate();}
+        catch(RuntimeException invalid){nativeIconStates.remove(key);}
+        return null;
+    }
+    private void paintPanelIcon(Row row,Entry entry,Drawable image){
+        if(resultAvatars==null)resultAvatars=new ResultAvatars(this);
+        resultAvatars.bind(row.icon,entry.action,image);
+    }
+    private void bindPanelIcon(Row row,Entry entry){
+        if(row.iconWork!=null){row.iconWork.cancel(false);row.iconWork=null;}
+        final int token=++row.iconToken,epoch=panelIconEpoch;
+        final Panel owner=panel;
+        final IconPacks.Pack pack=iconPack;
+        final String key=(pack==null?"":"pack:"+IconPacks.selected(this)+":")+nativeIconKey(entry);
+        Drawable hit=cachedIcon(key);
+        if(hit!=null){paintPanelIcon(row,entry,hit);return;}
+        // Generic web/settings glyphs have no expensive external resources.
+        if(entry.name==null&&entry.page==null&&entry.infoPackage==null
+                &&(entry.action==null||entry.action.packageName==null)){
+            paintPanelIcon(row,entry,loadNativeIcon(entry));return;
+        }
+        Drawable placeholder=windowContext.getDrawable(R.drawable.ic_tune).mutate();
+        placeholder.setTint(colors.onContainer);
+        paintPanelIcon(row,entry,placeholder);
+        requestPanelIcon(row,entry,owner,pack,key,token,epoch);
+    }
+    private void requestPanelIcon(Row row,Entry entry,Panel owner,IconPacks.Pack pack,String key,int token,int epoch){
+        if(panel!=owner||row.iconToken!=token||panelIconEpoch!=epoch||iconPack!=pack)return;
+        if(panelIconWorker==null)panelIconWorker=new java.util.concurrent.ThreadPoolExecutor(1,1,0L,
+                java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(32),
+                r->new Thread(r,"EdgeSwitch visible icons"));
+        panelIconWorker.purge();
+        try{
+            row.iconWork=panelIconWorker.submit(()->{
+                Drawable image=null;
+                if(pack!=null){
+                    if(entry.name!=null)image=pack.resolve(entry.name.getPackageName(),entry.name.getClassName());
+                    else if(entry.infoPackage!=null)image=pack.resolve(entry.infoPackage,null);
+                    else if(entry.action!=null)image=pack.resolve(entry.action.packageName,null);
+                }
+                if(image==null)image=loadNativeIcon(entry);
+                final Drawable result=image;
+                main.post(()->{
+                    if(panel!=owner||panelIconEpoch!=epoch||iconPack!=pack||result==null)return;
+                    if(result.getConstantState()!=null)nativeIconStates.put(key,result.getConstantState());
+                    // Recycled rows must never receive a different app's icon.
+                    if(row.iconToken==token){row.iconWork=null;paintPanelIcon(row,entry,result);}
+                });
+            });
+        }catch(java.util.concurrent.RejectedExecutionException full){
+            // At most visible rows retry; scrolling or closing invalidates tokens.
+            row.postDelayed(()->{
+                if(row.isAttachedToWindow())requestPanelIcon(row,entry,owner,pack,key,token,epoch);
+            },80);
+        }
+    }
     private final android.util.LruCache<String,Drawable.ConstantState> nativeIconStates=
             new android.util.LruCache<>(64);
-    private Drawable nativeIcon(Entry entry) {
-        String key=entry.name!=null?"app:"+entry.key+":"+entry.disabled
+    private String nativeIconKey(Entry entry) {
+        return entry.name!=null?"app:"+entry.key+":"+entry.disabled
                 :entry.page!=null||entry.action!=null&&entry.action.appFeature?"route:"+entry.key
                 :entry.infoPackage!=null?"pkg:"+entry.infoPackage
                 :entry.action!=null&&entry.action.packageName!=null?"pkg:"+entry.action.packageName
                 :entry.web!=null?"glyph:web":"glyph:tune";
-        Drawable.ConstantState cached=nativeIconStates.get(key);
-        if(cached!=null)try{return cached.newDrawable().mutate();}
-        catch(RuntimeException unavailable){nativeIconStates.remove(key);}
+    }
+    private Drawable nativeIcon(Entry entry) {
+        String key=nativeIconKey(entry);
+        Drawable cached=cachedIcon(key);
+        if(cached!=null)return cached;
         Drawable fresh=loadNativeIcon(entry);
         if(fresh!=null&&fresh.getConstantState()!=null)nativeIconStates.put(key,fresh.getConstantState());
         return fresh;
@@ -6368,6 +6490,8 @@ public final class SidebarService extends Service {
         final TextView notificationBadge;
         final TextView label,detail,tags,tagButton,running,launchTime,launchDuration,more;
         final LinearLayout launchTimes,commands,shortcuts;
+        private Future<?> iconWork;
+        private int iconToken;
         private List<SearchAction> boundShortcuts;
         private String boundApp,boundQuery;
         private boolean boundFrozen,boundTwo;

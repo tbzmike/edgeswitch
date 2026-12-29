@@ -28,7 +28,7 @@ public final class DirectTest extends Instrumentation {
     private SharedPreferences prefs;
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
-    private boolean keyboardLaunchTest,publisherShortcutTest;
+    private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest;
     private boolean freezerManyAppsTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
@@ -37,6 +37,7 @@ public final class DirectTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
+        panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         keyboardLaunchTest=args!=null&&"true".equals(args.getString("keyboardLaunchTest"));
         publisherShortcutTest=args!=null&&"true".equals(args.getString("publisherShortcutTest"));
         embeddedEngineTest=args!=null&&"true".equals(args.getString("embeddedEngineTest"));
@@ -74,6 +75,12 @@ public final class DirectTest extends Instrumentation {
         Bundle out = new Bundle();
         try {
             ui=rulesTest?getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES):getUiAutomation();
+            if(panelPerformanceTest){
+                prefs=getTargetContext().getSharedPreferences("sidebar",0);
+                verifyPanelPerformance();
+                out.putString("stream","\nPASS: actual floating panel stress with 1000 launch and 1000 web history entries.\n");
+                finish(Activity.RESULT_OK,out);return;
+            }
             if(keyboardLaunchTest){
                 prefs=getTargetContext().getSharedPreferences("sidebar",0);
                 verifyKeyboardOnLaunch();
@@ -1320,6 +1327,123 @@ public final class DirectTest extends Instrumentation {
         android.graphics.Rect handle=scannerHandle();
         shell("input tap "+handle.centerX()+" "+handle.centerY());
         awaitRadio("normal handle opened panel, not forced Search",this::smartPanelVisible,12000);
+    }
+
+    private void verifyPanelPerformance()throws Exception{
+        android.content.Context c=getTargetContext();
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        prefs.edit().putBoolean("sidebar_handle_lock",false).putInt("sidebar_handle_open",0)
+                .putInt("sidebar_handle_x",950).putInt("sidebar_handle_y",500)
+                .putBoolean("keyboard_on_launch",false).putInt("tab",1)
+                .putBoolean("reduce_motion",true).putInt("panel_entrance",5)
+                .putInt("recent_limit",100).putBoolean("web_search_recents",true)
+                .putBoolean("compact_panel",false).putBoolean("simple_panel",false)
+                .remove("panel_subtab").commit();
+        startPersistentScannerHandle();
+        leaveSmartPanel();tapNormalHandle();
+        // Use real Android-indexed launcher and settings identities, with
+        // stale historical identities filling the rest to simulate a long history.
+        Class<?> manual=c.getClassLoader().loadClass(EDGE+".ManualData");
+        java.lang.reflect.Field current=manual.getDeclaredField("current");current.setAccessible(true);
+        final java.util.List<String> identities=new java.util.ArrayList<>();
+        long timeout=SystemClock.elapsedRealtime()+45000;
+        while(SystemClock.elapsedRealtime()<timeout&&identities.size()<1){
+            Object snap=current.get(null);
+            java.lang.reflect.Field cat=snap.getClass().getDeclaredField("catalog");cat.setAccessible(true);
+            Object catalog=cat.get(snap);
+            if(catalog!=null){
+                java.lang.reflect.Field items=catalog.getClass().getDeclaredField("items");items.setAccessible(true);
+                for(Object item:(java.util.List<?>)items.get(catalog)){
+                    java.lang.reflect.Field key=item.getClass().getDeclaredField("key");key.setAccessible(true);
+                    String id=(String)key.get(item);
+                    if(!identities.contains(id))identities.add(id);
+                    if(identities.size()>=1000)break;
+                }
+            }
+            if(identities.isEmpty())SystemClock.sleep(100);
+        }
+        require(identities.size()>=20,"Catalog did not load enough actual routes");
+        leaveSmartPanel();
+        // All launch and web rows are retained on disk. Recent cap affects view only.
+        java.util.List<String> full=new java.util.ArrayList<>(identities);
+        while(full.size()<1000)full.add("stale.fixture."+full.size()+"/.PreviouslyInstalled");
+        long now=System.currentTimeMillis();
+        org.json.JSONArray webs=new org.json.JSONArray();
+        for(int i=0;i<1000;i++)webs.put(new org.json.JSONObject()
+                .put("q","Panel stress web "+i).put("engine","google").put("at",now-2000L*i));
+        SharedPreferences.Editor edit=prefs.edit().putString("recent",String.join("\n",full));
+        for(int i=0;i<full.size();i++)edit.putString("recent_time:"+full.get(i),Long.toString(now-2000L*i-1000));
+        edit.commit();
+        c.getSharedPreferences("edge_web_recents",0).edit().putString("rows",webs.toString()).commit();
+        String retained=prefs.getString("recent","");
+        require(retained.split("\n").length==1000,"Expected 1000 launch entries");
+        for(int mode=0;mode<3;mode++){
+            prefs.edit().putBoolean("compact_panel",mode==1).putBoolean("simple_panel",mode==2).putInt("tab",1).commit();
+            long[] timings=new long[5];
+            for(int trial=0;trial<timings.length;trial++){
+                // Ambient system animations disabled only for a comparable measurement.
+                // Measure the actual handle tap until the attached list has laid-out rows.
+                leaveSmartPanel();
+                SystemClock.sleep(650);
+                android.graphics.Rect handle=scannerHandle();
+                require(!handle.isEmpty(),"Missing handle");
+                long start=SystemClock.uptimeMillis();
+                shell("input tap "+handle.centerX()+" "+handle.centerY());
+                java.util.concurrent.atomic.AtomicBoolean visible=new java.util.concurrent.atomic.AtomicBoolean();
+                long until=SystemClock.uptimeMillis()+10000;
+                while(SystemClock.uptimeMillis()<until&&!visible.get()){
+                    runOnMainSync(()->{
+                        android.widget.EditText field=searchField();
+                        if(field==null||!field.isAttachedToWindow())return;
+                        android.widget.ListView panel=panelList(field.getRootView());
+                        if(panel!=null&&panel.getCount()>=100&&panel.getChildCount()>0
+                                &&panel.getChildAt(0).getHeight()>0)visible.set(true);
+                    });
+                    if(!visible.get())SystemClock.sleep(12);
+                }
+                require(visible.get(),"100 displayed rows did not populate mode "+mode);
+                timings[trial]=SystemClock.uptimeMillis()-start;
+                java.util.concurrent.atomic.AtomicBoolean correct=new java.util.concurrent.atomic.AtomicBoolean();
+                runOnMainSync(()->{
+                    android.widget.EditText field=searchField();
+                    android.widget.ListView panel=panelList(field.getRootView());
+                    // Simple's installed-app shelf is intentionally additional.
+                    correct.set(modeCount(panel,100));
+                    panel.setSelection(Math.min(70,panel.getCount()-1));
+                });
+                require(correct.get(),"Display limit not preserved");
+                require(prefs.getString("recent","").equals(retained),"History was discarded on open");
+                SystemClock.sleep(250);
+            }
+            long[] sorted=timings.clone();java.util.Arrays.sort(sorted);
+            status("PANEL_PERF mode="+mode+" launches=1000 web=1000 visible=100 samples_ms="
+                    +java.util.Arrays.toString(timings)+" median_ms="+sorted[sorted.length/2]);
+        }
+        require(new org.json.JSONArray(c.getSharedPreferences("edge_web_recents",0).getString("rows","[]")).length()==1000,
+                "Web history was discarded");
+        // Search an older web item not shown in the 100 most recent list.
+        setSearch("Panel stress web 999");
+        java.util.concurrent.atomic.AtomicBoolean found=new java.util.concurrent.atomic.AtomicBoolean();
+        long until=SystemClock.uptimeMillis()+10000;
+        while(!found.get()&&SystemClock.uptimeMillis()<until){
+            runOnMainSync(()->{
+                android.widget.EditText field=searchField();
+                if(field==null)return;
+                android.widget.ListView panel=panelList(field.getRootView());
+                if(panel==null)return;
+                for(int i=0;i<panel.getCount();i++)try{
+                    Object item=panel.getAdapter().getItem(i);
+                    java.lang.reflect.Field key=item.getClass().getDeclaredField("key");key.setAccessible(true);
+                    if(("web-recent:google:Panel stress web 999").equals(key.get(item)))found.set(true);
+                }catch(ReflectiveOperationException invalid){throw new AssertionError(invalid);}
+            });
+            if(!found.get())SystemClock.sleep(50);
+        }
+        require(found.get(),"Older saved web search missing");
+        leaveSmartPanel();
+    }
+    private boolean modeCount(android.widget.ListView list,int count){
+        return prefs.getBoolean("simple_panel",false)?list.getCount()>=count:list.getCount()==count;
     }
 
     private void verifyKeyboardOnLaunch()throws Exception{

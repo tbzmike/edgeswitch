@@ -44,7 +44,12 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
-        if("1.0.95".equals(version)){
+        if("1.0.96".equals(version)){
+            heading("Faster floating panel",19);
+            info("Full, Compact and Simple retain up to 1,000 launches, with your chosen 1–100 Recents display limit. Visible icons load without blocking the first panel frame; existing shortcuts, search, freeze and window actions remain available. No setup changes are needed.");
+            button("Open Recents",false,()->panel(true));
+        }
+        if("1.0.95".equals(version)||"1.0.96".equals(version)){
             heading("Bluetooth connection exceptions",19);
             info("Apps selected to enable on a Bluetooth connection now stay exempt from Auto Freeze while the device remains connected, even with the screen off. Other apps follow their normal settings. Existing disconnect actions and manual controls are unchanged. Existing rules work automatically. In Auto Freeze → Except for, Apps enabled by Bluetooth rules is on by default and can be turned off.");
             button("Auto Freeze exceptions",false,()->startActivity(new Intent(this,AutoFreezeActivity.class)));

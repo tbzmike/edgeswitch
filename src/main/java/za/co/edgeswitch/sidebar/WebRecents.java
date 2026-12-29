@@ -25,13 +25,39 @@ final class WebRecents {
         Ui.prefs(c).edit().putBoolean(ENABLED,on).apply();
         if(!on)clear(c);
     }
-    static synchronized void clear(Context c){store(c).edit().remove(ROWS).apply();}
-    static synchronized List<Item> read(Context c){
+    private static final class Snapshot {
+        final String raw;
+        final List<Item> rows,newest;
+        Snapshot(String raw,List<Item> rows){
+            this.raw=raw;this.rows=Collections.unmodifiableList(rows);
+            // Match the old stable timestamp ordering, discarding only identical
+            // display identities (the original panel kept the first occurrence).
+            java.util.Set<String> seen=new java.util.HashSet<>();
+            List<Item> order=new ArrayList<>();
+            for(Item item:rows)if(seen.add(item.engine.id+":"+item.query))order.add(item);
+            order.sort((a,b)->Long.compare(b.stamp,a.stamp));
+            newest=Collections.unmodifiableList(order);
+        }
+    }
+    private static volatile Snapshot cached;
+    static void releaseReadCache(){cached=null;}
+    static synchronized void clear(Context c){store(c).edit().remove(ROWS).apply();releaseReadCache();}
+    static List<Item> newest(Context c,int limit){
         if(!enabled(c))return Collections.emptyList();
+        Snapshot data=snapshot(c);
+        return data.newest.subList(0,Math.min(limit,data.newest.size()));
+    }
+    static List<Item> read(Context c){
+        if(!enabled(c))return Collections.emptyList();
+        return snapshot(c).rows;
+    }
+    private static Snapshot snapshot(Context c){
+        String raw=store(c).getString(ROWS,"[]");
+        Snapshot previous=cached;
+        if(previous!=null&&raw.equals(previous.raw))return previous;
+        List<Item> items=new ArrayList<>();
         try{
-            List<Item> items=new ArrayList<>();
-            String raw=store(c).getString(ROWS,"[]");
-            if(raw.length()>2_000_000)return items;
+            if(raw.length()>2_000_000)return new Snapshot("",items);
             JSONArray data=new JSONArray(raw);
             for(int i=0;i<Math.min(CAP,data.length());i++){
                 JSONObject row=data.optJSONObject(i); if(row==null)continue;
@@ -42,8 +68,11 @@ final class WebRecents {
                     if(e.id.equals(row.optString("engine"))){kind=e;break;}
                 if(!query.isEmpty()&&stamp>0&&kind!=null)items.add(new Item(kind,query,stamp));
             }
-            return items;
-        }catch(Exception ignored){return Collections.emptyList();}
+        }catch(Exception ignored){items.clear();}
+        Snapshot next=new Snapshot(raw,items);
+        // An older concurrent read can never be served for newer stored data.
+        if(!Thread.currentThread().isInterrupted()&&enabled(c)&&raw.equals(store(c).getString(ROWS,"[]")))cached=next;
+        return next;
     }
     static synchronized void remember(Context c,WebSearchPolicy.Engine engine,String raw,long timestamp){
         SearchArchive.save(c,engine,raw,timestamp);

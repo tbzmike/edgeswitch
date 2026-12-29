@@ -53,6 +53,7 @@ PY
 if [[ "${TEST_FIXTURES_ONLY:-0}" != 1 ]]; then sign build/unsigned.apk build/emulator-app.apk
 elif [[ -n "${TEST_APP_TO_RESIGN:-}" ]]; then sign "$TEST_APP_TO_RESIGN" build/emulator-app.apk
 fi
+if [[ -n "${TEST_PERF_BASELINE:-}" ]]; then sign "$TEST_PERF_BASELINE" build/emulator-perf-baseline.apk; fi
 build_test tests/fixture/src/main/AndroidManifest.xml "$ANDROID_JAR" build/emulator-fixture.apk \
     tests/fixture/src/main/java/za/co/edgeswitch/testfixture/*.java
 if [[ "${TEST_SETTINGS_PROBE:-0}" == 1 ]]; then
