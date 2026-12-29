@@ -149,11 +149,21 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         SystemClock.sleep(1100);
         if(manager.getAppWidgetIds(widget).length==0&&find(chosen)!=null)tap(chosen);
         await(()->manager.getAppWidgetIds(widget).length>0,"launcher never bound requested App Lock widget");
-        shell("input keyevent KEYCODE_HOME");SystemClock.sleep(700);
-        for(int i=0;i<12&&find("Open secure App Lock controls")==null&&find("App Lock")==null;i++){
-            shell(i<6?"input swipe 900 1200 160 1200 350":"input swipe 160 1200 900 1200 350");SystemClock.sleep(400);
+        shell("input keyevent KEYCODE_HOME");
+        // Launcher may bind the widget immediately but queue workspace add until its UI
+        // is idle. Android 16 diagnostics showed the host view added ~20 seconds after
+        // binding during repeated page swipes; wait for placement before any gestures.
+        String widgetLabel=waitWidgetLabel(25_000);
+        if(widgetLabel==null){
+            shell("input keyevent KEYCODE_HOME");SystemClock.sleep(900);
+            widgetLabel=waitWidgetLabel(3_000);
+            // Move through later pages slowly. Do not enter the MinusOne/Discover feed.
+            for(int i=0;i<4&&widgetLabel==null;i++){
+                shell("input swipe 900 1200 160 1200 450");
+                widgetLabel=waitWidgetLabel(4_000);
+            }
         }
-        String widgetLabel=awaitOne(new String[]{"Open secure App Lock controls","App Lock"});
+        check(widgetLabel!=null,"bound App Lock widget not visible in launcher workspace");
         tap(widgetLabel);
         waitVisible("Authenticate");
         check(find("Security history")==null,"widget bypassed authentication");
@@ -236,6 +246,15 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             SystemClock.sleep(400);
         }
         waitVisible(expected);
+    }
+    private String waitWidgetLabel(long maximum){
+        long end=SystemClock.uptimeMillis()+maximum;
+        do{
+            if(find("Open secure App Lock controls")!=null)return "Open secure App Lock controls";
+            if(find("App Lock")!=null)return "App Lock";
+            SystemClock.sleep(350);
+        }while(SystemClock.uptimeMillis()<end);
+        return null;
     }
     private void awaitCredential() throws Exception{
         // Android 14+ credential-only prompt may be a protected SystemUI window with no
