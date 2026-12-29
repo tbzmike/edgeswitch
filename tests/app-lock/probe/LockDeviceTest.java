@@ -42,6 +42,7 @@ public final class LockDeviceTest extends Instrumentation {
             shell("settings put secure enabled_accessibility_services "+EDGE+"/"+EDGE+".AppLockService:"+EDGE+"/"+EDGE+".AppLockScreenService");
             shell("settings put secure accessibility_enabled 1");
             waitUntil(()->ready("AppLockService")&&ready("AppLockScreenService"),25000,"both services connected");
+            waitUntil(()->eventTypes("AppLockService")==0&&eventTypes("AppLockScreenService")==0,8000,"idle accessibility callbacks disabled");
             phase="authenticated settings and whole app UI";
             startEdge("AppLockSettingsActivity");waitText("App Lock settings locked");
             press("Unlock App Lock settings");authenticate();waitSettings("Enable App Lock");
@@ -50,6 +51,7 @@ public final class LockDeviceTest extends Instrumentation {
             filterApps();waitText("Lock Fixture");
             pressDescription("Protect Lock Fixture "+FIX);
             waitUntil(()->prefs.getStringSet("whole_apps",Collections.emptySet()).contains(FIX),4000,"selected app");
+            waitUntil(()->eventTypes("AppLockService")==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,8000,"metadata observer listening with selected rule");
             home();
             phase="whole app external launch cancel/reopen";
             startFixture();waitCredential();shell("input keyevent KEYCODE_BACK");
@@ -93,6 +95,7 @@ public final class LockDeviceTest extends Instrumentation {
             press("Switch to B");waitFixture("Public conversation");press("Switch to A");authenticate();waitFixture("Owner private conversation");
             phase="master toggle off/on";
             home();runOnMainSync(()->prefs.edit().putBoolean("enabled",false).apply());
+            waitUntil(()->eventTypes("AppLockService")==0&&eventTypes("AppLockScreenService")==0,8000,"master off disables callback delivery");
             startFixture();press("Open protected feature");waitFixture("Fixture protected feature");assertNoGate("master off");
             home();runOnMainSync(()->prefs.edit().putBoolean("enabled",true).apply());
             startFixture();press("Open protected feature");authenticate();waitFixture("Fixture protected feature");
@@ -108,6 +111,15 @@ public final class LockDeviceTest extends Instrumentation {
     }
     private Object invoke(String type,String method,Class<?>[] sig,Object... args)throws Exception{
         Class<?> k=Class.forName(EDGE+"."+type,true,c.getClassLoader());Method m=k.getDeclaredMethod(method,sig);m.setAccessible(true);return m.invoke(null,args);
+    }
+    private int eventTypes(String service){
+        AccessibilityManager manager=c.getSystemService(AccessibilityManager.class);
+        for(android.accessibilityservice.AccessibilityServiceInfo info:manager.getEnabledAccessibilityServiceList(
+                android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
+            if(info.getResolveInfo()!=null&&info.getResolveInfo().serviceInfo!=null
+                    &&(EDGE+"."+service).equals(info.getResolveInfo().serviceInfo.name))return info.eventTypes;
+        }
+        return -1;
     }
     private boolean ready(String service){try{return Boolean.TRUE.equals(invoke(service,"ready",new Class<?>[]{Context.class},c));}catch(Exception e){return false;}}
     private void startEdge(String activity){c.startActivity(new Intent().setClassName(EDGE,EDGE+"."+activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
@@ -153,8 +165,8 @@ public final class LockDeviceTest extends Instrumentation {
     private void filterApps(){
         waitUntil(()->node("Search app or package",false)!=null,5000,"app filter");
         AccessibilityNodeInfo n=node("Search app or package",false);Bundle b=new Bundle();
-        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"Lock Fixture");
-        if(!n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b)){click(n);shell("input text Lock%sFixture");shell("input keyevent KEYCODE_BACK");}
+        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"Lock Fixt");
+        if(!n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b)){click(n);shell("input text Lock%sFixt");shell("input keyevent KEYCODE_BACK");}
         SystemClock.sleep(300);
     }
     private void waitText(String text){waitUntil(()->node(text,false)!=null,12000,"visible "+text);}

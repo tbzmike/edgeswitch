@@ -78,7 +78,10 @@ public final class AppLockScreenService extends AccessibilityService {
             }
             if(armedPackage!=null)watched.add(armedPackage);
         }else{armedPackage=null;armedClass=null;armedId=null;removeMark();handler.removeCallbacks(expire);handler.removeCallbacks(scan);scanPending=false;}
-        info.eventTypes=AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED|AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        // API 30 may retain previously configured package names. Disable event
+        // delivery when unused; callbacks and scans still require the exact currently
+        // opted-in package and independently confirmed activity.
+        info.eventTypes=watched.isEmpty()?0:(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED|AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
         info.flags|=AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
         info.notificationTimeout=150;
         info.packageNames=watched.isEmpty()?new String[]{getPackageName()}:watched.toArray(new String[0]);

@@ -110,8 +110,11 @@ public final class AppLockService extends AccessibilityService {
         if(configured){trustMonitor=new AppLockTrust.Monitor(this,this::trustChanged);trustMonitor.start();}
         AccessibilityServiceInfo info=getServiceInfo();
         if(info!=null){
-            info.eventTypes=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
-            info.packageNames=active?null:new String[]{getPackageName()};
+            // API 30 accumulates framework package filters rather than clearing old
+            // names. Never seed a package filter for this metadata-only observer.
+            // Disable delivery entirely while there are no active rules.
+            info.eventTypes=active?AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED:0;
+            info.packageNames=null;
             setServiceInfo(info);
         }
     }
