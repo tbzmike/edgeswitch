@@ -88,7 +88,20 @@ public final class AppLockTrustDeviceTest extends Instrumentation {
         // Credential launch can be followed by a SystemUI dialog on Android 16. Do not
         // press Back/input until that actual dialog is visible, or two prompt sessions can race.
         awaitNativePin();
-        if(cancel)shell("input keyevent KEYCODE_BACK");
+        // The Android 14 SystemUI PIN dialog can expose its accessibility tree
+        // during its enter animation before it accepts Back. Re-observe after
+        // a brief stable interval rather than assuming a visible node is interactive.
+        Thread.sleep(1300L);
+        awaitNativePin();
+        if(cancel){
+            shell("input keyevent KEYCODE_BACK");
+            long until=SystemClock.elapsedRealtime()+4000L;
+            while(!focused(a)&&SystemClock.elapsedRealtime()<until)Thread.sleep(200L);
+            if(!focused(a)){
+                // Retry only if the same real native PIN surface is still visible.
+                awaitNativePin();shell("input keyevent KEYCODE_BACK");
+            }
+        }
         else{shell("input text 4826");shell("input keyevent KEYCODE_ENTER");}
         awaitOwnFocus(a);
         Thread.sleep(300L);
