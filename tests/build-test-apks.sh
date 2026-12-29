@@ -87,10 +87,16 @@ if [[ "${TEST_SCREEN_AI_CLOUD:-0}" == 1 ]]; then
 fi
 if [[ "${TEST_AUTO_ENROLL:-0}" == 1 ]]; then
     mkdir -p build/auto-enroll-fixtures
-    for name in live home after offline; do
+    enroll_names=(live home after offline)
+    if [[ "${TEST_INDEPENDENT_ENROLL:-0}" == 1 ]]; then
+        enroll_names+=(lockonly both freezeronly neither)
+    fi
+    for name in "${enroll_names[@]}"; do
         activity=''
         if [[ "$name" == home ]]; then
             activity='<activity android:name="android.app.Activity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter></activity>'
+        elif [[ "$name" == lockonly || "$name" == both || "$name" == freezeronly || "$name" == neither ]]; then
+            activity='<activity android:name="android.app.Activity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>'
         fi
         cat > "$temp/enroll-manifest.xml" <<EOF
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.enrollfixture.$name">

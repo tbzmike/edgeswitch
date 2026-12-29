@@ -121,6 +121,13 @@ if [[ ${TEST_AUTO_ENROLL:-0} == 1 ]]; then
     a shell pm install --no-incremental /data/local/tmp/edgeswitch-enroll-offline.apk
     a shell am instrument -w -r -e autoEnrollCatchup true za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/auto-enroll-catchup.txt
     grep -F 'PASS: process-restart catch-up retained prior choices, enrolled a missed install and left it enabled.' diagnostics/auto-enroll-catchup.txt
+    if [[ ${TEST_INDEPENDENT_ENROLL:-0} == 1 ]]; then
+        for name in lockonly both freezeronly neither; do
+            a push "build/auto-enroll-fixtures/$name.apk" "/data/local/tmp/edgeswitch-enroll-$name.apk"
+        done
+        a shell am instrument -w -r -e independentEnrollTest true za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/auto-enroll-independent.txt
+        grep -F 'PASS: independent auto-lock and auto-freezer switches observed real new installations with neither, either or both features enabled.' diagnostics/auto-enroll-independent.txt
+    fi
 fi
 if [[ ${TEST_FREEZER_MANY_APPS:-0} == 1 ]]; then
     grep -F "PASS: 132 actual installed apps selected, frozen, defrosted, and auto-frozen across continuations." diagnostics/saved-enable.txt
