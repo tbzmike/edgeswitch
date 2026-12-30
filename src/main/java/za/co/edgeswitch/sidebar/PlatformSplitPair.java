@@ -19,8 +19,7 @@ final class PlatformSplitPair {
     private PlatformSplitPair(){}
 
     static int open(ComponentName first,ComponentName second,int user) {
-        if(android.os.Build.VERSION.SDK_INT<35||android.os.Build.VERSION.SDK_INT>36
-                ||Process.myUid()!=2000||user!=0||!valid(first,second))return UNAVAILABLE;
+        if(!eligibleUser(user)||!valid(first,second))return UNAVAILABLE;
         try{
             Tasks atm=new Tasks();
             boolean systemUi=exportsSplit(run(2400,"/system/bin/dumpsys","activity","service","SystemUIService","WMShell","help"));
@@ -67,8 +66,7 @@ final class PlatformSplitPair {
     }
 
     static int openPopup(ComponentName app,int user){
-        if(android.os.Build.VERSION.SDK_INT<35||android.os.Build.VERSION.SDK_INT>36||Process.myUid()!=2000
-                ||user!=0||app==null||!RecentDismissPolicy.validPackage(app.getPackageName())
+        if(!eligibleUser(user)||app==null||!RecentDismissPolicy.validPackage(app.getPackageName())
                 ||!app.getClassName().matches("[A-Za-z0-9_.$]{1,255}"))return UNAVAILABLE;
         try{
             Tasks atm=new Tasks();
@@ -95,7 +93,7 @@ final class PlatformSplitPair {
 
     /** Narrow task metadata; no URL, URI, extras, title, or screen content crosses this bridge. */
     static String[] captureOrigin(int user,int chooserTask,boolean external){
-        if(!eligibleUser(user))return rejected("Authorized shell split access unavailable");
+        if(!eligibleUser(user))return rejected("Authorized Shizuku task access unavailable");
         try{
             Tasks tasks=new Tasks();
             List<Row> rows=tasks.read(user);
@@ -163,7 +161,7 @@ final class PlatformSplitPair {
     }
     private static boolean eligibleUser(int user){
         return android.os.Build.VERSION.SDK_INT>=35&&android.os.Build.VERSION.SDK_INT<=36
-                &&Process.myUid()==2000&&user==0;
+                &&(Process.myUid()==2000||Process.myUid()==0)&&user==0;
     }
     private static boolean owner(ComponentName c){return c!=null&&"za.co.edgeswitch.sidebar".equals(c.getPackageName());}
     static boolean exactTarget(String pkg){return validOriginPackage(pkg);}
@@ -309,8 +307,7 @@ final class PlatformSplitPair {
 
     // A read-only capability check. Never starts or moves a task.
     static int probe(int user)throws InterruptedException{
-        if(android.os.Build.VERSION.SDK_INT<35||android.os.Build.VERSION.SDK_INT>36
-                ||Process.myUid()!=2000||user!=0)return 0;
+        if(!eligibleUser(user))return 0;
         return exportsSplit(run(2400,"/system/bin/dumpsys","activity","service","SystemUIService","WMShell","help"))
                 ||exportsSplit(run(1400,"/system/bin/cmd","window","shell","help"))?1:0;
     }

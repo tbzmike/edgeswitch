@@ -23,6 +23,10 @@ public final class WindowSourceActivity extends Activity {
                 Uri.parse("https://www.jw.org/finder?wtlocale=E&docid=123#section")).addCategory(Intent.CATEGORY_BROWSABLE)
                 .putExtra(Intent.EXTRA_REFERRER,Uri.parse("https://example.org/current-page"))
                 .setComponent(new ComponentName("za.co.edgeswitch.sidebar","za.co.edgeswitch.sidebar.WebLinkReceiver"))));
+        add(layout,"Resolve implicit link",()->startActivity(new Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://www.jw.org/finder?wtlocale=E&docid=123#section")).addCategory(Intent.CATEGORY_BROWSABLE)
+                .putExtra(Intent.EXTRA_REFERRER,Uri.parse("android-app://com.android.chrome"))
+                .setPackage("za.co.edgeswitch.sidebar")));
         add(layout,"Open single-task link",()->startActivity(new Intent(Intent.ACTION_VIEW,
                 Uri.parse("https://social.edgeswitch.example/post?id=84#reply")).addCategory(Intent.CATEGORY_BROWSABLE)
                 .putExtra(Intent.EXTRA_REFERRER,Uri.parse("https://example.org/current-page"))

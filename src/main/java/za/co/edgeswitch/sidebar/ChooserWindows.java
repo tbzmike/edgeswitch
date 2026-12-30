@@ -77,11 +77,11 @@ final class ChooserWindows implements AutoCloseable {
         ready=false;splitFailure="Checking window support";refresh();
         capture=new Thread(()->{
             String[] source=null;boolean split=false;
-            String failure="Android 15/16 authorized Shizuku shell is needed for exact split";
-            boolean nativePossible=WindowControls.canCheckSplit()&&ShizukuEnable.shellMode()&&
+            String failure="Android 15/16 authorized Shizuku (ADB or root mode) is needed for exact split";
+            boolean nativePossible=WindowControls.canCheckSplit()&&ShizukuEnable.windowTaskAccess()&&
                     (WindowControls.popup(app)||FloatActivity.supported(app));
             boolean rootPossible=FloatActivity.supported(app)&&EdgeWindowRoot.restoreConsent(app);
-            if(WindowControls.canCheckSplit()&&ShizukuEnable.shellMode()){
+            if(WindowControls.canCheckSplit()&&ShizukuEnable.windowTaskAccess()){
                 try(ShizukuRecents access=new ShizukuRecents(app,"chooser_origin")){
                     String[] result=access.captureOrigin(chooserTask,externalSource,3500);
                     if(result!=null&&result.length==1&&result[0].startsWith("Waiting")){
@@ -124,9 +124,15 @@ final class ChooserWindows implements AutoCloseable {
         ImageButton popup=button(colors,false),split=button(colors,true);
         group.addView(popup,iconParams());group.addView(split,iconParams());
         Buttons entry=new Buttons(popup,split,target,label,compatible);buttons.add(entry);
-        popup.setOnClickListener(v->{if(can(POPUP,target,compatible))choose.accept(POPUP);});
-        split.setOnClickListener(v->{if(can(SPLIT,target,compatible))choose.accept(SPLIT);});
+        popup.setOnClickListener(v->chooseWindow(POPUP,target,compatible,choose));
+        split.setOnClickListener(v->chooseWindow(SPLIT,target,compatible,choose));
         describe(entry);return group;
+    }
+    private void chooseWindow(int mode,ComponentName target,boolean compatible,IntConsumer choose){
+        String blocked=reason(mode,target,compatible);
+        if(blocked==null){choose.accept(mode);return;}
+        notice(blocked);
+        if(ready&&mode==SPLIT&&origin!=null&&SystemClock.elapsedRealtime()-captured>MAX_ORIGIN_AGE)captureSupport();
     }
     private LinearLayout.LayoutParams iconParams(){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(Ui.dp(owner,48),Ui.dp(owner,48));
@@ -173,11 +179,11 @@ final class ChooserWindows implements AutoCloseable {
         // Do not move that existing source window under the guise of a second app.
         if(target.getPackageName().equals(callerPackage)||origin!=null&&target.getPackageName().equals(origin[1]))
             return "The source and destination are the same app";
+        if(origin!=null&&AppLockController.suppressPreview(app,origin[1]))return "Protected source app; window preview unavailable";
         if(mode==POPUP)return nativePopup&&PlatformSplitPair.exactTarget(target.getPackageName())||rootPopup?null:"Popup support not verified or privileged access unavailable";
         if(!splitCapable||origin==null)return splitFailure;
         if(SystemClock.elapsedRealtime()-captured>MAX_ORIGIN_AGE)return "Original task expired; reopen the chooser";
         if(!PlatformSplitPair.exactTarget(target.getPackageName()))return "This system or launcher task does not support the exact split route";
-        if(AppLockController.suppressPreview(app,origin[1]))return "Protected source app; split preview unavailable";
         return null;
     }
     boolean can(int mode,ComponentName target,boolean compatible){return mode==NORMAL||reason(mode,target,compatible)==null;}

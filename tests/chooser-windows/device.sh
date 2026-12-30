@@ -54,7 +54,11 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell wm size 1080x2400
 if [[ "${WINDOW_NATIVE:-0}" == 1 ]];then
- python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release
+ if [[ "${WINDOW_ROOT:-0}" == 1 ]];then
+  python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release --root-own-only
+ else
+  python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release
+ fi
  a shell settings put global enable_freeform_support 1
   a shell settings put global force_resizable_activities 1
 else
@@ -127,10 +131,10 @@ assert len(nodes)==2 and all(n.get("enabled")=="false" and "same app" in n.get("
  echo "PASS same-package popup/split disabled; original task unchanged"
  exit 0
 fi
-if [[ "$kind" == all || "$kind" == split || "$kind" == frozen-split || "$kind" == web-referrer-split ]];then
+if [[ "$kind" == all || "$kind" == split || "$kind" == frozen-split || "$kind" == web-referrer-split || "$kind" == implicit-referrer-split ]];then
 id=$(begin splitpage)
 if [[ "$kind" == frozen-split ]];then a shell pm disable-user --user 0 "$target" >/dev/null;fi
-if [[ "$kind" == web-referrer-split ]];then tap 'Open link with web referrer';else tap 'Open exact link';fi
+if [[ "$kind" == web-referrer-split ]];then tap 'Open link with web referrer';elif [[ "$kind" == implicit-referrer-split ]];then tap 'Resolve implicit link';else tap 'Open exact link';fi
 tap 'Open split screen: Fixture JW Library' prefix enabled
 if [[ "$kind" == frozen-split ]];then
  for i in {1..10};do

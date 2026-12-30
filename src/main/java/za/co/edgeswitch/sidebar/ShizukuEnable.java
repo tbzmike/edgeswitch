@@ -58,6 +58,12 @@ final class ShizukuEnable implements ServiceConnection {
         return automaticOptIn(context)&&allowed();
     }
 
+    /** An already-authorized Shizuku process, never a new root request. */
+    static boolean windowTaskAccess(){
+        try{if(!allowed())return false;int uid=Shizuku.getUid();return uid==0||uid==2000;}
+        catch(RuntimeException unavailable){return false;}
+    }
+
     static boolean shellMode() {
         try { return available() && Shizuku.getUid()==2000; }
         catch (RuntimeException e) { return false; }
