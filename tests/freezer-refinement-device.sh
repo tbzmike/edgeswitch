@@ -7,7 +7,7 @@ adb install -r --no-incremental build/emulator-app.apk
 adb shell pm clear "$pkg"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
-adb shell am start -W -n "$pkg/.AutoFreezeActivity"
+adb shell am start -W -n "$pkg/.MainActivity"
 mkdir -p diagnostics
 dump(){ adb shell uiautomator dump /sdcard/es-diag.xml >/dev/null; adb exec-out cat /sdcard/es-diag.xml; }
 point(){ dump | python3 -c '
@@ -19,6 +19,24 @@ for n in E.parse(sys.stdin).iter("node"):
 else:sys.exit(1)
 ' "$1"; }
 trap 'dump > diagnostics/freezer-refinement.xml || true; adb logcat -d > diagnostics/freezer-refinement-log.txt || true' ERR
+pt=
+# Open Freezer the same way a user does; never start its private component.
+for i in $(seq 1 20); do
+ if pt=$(point "Search EdgeSwitch settings"); then break; fi
+ sleep 1
+done
+test -n "$pt"
+adb shell input tap $pt
+adb shell input text 'Auto%sFreeze'
+sleep 1
+for i in $(seq 1 20); do
+ if pt=$(point "Auto Freeze"); then break; fi
+ sleep 1
+done
+test -n "$pt"
+adb shell input tap $pt
+sleep 1
+pt=
 for i in $(seq 1 12); do
  if pt=$(point "Auto Freeze diagnostics"); then break; fi
  size=$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+')
