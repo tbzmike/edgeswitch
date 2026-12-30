@@ -12,7 +12,12 @@ final class AccessibilityRestrictionPolicy {
         if(mode!=0&&mode!=3)return DENIED;
         if(Boolean.TRUE.equals(enhanced))
             return restricted==null?UNKNOWN:restricted?DENIED:ALLOWED;
-        if(sdk>=35&&enhanced==null)return UNKNOWN;
+        // The Settings-only flag classes can be absent from app_process.
+        // On API35+ the legacy gate permits these two modes; require the
+        // actual native ECM verdict as well when the branch is unknown.
+        // An explicit restriction or inability to read it remains closed.
+        if(sdk>=35&&enhanced==null)
+            return restricted==null?UNKNOWN:restricted?DENIED:ALLOWED;
         if(mode==0)return ALLOWED;
         return sdk>=35&&Boolean.FALSE.equals(enhanced)?ALLOWED:DENIED;
     }

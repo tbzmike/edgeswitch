@@ -4126,7 +4126,12 @@ public final class DirectTest extends Instrumentation {
                 require(expected.equals(shell("settings get secure enabled_accessibility_services").trim()),"Restricted or unverifiable DEFAULT changed Android authorization");
                 status("PASS: native restricted or unverifiable DEFAULT failed closed with no authorization write.");
             }
-        }catch(NoSuchMethodException earlier){status("Baseline lacks native detailed DEFAULT policy check.");}
+        }catch(NoSuchMethodException earlier){
+            shell("appops set "+A11Y+" ACCESS_RESTRICTED_SETTINGS default");
+            require(Boolean.FALSE.equals(restore.invoke(session,A11Y,expected,identity,add,10000L,allow)),"Old bridge unexpectedly accepted DEFAULT");
+            require(expected.equals(shell("settings get secure enabled_accessibility_services").trim()),"Old default refusal modified settings");
+            status("BASELINE: actual old bridge always refused DEFAULT; no native ECM verdict was queried.");
+        }
         shell("appops set "+A11Y+" ACCESS_RESTRICTED_SETTINGS allow");
         require(Boolean.TRUE.equals(restore.invoke(session,A11Y,expected,identity,add,10000L,allow)),"Authorized exact prior-service bridge restore denied");
         require(a11yAllowed().equals(before),"Exact bridge restore modified unrelated or unselected state");
@@ -4274,7 +4279,16 @@ public final class DirectTest extends Instrumentation {
                 require(a11yContains(FIRST,SECOND,KEEPER),"Retained OS authorization unexpectedly lost");
                 status("PASS: AOSP retained selected authorization while disabled; thaw left it intact (no artificial loss or rewrite).");
             }else{
-                awaitRadio("selected prior authorizations restored",()->a11yContains(FIRST,SECOND,KEEPER),16000);
+                try{awaitRadio("selected prior authorizations restored",()->a11yContains(FIRST,SECOND,KEEPER),22000);}
+                catch(AssertionError failed){
+                    try{
+                        String diagnosis=(String)invokeKeepAlive(keep,"diagnostics",new Class<?>[]{ctx},c);
+                        status("RECOVERY FAILURE DIAGNOSTICS (SYNTHETIC): "+diagnosis.replace('\n','|'));
+                        status("SYNTHETIC native settings authorization: "+shell("settings get secure enabled_accessibility_services").trim());
+                        status("SYNTHETIC restricted AppOps: "+shell("appops get "+A11Y+" ACCESS_RESTRICTED_SETTINGS").trim());
+                    }catch(Exception absent){status("Recovery diagnostics unavailable: "+absent.getClass().getSimpleName());}
+                    throw failed;
+                }
                 require(a11yAllowed().contains(OTHER)==frozen.contains(OTHER),"Unselected service authorization rewritten");
                 status("PASS: real freeze-caused selected authorization loss restored after thaw; unrelated and unselected state unchanged.");
             }

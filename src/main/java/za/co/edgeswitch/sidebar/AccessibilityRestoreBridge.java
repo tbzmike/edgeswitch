@@ -63,9 +63,11 @@ public final class AccessibilityRestoreBridge {
             int mode=(int)ops.getMethod("checkOperation",int.class,int.class,String.class).invoke(o,op,uid,pkg);
             if(mode!=AppOpsManager.MODE_ALLOWED&&mode!=AppOpsManager.MODE_DEFAULT)return POLICY_RESTRICTED;
             Boolean enhanced=enhancedPolicy(),restricted=null;
-            if(Boolean.TRUE.equals(enhanced)){
+            if(Boolean.TRUE.equals(enhanced)||(Build.VERSION.SDK_INT>=35&&enhanced==null)){
                 // Android 15/16 Settings uses this same current-user ECM
-                // decision. Query only: never clear restrictions or alter AppOps.
+                // decision. If Settings' flag classes are not on app_process's
+                // classpath, require both possible policy branches to allow.
+                // Query only: never clear restrictions or alter AppOps.
                 Class<?> ecmApi=Class.forName("android.app.ecm.IEnhancedConfirmationManager");
                 Object ecm=service("ecm_enhanced_confirmation","android.app.ecm.IEnhancedConfirmationManager");
                 String resource=(String)AppOpsManager.class.getField("OPSTR_BIND_ACCESSIBILITY_SERVICE").get(null);

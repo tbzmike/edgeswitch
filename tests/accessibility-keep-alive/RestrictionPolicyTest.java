@@ -8,6 +8,12 @@ public class RestrictionPolicyTest {
         eq(AccessibilityRestrictionPolicy.decide(36,3,true,true),AccessibilityRestrictionPolicy.DENIED);
         eq(AccessibilityRestrictionPolicy.decide(36,3,true,null),AccessibilityRestrictionPolicy.UNKNOWN);
         eq(AccessibilityRestrictionPolicy.decide(36,3,null,null),AccessibilityRestrictionPolicy.UNKNOWN);
+        for(int sdk:new int[]{35,36})for(int mode:new int[]{0,3}){
+            eq(AccessibilityRestrictionPolicy.decide(sdk,mode,null,false),AccessibilityRestrictionPolicy.ALLOWED);
+            eq(AccessibilityRestrictionPolicy.decide(sdk,mode,null,true),AccessibilityRestrictionPolicy.DENIED);
+            eq(AccessibilityRestrictionPolicy.decide(sdk,mode,null,null),AccessibilityRestrictionPolicy.UNKNOWN);
+        }
+        eq(AccessibilityRestrictionPolicy.decide(36,1,null,false),AccessibilityRestrictionPolicy.DENIED);
         eq(AccessibilityRestrictionPolicy.decide(36,1,false,false),AccessibilityRestrictionPolicy.DENIED);
         eq(AccessibilityRestrictionPolicy.decide(36,0,true,true),AccessibilityRestrictionPolicy.DENIED);
         eq(AccessibilityRestrictionPolicy.decide(35,3,false,null),AccessibilityRestrictionPolicy.ALLOWED);
