@@ -38,6 +38,7 @@ dump(){ adb shell uiautomator dump /sdcard/edge101-upgrade.xml >/dev/null && adb
 xy(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as ET
 for n in ET.parse(sys.stdin).iter("node"):
+ if "EditText" in n.get("class","") and sys.argv[1] not in ("Search EdgeSwitch settings","Search apps or services"):continue
  if (n.get("text") or "").casefold()==sys.argv[1].casefold() or (n.get("content-desc") or "").casefold()==sys.argv[1].casefold():
   l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
   if l<r and t<b:print((l+r)//2,(t+b)//2);break
@@ -58,6 +59,7 @@ reach_search(){
 reach_search
 tap 'Search EdgeSwitch settings'
 adb shell input text 'Accessibility%sKeep%sAlive'
+adb shell input keyevent 4
 tap 'Accessibility Keep Alive'
 for i in $(seq 1 8);do
  dump > diagnostics/keepalive-original-signed-ui.xml

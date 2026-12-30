@@ -23,6 +23,7 @@ dump(){ adb shell uiautomator dump /sdcard/edge101-restart.xml >/dev/null && adb
 xy(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
+ if "EditText" in n.get("class","") and sys.argv[1] not in ("Search EdgeSwitch settings","Search apps or services"):continue
  if (n.get("text") or "").casefold()==sys.argv[1].casefold() or (n.get("content-desc") or "").casefold()==sys.argv[1].casefold():
   if len(sys.argv)>2 and n.get("checkable")!="true":continue
   l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
@@ -46,6 +47,7 @@ open_page(){
  reach_search
  tap 'Search EdgeSwitch settings'
  adb shell input text 'Accessibility%sKeep%sAlive'
+adb shell input keyevent 4
  tap 'Accessibility Keep Alive'
  tap 'Search apps or services'
  adb shell input text 'First%stest%sservice'

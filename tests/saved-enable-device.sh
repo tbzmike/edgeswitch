@@ -70,6 +70,7 @@ if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     a shell settings put secure enabled_accessibility_services 'za.co.edgeswitch.a11ykeeper/za.co.edgeswitch.a11yfixture.First:za.co.edgeswitch.a11yfixture/.First:za.co.edgeswitch.a11yfixture/.Second:za.co.edgeswitch.a11yfixture/.Unselected'
     a shell settings put secure accessibility_enabled 1
     instrument_args+=(-e accessibilityKeepAliveTest true)
+    if [[ ${TEST_ACCESSIBILITY_REBIND_DIAGNOSTIC:-0} == 1 ]]; then instrument_args+=(-e accessibilityRebindDiagnostic true);fi
 fi
 if [[ ${TEST_FREEZE_RELIABILITY:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
@@ -272,4 +273,18 @@ if [[ ${TEST_HANDLE_SWIPE:-0} == 1 ]]; then
     grep -F 'PASS: opted-in down swipe opened only vertical background app icons' diagnostics/saved-enable.txt
 fi
 
-if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then grep -F "PASS: Keep Alive real freezer lifecycle and intentional-disable safeguards." diagnostics/saved-enable.txt; fi
+if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
+  if [[ ${TEST_ACCESSIBILITY_REBIND_DIAGNOSTIC:-0} == 1 ]]; then
+    grep -F 'PASS: authorization lifecycle verified; leave restored services untouched for post-UiAutomation binding check.' diagnostics/saved-enable.txt
+    # Instrumentation UiAutomation has disconnected. Do not start or toggle the target!
+    sleep 15
+    a shell dumpsys accessibility > diagnostics/accessibility-post-automation.txt
+    a shell dumpsys package za.co.edgeswitch.a11yfixture > diagnostics/accessibility-package-post-automation.txt
+    a shell logcat -d -s EdgeKeepAliveFixture:I ActivityManager:I > diagnostics/accessibility-connection-log.txt
+    echo 'POST_AUTOMATION PID:' "$(a shell pidof za.co.edgeswitch.a11yfixture || true)"
+    grep -Ei 'crashed|binding services|bound services|za.co.edgeswitch.a11yfixture' diagnostics/accessibility-post-automation.txt | cut -c1-600 | head -30 || true
+    grep -F 'EdgeKeepAliveFixture' diagnostics/accessibility-connection-log.txt | tail -12 || true
+  else
+    grep -F "PASS: Keep Alive real freezer lifecycle and intentional-disable safeguards." diagnostics/saved-enable.txt
+  fi
+fi

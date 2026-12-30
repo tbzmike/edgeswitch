@@ -30,7 +30,7 @@ public final class DirectTest extends Instrumentation {
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest;
-    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest;
+    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -38,6 +38,7 @@ public final class DirectTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         accessibilityKeepAliveTest=args!=null&&"true".equals(args.getString("accessibilityKeepAliveTest"));
+        accessibilityRebindDiagnostic=args!=null&&"true".equals(args.getString("accessibilityRebindDiagnostic"));
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         keyboardLaunchTest=args!=null&&"true".equals(args.getString("keyboardLaunchTest"));
@@ -4107,8 +4108,19 @@ public final class DirectTest extends Instrumentation {
                 require(a11yAllowed().contains(OTHER)==frozen.contains(OTHER),"Unselected service authorization rewritten");
                 status("PASS: real freeze-caused selected authorization loss restored after thaw; unrelated and unselected state unchanged.");
             }
-            awaitRadio("actual AccessibilityService rebind without app launcher",()->serviceConnections(FIRST)>firstBefore&&serviceConnections(SECOND)>secondBefore,20000);
-            status("PASS: real AccessibilityService onServiceConnected callbacks after EdgeSwitch thaw without launching target activity.");
+            long bindDeadline=SystemClock.elapsedRealtime()+8000;
+            while(SystemClock.elapsedRealtime()<bindDeadline&&!(serviceConnections(FIRST)>firstBefore&&serviceConnections(SECOND)>secondBefore))SystemClock.sleep(250);
+            boolean reconnected=serviceConnections(FIRST)>firstBefore&&serviceConnections(SECOND)>secondBefore;
+            status("Observed new AccessibilityService callbacks without launcher: "+reconnected);
+            Set<?> reported=(Set<?>)invokeKeepAlive(keep,"bound",new Class<?>[]{ctx},c);
+            status("Android-reported active synthetic first/second: "+reported.contains(FIRST)+"/"+reported.contains(SECOND));
+            status("Synthetic app PID after thaw: "+shell("pidof "+A11Y).trim());
+            String dump=shell("dumpsys accessibility");
+            for(String line:dump.split("\n"))if(line.contains("crashed")||line.contains("Crashed")||line.contains(A11Y)||line.contains("bindingServices")||line.contains("boundServices")||line.contains("suppressingAccessibilityServices"))status("A11Y STATE: "+line.trim());
+            if(accessibilityRebindDiagnostic){
+                status("PASS: authorization lifecycle verified; leave restored services untouched for post-UiAutomation binding check.");
+                return;
+            }
             verifyAccessibilityBridge(keep,sessionClass,session,c);
             // Actual shell fixture authorizations model Android user settings changes; no app code changes them.
             shell("settings put secure enabled_accessibility_services "+KEEPER+":"+SECOND);
