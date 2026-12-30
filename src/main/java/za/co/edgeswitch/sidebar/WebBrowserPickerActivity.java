@@ -21,6 +21,9 @@ public final class WebBrowserPickerActivity extends Activity {
     private String query,url;
     private boolean settingsOnly;
     private boolean handled, rememberSelection;
+    private ChooserWindows windows;
+    private static final int WINDOW_ENABLE=805;
+    private int pendingWindow=ChooserWindows.NORMAL;private String pendingBrowser;private boolean pendingRemember;
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
@@ -29,6 +32,7 @@ public final class WebBrowserPickerActivity extends Activity {
         settingsOnly=!getIntent().hasExtra(QUERY);
         url=settingsOnly?null:WebSearchPolicy.resultUrl(engine,query);
         if(!settingsOnly&&url==null){finish();return;}
+        if(!settingsOnly)windows=new ChooserWindows(this);
         palette=new Ui.Palette(this);
         ScrollView scroll=new ScrollView(this);
         LinearLayout col=new LinearLayout(this);
@@ -49,7 +53,7 @@ public final class WebBrowserPickerActivity extends Activity {
     }
     @Override protected void onStart(){
         super.onStart();
-        if(rows==null||handled)return;
+        if(rows==null||handled||pendingWindow!=ChooserWindows.NORMAL)return;
         Thread task=new Thread(()->{
             List<WebSearch.Browser> choices=WebSearch.browsers(this);
             Thread owner=Thread.currentThread();
@@ -64,7 +68,44 @@ public final class WebBrowserPickerActivity extends Activity {
         if(lookup!=null){lookup.interrupt();lookup=null;}
         super.onStop();
     }
+    private void openWindow(String pkg,boolean remember,int mode,boolean prepared){
+        if(handled||settingsOnly||windows==null||isFinishing()||isDestroyed())return;
+        WebSearch.Browser browser=WebSearch.browser(this,pkg);
+        boolean accounts=Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false);
+        if(browser==null||!accounts&&!browser.privateTabs||!windows.can(mode,browser.component,true)){
+            status.setText("That browser or window mode is no longer available.");return;
+        }
+        if(browser.frozen){
+            if(prepared){status.setText("Browser is still frozen. Choose it again.");return;}
+            try{
+                pendingWindow=mode;pendingBrowser=pkg;pendingRemember=remember;
+                Intent enable=new Intent(this,EnableActivity.class)
+                        .putExtra(EnableActivity.TARGET,browser.component.flattenToString())
+                        .putExtra(QUERY,query).putExtra(ENGINE,engine.id)
+                        .putExtra(EnableActivity.WINDOW_THAW,true);
+                startActivityForResult(enable,WINDOW_ENABLE);
+            }catch(RuntimeException unavailable){pendingWindow=ChooserWindows.NORMAL;status.setText("Could not enable this browser.");}
+            return;
+        }
+        if(!windows.open(mode,browser.component,()->WebSearch.openBrowser(this,url,pkg,
+                Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false)),()->{
+            handled=true;
+            if(remember)WebSearch.setBrowserDefault(this,pkg);
+            WebRecents.remember(this,engine,query,System.currentTimeMillis());
+            finish();
+        }))status.setText("Could not open the selected browser window.");
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=WINDOW_ENABLE)return;
+        int mode=pendingWindow;pendingWindow=ChooserWindows.NORMAL;
+        if(result==RESULT_OK&&mode!=ChooserWindows.NORMAL){
+            rows.post(()->openWindow(pendingBrowser,pendingRemember,mode,true));
+        }else status.setText("Browser was not enabled. Choose another app.");
+    }
+    @Override protected void onDestroy(){if(windows!=null)windows.close();super.onDestroy();}
     private void render(List<WebSearch.Browser> choices){
+        if(windows!=null)windows.clearRows();
         rows.removeAllViews();
         boolean accounts=Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false);
         CheckBox remember=new CheckBox(this);
@@ -96,7 +137,9 @@ public final class WebBrowserPickerActivity extends Activity {
                 }
                 finish();
             });
-            Ui.place(this,rows,button,6);
+            android.view.View row=settingsOnly?button:windows.row(button,palette,browser.component,browser.label,usable,
+                    mode->openWindow(browser.pkg,remember.isChecked(),mode,false));
+            Ui.place(this,rows,row,6);
         }
         if(choices.isEmpty())status.setText("No compatible web browser installed.");
         else if(!eligible){

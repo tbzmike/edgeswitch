@@ -34,6 +34,8 @@ public class IncomingRouteActivity extends Activity {
     private LinearLayout rows;
     private ScrollView scroll;
     private Ui.Palette colors;
+    private ChooserWindows windows;
+    private int windowMode=ChooserWindows.NORMAL;private boolean restoredWindow;private Runnable windowResume;
 
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -49,6 +51,9 @@ public class IncomingRouteActivity extends Activity {
 
     private void present(Intent source,Bundle saved){
         if(lookup!=null){lookup.interrupt();lookup=null;}
+        if(windows!=null){windows.close();windows=null;}
+        windowMode=saved==null?ChooserWindows.NORMAL:saved.getInt("windowMode",ChooserWindows.NORMAL);
+        restoredWindow=saved!=null&&windowMode!=ChooserWindows.NORMAL;
         remember=null;
         appQuery=saved==null?"":saved.getString("appQuery","");
         attemptedPackage=saved==null?null:saved.getString("attemptedPackage");
@@ -73,6 +78,7 @@ public class IncomingRouteActivity extends Activity {
         }
         scannerAuto=saved==null&&!mail&&fromScanner()&&source.getBooleanExtra(ScannedRouteActivity.AUTO,false);
         quiet=scannerAuto||!mail&&auto&&RoutePrefs.autoSite(this);
+        if(!quiet)windows=new ChooserWindows(this);
         int dim=android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND;
         if(quiet)getWindow().clearFlags(dim);
         else getWindow().addFlags(dim);
@@ -111,6 +117,7 @@ public class IncomingRouteActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         stopped=false;
+        if(windowResume!=null){Runnable resume=windowResume;windowResume=null;resume.run();return;}
         if(uri!=null&&!waiting&&remember==null)load();
     }
     @Override protected void onStop(){
@@ -118,9 +125,11 @@ public class IncomingRouteActivity extends Activity {
         if(lookup!=null){lookup.interrupt();lookup=null;}
         super.onStop();
     }
+    @Override protected void onDestroy(){if(windows!=null)windows.close();super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
         out.putBoolean("waiting",waiting);
+        out.putInt("windowMode",windowMode);
         out.putString("appQuery",appQuery);
         out.putString("attemptedPackage",attemptedPackage);
         out.putBoolean("attemptedFrozen",attemptedFrozen);
@@ -166,6 +175,7 @@ public class IncomingRouteActivity extends Activity {
             scroll.setVisibility(android.view.View.VISIBLE);
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         }
+        if(windows==null)windows=new ChooserWindows(this);else windows.clearRows();
         if(rows.getChildCount()>2)rows.removeViews(2,rows.getChildCount()-2);
         remember=new CheckBox(this);
         remember.setTextColor(colors.text);
@@ -194,7 +204,7 @@ public class IncomingRouteActivity extends Activity {
             Ui.place(this,rows,heading,6);site=search.group(heading);
         }
         for(WebLinkRouting.Choice item:plan.apps){
-            TextView button=choice(item,siteKey,item==plan.preferred);
+            android.view.View button=choice(item,siteKey,item==plan.preferred);
             search.add(button,item.label,item.component,item.frozen?"Frozen":"Enabled",site);
         }
         if(!plan.browsers.isEmpty()){
@@ -202,7 +212,7 @@ public class IncomingRouteActivity extends Activity {
             Ui.place(this,rows,heading,6);browsers=search.group(heading);
         }
         for(WebLinkRouting.Choice item:plan.browsers){
-            TextView button=choice(item,RoutePrefs.FALLBACK,item==plan.fallback);
+            android.view.View button=choice(item,RoutePrefs.FALLBACK,item==plan.fallback);
             search.add(button,item.label,item.component,item.frozen?"Frozen":"Enabled",browsers);
         }
         search.finish();
@@ -233,18 +243,24 @@ public class IncomingRouteActivity extends Activity {
         Ui.place(this,rows,clear,7);
     }
 
-    private TextView choice(WebLinkRouting.Choice item,String key,boolean saved){
+    private android.view.View choice(WebLinkRouting.Choice item,String key,boolean saved){
         String detail=item.frozen?" · Frozen":"";
         if(item.frozen&&WebLinkRouting.deferred(item.component))detail+=" · Check link after enabling";
         TextView button=Ui.action(this,item.label+detail+(saved?" · Default":""),saved||item.website,colors);
         button.setContentDescription(item.label+(item.frozen?", frozen":"")+(saved?", default":"")+(item.frozen&&WebLinkRouting.deferred(item.component)?", check exact link after enabling":""));
         button.setOnClickListener(v->open(item,remember.isChecked()?key:null,false));
-        Ui.place(this,rows,button,7);
-        return button;
+        android.view.View row=windows.row(button,colors,item.component,item.label,true,
+                mode->open(item,remember.isChecked()?key:null,false,mode,false));
+        Ui.place(this,rows,row,7);
+        return row;
     }
 
     private boolean open(WebLinkRouting.Choice item,String key,boolean requireApproval){
+        return open(item,key,requireApproval,ChooserWindows.NORMAL,false);
+    }
+    private boolean open(WebLinkRouting.Choice item,String key,boolean requireApproval,int mode,boolean prepared){
         if(waiting||stopped||isFinishing()||!available())return false;
+        if(mode!=ChooserWindows.NORMAL&&!windows.can(mode,item.component,true))return false;
         HandoffReport.removeRecovery(rows);
         problem=null;
         retryComponent=item.component.flattenToString();
@@ -264,7 +280,7 @@ public class IncomingRouteActivity extends Activity {
         // A declined or failed enable is separate from the user's explicit default choice.
         if(!oneOff())RoutePrefs.save(this,key,WebLinkRouting.deferred(item.component)?item.component:live.component);
         try{
-            if(live.frozen||EnableRules.configured(this,live.component.getPackageName())){
+            if(live.frozen||!prepared&&EnableRules.configured(this,live.component.getPackageName())){
                 Intent enable=mail?MailLinkRouting.request(uri,getIntent())
                         .putExtra(MailLinkRouting.PRIVATE_REQUEST,true):
                         WebLinkRouting.view(uri).putExtra(WebLinkRouting.PRIVATE_REQUEST,true)
@@ -273,6 +289,8 @@ public class IncomingRouteActivity extends Activity {
                         .putExtra(WebLinkRouting.REQUIRE_SITE_APPROVAL,requireApproval)
                         .putExtra(WebLinkRouting.REQUIRE_SITE_MATCH,!mail&&live.website);
                 if(!fromScanner())enable.putExtra("incoming_route_entry",mail?RoutePrefs.MAIL:RoutePrefs.WEB);
+                if(mode!=ChooserWindows.NORMAL)enable.putExtra(EnableActivity.WINDOW_THAW,true);
+                windowMode=mode;restoredWindow=false;
                 if(sequence==65535)sequence=313;
                 awaiting=++sequence;
                 waiting=true;
@@ -281,6 +299,12 @@ public class IncomingRouteActivity extends Activity {
                 return true;
             }
             final URI expectedUri=uri;
+            if(mode!=ChooserWindows.NORMAL){
+                return windows.open(mode,live.component,()->expectedUri.equals(uri)&&available()
+                        &&(mail?MailLinkRouting.open(this,uri,getIntent(),live.component):
+                        WebLinkRouting.openWindow(this,uri,item.component,live.website,getIntent().hasCategory(Intent.CATEGORY_BROWSABLE))),
+                        ()->{report(HandoffReport.Outcome.OPENED);finish();});
+            }
             if(AppLockController.intercept(this,live.component.getPackageName(),live.component.getClassName(),()->{
                 if(isFinishing()||isDestroyed()||!expectedUri.equals(uri)||!available())return;
                 WebLinkRouting.Choice current=mail?MailLinkRouting.find(this,uri,live.component):
@@ -312,8 +336,21 @@ public class IncomingRouteActivity extends Activity {
         waiting=false;awaiting=0;
         problem=result==RESULT_OK?null:HandoffReport.result(result,data);
         report(HandoffReport.result(result,data));
+        if(result==RESULT_OK&&windowMode!=ChooserWindows.NORMAL){
+            int mode=windowMode;windowMode=ChooserWindows.NORMAL;
+            Runnable reopen=()->{if(!restoredWindow){
+                ComponentName target=retryComponent==null?null:ComponentName.unflattenFromString(retryComponent);
+                WebLinkRouting.Choice current=target==null?null:mail?MailLinkRouting.find(this,uri,target):WebLinkRouting.find(this,uri,target);
+                if(current!=null&&open(WebLinkRouting.deferred(target)?new WebLinkRouting.Choice(target,current.label,current.website,current.frozen):current,
+                        retryKey,retryApproval,mode,true))return;
+            }
+            restoredWindow=false;
+            status.setText("App enabled. Choose its window action again.");
+            remember=null;if(!stopped)load();};
+            if(stopped)windowResume=reopen;else reopen.run();return;
+        }
         if(result==RESULT_OK)finish();
-        else{
+        else{windowMode=ChooserWindows.NORMAL;
                 if(rows.getChildCount()>2)rows.removeViews(2,rows.getChildCount()-2);
             status.setText("Finding compatible apps…");
             remember=null;

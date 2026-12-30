@@ -204,6 +204,23 @@ final class FilesOpener {
         } catch (RuntimeException blocked) { return false; }
     }
 
+    static boolean launchWindow(Context context,File file,Choice choice){
+        if(choice==null||choice.isPreview()||!hasReadGrant(context,file.uri)
+                ||file.external&&!hasTemporaryRead(context,file.uri))return false;
+        try{
+            Map<ComponentName,Choice> current=new LinkedHashMap<>();
+            find(context,file.uri,choice.mime,false,file.external,current);
+            if(!current.containsKey(choice.component))return false;
+            Intent open=intent(file.uri,choice.mime).setComponent(choice.component)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_NEW_DOCUMENT|Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+            open.setClipData(ClipData.newRawUri("Read-only file",file.uri));
+            // Android associates the read grant with the fresh recipient task.
+            // No persistable/write/package-wide grant and no privileged URI.
+            context.startActivity(open);
+            FileRecents.record(context,file);return true;
+        }catch(RuntimeException unavailable){return false;}
+    }
+
     /**
      * Forward from the original picker after the frozen viewer has been enabled.
      * Let Android own the exact read-only grant on the receiving Activity.

@@ -79,6 +79,7 @@ final class FilePanel extends LinearLayout {
     private int view=BROWSER;
     private FilesOpener.File openFile;
     private CheckBox chooserRemember;
+    private ChooserWindows fileWindows;
     private Uri cacheDir;
     private String cacheTerm;
     private FilesCatalog.Result cached;
@@ -308,6 +309,7 @@ final class FilePanel extends LinearLayout {
     }
     void close() {
         closed=true;
+        if(fileWindows!=null){fileWindows.close();fileWindows=null;}
         cached=null;
         cancel();
         worker.shutdownNow();
@@ -416,6 +418,7 @@ final class FilePanel extends LinearLayout {
         if(fileEnable!=null){fileEnable.close();fileEnable=null;}
     }
     private void browse() {
+        if(fileWindows!=null){fileWindows.close();fileWindows=null;}
         if(closed)return;
         cancel();
         if(chooserEditor!=null)hideIme();
@@ -798,6 +801,7 @@ final class FilePanel extends LinearLayout {
         choices(file,candidates,remember,false,"");
     }
     private void choices(FilesOpener.File file,List<FilesOpener.Choice> candidates,boolean remember,boolean showBroad,String query) {
+        if(fileWindows==null)fileWindows=new ChooserWindows(ctx);else fileWindows.clearRows();
         showDetail(CHOOSER,"Open with · "+file.title);
         openFile=file;
         CheckBox keep=new CheckBox(ctx);
@@ -832,13 +836,19 @@ final class FilePanel extends LinearLayout {
                             host.externalOpened();
                         } else status.setText("That app isn’t available for this file.");
                     });
+            if(!choice.isPreview())row=fileWindows.row(row,colors,choice.component,choice.label,true,mode->{
+                boolean save=keep.isChecked()&&choice.match>=2;
+                if(choice.disabled)enableAndOpen(file,choice,save,mode);
+                else if(!finishOpen(file,choice,save,mode))status.setText("That app or window is unavailable for this file.");
+            });
             Ui.place(ctx,detailContent,row,5);
             appSearch.add(row,choice.label,choice.component,choice.explanation(),null);
         }
         appSearch.finish();
         option(backLabel(),this::browse);
     }
-    private void enableAndOpen(FilesOpener.File file,FilesOpener.Choice choice,boolean remember) {
+    private void enableAndOpen(FilesOpener.File file,FilesOpener.Choice choice,boolean remember){enableAndOpen(file,choice,remember,ChooserWindows.NORMAL);}
+    private void enableAndOpen(FilesOpener.File file,FilesOpener.Choice choice,boolean remember,int mode) {
         showDetail(CHOOSER,"Enabling "+choice.label+"…");
         final long token=revision;
         final String pkg=choice.component.getPackageName();
@@ -847,15 +857,15 @@ final class FilePanel extends LinearLayout {
             fileEnable=new ShizukuEnable(ctx,pkg,ok->{
                 fileEnable=null;
                 if(closed||token!=revision)return;
-                if(finishOpen(file,choice,remember))return;
-                tryRoot(file,choice,remember,token);
+                if(finishOpen(file,choice,remember,mode))return;
+                tryRoot(file,choice,remember,token,mode);
             });
             fileEnable.start();
-        } else tryRoot(file,choice,remember,token);
+        } else tryRoot(file,choice,remember,token,mode);
     }
-    private void tryRoot(FilesOpener.File file,FilesOpener.Choice choice,boolean remember,long token) {
+    private void tryRoot(FilesOpener.File file,FilesOpener.Choice choice,boolean remember,long token,int mode) {
         if(!Ui.prefs(ctx).getBoolean(AppLaunch.ROOT_OPT_IN,false)) {
-            enableOptions(file,choice,remember);
+            enableOptions(file,choice,remember,mode);
             return;
         }
         status.setText("Waiting for the root manager…");
@@ -870,17 +880,24 @@ final class FilePanel extends LinearLayout {
             finally {if(process!=null)process.destroyForcibly();}
             post(()->{
                 if(closed||token!=revision)return;
-                if(!finishOpen(file,choice,remember)) enableOptions(file,choice,remember);
+                if(!finishOpen(file,choice,remember,mode)) enableOptions(file,choice,remember,mode);
             });
         });
     }
-    private boolean finishOpen(FilesOpener.File file,FilesOpener.Choice choice,boolean remember) {
+    private boolean finishOpen(FilesOpener.File file,FilesOpener.Choice choice,boolean remember,int mode) {
+        if(mode!=ChooserWindows.NORMAL&&SearchAction.frozen(ctx,choice.component.getPackageName()))return false;
+        if(mode!=ChooserWindows.NORMAL)return fileWindows!=null&&fileWindows.open(mode,choice.component,()->FilesOpener.launchWindow(ctx,file,choice),()->{if(remember)FilesOpener.remember(ctx,file,choice);host.externalOpened();});
         if(!FilesOpener.launch(ctx,file,choice))return false;
         if(remember)FilesOpener.remember(ctx,file,choice);
         host.externalOpened();
         return true;
     }
-    private void enableOptions(FilesOpener.File file,FilesOpener.Choice choice,boolean remember){
+    private void enableOptions(FilesOpener.File file,FilesOpener.Choice choice,boolean remember,int mode){
+        if(mode!=ChooserWindows.NORMAL){
+            showDetail(CHOOSER,"Enable "+choice.label+" before opening a window");
+            option("Enable app in Android Settings",()->{try{ctx.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+choice.component.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));host.externalOpened();}catch(RuntimeException unavailable){status.setText("Android settings unavailable.");}});
+            option(backLabel(),this::browse);return;
+        }
         showDetail(CHOOSER,choice.label+" needs permission to be enabled");
         option("Enable and open file",()->{
             try {

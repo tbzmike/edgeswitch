@@ -1,6 +1,11 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.100
+ 
+- App launch choosers for exact links/email, web searches, shares, received files and the Files panel show separate accessible popup and split-screen actions alongside their unchanged normal-row launch. Incompatible/unsupported/protected targets are explicitly disabled.
+- Window launches revalidate the original target, thaw through the existing controlled path, keep the exact URI and temporary read grant in ordinary Android intent delivery, and use only bounded task metadata for privileged layout operations. Split requires an unambiguous same-user source task; actual non-overlapping visible split geometry or popup task geometry must be observed before success is reported. No generic-app or wrong-task fallback.
+
 ## New in 1.0.99
 
 [Release verification and Android-specific limitations](docs/refinement-1.0.99-verification.md).

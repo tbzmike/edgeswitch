@@ -341,6 +341,26 @@ final class WebLinkRouting {
         if(requireApproval&&(!RoutePrefs.autoSite(c)||approval(c,link,live.component.getPackageName())==0))return null;
         return live;
     }
+    /** Exact selected link into a distinct fresh task for explicit window actions.
+     * Normal link routing remains unchanged. No URI reaches privileged shell. */
+    static boolean openWindow(Context c,URI link,ComponentName selected,boolean requireSite,boolean preferBrowsable){
+        Choice live=find(c,link,selected);
+        if(live==null||live.frozen||requireSite&&!live.website)return false;
+        try{
+            Intent request;ComponentName component;
+            if(live.website){
+                SiteDelivery delivery=resolveSite(c,link,selected.getPackageName(),live.component,preferBrowsable);
+                if(delivery==null)return false;
+                request=new Intent(delivery.intent);component=delivery.choice.component;
+            }else{request=view(link);component=live.component;}
+            request.setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|
+                    Intent.FLAG_ACTIVITY_NEW_DOCUMENT|Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+            c.startActivity(request);
+            HandoffReport.webDelivery(c,component,"Selected exact link for a window");
+            return true;
+        }catch(RuntimeException unavailable){return false;}
+    }
+
     static boolean open(Context c,URI link,ComponentName selected) {
         return open(c,link,selected,false);
     }

@@ -30,6 +30,8 @@ public final class OpenWithActivity extends Activity {
                 HandoffReport.packageFor(pendingComponent),pendingFrozen);
     }
     private PickerWindow picker;
+    private ChooserWindows windows;
+    private int pendingWindow=ChooserWindows.NORMAL;private boolean restoredWindow;
     private HandoffReport.Outcome problem;
 
     @Override protected void onCreate(Bundle state) {
@@ -43,6 +45,7 @@ public final class OpenWithActivity extends Activity {
             pendingMime=state.getString("pendingMime");
             pendingRemember=state.getBoolean("pendingRemember");
             pendingFrozen=state.getBoolean("pendingFrozen");
+            pendingWindow=state.getInt("windowMode",ChooserWindows.NORMAL);restoredWindow=pendingWindow!=ChooserWindows.NORMAL;
             thawDelivered=state.getBoolean("thawDelivered");
             rememberSelection=state.getBoolean("rememberSelection");
             skipAutomaticDefault=state.getBoolean("skipAutomaticDefault");
@@ -100,6 +103,7 @@ public final class OpenWithActivity extends Activity {
     }
 
     private void showChoices(FilesOpener.File file,List<FilesOpener.Choice> choices,List<FilesOpener.InstalledApp> others) {
+        if(windows==null)windows=new ChooserWindows(this);else windows.clearRows();
         rows.removeAllViews();
         rows.requestFocus();
         header();
@@ -139,6 +143,7 @@ public final class OpenWithActivity extends Activity {
                         if(!route(file,choice,remember.isChecked()))
                             error.setText("This viewer or file is no longer available.");
                     });
+            row=windows.row(row,palette,choice.component,choice.label,true,mode->{if(!route(file,choice,remember.isChecked(),mode))error.setText("This viewer or window is no longer available.");});
             Ui.place(this,rows,row,8);
             appSearch.add(row,choice.label,choice.component,choice.explanation(),viewers);
         }
@@ -150,6 +155,7 @@ public final class OpenWithActivity extends Activity {
             String support="No declared viewer for "+file.mime;
             android.view.View row=PickerViews.appRow(this,palette,identity,app.label,support,app.disabled,
                     ()->android.widget.Toast.makeText(this,app.label+" cannot open "+file.mime+" through Android’s file-view intent.",android.widget.Toast.LENGTH_LONG).show());
+            row=windows.row(row,palette,identity,app.label,false,mode->{});
             Ui.place(this,rows,row,8);
             appSearch.add(row,app.label,identity,support,other);
         }
@@ -166,8 +172,10 @@ public final class OpenWithActivity extends Activity {
         action("Cancel",this::finish);
     }
 
-    private boolean route(FilesOpener.File file,FilesOpener.Choice choice,boolean remember) {
-        if(routing||isFinishing()||isDestroyed())return false;
+    private boolean route(FilesOpener.File file,FilesOpener.Choice choice,boolean remember){return route(file,choice,remember,ChooserWindows.NORMAL);}
+    private boolean route(FilesOpener.File file,FilesOpener.Choice choice,boolean remember,int mode) {
+        if(routing||isFinishing()||isDestroyed()||mode!=ChooserWindows.NORMAL&&(windows==null||!windows.can(mode,choice.component,true)))return false;
+        pendingWindow=mode;restoredWindow=false;
         pendingComponent=choice.component.flattenToString();
         pendingFrozen=choice.disabled;
         pendingMime=choice.mime;
@@ -188,11 +196,14 @@ public final class OpenWithActivity extends Activity {
                 routing=true;
                 return true;
             }
-            return openViewer(file,choice,remember);
+            return openViewer(file,choice,remember,mode);
         } catch(RuntimeException unavailable){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
     }
 
-    private boolean openViewer(FilesOpener.File file,FilesOpener.Choice choice,boolean remember){
+    private boolean openViewer(FilesOpener.File file,FilesOpener.Choice choice,boolean remember,int mode){
+        if(mode!=ChooserWindows.NORMAL)return windows!=null&&windows.open(mode,choice.component,()->FilesOpener.launchWindow(this,file,choice),()->{
+            report(HandoffReport.Outcome.OPENED);if(remember)FilesOpener.remember(this,file,choice);finish();
+        });
         if(!FilesOpener.launchExternal(this,file,choice,VIEW_FILE)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
         report(HandoffReport.Outcome.OPENED);
         thawDelivered=false;
@@ -215,7 +226,9 @@ public final class OpenWithActivity extends Activity {
             final FilesOpener.Choice ready=selected;
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||signal.isCanceled())return;
-                if(ready!=null&&openViewer(file,ready,remember))return;
+                int mode=pendingWindow;pendingWindow=ChooserWindows.NORMAL;
+                if(ready!=null&&!restoredWindow&&openViewer(file,ready,remember,mode))return;
+                restoredWindow=false;
                 problem=HandoffReport.Outcome.UNAVAILABLE;
                 report(problem);
                 routing=false;
@@ -272,6 +285,7 @@ public final class OpenWithActivity extends Activity {
         state.putBoolean("enabling",routing);
         state.putString("pendingComponent",pendingComponent);
         state.putString("pendingMime",pendingMime);
+        state.putInt("windowMode",pendingWindow);
         state.putBoolean("pendingRemember",pendingRemember);
         state.putBoolean("pendingFrozen",pendingFrozen);
         state.putBoolean("thawDelivered",thawDelivered);
@@ -282,6 +296,7 @@ public final class OpenWithActivity extends Activity {
     }
     @Override protected void onDestroy() {
         signal.cancel();
+        if(windows!=null)windows.close();
         if(loader!=null)loader.interrupt();
         super.onDestroy();
     }

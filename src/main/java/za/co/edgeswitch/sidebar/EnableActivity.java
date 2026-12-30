@@ -87,6 +87,9 @@ public final class EnableActivity extends Activity {
     private boolean handoffChecked;
     private String handoffRuleSnapshot;
 
+    /** Private chooser continuation: only thaw and revalidate; its original
+     * URI/Intent owner dispatches the requested window after receiving RESULT_OK. */
+    static final String WINDOW_THAW="chooser_window_thaw_only";
     private boolean externalHandoff(){
         return chosenLink!=null||chosenMail!=null||chosenShare!=null
                 ||(chosenFile!=null&&chosenFile.external);
@@ -461,6 +464,10 @@ public final class EnableActivity extends Activity {
             int requestedMode=getIntent().getIntExtra(FloatActivity.MODE,FloatActivity.NORMAL);
             boolean internalWindow=(shortcut!=null||!externalHandoff()&&browserQuery==null)
                     &&(requestedMode!=FloatActivity.NORMAL||target!=null&&FloatActivity.manages(target));
+            if(getIntent().getBooleanExtra(WINDOW_THAW,false)){
+                if(shortcut!=null||!externalHandoff()&&browserQuery==null||!fileStillAvailable())return false;
+                finished=true;setResult(RESULT_OK);finish();return true;
+            }
             if(!internalWindow&&!(chosenFile!=null&&chosenFile.external)
                     &&AppLockController.intercept(this,pkg,lockClass,()->{
                         if(!isFinishing()&&!isDestroyed())openIfReady();

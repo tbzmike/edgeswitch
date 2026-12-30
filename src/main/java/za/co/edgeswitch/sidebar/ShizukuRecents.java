@@ -29,7 +29,7 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
         String identity=scope+"_"+Long.toHexString(android.os.SystemClock.elapsedRealtimeNanos());
         args=new Shizuku.UserServiceArgs(new ComponentName(c,ShizukuRecentsService.class))
                 .tag("edgeswitch_recents_"+identity).processNameSuffix("shizuku_recents_"+identity)
-                .version(8).daemon(false);
+                .version(9).daemon(false);
         // The built-in server can read a fixed, bounded task snapshot directly.
         // Only create its separate UserService if a caller needs other operations
         // or the direct snapshot is unavailable. External Shizuku stays unchanged.
@@ -115,6 +115,21 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
         if(service==null||Thread.currentThread().isInterrupted())return null;
         try{return ShizukuRecentsService.listPublisherShortcuts(service,pkg);}
         catch(android.os.RemoteException|RuntimeException unavailable){return null;}
+    }
+    String[] captureOrigin(int task,String ref,long ms)throws InterruptedException{
+        IBinder service=await(ms);if(service==null)return null;
+        try{return ShizukuRecentsService.captureOrigin(service,task,ref);}
+        catch(android.os.RemoteException|RuntimeException denied){return null;}
+    }
+    boolean validateOrigin(String[] source,long ms)throws InterruptedException{
+        IBinder service=await(ms);if(service==null)return false;
+        try{return ShizukuRecentsService.validateOrigin(service,source);}
+        catch(android.os.RemoteException|RuntimeException denied){return false;}
+    }
+    int completeExact(String[] source,ComponentName selected,boolean split,long ms)throws InterruptedException{
+        IBinder service=await(ms);if(service==null)return PlatformSplitPair.UNAVAILABLE;
+        try{return ShizukuRecentsService.completeExact(service,source,selected,split);}
+        catch(android.os.RemoteException|RuntimeException denied){return PlatformSplitPair.UNAVAILABLE;}
     }
     int openPopup(ComponentName app,long ms)throws InterruptedException{
         IBinder service=await(ms);
