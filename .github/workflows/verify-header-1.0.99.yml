@@ -1,0 +1,55 @@
+name: EdgeSwitch 1.0.99 exact native authentication header retest
+on:
+  push:
+    branches: [verify/refinement-header-1.0.99]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Isolate previously verified candidate bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18248364479/zip > fixtures.zip
+          echo 'e7c85269358bc1ae9d17104484c4996166319731c792a2d417e5dbc196504ba0  fixtures.zip' | sha256sum -c
+          unzip -q fixtures.zip -d full
+          mkdir fixtures
+          cp full/emulator-app.apk full/emulator-app-lock-probe.apk full/emulator-app-lock-fixture.apk full/emulator-app-lock-controls.apk full/emulator-fixture.apk fixtures/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scoped-native-fixtures
+          path: fixtures/
+  native:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {group: [header-16,header-16-repeat,controls-14]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: scoped-native-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ matrix.group == 'controls-14' && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash -euo pipefail -c 'if [[ "$GROUP" == controls-* ]]; then bash tests/app-lock-controls-device.sh; else CORE_GROUP=header bash tests/app-lock-device.sh; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-${{ matrix.group }}
+          path: diagnostics/
