@@ -1,6 +1,7 @@
 package za.co.edgeswitch.sidebar;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.text.SpannableString;

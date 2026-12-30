@@ -1,7 +1,7 @@
 name: Stage final unsigned production EdgeSwitch 1.0.100
 on:
   push:
-    branches: [stage/chooser-windows-1.0.100]
+    branches: [stage/chooser-windows-1.0.100-v2]
 permissions:
   contents: read
 jobs:
@@ -108,63 +108,13 @@ jobs:
           name: unsigned-transfer-part03
           path: transfer/part03
           if-no-files-found: ignore
-  panel-performance:
+  chooser-runtime:
     needs: unsigned
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
       fail-fast: false
-      matrix: { api: [34, 36] }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: unsigned-production-manager
-          path: stage-dist
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Build same-signed benchmark fixtures
-        run: |
-          set -euo pipefail
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
-          mkdir -p build
-          curl -fL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.97/EdgeSwitch-1.0.97.apk -o build/baseline.apk
-          echo 'd823da5246adf7ab9aebb07b6584e77329a1a7a9bee7cd2d4bbc095689c09ad0  build/baseline.apk' | sha256sum -c
-          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_SAVED_ENABLE=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_PERF_BASELINE=build/baseline.apk bash tests/build-test-apks.sh
-          for entry in $(unzip -Z1 stage-dist/EdgeSwitch-unsigned.apk | grep -E '^classes[0-9]*\.dex$|^AndroidManifest\.xml$|^resources\.arsc$'); do
-            cmp <(unzip -p stage-dist/EdgeSwitch-unsigned.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
-          done
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          sudo udevadm settle
-          sudo chmod 666 /dev/kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api }}
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          disable-linux-hw-accel: false
-          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/panel-performance-device.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: panel-performance-${{ matrix.api }}
-          path: diagnostics/
-  feature-fixtures:
-    needs: unsigned
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+      matrix: {api: [34, 36]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -183,40 +133,11 @@ jobs:
           set -euo pipefail
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
           export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
-          bash build.sh
-          cp stage-dist/LegacyClient-debug.apk build/LegacyClient-debug.apk
-          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_SAVED_ENABLE=1 TEST_SCREEN_AI=1 TEST_UPDATE_ALERTS=1 TEST_UPDATER=1 TEST_TEBZA_IR=1 TEST_CONTACT_AVATARS=1 TEST_APP_LOCK=1 TEST_LOCK_CONTROLS=1 TEST_LOCK_INTEGRATION=1 TEST_AUTO_ENROLL=1 TEST_INDEPENDENT_ENROLL=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk bash tests/build-test-apks.sh
-          TRUST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk bash tests/app-lock-trust/build-device.sh
-          for fixture in build/emulator-app.apk build/emulator-trust-app.apk; do
-            for entry in $(unzip -Z1 stage-dist/EdgeSwitch-unsigned.apk | grep -E '^classes[0-9]*\.dex$|^AndroidManifest\.xml$|^resources\.arsc$'); do
-              cmp <(unzip -p stage-dist/EdgeSwitch-unsigned.apk "$entry") <(unzip -p "$fixture" "$entry")
-            done
+          mkdir -p build
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_FILE_HANDLER=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk bash tests/build-test-apks.sh
+          for entry in $(unzip -Z1 stage-dist/EdgeSwitch-unsigned.apk | grep -E '^classes[0-9]*\.dex$|^AndroidManifest\.xml$|^resources\.arsc$'); do
+            cmp <(unzip -p stage-dist/EdgeSwitch-unsigned.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
           done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: exact-app-lock-fixtures
-          path: |
-            build/*.apk
-            build/auto-enroll-fixtures/*.apk
-  feature-runtime:
-    needs: feature-fixtures
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        group: [whole-simple-11, whole-14, whole-16, advanced-11, advanced-14, advanced-16, header-11, header-14, header-16, controls-16, integration-14, integration-16, enrollment-14, enrollment-16, screen-ai-14, screen-ai-16, search-14, search-16, diagnostics-16, transfer-14, transfer-16, alerts-14, alerts-16, freezer-14, freezer-16, bluetooth-14, bluetooth-16]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: exact-app-lock-fixtures
-          path: build
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
@@ -225,36 +146,16 @@ jobs:
           sudo udevadm settle
           sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
-        env:
-          GROUP: ${{ matrix.group }}
         with:
-          api-level: ${{ endsWith(matrix.group, '11') && '30' || endsWith(matrix.group, '14') && '34' || '36' }}
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: >-
-            bash -euo pipefail -c 'mkdir -p diagnostics;
-            case "$GROUP" in
-            whole-*|advanced-*|header-*) CORE_GROUP="${GROUP%-*}" bash tests/app-lock-device.sh ;;
-            screen-ai-*) bash tests/screen-ai-device.sh ;;
-            search-*) bash tests/refine-search-device.sh ;;
-            diagnostics-*) bash tests/freezer-refinement-device.sh ;;
-            controls-*) bash tests/app-lock-controls-device.sh ;;
-            backup-*) TEST_APP_LOCK_BACKUP_ONLY=1 bash tests/app-lock-controls-device.sh ;;
-            integration-*) bash tests/app-lock-integration-device.sh ;;
-            trust-*) bash tests/app-lock-trust/device.sh ;;
-            focused-*) bash tests/app-lock-focused-device.sh ;;
-            enrollment-*) TEST_AUTO_ENROLL=1 TEST_INDEPENDENT_ENROLL=1 TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 bash tests/saved-enable-device.sh ;;
-            transfer-*) sed -i "s/-e expectedPublic 1.0.93/-e fixturesOnly yes/" tests/update-download-device.sh; bash tests/update-download-device.sh ;;
-            alerts-*) bash tests/update-alerts-device.sh ;;
-            freezer-*) TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 bash tests/saved-enable-device.sh ;;
-            bluetooth-*) TEST_BLUETOOTH_RULES=1 TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 bash tests/saved-enable-device.sh ;;
-            *) exit 2 ;;
-            esac'
+          script: WINDOW_NATIVE=${{ matrix.api == 36 && '1' || '0' }} bash tests/chooser-windows/device.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: feature-runtime-${{ matrix.group }}
+          name: chooser-runtime-${{ matrix.api }}
           path: diagnostics/

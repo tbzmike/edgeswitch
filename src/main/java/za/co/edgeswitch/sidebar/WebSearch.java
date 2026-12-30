@@ -174,12 +174,16 @@ final class WebSearch {
     }
 
     static boolean openBrowser(Context c,String url,String pkg,boolean useAccountSession){
+        return openBrowser(c,url,pkg,useAccountSession,false);
+    }
+    static boolean openBrowser(Context c,String url,String pkg,boolean useAccountSession,boolean window){
         if(url==null||pkg==null||pkg.equals(c.getPackageName()))return false;
         try{
             Browser browser=browser(c,pkg);
             if(browser==null||browser.frozen||!useAccountSession&&!browser.privateTabs)return false;
             Intent view=new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
                     .setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if(window)view.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT|Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
             if(!useAccountSession){
                 Bundle extras=new Bundle();extras.putBinder(SESSION,null);extras.putBoolean(EPHEMERAL,true);
                 view.putExtras(extras);

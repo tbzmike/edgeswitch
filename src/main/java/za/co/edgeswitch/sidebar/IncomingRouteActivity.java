@@ -301,7 +301,7 @@ public class IncomingRouteActivity extends Activity {
             final URI expectedUri=uri;
             if(mode!=ChooserWindows.NORMAL){
                 return windows.open(mode,live.component,()->expectedUri.equals(uri)&&available()
-                        &&(mail?MailLinkRouting.open(this,uri,getIntent(),live.component):
+                        &&(mail?MailLinkRouting.openWindow(this,uri,getIntent(),live.component):
                         WebLinkRouting.openWindow(this,uri,item.component,live.website,getIntent().hasCategory(Intent.CATEGORY_BROWSABLE))),
                         ()->{report(HandoffReport.Outcome.OPENED);finish();});
             }

@@ -88,7 +88,7 @@ public final class WebBrowserPickerActivity extends Activity {
             return;
         }
         if(!windows.open(mode,browser.component,()->WebSearch.openBrowser(this,url,pkg,
-                Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false)),()->{
+                Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false),true),()->{
             handled=true;
             if(remember)WebSearch.setBrowserDefault(this,pkg);
             WebRecents.remember(this,engine,query,System.currentTimeMillis());

@@ -287,7 +287,7 @@ public final class ShareWithActivity extends Activity {
                 return true;
             }
             final ShareRouting.Payload original=payload;
-            if(mode!=ChooserWindows.NORMAL)return windows.open(mode,live.component,()->payload==original&&ShareRouting.launch(this,original,live.component),
+            if(mode!=ChooserWindows.NORMAL)return windows.open(mode,live.component,()->payload==original&&ShareRouting.launchWindow(this,original,live.component),
                     ()->{report(HandoffReport.Outcome.OPENED);if(save)ShareRouting.remember(this,original,live.component);finish();});
             if(AppLockController.intercept(this,live.component.getPackageName(),live.component.getClassName(),()->{
                 if(payload==original)route(choice,remember);
