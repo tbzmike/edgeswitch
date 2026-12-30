@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-apk=dist/EdgeSwitch-1.0.98.apk
+apk=dist/EdgeSwitch-1.0.99.apk
 sha=$(sha256sum "$apk" | awk '{print $1}')
 adb install --no-streaming build/previous.apk
 adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=211 '
@@ -13,8 +13,8 @@ session=$(adb shell pm install-create -r -S "$size" | sed -n 's/.*\[\([0-9]*\)\]
 test -n "$session"
 adb shell pm install-write -S "$size" "$session" base.apk /data/local/tmp/edgeswitch-new.apk | grep Success
 adb shell pm install-commit "$session" | grep Success
-adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=212 '
-echo "PASS: original-signed 1.0.97 upgraded to exact signed 1.0.98 through Android PackageInstaller session."
+adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=213 '
+echo "PASS: original-signed 1.0.97 upgraded to exact signed 1.0.99 through Android PackageInstaller session."
 # Observe package-replaced receiver scheduled the new opt-out-capable check.
 mkdir -p diagnostics
 for i in $(seq 1 30); do
