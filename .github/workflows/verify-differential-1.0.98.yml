@@ -1,0 +1,84 @@
+name: EdgeSwitch 1.0.98 differential App Lock retests
+on:
+  push:
+    branches: [verify/refinement-differential-1.0.98]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools build-tools;36.0.0
+      - name: Verify and prepare exact fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18247620251/zip > "$RUNNER_TEMP/signed-fixtures.zip"
+          echo '0fc4244137293940bdeb06b521ebac44db876d76d5a98efb7e4dc9c3320588ef  '"$RUNNER_TEMP/signed-fixtures.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/signed-fixtures.zip" -d "$RUNNER_TEMP/full"
+          cd "$RUNNER_TEMP/full"
+          echo 'af1b8c3bfab6356001f287d585d0ab429e257cd014b4a78dbfe85264f95d8f61  dist/EdgeSwitch-1.0.98.apk' | sha256sum -c
+          echo 'd823da5246adf7ab9aebb07b6584e77329a1a7a9bee7cd2d4bbc095689c09ad0  build/previous.apk' | sha256sum -c
+          mkdir -p "$GITHUB_WORKSPACE/fixtures/candidate" "$GITHUB_WORKSPACE/fixtures/baseline"
+          cp build/emulator-app.apk build/emulator-app-lock-controls.apk build/emulator-app-lock-fixture.apk build/emulator-app-lock-probe.apk build/emulator-fixture.apk "$GITHUB_WORKSPACE/fixtures/candidate/"
+          keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/emulator-test.p12" -storepass android -alias test -dname 'CN=Disposable test fixture' -keyalg RSA -keysize 2048 -validity 2
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" sign --ks "$RUNNER_TEMP/emulator-test.p12" --ks-pass pass:android --out "$GITHUB_WORKSPACE/fixtures/baseline/emulator-app.apk" build/previous.apk
+          for file in emulator-app-lock-controls emulator-app-lock-fixture emulator-app-lock-probe emulator-fixture; do
+            "$signer" sign --ks "$RUNNER_TEMP/emulator-test.p12" --ks-pass pass:android --out "$GITHUB_WORKSPACE/fixtures/baseline/$file.apk" "build/$file.apk"
+          done
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          import os
+          root=Path(os.environ['GITHUB_WORKSPACE'])/'fixtures'
+          for old,new in [('build/previous.apk',root/'baseline/emulator-app.apk'),('dist/EdgeSwitch-1.0.98.apk',root/'candidate/emulator-app.apk')]:
+              a=zipfile.ZipFile(old); b=zipfile.ZipFile(new)
+              def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+              assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: differential-fixtures
+          path: fixtures/
+  compare:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {group: [baseline-controls-14,baseline-header-16,candidate-header-16]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: differential-fixtures
+          path: fixtures
+      - name: Select fixture payload
+        env:
+          GROUP: ${{ matrix.group }}
+        run: mkdir -p build; cp fixtures/"${GROUP%%-*}"/*.apk build/
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group, '14') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash -euo pipefail -c 'if [[ "$GROUP" == *controls-* ]]; then bash tests/app-lock-controls-device.sh; else CORE_GROUP=header bash tests/app-lock-device.sh; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: differential-${{ matrix.group }}
+          path: diagnostics/
