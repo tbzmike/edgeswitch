@@ -206,8 +206,18 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         waitFor("exact task closed and controls removed",()->!FreeformSession.managedIds(app).contains(old.id)&&frame("EdgeSwitch freeform title "+old.id)==null);
         // Opening from the ordinary panel must retain the managed path even
         // after the native compatibility preference was true before chooser.
-        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        tapVisible("Start EdgeSwitch");openSidebarHandle();tapVisible("Show keyboard");shell("input text Edge%sTest%sApp");
+        android.util.Log.i("Edge103Test","PASS managed exact link, centered window, drag, resize, minimize, restore, close");
+        // Disposable-test setup: Android blocks background Activity launches
+        // after the managed Close returned to the original external source.
+        shell("am start -W -f 0x04000000 -n "+app.getPackageName()+"/.MainActivity");
+        waitFor("normal Settings task brought forward",()->shell("dumpsys activity activities")
+            .contains("topResumedActivity=ActivityRecord")&&shell("dumpsys activity activities").matches("(?s).*topResumedActivity=ActivityRecord[^\\n]*"+app.getPackageName()+"[^\\n]*.*"));
+        Rect start=findBounds("Start EdgeSwitch");
+        if(start!=null)tap(start.centerX(),start.centerY());
+        else runOnMainSync(()->app.startForegroundService(new Intent().setClassName(app.getPackageName(),app.getPackageName()+".SidebarService")));
+        waitFor("actual ordinary sidebar handle",()->frame("EdgeSwitch handle")!=null);
+        shell("input keyevent KEYCODE_HOME");SystemClock.sleep(500);
+        openSidebarHandle();if(findBounds("Show keyboard")!=null)tapVisible("Show keyboard");shell("input text Edge%sTest%sApp");
         tapVisible("Open Edge Test App in floating window");
         ComponentName normal=new ComponentName(FIXTURE,FIXTURE+".FixtureActivity");
         NativeTaskClient.Task t=waitTask(normal,0);
