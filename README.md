@@ -3,6 +3,8 @@
 
 ## New in 1.0.102
 
+[Exact Android verification and device limits for the four reported bugs](docs/edge-switch-1.0.102-verification.md).
+
 - Apply the selected app artwork scale directly to visible and recycled Full, Compact and Simple panel rows. Width-aware measurement prevents clipping on narrow custom panels while preserving the selected scale whenever it fits; shortcut controls and icon cache remain unchanged.
 
 - Keep Alive now lists Android-recognized accessibility services as well as package declarations, including non-exported services that Android can bind. Search app and service labels, retain disabled-app declarations, and display unverified authorization entries as read-only; no permission is granted or regranted from a catalog entry.
