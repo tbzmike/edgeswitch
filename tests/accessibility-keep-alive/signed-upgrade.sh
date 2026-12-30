@@ -44,7 +44,18 @@ for n in ET.parse(sys.stdin).iter("node"):
 else:sys.exit(1)
 ' "$1"; }
 tap(){ echo "Find native control: $1" >&2; local pt; for i in $(seq 1 8);do if pt=$(xy "$1"); then adb shell input tap $pt; return;fi;sleep .5;done;return 1; }
-if pt=$(xy 'Skip setup for now'); then adb shell input tap $pt;fi
+reach_search(){
+ for i in $(seq 1 7);do
+  if pt=$(xy 'Search EdgeSwitch settings');then return 0;fi
+  for label in 'Continue without sidebar' 'Skip setup for now' 'Done';do
+   if pt=$(xy "$label");then echo "Dismiss observed native onboarding control: $label" >&2;adb shell input tap $pt;break;fi
+  done
+  sleep .5
+ done
+ dump >diagnostics/keepalive-navigation-blocked.xml
+ return 1
+}
+reach_search
 tap 'Search EdgeSwitch settings'
 adb shell input text 'Accessibility%sKeep%sAlive'
 tap 'Accessibility Keep Alive'
