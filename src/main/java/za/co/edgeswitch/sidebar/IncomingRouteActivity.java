@@ -177,6 +177,7 @@ public class IncomingRouteActivity extends Activity {
         }
         if(windows==null)windows=new ChooserWindows(this);else windows.clearRows();
         if(rows.getChildCount()>2)rows.removeViews(2,rows.getChildCount()-2);
+        Ui.place(this,rows,windows.status(colors),4);
         remember=new CheckBox(this);
         remember.setTextColor(colors.text);
         remember.setText(mail?"Remember email app":"Remember app for this site (or browser fallback)");

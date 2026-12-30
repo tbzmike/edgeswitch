@@ -805,6 +805,7 @@ final class FilePanel extends LinearLayout {
         if(fileWindows==null)fileWindows=new ChooserWindows(ctx);else fileWindows.clearRows();
         showDetail(CHOOSER,"Open with · "+file.title);
         openFile=file;
+        Ui.place(ctx,detailContent,fileWindows.status(colors),4);
         CheckBox keep=new CheckBox(ctx);
         chooserRemember=keep;
         keep.setChecked(remember);

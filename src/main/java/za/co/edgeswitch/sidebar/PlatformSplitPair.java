@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets;
 
 /** One explicit user-selected pair through Android's native WindowManager Shell, if present. */
 final class PlatformSplitPair {
-    static final int UNAVAILABLE=0, OPEN=1, FAILED=2;
+    static final int UNAVAILABLE=0, OPEN=1, FAILED=2, POPUP_RETURNED=3, TARGET_NOT_RESIZABLE=4;
     private static final int MAX=100;
     private PlatformSplitPair(){}
 
@@ -94,32 +94,72 @@ final class PlatformSplitPair {
     }
 
     /** Narrow task metadata; no URL, URI, extras, title, or screen content crosses this bridge. */
-    static String[] captureOrigin(int user,int chooserTask,String referrer){
-        if(!eligibleUser(user))return null;
+    static String[] captureOrigin(int user,int chooserTask,boolean external){
+        if(!eligibleUser(user))return rejected("Authorized shell split access unavailable");
         try{
-            List<Row> rows=new Tasks().read(user);
-            if(rows==null||activeSplit(rows))return null;
-            Row own=null, candidate=null;
-            for(Row row:rows){
-                if(row.id==chooserTask&&row.top!=null&&owner(row.top))own=row;
+            Tasks tasks=new Tasks();
+            List<Row> rows=tasks.read(user);
+            if(rows==null)return rejected("Android task information unavailable");
+            if(activeSplit(rows))return rejected("Already in split screen; close it before starting another pair");
+            Row own=null;
+            for(Row row:rows)if(row.id==chooserTask&&owner(row.top))own=row;
+            ChooserOriginRecord caller=null;
+            if(external){
+                if(own==null||!own.visible)return rejected("Waiting for the incoming chooser task");
+                // Referrer extras describe web pages and can be set by callers.
+                // Android's actual activity record, not the URL/referrer, supplies provenance.
+                caller=recordedCaller(own,user);
+                if(caller==null||!validOriginPackage(caller.pkg))
+                    return rejected("Android did not identify the original app");
+                rows=tasks.read(user);
+                if(rows==null||activeSplit(rows))return rejected("Original task changed");
+                own=null;
+                for(Row row:rows)if(row.id==chooserTask&&owner(row.top))own=row;
+                if(own==null)return rejected("Original chooser task changed");
             }
-            // A floating external chooser may share its caller's task. Accept
-            // only an independently corroborated caller package in this case.
-            if(own!=null&&own.base!=null&&!owner(own.base)&&own.mode==1&&own.resizable
-                    &&validOriginPackage(own.base.getPackageName())&&own.base.getPackageName().equals(referrer))
-                return origin(own,own.base.getPackageName(),true);
-            // Otherwise require exactly one currently visible eligible app
-            // behind the chooser, or the focused app under the sidebar overlay.
+            if(own!=null&&own.base!=null&&!owner(own.base)&&own.mode==1&&own.resizable&&own.visible
+                    &&caller!=null&&caller.pkg.equals(own.base.getPackageName())
+                    &&(caller.sourceTask<0||caller.sourceTask==own.id))
+                return origin(own,caller.pkg,true);
+            Row candidate=null;
+            boolean callerPresent=false,notResizable=false;
             for(Row row:rows){
-                if(row.id==chooserTask||row.mode!=1||!row.visible||!row.resizable
-                        ||row.top==null||row.base==null||!validOriginPackage(row.top.getPackageName()))continue;
+                if(row.id==chooserTask||row.top==null||row.base==null||!validOriginPackage(row.top.getPackageName()))continue;
+                if(caller!=null&&(!caller.pkg.equals(row.top.getPackageName())
+                        ||row.topUid>=0&&caller.uid!=row.topUid
+                        ||caller.sourceTask>=0&&caller.sourceTask!=row.id))continue;
                 if(chooserTask<0&&!row.focused)continue;
-                if(referrer!=null&&!referrer.isEmpty()&&!referrer.equals(row.top.getPackageName()))continue;
-                if(candidate!=null)return null;
+                callerPresent=true;
+                if(row.mode!=1||!row.visible)continue;
+                if(!row.resizable){notResizable=true;continue;}
+                if(candidate!=null)return rejected("More than one possible original task");
                 candidate=row;
             }
-            return candidate==null?null:origin(candidate,candidate.top.getPackageName(),false);
-        }catch(Exception denied){return null;}
+            if(candidate!=null)return origin(candidate,candidate.top.getPackageName(),false);
+            return rejected(notResizable?"Android marks the original app as not resizable":
+                    callerPresent?"Original app is not a visible fullscreen task":"Original app task is unavailable");
+        }catch(InterruptedException stopped){Thread.currentThread().interrupt();return rejected("Window check interrupted");}
+        catch(Exception denied){return rejected("Android task information unavailable");}
+    }
+    private static String[] rejected(String reason){return new String[]{reason};}
+    private static ChooserOriginRecord recordedCaller(Row own,int user)throws InterruptedException{
+        java.lang.Process dump=null;
+        FutureTask<ChooserOriginRecord> reader=null;
+        try{
+            dump=new ProcessBuilder("/system/bin/dumpsys","-t","2","activity","-a","activities",own.top.getPackageName())
+                    .redirectErrorStream(true).start();
+            final java.lang.Process child=dump;
+            reader=new FutureTask<>(()->{
+                try(java.io.BufferedReader in=new java.io.BufferedReader(new java.io.InputStreamReader(
+                        child.getInputStream(),StandardCharsets.UTF_8))){
+                    return ChooserOriginRecord.read(in,user,own.id,own.top.flattenToShortString(),120000L);
+                }
+            });
+            Thread thread=new Thread(reader,"Chooser origin metadata");thread.setDaemon(true);thread.start();
+            return reader.get(2500,TimeUnit.MILLISECONDS);
+        }catch(InterruptedException stopped){throw stopped;}
+        catch(Exception denied){return null;}
+        finally{if(reader!=null)reader.cancel(true);if(dump!=null)dump.destroy();}
     }
     private static boolean eligibleUser(int user){
         return android.os.Build.VERSION.SDK_INT>=35&&android.os.Build.VERSION.SDK_INT<=36
@@ -157,7 +197,7 @@ final class PlatformSplitPair {
     private static Row exactForeground(List<Row> tasks,ComponentName selected,int except){
         if(tasks==null||selected==null)return null;
         Row found=null;
-        for(Row t:tasks)if(t.id!=except&&t.focused&&t.visible&&t.resizable&&t.top!=null
+        for(Row t:tasks)if(t.id!=except&&t.focused&&t.visible&&t.top!=null
                 &&selected.getPackageName().equals(t.top.getPackageName())
                 &&(t.mode==1||t.mode==5)){
             // The selected, normal-permissions launch can enter a browser's
@@ -171,7 +211,7 @@ final class PlatformSplitPair {
      * the original exact Intent. Never launch a generic launcher or pass its data to shell. */
     static int completeExact(int user,String[] origin,ComponentName selected,boolean splitRequest){
         if(!eligibleUser(user)||selected==null||!validOriginPackage(selected.getPackageName()))return UNAVAILABLE;
-        if(splitRequest&&(origin==null||origin.length!=4||selected.getPackageName().equals(origin[1])))return UNAVAILABLE;
+        if(splitRequest&&origin==null||origin!=null&&(origin.length!=4||selected.getPackageName().equals(origin[1])))return UNAVAILABLE;
         try{
             Tasks atm=new Tasks();
             boolean systemUi=false;
@@ -179,7 +219,7 @@ final class PlatformSplitPair {
                 systemUi=exportsSplit(run(2400,"/system/bin/dumpsys","activity","service","SystemUIService","WMShell","help"));
                 if(!systemUi&&!exportsSplit(run(1400,"/system/bin/cmd","window","shell","help")))return UNAVAILABLE;
             }
-            int except=splitRequest?Integer.parseInt(origin[0]):-1;
+            int except=origin!=null?Integer.parseInt(origin[0]):-1;
             Row target=null,from=null;
             long until=SystemClock.elapsedRealtime()+4500L;
             while(SystemClock.elapsedRealtime()<until&&!Thread.currentThread().isInterrupted()){
@@ -194,25 +234,26 @@ final class PlatformSplitPair {
             if(target==null)return FAILED;
             if(!splitRequest){
                 if(target.mode==5&&!target.bounds.isEmpty())return OPEN;
+                if(!target.resizable)return restorePopupOrigin(atm,user,origin,selected,target)?POPUP_RETURNED:TARGET_NOT_RESIZABLE;
                 if(target.mode!=1||target.token==null||target.bounds.isEmpty())return FAILED;
                 // Only the already launched, actual foreground task is moved.
                 android.graphics.Rect full=target.bounds;
                 int width=Math.max(1,(full.width()*72)/100),height=Math.max(1,(full.height()*72)/100);
                 android.graphics.Rect wanted=new android.graphics.Rect(full.centerX()-width/2,full.centerY()-height/2,
                         full.centerX()+width/2,full.centerY()+height/2);
-                atm.popup(target,wanted);
-                long deadline=SystemClock.elapsedRealtime()+2500L;
-                while(SystemClock.elapsedRealtime()<deadline){
-                    List<Row> after=atm.read(user);
-                    if(after==null)return FAILED;
-                    for(Row t:after)if(t.id==target.id&&t.mode==5&&t.visible&&!t.bounds.isEmpty()
-                            &&t.bounds.width()<full.width()&&t.bounds.height()<full.height()
-                            &&t.top!=null&&selected.getPackageName().equals(t.top.getPackageName()))return OPEN;
-                    Thread.sleep(85);
+                try{atm.popup(target,wanted);}catch(Exception ignored){}
+                if(waitPopup(atm,user,target,selected,full,1200L))return OPEN;
+                // Some Shell implementations leave the task fullscreen when a
+                // bare WCT changes mode. Request one coordinated transition of
+                // the exact same task (never launch the VIEW a second time).
+                Row current=exactForeground(atm.read(user),selected,except);
+                if(current!=null&&current.id==target.id&&current.mode==1&&current.resizable){
+                    try{atm.popupTransition(current,wanted);}catch(Exception ignored){}
+                    if(waitPopup(atm,user,target,selected,full,2500L))return OPEN;
                 }
-                return FAILED;
+                return restorePopupOrigin(atm,user,origin,selected,target)?POPUP_RETURNED:FAILED;
             }
-            if(from==null||target.mode!=1||from.id==target.id)return FAILED;
+            if(from==null||target.mode!=1||!target.resizable||from.id==target.id)return FAILED;
             String id=Integer.toString(from.id);
             String answer=systemUi?run(2700,"/system/bin/dumpsys","activity","service","SystemUIService","WMShell",
                     "splitscreen","moveToSideStage",id,"0"):
@@ -233,6 +274,37 @@ final class PlatformSplitPair {
         }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
         catch(Exception unavailable){android.util.Log.w("EdgeSwitchWindow","Exact window request unavailable: "+unavailable.getClass().getSimpleName());}
         return FAILED;
+    }
+
+    private static boolean waitPopup(Tasks atm,int user,Row target,ComponentName selected,android.graphics.Rect full,long ms)throws Exception{
+        long deadline=SystemClock.elapsedRealtime()+ms;
+        while(SystemClock.elapsedRealtime()<deadline&&!Thread.currentThread().isInterrupted()){
+            List<Row> rows=atm.read(user);
+            if(rows==null)return false;
+            for(Row t:rows)if(t.id==target.id&&t.mode==5&&t.visible&&!t.bounds.isEmpty()
+                    &&t.bounds.width()<full.width()&&t.bounds.height()<full.height()
+                    &&t.top!=null&&selected.getPackageName().equals(t.top.getPackageName()))return true;
+            Thread.sleep(85);
+        }
+        return false;
+    }
+    private static boolean restorePopupOrigin(Tasks atm,int user,String[] origin,ComponentName selected,Row target)throws Exception{
+        // A failed floating request must not drag the user away from a page
+        // they subsequently chose. Return only while the failed exact target
+        // remains focused and the original task identity still matches.
+        if(origin==null)return false;
+        List<Row> rows=atm.read(user);
+        if(rows==null||activeSplit(rows))return false;
+        Row current=exactForeground(rows,selected,-1),from=source(rows,origin,false);
+        if(current==null||current.id!=target.id||current.mode!=1||from==null||from.id==current.id)return false;
+        try{atm.front(from);}catch(Exception unavailable){return false;}
+        long until=SystemClock.elapsedRealtime()+1200L;
+        while(SystemClock.elapsedRealtime()<until){
+            Row original=source(atm.read(user),origin,false);
+            if(original!=null&&original.focused&&original.visible)return true;
+            Thread.sleep(75);
+        }
+        return false;
     }
 
     // A read-only capability check. Never starts or moves a task.
@@ -293,7 +365,7 @@ final class PlatformSplitPair {
         finally{if(reader!=null)reader.cancel(true);if(p!=null)p.destroy();}
     }
     private static final class Row {
-        final int id,mode;
+        final int id,mode,topUid;
         final ComponentName base,top;
         final Object token;
         final boolean focused,visible,resizable;
@@ -305,6 +377,11 @@ final class PlatformSplitPair {
             mode=(Integer)c.getMethod("getWindowingMode").invoke(t);
             base=(ComponentName)c.getField("baseActivity").get(t);
             top=(ComponentName)c.getField("topActivity").get(t);
+            int uid=-1;
+            try{android.content.pm.ActivityInfo info=(android.content.pm.ActivityInfo)c.getField("topActivityInfo").get(t);
+                if(info!=null&&info.applicationInfo!=null)uid=info.applicationInfo.uid;
+            }catch(Exception unavailable){}
+            topUid=uid;
             focused=c.getField("isFocused").getBoolean(t);
             visible=c.getField("isVisible").getBoolean(t);
             resizable=c.getField("supportsMultiWindow").getBoolean(t);
@@ -323,7 +400,7 @@ final class PlatformSplitPair {
             Object vm=runtime.getDeclaredMethod("getRuntime").invoke(null);
             runtime.getDeclaredMethod("setHiddenApiExemptions",String[].class).invoke(vm,(Object)new String[]{
                     "Landroid/os/ServiceManager;","Landroid/app/IActivityTaskManager","Landroid/app/TaskInfo;",
-                    "Landroid/app/WindowConfiguration;","Landroid/content/res/Configuration;->windowConfiguration",
+                    "Landroid/app/WindowConfiguration;","Landroid/app/ActivityOptions;","Landroid/content/res/Configuration;->windowConfiguration",
                     "Landroid/window/WindowContainerTransaction;","Landroid/window/WindowContainerToken;","Landroid/window/IWindowOrganizerController;"});
             atm=Class.forName("android.app.IActivityTaskManager");
             Object binder=Class.forName("android.os.ServiceManager").getMethod("getService",String.class)
@@ -338,6 +415,30 @@ final class PlatformSplitPair {
             Object tx=txClass.getConstructor().newInstance();
             txClass.getMethod("setWindowingMode",token,int.class).invoke(tx,row.token,5);
             txClass.getMethod("setBounds",token,android.graphics.Rect.class).invoke(tx,row.token,bounds);
+            Object organizer=atm.getMethod("getWindowOrganizerController").invoke(service);
+            Class.forName("android.window.IWindowOrganizerController").getMethod("applyTransaction",txClass).invoke(organizer,tx);
+        }
+        void popupTransition(Row row,android.graphics.Rect bounds)throws Exception{
+            Class<?> token=Class.forName("android.window.WindowContainerToken");
+            Class<?> txClass=Class.forName("android.window.WindowContainerTransaction");
+            Object tx=txClass.getConstructor().newInstance();
+            txClass.getMethod("setWindowingMode",token,int.class).invoke(tx,row.token,5);
+            txClass.getMethod("setBounds",token,android.graphics.Rect.class).invoke(tx,row.token,bounds);
+            android.app.ActivityOptions options=android.app.ActivityOptions.makeBasic();
+            options.setLaunchDisplayId(0);
+            options.setLaunchBounds(bounds);
+            android.app.ActivityOptions.class.getMethod("setLaunchWindowingMode",int.class).invoke(options,5);
+            txClass.getMethod("startTask",int.class,android.os.Bundle.class).invoke(tx,row.id,options.toBundle());
+            Object organizer=atm.getMethod("getWindowOrganizerController").invoke(service);
+            Class.forName("android.window.IWindowOrganizerController").getMethod("startNewTransition",int.class,txClass)
+                    .invoke(organizer,3,tx);
+        }
+        void front(Row row)throws Exception{
+            if(row.token==null)throw new IllegalStateException("No original task token");
+            Class<?> token=Class.forName("android.window.WindowContainerToken");
+            Class<?> txClass=Class.forName("android.window.WindowContainerTransaction");
+            Object tx=txClass.getConstructor().newInstance();
+            txClass.getMethod("reorder",token,boolean.class).invoke(tx,row.token,true);
             Object organizer=atm.getMethod("getWindowOrganizerController").invoke(service);
             Class.forName("android.window.IWindowOrganizerController").getMethod("applyTransaction",txClass).invoke(organizer,tx);
         }

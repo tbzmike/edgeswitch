@@ -116,9 +116,9 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
         try{return ShizukuRecentsService.listPublisherShortcuts(service,pkg);}
         catch(android.os.RemoteException|RuntimeException unavailable){return null;}
     }
-    String[] captureOrigin(int task,String ref,long ms)throws InterruptedException{
+    String[] captureOrigin(int task,boolean external,long ms)throws InterruptedException{
         IBinder service=await(ms);if(service==null)return null;
-        try{return ShizukuRecentsService.captureOrigin(service,task,ref);}
+        try{return ShizukuRecentsService.captureOrigin(service,task,external);}
         catch(android.os.RemoteException|RuntimeException denied){return null;}
     }
     boolean validateOrigin(String[] source,long ms)throws InterruptedException{

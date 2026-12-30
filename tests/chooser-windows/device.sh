@@ -96,6 +96,24 @@ assert len(n)==1 and n[0].get("enabled")=="false",n'
  exit 0
 fi
 kind=${WINDOW_CASE:-all}
+if [[ "$kind" == baseline-web-referrer ]];then
+ id=$(begin webreferrer)
+ tap 'Open link with web referrer'
+ waitxy 'Open split screen: Fixture JW Library' prefix >/dev/null
+ sleep 5
+ dump >diagnostics/baseline-web-referrer.xml
+ a shell dumpsys activity -a activities "$pkg" >diagnostics/baseline-chooser-origin.txt
+ a shell dumpsys activity activities >diagnostics/baseline-chooser-tasks.txt
+ python3 - <<'PY_FAIL'
+import xml.etree.ElementTree as E
+rows=[n for n in E.parse('diagnostics/baseline-web-referrer.xml').iter('node') if n.get("content-desc","").startswith("Open split screen: Fixture JW Library")]
+assert len(rows)==1 and rows[0].get("enabled")=="false" and "No unambiguous" in rows[0].get("content-desc"),rows
+print("REPRODUCED: known working native split, external VIEW with web referrer, target split incorrectly disabled")
+PY_FAIL
+ tap Cancel
+ waitxy 'Original source page: webreferrer' >/dev/null
+ exit 0
+fi
 if [[ "$kind" == same-target ]];then
  id=$(begin samepackage)
  tap 'Open exact link'
@@ -109,10 +127,10 @@ assert len(nodes)==2 and all(n.get("enabled")=="false" and "same app" in n.get("
  echo "PASS same-package popup/split disabled; original task unchanged"
  exit 0
 fi
-if [[ "$kind" == all || "$kind" == split || "$kind" == frozen-split ]];then
+if [[ "$kind" == all || "$kind" == split || "$kind" == frozen-split || "$kind" == web-referrer-split ]];then
 id=$(begin splitpage)
 if [[ "$kind" == frozen-split ]];then a shell pm disable-user --user 0 "$target" >/dev/null;fi
-tap 'Open exact link' 
+if [[ "$kind" == web-referrer-split ]];then tap 'Open link with web referrer';else tap 'Open exact link';fi
 tap 'Open split screen: Fixture JW Library' prefix enabled
 if [[ "$kind" == frozen-split ]];then
  for i in {1..10};do
@@ -162,6 +180,62 @@ if [[ "$kind" == frozen-split ]];then
  a shell pm list packages -e "$target" | grep -F "package:$target"
  echo "PASS frozen target enabled, exact content and native split retained"
 fi
+fi
+if [[ "$kind" == social-popup || "$kind" == frozen-social-popup ]];then
+ # Establish an existing singleTask source for the selected non-launcher app.
+ a shell am start -W -n "$target/.SocialActivity" -a android.intent.action.VIEW -d 'https://social.edgeswitch.example/post?id=1#old' >/dev/null
+ waitxy 'SOCIAL_OK https://social.edgeswitch.example/post?id=1#old' prefix >/dev/null
+ a shell am force-stop "$source"
+ a shell am start -W -n "$source/.WindowSourceActivity" --es page socialpage >/dev/null
+ waitxy 'Original source page: socialpage' >/dev/null
+ id=$(taskid za.co.edgeswitch.testfixture.chooserwindow)
+ if [[ "$kind" == frozen-social-popup ]];then a shell pm disable-user --user 0 "$target" >/dev/null;fi
+ tap 'Open single-task link'
+ tap 'Open in popup: Fixture Social' prefix enabled
+ if [[ "$kind" == frozen-social-popup ]];then
+  for i in {1..10};do
+   if pos=$(xy 'Allow one-tap enable with Shizuku');then a shell input tap $pos;break;fi
+   if xy 'SOCIAL_OK' prefix >/dev/null;then break;fi
+   sleep .5
+  done
+ fi
+ waitxy 'SOCIAL_OK https://social.edgeswitch.example/post?id=84#reply' prefix >/dev/null
+ dump | grep -F 'SOCIAL_OK https://social.edgeswitch.example/post?id=84#reply' >/dev/null
+ for _ in {1..12};do
+  a shell dumpsys activity activities >diagnostics/chooser-social-popup.txt
+  if grep -E "Task\{.*$target.*mode=freeform" diagnostics/chooser-social-popup.txt;then break;fi;sleep 1
+ done
+ grep -E "Task\{.*$target.*mode=freeform" diagnostics/chooser-social-popup.txt
+ grep -E "Task\{.*#$id " diagnostics/chooser-social-popup.txt
+ a shell dumpsys window windows >diagnostics/chooser-social-windows.txt
+ a exec-out screencap -p >diagnostics/chooser-social-popup.png
+ echo "PASS non-launcher singleTask exact deep-link popup, original task retained"
+ if [[ "$kind" == frozen-social-popup ]];then a shell pm list packages -e "$target"|grep -F "package:$target";fi
+fi
+if [[ "$kind" == fixed-social-popup ]];then
+ a shell settings put global force_resizable_activities 0
+ id=$(begin fixedpage)
+ tap 'Open non-resizable link'
+ tap 'Open in popup: Fixture Fixed Social' prefix enabled
+ # Android can override the manifest depending on display policy. Require
+ # verified genuine geometry OR verified return to the original source;
+ # merely launching fullscreen is not a positive outcome.
+ for _ in {1..16};do
+  a shell dumpsys activity activities >diagnostics/chooser-fixed-popup.txt
+  if grep -E "Task\{.*$target.fixed.*mode=freeform" diagnostics/chooser-fixed-popup.txt;then
+   waitxy 'SOCIAL_OK https://social.edgeswitch.example/fixed?id=12#reply' prefix >/dev/null
+   echo "PASS Android permitted real popup despite manifest; exact content"
+   exit 0
+  fi
+  if xy 'Original source page: fixedpage' >/dev/null;then
+    grep -E "Task\{.*#$id " diagnostics/chooser-fixed-popup.txt
+    echo "PASS unsupported floating returned to exact original source page"
+    exit 0
+  fi
+  sleep 1
+ done
+ echo "FAIL non-resizable target remained fullscreen after popup request"
+ exit 1
 fi
 if [[ "$kind" == all || "$kind" == popup-file ]];then
 a shell am force-stop "$source";a shell am force-stop "$target";a shell input keyevent KEYCODE_HOME

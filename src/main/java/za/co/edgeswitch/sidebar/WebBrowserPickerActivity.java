@@ -45,6 +45,7 @@ public final class WebBrowserPickerActivity extends Activity {
         Ui.place(this,col,Ui.label(this,settingsOnly?"Default search browser":"Open web search in browser",21,palette.text),8);
         status=Ui.label(this,"Finding installed browsers…",14,palette.sub);
         Ui.place(this,col,status,8);
+        if(windows!=null)Ui.place(this,col,windows.status(palette),4);
         rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);
         Ui.place(this,col,rows,0);
         TextView cancel=Ui.action(this,"Cancel",false,palette);

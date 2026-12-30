@@ -117,6 +117,7 @@ public final class ShareWithActivity extends Activity {
             return;
         }
         label(payload.description()+" · "+payload.type,14,palette.sub,screen);
+        if(windows!=null)Ui.place(this,screen,windows.status(palette),4);
         if(payload.isLink()){
             if(!shareText){renderLinks();return;}
             button("Open a website instead",()->{problem=null;shareText=false;body.scrollTo(0,0);render();},screen);

@@ -35,7 +35,11 @@ import java.util.function.IntConsumer;
 final class ChooserWindows implements AutoCloseable {
     static final int NORMAL=0,POPUP=1,SPLIT=2;
     private final Context owner,app;
-    private final String callerPackage;
+    private String callerPackage;
+    private final int chooserTask;
+    private final boolean externalSource;
+    private android.widget.TextView splitStatus;
+    private String splitFailure="Checking window support";
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ArrayList<Buttons> buttons=new ArrayList<>();
     private volatile boolean closed;
@@ -56,41 +60,55 @@ final class ChooserWindows implements AutoCloseable {
     }
     ChooserWindows(Context owner){
         this.owner=owner;app=owner.getApplicationContext();
-        final int task=owner instanceof Activity?((Activity)owner).getTaskId():-1;
+        chooserTask=owner instanceof Activity?((Activity)owner).getTaskId():-1;
         String ref=null;
         if(owner instanceof Activity)try{
             Uri uri=((Activity)owner).getReferrer();
             if(uri!=null&&"android-app".equals(uri.getScheme())&&RecentDismissPolicy.validPackage(uri.getHost())
                     &&!app.getPackageName().equals(uri.getHost()))ref=uri.getHost();
         }catch(RuntimeException ignored){}
-        final String referrer=ref;callerPackage=referrer;
-        final boolean externalSource=owner instanceof OpenWithActivity||owner instanceof ShareWithActivity
+        callerPackage=ref;
+        externalSource=owner instanceof OpenWithActivity||owner instanceof ShareWithActivity
                 ||owner instanceof IncomingRouteActivity&&!((IncomingRouteActivity)owner).fromScanner();
+        captureSupport();
+    }
+    private void captureSupport(){
+        if(closed||busy||capture!=null&&capture.isAlive())return;
+        ready=false;splitFailure="Checking window support";refresh();
         capture=new Thread(()->{
             String[] source=null;boolean split=false;
+            String failure="Android 15/16 authorized Shizuku shell is needed for exact split";
             boolean nativePossible=WindowControls.canCheckSplit()&&ShizukuEnable.shellMode()&&
                     (WindowControls.popup(app)||FloatActivity.supported(app));
             boolean rootPossible=FloatActivity.supported(app)&&EdgeWindowRoot.restoreConsent(app);
             if(WindowControls.canCheckSplit()&&ShizukuEnable.shellMode()){
                 try(ShizukuRecents access=new ShizukuRecents(app,"chooser_origin")){
-                    // A browser/notification/external Activity without an Android
-                    // caller identity is ambiguous. Never pair an unrelated app.
-                    if(!externalSource||referrer!=null)source=access.captureOrigin(task,referrer,3000);
+                    String[] result=access.captureOrigin(chooserTask,externalSource,3500);
+                    if(result!=null&&result.length==1&&result[0].startsWith("Waiting")){
+                        Thread.sleep(200L);
+                        result=access.captureOrigin(chooserTask,externalSource,2500);
+                    }
+                    if(result!=null&&result.length==4)source=result;
+                    else failure=result==null?"Could not connect to Shizuku for task information":result[0];
                     int capability=access.probeSplit(1500);
+                    if(capability!=1&&source!=null&&WindowControls.supportsAutomaticSplit(app))capability=access.probeSplit(2000);
                     nativePossible=nativePossible&&capability>=0;
                     split=source!=null&&capability==1;
+                    if(source!=null&&!split)failure=capability<0?"Android split capability check unavailable":
+                            "Android native exact-split command is unavailable on this firmware";
                 }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
                 catch(RuntimeException unavailable){nativePossible=false;}
             }
             final String[] saved=source;final boolean allowedSplit=split,allowedPopup=nativePossible;
+            final String blocked=failure;
             String label=null;
             if(source!=null)try{label=app.getPackageManager().getApplicationLabel(app.getPackageManager().getApplicationInfo(source[1],0)).toString();}
                 catch(Exception unavailable){label=source[1];}
             final String sourceLabel=label;
             main.post(()->{
                 if(closed)return;
-                origin=saved;originLabel=sourceLabel;splitCapable=allowedSplit;
-                if(origin!=null)captured=SystemClock.elapsedRealtime();
+                origin=saved;originLabel=sourceLabel;splitCapable=allowedSplit;splitFailure=blocked;
+                if(origin!=null){captured=SystemClock.elapsedRealtime();callerPackage=origin[1];}
                 nativePopup=allowedPopup;rootPopup=rootPossible;
                 ready=true;refresh();
             });
@@ -120,7 +138,19 @@ final class ChooserWindows implements AutoCloseable {
         b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);return b;
     }
     void clearRows(){buttons.clear();}
-    private void refresh(){for(Buttons b:buttons)describe(b);}
+    View status(Ui.Palette colors){
+        splitStatus=Ui.label(owner,"",12,colors.sub);
+        splitStatus.setPadding(0,Ui.dp(owner,3),0,Ui.dp(owner,3));
+        splitStatus.setOnClickListener(v->{if(ready&&!busy)captureSupport();});
+        refreshStatus();return splitStatus;
+    }
+    private void refreshStatus(){
+        if(splitStatus==null)return;
+        if(!ready){splitStatus.setText("Checking split-screen support…");splitStatus.setEnabled(false);}
+        else if(splitCapable&&origin!=null){splitStatus.setText("Split with "+(originLabel==null?origin[1]:originLabel));splitStatus.setEnabled(false);}
+        else {splitStatus.setText("Split unavailable: "+splitFailure+". Tap to retry.");splitStatus.setEnabled(!busy);}
+    }
+    private void refresh(){refreshStatus();for(Buttons b:buttons)describe(b);}
     private void describe(Buttons b){
         describe(b.popup,POPUP,b);describe(b.split,SPLIT,b);
     }
@@ -144,8 +174,8 @@ final class ChooserWindows implements AutoCloseable {
         if(target.getPackageName().equals(callerPackage)||origin!=null&&target.getPackageName().equals(origin[1]))
             return "The source and destination are the same app";
         if(mode==POPUP)return nativePopup&&PlatformSplitPair.exactTarget(target.getPackageName())||rootPopup?null:"Popup support not verified or privileged access unavailable";
-        if(!splitCapable||origin==null||SystemClock.elapsedRealtime()-captured>MAX_ORIGIN_AGE)
-            return "No unambiguous supported source task; reopen the chooser";
+        if(!splitCapable||origin==null)return splitFailure;
+        if(SystemClock.elapsedRealtime()-captured>MAX_ORIGIN_AGE)return "Original task expired; reopen the chooser";
         if(!PlatformSplitPair.exactTarget(target.getPackageName()))return "This system or launcher task does not support the exact split route";
         if(AppLockController.suppressPreview(app,origin[1]))return "Protected source app; split preview unavailable";
         return null;
@@ -157,7 +187,7 @@ final class ChooserWindows implements AutoCloseable {
         if(mode==NORMAL){if(!launch.getAsBoolean())return false;opened.run();return true;}
         String reason=reason(mode,target,true);
         if(reason!=null){notice(reason);return false;}
-        final String[] source=mode==SPLIT?origin.clone():null;
+        final String[] source=origin==null||SystemClock.elapsedRealtime()-captured>MAX_ORIGIN_AGE?null:origin.clone();
         final boolean root=mode==POPUP&&(!nativePopup||!PlatformSplitPair.exactTarget(target.getPackageName()))&&rootPopup;
         if(root&&!FreeformOverlayService.prepare(owner)){notice("Could not prepare the existing popup engine.");return false;}
         busy=true;refresh();
@@ -193,9 +223,10 @@ final class ChooserWindows implements AutoCloseable {
                     if(status==FreeformOverlayService.OPEN_VERIFIED)status=PlatformSplitPair.OPEN;
                     else status=PlatformSplitPair.FAILED;
                 }else try(ShizukuRecents access=new ShizukuRecents(app,"chooser_exact")){
-                    if(mode!=SPLIT||access.validateOrigin(source,3000)){
+                    boolean originValid=source!=null&&access.validateOrigin(source,3000);
+                    if(mode!=SPLIT||originValid){
                         dispatched=dispatch.getAsBoolean();
-                        if(dispatched)status=access.completeExact(source,target,mode==SPLIT,3000);
+                        if(dispatched)status=access.completeExact(originValid?source:null,target,mode==SPLIT,3000);
                     }
                 }
             }catch(InterruptedException cancelled){Thread.currentThread().interrupt();}
@@ -209,14 +240,16 @@ final class ChooserWindows implements AutoCloseable {
                 busy=false;
                 if(!closed)refresh();
                 if(result==PlatformSplitPair.OPEN)notice(mode==SPLIT?"Verified: source and destination are side by side.":"Verified: opened in popup.");
-                else if(sent)notice("The exact content opened, but Android did not verify the requested window.");
+                else if(result==PlatformSplitPair.POPUP_RETURNED)notice("This app could not open in popup on this device. Returned to the original app.");
+                else if(result==PlatformSplitPair.TARGET_NOT_RESIZABLE)notice("Android marked this app as not resizable. The exact content opened fullscreen, not in popup.");
+                else if(sent)notice("Android refused the requested "+(mode==SPLIT?"split":"popup")+". The exact content opened normally; no verified window was created.");
                 else notice("Window request could not be verified. No unrelated app was opened.");
             });
         },"EdgeSwitch selected exact window request").start();
         return true;
     }
     private void notice(String text){Toast.makeText(app,text,Toast.LENGTH_LONG).show();}
-    @Override public void close(){closed=true;if(capture!=null)capture.interrupt();capture=null;buttons.clear();}
+    @Override public void close(){closed=true;if(capture!=null)capture.interrupt();capture=null;buttons.clear();splitStatus=null;}
     private static final class Glyph extends Drawable {
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);private final boolean split;
         Glyph(int color,boolean split){p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.9f);p.setStrokeJoin(Paint.Join.ROUND);this.split=split;}

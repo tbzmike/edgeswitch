@@ -1,6 +1,11 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.102
+
+- Fix external chooser split-screen checking when a link supplies a web referrer rather than an Android package. Read the actual Android activity/caller record through authorized shell, verify the original task, and explain/retry an unavailable split route. No unrelated task fallback.
+- Improve exact-content popup with one same-task Shell transition retry and verify actual freeform geometry; an unsupported target gets an explicit warning and returns to the original task when safely possible. Normal link, share and file routing stays unchanged.
+
 ## New in 1.0.101
 
 [Exact Android verification, privilege limits, and manual recovery](docs/accessibility-keep-alive-1.0.101-verification.md).

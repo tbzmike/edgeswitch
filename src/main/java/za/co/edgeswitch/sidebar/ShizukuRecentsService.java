@@ -68,10 +68,10 @@ public final class ShizukuRecentsService extends Binder {
             return true;
         }
         if(code==CAPTURE_ORIGIN){
-            int task=in.readInt();String ref=in.readString();
-            if(in.dataAvail()!=0||task< -1||ref!=null&&!RecentDismissPolicy.validPackage(ref))throw new IllegalArgumentException("Invalid chooser origin");
+            int task=in.readInt();boolean external=in.readInt()!=0;
+            if(in.dataAvail()!=0||task< -1)throw new IllegalArgumentException("Invalid chooser origin");
             long identity=Binder.clearCallingIdentity();
-            try{out.writeNoException();out.writeStringArray(PlatformSplitPair.captureOrigin(clientUid/100000,task,ref));}
+            try{out.writeNoException();out.writeStringArray(PlatformSplitPair.captureOrigin(clientUid/100000,task,external));}
             finally{Binder.restoreCallingIdentity(identity);}
             return true;
         }
@@ -86,7 +86,7 @@ public final class ShizukuRecentsService extends Binder {
         if(code==COMPLETE_EXACT){
             String[] source=in.createStringArray();android.content.ComponentName selected=android.content.ComponentName.readFromParcel(in);
             boolean split=in.readInt()!=0;
-            if(in.dataAvail()!=0||split&&(source==null||source.length!=4)||!split&&source!=null)throw new IllegalArgumentException("Invalid exact window");
+            if(in.dataAvail()!=0||split&&source==null||source!=null&&source.length!=4)throw new IllegalArgumentException("Invalid exact window");
             long identity=Binder.clearCallingIdentity();
             try{out.writeNoException();out.writeInt(PlatformSplitPair.completeExact(clientUid/100000,source,selected,split));}
             finally{Binder.restoreCallingIdentity(identity);}
@@ -163,9 +163,9 @@ public final class ShizukuRecentsService extends Binder {
         return true;
     }
 
-    static String[] captureOrigin(IBinder remote,int task,String ref)throws RemoteException{
+    static String[] captureOrigin(IBinder remote,int task,boolean external)throws RemoteException{
         Parcel in=Parcel.obtain(),out=Parcel.obtain();
-        try{in.writeInterfaceToken(DESCRIPTOR);in.writeInt(task);in.writeString(ref);
+        try{in.writeInterfaceToken(DESCRIPTOR);in.writeInt(task);in.writeInt(external?1:0);
             if(!remote.transact(CAPTURE_ORIGIN,in,out,0))return null;out.readException();return out.createStringArray();
         }finally{in.recycle();out.recycle();}
     }

@@ -88,6 +88,26 @@
         <data android:scheme="https" android:host="www.facebook.com"/>
       </intent-filter>
     </activity-alias>
+    <activity android:name=".SocialActivity" android:label="Fixture Social" android:exported="true"
+        android:launchMode="singleTask" android:resizeableActivity="true"
+        android:taskAffinity="za.co.edgeswitch.filehandler.social">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="social.edgeswitch.example" android:pathPrefix="/post"/>
+      </intent-filter>
+    </activity>
+    <activity android:name=".FixedSocialActivity" android:label="Fixture Fixed Social" android:exported="true"
+        android:launchMode="singleTask" android:resizeableActivity="false"
+        android:taskAffinity="za.co.edgeswitch.filehandler.fixed">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="social.edgeswitch.example" android:pathPrefix="/fixed"/>
+      </intent-filter>
+    </activity>
     <activity android:name=".ReadActivity" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.VIEW"/>

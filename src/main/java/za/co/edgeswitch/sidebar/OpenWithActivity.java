@@ -108,6 +108,7 @@ public final class OpenWithActivity extends Activity {
         rows.requestFocus();
         header();
         label(file.title+" · "+file.mime,15,palette.sub);
+        Ui.place(this,rows,windows.status(palette),4);
         CheckBox remember=new CheckBox(this);
         remember.setChecked(rememberSelection);
         remember.setOnCheckedChangeListener((button,checked)->rememberSelection=checked);
