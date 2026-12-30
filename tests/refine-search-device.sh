@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 a(){ timeout 45 adb "$@"; }
 pkg=za.co.edgeswitch.sidebar
@@ -38,13 +38,39 @@ wait_for(){
  return 1
 }
 trap 'dump > diagnostics/refined-search-ui.xml || true; a logcat -d > diagnostics/refined-search-log.txt || true' ERR
+tap_wait() {
+  local pt
+  pt=$(wait_for xy "$1")
+  [[ "$pt" =~ ^[0-9]+[[:space:]][0-9]+$ ]] || { echo "Missing coordinates for $1"; exit 1; }
+  a shell input tap $pt
+}
 # The published feature cache is deliberately full-refresh only.
-wait_for xy "Refresh EdgeSwitch data" >/dev/null
-a shell input tap $(xy "Refresh EdgeSwitch data")
+# Reuse the exact successful lookup's coordinates; a duplicate UI dump races
+# a changing toolbar and previously produced an empty adb tap.
+tap_wait "Refresh EdgeSwitch data"
 sleep 2
-a shell input tap $(wait_for xy "Search apps & settings")
+tap_wait "Search apps & settings"
 a shell input text 'settings:%scalibration%soptions'
-wait_for xy "Calibration options · Edge Test App" >/dev/null
-a shell input keyevent KEYCODE_ENTER
+tap_wait "Calibration options · Edge Test App"
 wait_for xy "Exact calibration settings opened" >/dev/null
 echo 'PASS: settings-scoped search refreshed a published activity and opened the exact feature, not the parent app.'
+# Exercise a genuine Android route when the device advertises it. The action
+# must still go through the panel and include the selected app, not an alias
+# to the Settings home screen.
+verify_app_settings(){
+ local action=$1 extra=$2 feature=$3 query=$4 route target
+ route=$(a shell cmd package resolve-activity --brief -a "$action" --es "$extra" "$fixture" | tr -d '\r' | tail -1)
+ if [[ "$route" != */* || "$route" == android/* ]]; then
+   echo "Unavailable Android handler for $action on this fixture; no physical-ROM claim."
+   return
+ fi
+ target=${route%%/*}
+ a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
+ tap_wait "Search apps & settings"
+ a shell input text "$query"
+ tap_wait "Edge Test App · $feature"
+ wait_for sh -c "adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F '$target/' >/dev/null"
+ echo "PASS: exact app-specific $feature route reached its Android handler ($target)."
+}
+verify_app_settings android.settings.APP_NOTIFICATION_BUBBLE_SETTINGS android.provider.extra.APP_PACKAGE 'Notification bubbles' 'settings:%sedge%stest%sapp%snotification%sbubbles'
+verify_app_settings android.settings.action.APP_USAGE_SETTINGS android.intent.extra.PACKAGE_NAME 'App usage' 'settings:%sedge%stest%sapp%sapp%susage'
