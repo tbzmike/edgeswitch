@@ -1,0 +1,70 @@
+name: Disposable Android graceful accessibility freezer experiment
+on:
+  push:
+    branches: [verify/accessibility-graceful-freezer-experiment-1.0.101]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build synthetic-only fixed package helper against original production bridge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18268997792/zip > fixture.zip
+          echo 'eafd8cd30f18796858db82602a82a093ef37fa3810d55c25937c7f10ac66846f  fixture.zip' | sha256sum -c
+          unzip -j fixture.zip '*emulator-a11y-fixture.apk' '*emulator-a11y-keeper.apk' -d build
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          tmp=$(mktemp -d)
+          android="$ANDROID_HOME/platforms/android-36/android.jar"
+          java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$android" -d "$tmp" tests/accessibility-keep-alive/graceful/GracefulExperiment.java src/main/java/za/co/edgeswitch/sidebar/{AccessibilityRestoreBridge,AccessibilityIdentity,AccessibilityKeepAlivePolicy,EnableCommand}.java
+          mapfile -t classes < <(find "$tmp" -name '*.class')
+          "$ANDROID_HOME/build-tools/36.0.0/d8" --min-api 30 --lib "$android" --output build/graceful-helper.jar "${classes[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: graceful-test-fixtures
+          path: |
+            build/emulator-a11y-*.apk
+            build/graceful-helper.jar
+  run:
+    needs: fixture
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: graceful-test-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/accessibility-keep-alive/graceful/device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: graceful-experiment-${{ matrix.api }}
+          path: diagnostics/
