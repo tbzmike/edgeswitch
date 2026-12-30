@@ -1,0 +1,40 @@
+name: EdgeSwitch scheduled automatic download real-network retest
+on:
+  push:
+    branches: [verify/refinement-auto-retest-1.0.99]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  real-transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact tested fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18248906623/zip > fixture.zip
+          echo 'c60b778c52210668c1387bd6dfc2c3865e33c229b5d35f6695128b5d175bd1f3  fixture.zip' | sha256sum -c
+          mkdir -p build
+          unzip -q fixture.zip -d build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/update-auto-network-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-transfer-${{ matrix.api }}
+          path: diagnostics/
