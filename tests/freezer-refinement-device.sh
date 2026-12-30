@@ -20,6 +20,12 @@ else:sys.exit(1)
 ' "$1"; }
 trap 'dump > diagnostics/freezer-refinement.xml || true; adb logcat -d > diagnostics/freezer-refinement-log.txt || true' ERR
 pt=
+# A fresh install first exposes the welcome screen; skip optional setup.
+for i in $(seq 1 12); do
+ if pt=$(point "Skip setup for now"); then adb shell input tap $pt; break; fi
+ sleep 1
+done
+pt=
 # Open Freezer the same way a user does; never start its private component.
 for i in $(seq 1 20); do
  if pt=$(point "Search EdgeSwitch settings"); then break; fi
@@ -29,6 +35,7 @@ test -n "$pt"
 adb shell input tap $pt
 adb shell input text 'Auto%sFreeze'
 sleep 1
+pt=
 for i in $(seq 1 20); do
  if pt=$(point "Auto Freeze"); then break; fi
  sleep 1

@@ -65,6 +65,7 @@ verify_app_settings(){
    return
  fi
  target=${route%%/*}
+ a shell am force-stop "$pkg"
  a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
  tap_wait "Search apps & settings"
  a shell input text "$query"
