@@ -11,8 +11,8 @@ import java.util.Locale;
 
 /** Test-only installer baseline uses an ephemeral fixture certificate and older version. */
 public final class InstallTest extends Instrumentation {
-    private boolean verify;
-    @Override public void onCreate(Bundle b){super.onCreate(b);verify=b!=null&&"yes".equals(b.getString("verify"));start();}
+    private boolean verify,network;
+    @Override public void onCreate(Bundle b){super.onCreate(b);verify=b!=null&&"yes".equals(b.getString("verify"));network=b!=null&&"yes".equals(b.getString("network"));start();}
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -25,13 +25,14 @@ public final class InstallTest extends Instrumentation {
                 finish(Activity.RESULT_OK,result);return;
             }
             require(c.getPackageManager().canRequestPackageInstalls(),"Fixture Android installation permission missing");
-            File source=new File("/sdcard/Download/edgeswitch-install-target.apk");
+            File source=network?new File(c.getFilesDir(),"verified-update/verified.apk"):new File("/sdcard/Download/edgeswitch-install-target.apk");
             android.content.pm.PackageInfo target=c.getPackageManager().getPackageArchiveInfo(source.getAbsolutePath(),0);
             long baseline=c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode();
             require(target!=null&&c.getPackageName().equals(target.packageName)&&target.getLongVersionCode()>baseline,"Fixture target must be exact newer APK");
             String version=target.versionName;
             require(version!=null&&!version.isEmpty(),"Fixture version name missing");
             c.getSharedPreferences("update_install_fixture",0).edit().putString("sentinel","keep-me").putLong("target_version",target.getLongVersionCode()).commit();
+            if(!network){
             File directory=new File(c.getFilesDir(),"verified-update");directory.mkdirs();
             File apk=new File(directory,"download.part.apk");
             MessageDigest sha=MessageDigest.getInstance("SHA-256");
@@ -72,6 +73,9 @@ public final class InstallTest extends Instrumentation {
             require(c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode()==baseline
                     &&!state.contains("session"),"Automatic transfer launched installation");
             Bundle automatic=new Bundle();automatic.putString("stream","\\nPASS: actual scheduled verifier moved exact complete partial into verified cache; no install started.\\n");sendStatus(1,automatic);
+            }else{
+                require("Verified and ready".equals(c.getSharedPreferences("verified_update",0).getString("phase",""))&&!c.getSharedPreferences("verified_update",0).contains("session"),"Real automatic cache not ready or installer started");
+            }
             Activity screen=startActivitySync(new Intent().setClassName(c.getPackageName(),c.getPackageName()+".UpdateActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(()->{View button=search(screen.getWindow().getDecorView(),"Install update");
