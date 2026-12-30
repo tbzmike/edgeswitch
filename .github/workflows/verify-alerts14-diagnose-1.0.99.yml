@@ -1,0 +1,47 @@
+name: EdgeSwitch Android14 automatic queue diagnosis after reboot
+on:
+  push:
+    branches: [verify/refinement-alerts14-diagnose-1.0.99]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build diagnostic instrumentation against exact production payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18248663124/zip > "$RUNNER_TEMP/unsigned.zip"
+          echo '7cb5afb1203b9677226e2e26a35bafe859a7d23cbfc34d8f0ef85d3b99d69bd3  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/full"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          bash build.sh
+          TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN="$RUNNER_TEMP/full/EdgeSwitch-unsigned.apk" TEST_UPDATE_ALERTS=1 TEST_UPDATER=1 TEST_D8_MIN_API=28 bash tests/build-test-apks.sh
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/update-alerts-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alerts14-diagnostic
+          path: diagnostics/

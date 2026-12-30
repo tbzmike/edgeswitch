@@ -78,7 +78,26 @@ public class UpdateAlertDeviceTest extends Instrumentation {
                 UpdateAlerts.prefs(c).edit().clear().commit();
                 check(UpdateAlerts.sync(c)&&UpdateAutoDownloadJob.enabled(c),"Automatic download isn't default-enabled");
                 check(!UpdateAutoDownloadJob.offer(c,result("v99.0.1",false)),"Offered unsigned/unchecked metadata");
-                check(UpdateAutoDownloadJob.offer(c,result("v99.0.1",true)),"Valid stable release was not queued");
+                ReleaseUpdater.Result offered=result("v99.0.1",true);
+                report("automatic preconditions: enabled="+UpdateAutoDownloadJob.enabled(c)
+                    +" notify="+UpdateAlerts.canNotify(c)+" permission="+c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    +" notification manager="+manager().areNotificationsEnabled()+" active="+UpdateDownloadService.active()
+                    +" tag="+UpdateDownloadService.prefs(c).getString("tag","")
+                    +" downloadable="+offered.downloadable()+" eligible="+UpdateAutoDownloadJob.eligible(c,offered));
+                boolean queued=UpdateAutoDownloadJob.offer(c,offered);
+                if(!queued){
+                    JobScheduler js=c.getSystemService(JobScheduler.class);
+                    try{
+                        JobInfo probe=new JobInfo.Builder(UpdateAutoDownloadJob.JOB,new ComponentName(c,UpdateAutoDownloadJob.class))
+                            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED).setRequiresBatteryNotLow(true)
+                            .setRequiresStorageNotLow(true).setPersisted(true)
+                            .setBackoffCriteria(30*60*1000L,JobInfo.BACKOFF_POLICY_EXPONENTIAL).build();
+                        int scheduled=js.schedule(probe);
+                        report("Direct identical scheduler result="+scheduled+" pending="+js.getPendingJob(UpdateAutoDownloadJob.JOB));
+                        js.cancel(UpdateAutoDownloadJob.JOB);
+                    }catch(Exception e){report("Direct scheduler exception "+android.util.Log.getStackTraceString(e));}
+                }
+                check(queued,"Valid stable release was not queued");
                 JobInfo auto=c.getSystemService(JobScheduler.class).getPendingJob(UpdateAutoDownloadJob.JOB);
                 check(auto!=null&&auto.isPersisted()&&auto.getNetworkType()==JobInfo.NETWORK_TYPE_UNMETERED
                     &&auto.isRequireBatteryNotLow()&&auto.isRequireStorageNotLow(),"Automatic job constraints missing");
