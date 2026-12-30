@@ -21,7 +21,7 @@ trap diag ERR
 xy(){
  dump | python3 -c 'import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
- if "EditText" in n.get("class","") and sys.argv[1]!="Search EdgeSwitch settings":continue
+ if "EditText" in n.get("class","") and sys.argv[1] not in ("Search EdgeSwitch settings","Search apps or descriptions"):continue
  texts=(n.get("text",""),n.get("content-desc",""))
  needle=sys.argv[1]
  # Android framework buttons apply uppercase styling; data assertions
@@ -96,6 +96,19 @@ assert len(n)==1 and n[0].get("enabled")=="false",n'
  exit 0
 fi
 kind=${WINDOW_CASE:-all}
+if [[ "$kind" == same-target ]];then
+ id=$(begin samepackage)
+ tap 'Open exact link'
+ waitxy 'Open in popup: Fixture source handler' prefix >/dev/null
+ waitxy 'Open split screen: Fixture source handler' prefix >/dev/null
+ dump | python3 -c 'import xml.etree.ElementTree as E,sys
+nodes=[n for n in E.parse(sys.stdin).iter("node") if "Fixture source handler" in n.get("content-desc","") and n.get("content-desc","").startswith(("Open in popup:","Open split screen:"))]
+assert len(nodes)==2 and all(n.get("enabled")=="false" and "same app" in n.get("content-desc","") for n in nodes),nodes'
+ tap Cancel
+ waitxy 'Original source page: samepackage' >/dev/null
+ echo "PASS same-package popup/split disabled; original task unchanged"
+ exit 0
+fi
 if [[ "$kind" == all || "$kind" == split || "$kind" == frozen-split ]];then
 id=$(begin splitpage)
 if [[ "$kind" == frozen-split ]];then a shell pm disable-user --user 0 "$target" >/dev/null;fi
@@ -108,7 +121,8 @@ if [[ "$kind" == frozen-split ]];then
   sleep .5
  done
 fi
-waitxy 'WEB_OPEN_OK https://www.jw.org/finder?wtlocale=E&docid=123#section' prefix >/dev/null
+# The source pane may retain accessibility focus in genuine split.
+# Verify actual task identity and exact intent before focusing the target.
 for _ in {1..15};do
  a shell dumpsys activity activities >diagnostics/chooser-link-split.txt
  if grep -E "Task\{.*#$id .*mode=multi-window" diagnostics/chooser-link-split.txt &&
@@ -117,8 +131,33 @@ for _ in {1..15};do
 done
 grep -E "Task\{.*#$id .*mode=multi-window" diagnostics/chooser-link-split.txt
 grep -E "Task\{.*$target.*mode=multi-window" diagnostics/chooser-link-split.txt
-dump > diagnostics/chooser-link-split.xml
-echo "PASS exact link with original source task ID in real split layout"
+grep -F 'dat=https://www.jw.org/finder?wtlocale=E&docid=123#section' diagnostics/chooser-link-split.txt
+a shell dumpsys window windows > diagnostics/chooser-link-windows.txt
+# Independently check both actual WindowState frames and tap the target pane.
+read -r sx sy tx ty < <(python3 - <<'PY_SPLIT'
+import re
+body=open('diagnostics/chooser-link-windows.txt').read()
+boxes=[]
+for app in ('za.co.edgeswitch.testfixture.WindowSourceActivity','za.co.edgeswitch.filehandler.JwLinks'):
+ blocks=[b for b in re.split(r'\n\s*Window #\d+',body) if app in b.splitlines()[0]]
+ assert len(blocks)==1,app
+ m=re.search(r'\bframe=\[(\d+),(\d+)\]\[(\d+),(\d+)\]',blocks[0])
+ assert m,app
+ l,t,r,b=map(int,m.groups());assert l<r and t<b
+ boxes.append((l,t,r,b))
+a,b=boxes
+assert a[2]<=b[0] or b[2]<=a[0] or a[3]<=b[1] or b[3]<=a[1],boxes
+print(*[((l+r)//2,(t+b)//2) for l,t,r,b in boxes][0], *[((l+r)//2,(t+b)//2) for l,t,r,b in boxes][1])
+PY_SPLIT
+)
+a exec-out screencap -p >diagnostics/chooser-link-split.png
+a shell input tap "$tx" "$ty"
+waitxy 'WEB_OPEN_OK https://www.jw.org/finder?wtlocale=E&docid=123#section' prefix >/dev/null
+dump > diagnostics/chooser-link-target.xml
+a shell input tap "$sx" "$sy"
+waitxy 'Original source page: splitpage' >/dev/null
+dump > diagnostics/chooser-link-source.xml
+echo "PASS exact link and unchanged original page with two non-overlapping native task bounds"
 if [[ "$kind" == frozen-split ]];then
  a shell pm list packages -e "$target" | grep -F "package:$target"
  echo "PASS frozen target enabled, exact content and native split retained"
@@ -135,12 +174,16 @@ for _ in {1..10};do
  if grep -E "Task\{.*$target.*mode=freeform" diagnostics/chooser-file-popup.txt; then break;fi;sleep 1
 done
 grep -E "Task\{.*$target.*mode=freeform" diagnostics/chooser-file-popup.txt
+a exec-out screencap -p > diagnostics/chooser-file-popup.png
 echo "PASS real popup with exact externally granted file; read-only"
 fi
 if [[ "$kind" == all || "$kind" == popup-share ]];then
 a shell am force-stop "$source";a shell am force-stop "$target";a shell input keyevent KEYCODE_HOME
 id=$(begin sharepopup)
 tap 'Share exact text'
+tap 'Search apps or descriptions'
+a shell input text Fixture%sText%sReader
+a shell input keyevent KEYCODE_BACK
 tap 'Open in popup: Fixture Text Reader' prefix enabled
 waitxy 'SHARE_OK 0' prefix >/dev/null
 dump | grep -F 'Exact window share content 572' >/dev/null
@@ -151,5 +194,6 @@ for _ in {1..10};do
  if grep -E "Task\{.*$target.*mode=freeform" diagnostics/chooser-share-popup.txt;then break;fi;sleep 1
 done
 grep -E "Task\{.*$target.*mode=freeform" diagnostics/chooser-share-popup.txt
+a exec-out screencap -p > diagnostics/chooser-share-popup.png
 echo "PASS real popup with exact share text"
 fi

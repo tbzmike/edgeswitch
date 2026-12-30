@@ -1,7 +1,7 @@
 name: Stage final unsigned production EdgeSwitch 1.0.100
 on:
   push:
-    branches: [stage/chooser-windows-1.0.100-v3]
+    branches: [stage/chooser-windows-1.0.100-final]
 permissions:
   contents: read
 jobs:
@@ -117,7 +117,8 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
-      matrix: {api: [34, 36]}
+      max-parallel: 5
+      matrix: {group: [chooser-34, split-36, frozen-split-36, popup-file-36, popup-share-36, same-target-36, open-34, open-36, share-34, share-36]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -149,6 +150,61 @@ jobs:
           sudo udevadm settle
           sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group, '34') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/chooser-windows/run-group.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: final-chooser-${{ matrix.group }}
+          path: diagnostics/
+  panel-performance:
+    needs: unsigned
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: { api: [34, 36] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          path: stage-dist
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build same-signed benchmark fixtures
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          curl -fL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.99/EdgeSwitch-1.0.99.apk -o build/baseline.apk
+          echo 'ac94e2dfcf95acf9df8f00e70629597e06639ce92e4a948fd0e1577006a6274a  build/baseline.apk' | sha256sum -c
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_SAVED_ENABLE=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_PERF_BASELINE=build/baseline.apk bash tests/build-test-apks.sh
+          for entry in $(unzip -Z1 stage-dist/EdgeSwitch-unsigned.apk | grep -E '^classes[0-9]*\.dex$|^AndroidManifest\.xml$|^resources\.arsc$'); do
+            cmp <(unzip -p stage-dist/EdgeSwitch-unsigned.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
+          done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
           target: google_apis
@@ -156,9 +212,9 @@ jobs:
           profile: pixel_2
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: WINDOW_NATIVE=${{ matrix.api == 36 && '1' || '0' }} bash tests/chooser-windows/device.sh
+          script: bash tests/panel-performance-device.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: chooser-runtime-${{ matrix.api }}
+          name: panel-performance-${{ matrix.api }}
           path: diagnostics/

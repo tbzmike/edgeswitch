@@ -35,6 +35,7 @@ import java.util.function.IntConsumer;
 final class ChooserWindows implements AutoCloseable {
     static final int NORMAL=0,POPUP=1,SPLIT=2;
     private final Context owner,app;
+    private final String callerPackage;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ArrayList<Buttons> buttons=new ArrayList<>();
     private volatile boolean closed;
@@ -62,7 +63,7 @@ final class ChooserWindows implements AutoCloseable {
             if(uri!=null&&"android-app".equals(uri.getScheme())&&RecentDismissPolicy.validPackage(uri.getHost())
                     &&!app.getPackageName().equals(uri.getHost()))ref=uri.getHost();
         }catch(RuntimeException ignored){}
-        final String referrer=ref;
+        final String referrer=ref;callerPackage=referrer;
         final boolean externalSource=owner instanceof OpenWithActivity||owner instanceof ShareWithActivity
                 ||owner instanceof IncomingRouteActivity&&!((IncomingRouteActivity)owner).fromScanner();
         capture=new Thread(()->{
@@ -110,7 +111,7 @@ final class ChooserWindows implements AutoCloseable {
         describe(entry);return group;
     }
     private LinearLayout.LayoutParams iconParams(){
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(Ui.dp(owner,44),Ui.dp(owner,48));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(Ui.dp(owner,48),Ui.dp(owner,48));
         p.leftMargin=Ui.dp(owner,4);return p;
     }
     private ImageButton button(Ui.Palette colors,boolean split){
@@ -138,11 +139,14 @@ final class ChooserWindows implements AutoCloseable {
         if(closed||!ready)return "Checking window support";
         if(busy)return "Another window request is in progress";
         if(target==null||AppLockController.suppressPreview(app,target.getPackageName()))return "Protected app; open normally to authenticate";
+        // A single-task browser can ignore NEW_DOCUMENT and reuse its source.
+        // Do not move that existing source window under the guise of a second app.
+        if(target.getPackageName().equals(callerPackage)||origin!=null&&target.getPackageName().equals(origin[1]))
+            return "The source and destination are the same app";
         if(mode==POPUP)return nativePopup&&PlatformSplitPair.exactTarget(target.getPackageName())||rootPopup?null:"Popup support not verified or privileged access unavailable";
         if(!splitCapable||origin==null||SystemClock.elapsedRealtime()-captured>MAX_ORIGIN_AGE)
             return "No unambiguous supported source task; reopen the chooser";
         if(!PlatformSplitPair.exactTarget(target.getPackageName()))return "This system or launcher task does not support the exact split route";
-        if(target.getPackageName().equals(origin[1]))return "The source and destination are the same app";
         if(AppLockController.suppressPreview(app,origin[1]))return "Protected source app; split preview unavailable";
         return null;
     }
