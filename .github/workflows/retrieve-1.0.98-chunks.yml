@@ -1,0 +1,56 @@
+name: Retrieve verified EdgeSwitch 1.0.98 build chunks
+on:
+  push:
+    branches: [stage/refinement-artifact-chunks-1.0.98]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Wait for exact build artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=52762800231
+          expected=bce1455009a607f1930547cfe809f4279dd16153
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .head_sha)" == "$expected" ]]
+          for i in $(seq 1 100); do
+            status=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs --jq '.jobs[] | select(.name=="unsigned") | .conclusion // "pending"')
+            if [[ "$status" == success ]]; then break; fi
+            if [[ "$status" != pending ]]; then echo "Build status $status"; exit 1; fi
+            sleep 15
+          done
+          [[ "$status" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" > "$RUNNER_TEMP/artifacts.json"
+          id=$(jq -r --arg sha "$expected" '.artifacts[] | select(.name=="unsigned-production-manager" and .workflow_run.head_sha==$sha) | .id' "$RUNNER_TEMP/artifacts.json")
+          digest=$(jq -r --arg sha "$expected" '.artifacts[] | select(.name=="unsigned-production-manager" and .workflow_run.head_sha==$sha) | .digest' "$RUNNER_TEMP/artifacts.json")
+          [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/unsigned.zip"
+          echo "${digest#sha256:}  $RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          mkdir chunks
+          split -b 20M -d -a 2 "$RUNNER_TEMP/unsigned.zip" chunks/unsigned.part
+          (cd chunks; sha256sum unsigned.part* > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edge98-part00
+          path: chunks/unsigned.part00
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edge98-part01
+          path: chunks/unsigned.part01
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edge98-part02
+          path: chunks/unsigned.part02
+          if-no-files-found: ignore
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edge98-manifest
+          path: chunks/SHA256SUMS.txt
