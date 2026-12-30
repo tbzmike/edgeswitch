@@ -34,23 +34,31 @@ begin(){
 }
 a install -r --no-incremental build/emulator-fixture.apk
 a install -r --no-incremental build/emulator-file-handler.apk
-a install -r --no-incremental build/emulator-app.apk
-a shell pm clear "$pkg" >/dev/null
-a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell wm size 1080x2400
 if [[ "${WINDOW_NATIVE:-0}" == 1 ]];then
  python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release
  a shell settings put global enable_freeform_support 1
- a shell settings put global force_resizable_activities 1
+  a shell settings put global force_resizable_activities 1
+else
+ a install -r --no-incremental build/emulator-app.apk
+ a shell pm clear "$pkg" >/dev/null
 fi
+a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell am start -W -n "$pkg/.MainActivity" >/dev/null
-# Routing switch by UI, never alter hidden app prefs.
-for _ in {1..12};do
- if pos=$(xy 'Web and email link routing');then a shell input tap $pos;break;fi
- a shell input swipe 540 1920 540 650 350
+# Complete the actual first-run UI if the native engine smoke did not already do so.
+if [[ "${WINDOW_NATIVE:-0}" != 1 ]];then
+ tap 'Skip all tutorials';tap 'Skip setup for now';tap 'Continue without sidebar'
+fi
+# Route through searchable user settings, not hidden preference mutation.
+a shell am start -W -f 0x04000000 -n "$pkg/.MainActivity" >/dev/null
+for _ in {1..10};do
+ if pos=$(xy 'Search EdgeSwitch settings');then a shell input tap $pos;break;fi
+ a shell input swipe 540 400 540 1800 350
 done
+a shell input text Web%sand%semail%slink%srouting
+tap 'Web and email link routing'
 tap 'Offer EdgeSwitch for web links'
 tap Done
 # Normal exact link remains unchanged, no optional geometry.

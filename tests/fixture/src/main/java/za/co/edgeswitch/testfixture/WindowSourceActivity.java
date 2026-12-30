@@ -12,7 +12,7 @@ import android.widget.TextView;
 public final class WindowSourceActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
-        LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(12,100,12,0);
         TextView marker=new TextView(this);
         String page=saved==null?getIntent().getStringExtra("page"):saved.getString("page");
         marker.setText("Original source page: "+page);layout.addView(marker);
