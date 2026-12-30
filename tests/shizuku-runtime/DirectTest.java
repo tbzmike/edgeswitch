@@ -1420,6 +1420,7 @@ public final class DirectTest extends Instrumentation {
             prefs.edit().putBoolean("compact_panel",mode==1).putBoolean("simple_panel",mode==2)
                     .putInt("app_icon_size_step",0).putInt("tab",0).commit();
             tapNormalHandle();setSearch("Edge Test App");
+            awaitRadio("actual fixture artwork in panel",()->measuredIcon()[0]>0,30000);
             int dp=Math.round((mode==2?50:34)*c.getResources().getDisplayMetrics().density);
             int previous=0;
             for(int step:new int[]{0,2,5}){
@@ -1438,6 +1439,7 @@ public final class DirectTest extends Instrumentation {
                 previous=b[0];
             }
             leaveSmartPanel();tapNormalHandle();setSearch("Edge Test App");
+            awaitRadio("actual reopened fixture artwork",()->measuredIcon()[0]>0,30000);
             int expected=Math.round(dp*3f);int[] b=waitIcon(expected);
             status("ICON_REOPEN mode="+mode+" expected="+expected+" actual="+java.util.Arrays.toString(b));
             if(strictIconSizing)require(b[0]==expected&&b[1]==expected&&b[2]==expected&&b[3]==expected,
@@ -3124,9 +3126,16 @@ public final class DirectTest extends Instrumentation {
         shell("am start -W -f 0x10008000 -n "+EDGE+"/.MainActivity");
         awaitRadio("actual sidebar status or first-run setup",()->{
             AccessibilityNodeInfo root=ui.getRootInActiveWindow();
-            return containsHandoffText(root,"Sidebar is on",0)||containsHandoffText(root,"Sidebar is off",0)
-                    ||containsHandoffText(root,"Continue to EdgeSwitch",0);
-        },20000);
+            if(containsHandoffText(root,"Sidebar is on",0)||containsHandoffText(root,"Sidebar is off",0)
+                    ||containsHandoffText(root,"Continue to EdgeSwitch",0))return true;
+            for(String onboarding:new String[]{"Continue without sidebar","Skip setup for now","Done","Skip all tutorials"}){
+                if(lookup(root,EDGE,onboarding,false)!=null){
+                    try{tapText(onboarding);}catch(Exception ignored){}
+                    break;
+                }
+            }
+            return false;
+        },45000);
         if(containsHandoffText(ui.getRootInActiveWindow(),"Continue to EdgeSwitch",0)){
             require(tapText("Continue to EdgeSwitch"),"Could not dismiss device setup in the test");
             shell("am start -W -f 0x10008000 -n "+EDGE+"/.MainActivity");

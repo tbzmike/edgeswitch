@@ -1,0 +1,149 @@
+name: Verify original-signed EdgeSwitch 1.0.102 all four fixes
+on:
+  push:
+    branches: [verify/edge102-original-signed]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Reconstruct exact original-signed APK from public signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior=878442cf1e492d30bfc31a1dfa4fe774cb172519
+          git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
+          while IFS= read -r file; do
+            case "$file" in tests/chooser-windows/device.sh|tests/shizuku-runtime/DirectTest.java|tests/saved-enable-device.sh|tests/accessibility-keep-alive/catalogue-device.sh|tests/panel-icon-menu-device.sh|.github/workflows/verify-edge102-signed.yml|release-assets/1.0.102/main-signature.json) ;; *) echo "Production source changed: $file";exit 1;; esac
+          done <changed.txt
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52828299003 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52828299003/jobs --jq '.jobs[]|select(.name=="unsigned")|.conclusion')" == success ]]
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18273406423/zip >"$RUNNER_TEMP/unsigned.zip"
+          echo 'fdeeeb762a819b8291b4869b63a58ff00c8f8a3fe9642febbd8bc24cef614111  '"$RUNNER_TEMP/unsigned.zip"|sha256sum -c
+          mkdir -p stage-dist dist build
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d stage-dist
+          echo 'f1b34a180d5e08cbc243d382342d8fe39bac9e96b58bb64d9b5502073e799ee3  stage-dist/EdgeSwitch-unsigned.apk'|sha256sum -c
+          python3 embedded-engine/apk-signature.py apply stage-dist/EdgeSwitch-unsigned.apk dist/EdgeSwitch-1.0.102.apk release-assets/1.0.102/main-signature.json
+          echo '717eebafb6ac894b15b7a45922d44a0752fe157c63d0f7b43c67001353a1b73f  dist/EdgeSwitch-1.0.102.apk'|sha256sum -c
+          echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  stage-dist/Compatibility-signed.apk'|sha256sum -c
+          unzip -p dist/EdgeSwitch-1.0.102.apk assets/compat/porter-compat.apk|cmp - stage-dist/Compatibility-signed.apk
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for apk in dist/*.apk stage-dist/Compatibility-signed.apk;do
+            "$tools/apksigner" verify --print-certs "$apk"|grep -E 'certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227$'
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+          "$tools/aapt2" dump badging dist/EdgeSwitch-1.0.102.apk >"$RUNNER_TEMP/badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='216' versionName='1.0.102'" "$RUNNER_TEMP/badging.txt"
+          curl -fL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.101/EdgeSwitch-1.0.101.apk -o build/previous.apk
+          echo '92bdf5a0ac9184dbe02bb8ab7446af595f5a6c9abb351b3e5566d8743b464dc6  build/previous.apk'|sha256sum -c
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build disposable same-payload instrumentation and native fixtures
+        run: |
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          cp stage-dist/LegacyClient-debug.apk build/LegacyClient-debug.apk
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_PERF_BASELINE=build/previous.apk TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
+          python3 - <<'PYCODE'
+          import zipfile
+          a=zipfile.ZipFile('stage-dist/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-edge102-signed-and-fixtures
+          path: |
+            dist/EdgeSwitch-1.0.102.apk
+            build/previous.apk
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+  native:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: {group: [upgrade-34,upgrade-36,normal-34,web-referrer-split-36,implicit-referrer-split-36,frozen-split-36,root-web-referrer-split-36,social-popup-36,frozen-social-popup-36,fixed-social-popup-36,root-social-popup-36,same-target-36,popup-file-36,popup-share-36,catalogue-36,icon-menu-36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-edge102-signed-and-fixtures
+          path: .
+      - name: Verify exact original production bytes for all native tests
+        run: |
+          echo '717eebafb6ac894b15b7a45922d44a0752fe157c63d0f7b43c67001353a1b73f  dist/EdgeSwitch-1.0.102.apk'|sha256sum -c
+          cp dist/EdgeSwitch-1.0.102.apk build/emulator-app.apk
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group,'34') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'if [[ "$GROUP" == upgrade-* ]];then bash tests/chooser-windows/signed-upgrade.sh;
+            elif [[ "$GROUP" == normal-* ]];then WINDOW_NATIVE=0 bash tests/chooser-windows/device.sh;
+            elif [[ "$GROUP" == catalogue-* ]];then CATALOGUE_EXPECTED=present bash tests/accessibility-keep-alive/catalogue-device.sh;
+            elif [[ "$GROUP" == icon-menu-* ]];then bash tests/panel-icon-menu-device.sh;
+            elif [[ "$GROUP" == root-* ]];then native="${GROUP#root-}"; WINDOW_NATIVE=1 WINDOW_ROOT=1 WINDOW_CASE="${native%-36}" bash tests/chooser-windows/device.sh;
+            else WINDOW_NATIVE=1 WINDOW_CASE="${GROUP%-36}" bash tests/chooser-windows/device.sh;fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-signed-edge102-${{ matrix.group }}
+          path: diagnostics/
+  same-payload:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: {group: [keepalive-34,keepalive-36,panel-34,panel-36,panel-icon-34,panel-icon-36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-edge102-signed-and-fixtures
+          path: .
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group,'34') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'if [[ "$GROUP" == keepalive-* ]];then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == panel-icon-* ]];then bash tests/panel-icon-sizing-device.sh;
+            else bash tests/panel-performance-device.sh;fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-payload-edge102-${{ matrix.group }}
+          path: diagnostics/

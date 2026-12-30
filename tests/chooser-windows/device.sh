@@ -169,7 +169,10 @@ for app in ('za.co.edgeswitch.testfixture.WindowSourceActivity','za.co.edgeswitc
  boxes.append((l,t,r,b))
 a,b=boxes
 assert a[2]<=b[0] or b[2]<=a[0] or a[3]<=b[1] or b[3]<=a[1],boxes
-print(*[((l+r)//2,(t+b)//2) for l,t,r,b in boxes][0], *[((l+r)//2,(t+b)//2) for l,t,r,b in boxes][1])
+# Source contains interactive buttons around the vertical center. Tap a
+# blank lower margin, never a button that would start another chooser.
+sl,st,sr,sb=boxes[0];tl,tt,tr,tb=boxes[1]
+print((sl+sr)//2,sb-min(80,max(20,(sb-st)//8)),(tl+tr)//2,(tt+tb)//2)
 PY_SPLIT
 )
 a exec-out screencap -p >diagnostics/chooser-link-split.png
@@ -246,7 +249,8 @@ if [[ "$kind" == fixed-social-popup ]];then
   fi
   if xy 'Original source page: fixedpage' >/dev/null;then
     grep -E "Task\{.*#$id " diagnostics/chooser-fixed-popup.txt
-    echo "PASS unsupported floating returned to exact original source page"
+    grep -F 'dat=https://social.edgeswitch.example/fixed?id=12#reply' diagnostics/chooser-fixed-popup.txt
+    echo "PASS Android refused popup after exact content delivery and returned to exact original source page"
     exit 0
   fi
   sleep 1

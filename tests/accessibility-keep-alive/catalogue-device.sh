@@ -33,7 +33,7 @@ a shell wm dismiss-keyguard
 a shell am start -W -n "$pkg/.MainActivity"
 for _ in {1..12};do
  if xy 'Search EdgeSwitch settings' >/dev/null;then break;fi
- for label in 'Skip all tutorials' 'Skip setup for now' 'Continue without sidebar' 'Done';do
+ for label in 'Continue without sidebar' 'Skip setup for now' 'Done' 'Skip all tutorials';do
   if p=$(xy "$label");then a shell input tap $p;break;fi
  done
  sleep .3

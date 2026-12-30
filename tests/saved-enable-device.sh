@@ -67,8 +67,31 @@ if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     # represented by the exact Android settings and restricted-appop allowance.
     a shell appops set za.co.edgeswitch.a11yfixture ACCESS_RESTRICTED_SETTINGS allow
     a shell appops set za.co.edgeswitch.a11ykeeper ACCESS_RESTRICTED_SETTINGS allow
-    a shell settings put secure enabled_accessibility_services 'za.co.edgeswitch.a11ykeeper/za.co.edgeswitch.a11yfixture.First:za.co.edgeswitch.a11yfixture/.First:za.co.edgeswitch.a11yfixture/.Second:za.co.edgeswitch.a11yfixture/.Unselected'
-    a shell settings put secure accessibility_enabled 1
+    # Package-added processing and service binding are asynchronous. Give the
+    # disposable fixtures time to be indexed; require real callbacks and the
+    # exact initial authorizations before launching instrumentation. This setup
+    # models synthetic user consent only, never modifies a real device.
+    sleep 2
+    initial='za.co.edgeswitch.a11ykeeper/za.co.edgeswitch.a11yfixture.First:za.co.edgeswitch.a11yfixture/.First:za.co.edgeswitch.a11yfixture/.Second:za.co.edgeswitch.a11yfixture/.Unselected'
+    ready=false
+    for setupAttempt in 1 2;do
+      a shell settings put secure enabled_accessibility_services "$initial"
+      a shell settings put secure accessibility_enabled 1
+      for attempt in {1..30};do
+        a shell logcat -d -s EdgeKeepAliveFixture:I >diagnostics/a11y-initial-callbacks.txt
+        raw=$(a shell settings get secure enabled_accessibility_services | tr -d '\r')
+        if [[ "$raw" == *za.co.edgeswitch.a11yfixture/.First* || "$raw" == *za.co.edgeswitch.a11yfixture/za.co.edgeswitch.a11yfixture.First* ]] &&
+           [[ "$raw" == *za.co.edgeswitch.a11yfixture/.Second* || "$raw" == *za.co.edgeswitch.a11yfixture/za.co.edgeswitch.a11yfixture.Second* ]] &&
+           [[ "$raw" == *za.co.edgeswitch.a11yfixture/.Unselected* || "$raw" == *za.co.edgeswitch.a11yfixture/za.co.edgeswitch.a11yfixture.Unselected* ]] &&
+           [[ "$raw" == *za.co.edgeswitch.a11ykeeper/za.co.edgeswitch.a11yfixture.First* ]] &&
+           grep -Fq 'Bound za.co.edgeswitch.a11yfixture/za.co.edgeswitch.a11yfixture.First' diagnostics/a11y-initial-callbacks.txt &&
+           grep -Fq 'Bound za.co.edgeswitch.a11yfixture/za.co.edgeswitch.a11yfixture.Second' diagnostics/a11y-initial-callbacks.txt;then ready=true;break;fi
+        sleep .5
+      done
+      if [[ "$ready" == true ]];then break;fi
+    done
+    [[ "$ready" == true ]]
+    a shell dumpsys accessibility > diagnostics/a11y-before-instrument.txt
     instrument_args+=(-e accessibilityKeepAliveTest true)
     if [[ ${TEST_ACCESSIBILITY_REBIND_DIAGNOSTIC:-0} == 1 ]]; then instrument_args+=(-e accessibilityRebindDiagnostic true);fi
 fi
