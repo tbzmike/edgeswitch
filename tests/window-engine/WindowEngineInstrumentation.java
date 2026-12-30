@@ -92,13 +92,32 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         shell("am start -W -n "+FIXTURE+"/.WindowSourceActivity --es page copy_page");
         tapVisible("Open exact link");verifyCopy(direct);
         require(findBounds("Open split screen: Fixture JW Library")==null||findBounds("Copy link")!=null,"Copy changed chooser");
-        tapVisible("Cancel");boundsFor("Original source page: copy_page");
+        cancelCopiedChooser();boundsFor("Original source page: copy_page");
         tapVisible("Share exact web link");verifyCopy(shared);
-        tapVisible("Cancel");boundsFor("Original source page: copy_page");
+        cancelCopiedChooser();boundsFor("Original source page: copy_page");
         Intent qr=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.jw.org/finder?wtlocale=E&docid=123%2F4#section!"))
                 .setComponent(new ComponentName(app.getPackageName(),app.getPackageName()+".ScannedRouteActivity"))
                 .putExtra("scanner_original_link",shared).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        app.startActivity(qr);verifyCopy(shared);tapVisible("Cancel");
+        app.startActivity(qr);verifyCopy(shared);cancelCopiedChooser();
+    }
+
+    private void cancelCopiedChooser(){
+        waitFor("chooser Cancel action",()->{
+            for(android.view.accessibility.AccessibilityWindowInfo w:ui.getWindows()){
+                if(clickChooserCancel(w.getRoot()))return true;
+            }
+            return false;
+        });
+        waitFor("chooser closed",()->findBounds("Copy link")==null);
+    }
+
+    private boolean clickChooserCancel(android.view.accessibility.AccessibilityNodeInfo node){
+        if(node==null)return false;
+        if(app.getPackageName().contentEquals(node.getPackageName()==null?"":node.getPackageName())
+                &&"Cancel".contentEquals(node.getText()==null?"":node.getText())
+                &&node.isClickable()&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))return true;
+        for(int i=0;i<node.getChildCount();i++)if(clickChooserCancel(node.getChild(i)))return true;
+        return false;
     }
 
     private void verifyCopy(String expected){
@@ -165,6 +184,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         Rect title=frame("EdgeSwitch freeform title "+old.id);
         swipe(title.left+dp(12),title.centerY(),-dp(31),dp(60));
         waitFor("managed exact popup dragged",()->{Rect f=sampleNativeWindow(old.id);return f!=null&&Math.abs(f.top-expanded.top)>dp(20);});
+        waitFor("previous drag fully completed",()->controlFrame(old.id,R.string.freeform_close)!=null);
         Rect moved=nativeWindow(old.id);
         waitFor("resize grip follows moved native window",()->{
             Rect f=frame("EdgeSwitch freeform corner "+old.id);

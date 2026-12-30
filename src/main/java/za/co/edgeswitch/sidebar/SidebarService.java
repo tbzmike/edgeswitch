@@ -4548,7 +4548,7 @@ public final class SidebarService extends Service {
                 AppLockController.suppressPreview(this,second.getPackageName())){
             splitLaunching=false;AppLockController.noticeWindow(this);return;
         }
-        if(WindowControls.supportsAutomaticSplit(this)||!WindowControls.pixelReady(this)){
+        if(!WindowControls.pixelReady(this)){
             platformSplit(first,second,fromSaved,owner,ticket,menu);
             return;
         }
@@ -4580,7 +4580,7 @@ public final class SidebarService extends Service {
                                Panel owner,int ticket,int menu){
         if(!WindowControls.canCheckSplit()){
             splitLaunching=false;
-            phoneSplit(first,second);
+            Toast.makeText(this,"Automatic split screen needs authorized task access or a ready Pixel Swipe Bridge.",Toast.LENGTH_LONG).show();
             return;
         }
         foregroundWorker().submit(()->{
@@ -4595,7 +4595,7 @@ public final class SidebarService extends Service {
                 splitLaunching=false;
                 if(fromSaved&&menu!=menuGeneration)return;
                 if(delivered==PlatformSplitPair.OPEN){closePanel();return;}
-                phoneSplit(first,second);
+                Toast.makeText(this,"Android could not pair these apps automatically. The original task will be restored if possible.",Toast.LENGTH_LONG).show();
             });
         });
     }
@@ -4616,7 +4616,7 @@ public final class SidebarService extends Service {
     private void openFloatingApp(Entry item){
         if(item==null||item.name==null||panel==null)return;
         // Never let a chooser or native compatibility test replace the managed title bar.
-        if(WindowControls.managedPopup(this)){open(item,FloatActivity.FLOATING);return;}
+        if(WindowControls.floating(this)){open(item,FloatActivity.FLOATING);return;}
         if(!WindowControls.popup(this,item.name)){if(windowMiniatureReady)open(item,FloatActivity.FLOATING);return;}
         runLaunchRule(item,()->openNativePopupAfterRule(item));
     }
@@ -4637,11 +4637,27 @@ public final class SidebarService extends Service {
 
     private void requestPopup(ComponentName app){
         if(!SavedAppPairs.activeLauncher(this,app))return;
+        if(AppLockController.suppressPreview(this,app.getPackageName())){
+            AppLockController.noticeWindow(this);return;
+        }
+        android.content.Context context=getApplicationContext();
         dismissItemMenu();
         hideKeyboard();
         closePanel();
-        try { startActivity(PopupLaunchActivity.intent(this,app,false)); }
-        catch(RuntimeException unavailable){Toast.makeText(this,"Couldn’t request a native pop-up.",Toast.LENGTH_SHORT).show();}
+        // A panel action must never launch a fullscreen helper in the Settings task.
+        // This bounded, explicitly requested operation survives panel teardown only.
+        new Thread(()->{
+            int result=PlatformSplitPair.UNAVAILABLE;
+            try(ShizukuRecents shell=new ShizukuRecents(context,"panel-popup")){
+                result=shell.openPopup(app,3500);
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
+            final int delivered=result;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                WindowControls.recordPopup(context,app,delivered);
+                if(delivered==PlatformSplitPair.OPEN)AppLaunch.remember(context,app);
+                else Toast.makeText(context,"Android could not open this app as a native pop-up.",Toast.LENGTH_LONG).show();
+            });
+        },"EdgeSwitch panel popup request").start();
     }
 
     private void phoneWindow(ComponentName first,ComponentName second,boolean popup){

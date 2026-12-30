@@ -1,6 +1,8 @@
 package za.co.edgeswitch.sidebar;
 
 import android.content.ComponentName;
+import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.os.IBinder;
 import android.os.Process;
 import android.os.SystemClock;
@@ -18,19 +20,24 @@ final class PlatformSplitPair {
     private static final int MAX=100;
     private PlatformSplitPair(){}
 
-    static int open(ComponentName first,ComponentName second,int user) {
+    static int open(Context context,ComponentName first,ComponentName second,int user) {
         if(!eligibleUser(user)||!valid(first,second))return UNAVAILABLE;
+        Tasks atm=null; Row original=null; boolean opened=false,attempted=false;
+        ComponentName firstCanonical=canonical(context,first),secondCanonical=canonical(context,second);
+        if(firstCanonical==null||secondCanonical==null)return UNAVAILABLE;
         try{
-            Tasks atm=new Tasks();
+            atm=new Tasks();
             boolean systemUi=exportsSplit(run(2400,"/system/bin/dumpsys","activity","service","SystemUIService","WMShell","help"));
             if(!systemUi&&!exportsSplit(run(1400,"/system/bin/cmd","window","shell","help")))return UNAVAILABLE;
-            List<Row> before=atm.read(user);
+            List<Row> before=atm.read(user,true);
             if(before==null||activeSplit(before))return UNAVAILABLE;
+            original=focused(before);
+            attempted=true;
             if(!launch(first))return FAILED;
-            Row one=waitTop(atm,user,first,1650);
+            Row one=waitTop(atm,user,first,firstCanonical,1650);
             if(one==null||!one.resizable)return FAILED;
             if(!launch(second))return FAILED;
-            Row two=waitTop(atm,user,second,1650);
+            Row two=waitTop(atm,user,second,secondCanonical,1650);
             if(two==null||!two.resizable||one.id==two.id)return FAILED;
             // Android can report the next task focused before the previous task has
             // finished its fullscreen exit animation. Recheck only during this user action.
@@ -39,7 +46,7 @@ final class PlatformSplitPair {
             while(SystemClock.elapsedRealtime()<settleDeadline&&!Thread.currentThread().isInterrupted()){
                 List<Row> current=atm.read(user);
                 if(current==null||activeSplit(current))return FAILED;
-                Row firstNow=find(current,one.id,first), secondNow=find(current,two.id,second);
+                Row firstNow=find(current,one.id,first,firstCanonical), secondNow=find(current,two.id,second,secondCanonical);
                 if(firstNow==null||secondNow==null||firstNow.mode!=1||secondNow.mode!=1)return FAILED;
                 if(secondNow.focused&&secondNow.visible&&!firstNow.visible){settled=true;break;}
                 Thread.sleep(65);
@@ -54,40 +61,47 @@ final class PlatformSplitPair {
             long deadline=SystemClock.elapsedRealtime()+2000;
             while(SystemClock.elapsedRealtime()<deadline&&!Thread.currentThread().isInterrupted()){
                 List<Row> tasks=atm.read(user);
-                Row a=find(tasks,one.id,first), b=find(tasks,two.id,second);
+                Row a=find(tasks,one.id,first,firstCanonical), b=find(tasks,two.id,second,secondCanonical);
                 if(a!=null&&b!=null&&split(a.mode)&&split(b.mode)&&a.visible&&b.visible
                         && !a.bounds.isEmpty()&&!b.bounds.isEmpty()&&!android.graphics.Rect.intersects(a.bounds,b.bounds))
-                    return OPEN;
+                    {opened=true;return OPEN;}
                 Thread.sleep(90);
             }
         }catch(InterruptedException canceled){Thread.currentThread().interrupt();}
         catch(Exception unavailable){}
+        finally{if(attempted&&!opened)recover(atm,user,original,first,firstCanonical,second,secondCanonical);}
         return FAILED;
     }
 
-    static int openPopup(ComponentName app,int user){
+    static int openPopup(Context context,ComponentName app,int user){
         if(!eligibleUser(user)||app==null||!RecentDismissPolicy.validPackage(app.getPackageName())
                 ||!app.getClassName().matches("[A-Za-z0-9_.$]{1,255}"))return UNAVAILABLE;
+        ComponentName resolved=canonical(context,app);
+        if(resolved==null)return UNAVAILABLE;
+        Tasks atm=null;Row original=null;boolean attempted=false,opened=false;
         try{
-            Tasks atm=new Tasks();
-            List<Row> before=atm.read(user);
+            atm=new Tasks();
+            List<Row> before=atm.read(user,true);
             if(before==null||activeSplit(before))return UNAVAILABLE;
-            Row old=find(before,-1,app);
+            original=focused(before);
+            Row old=find(before,-1,app,resolved);
             if(old!=null&&old.visible&&old.mode==5)return OPEN;
+            attempted=true;
             String out=run(2600,"/system/bin/am","start","--user","0","--display","0",
                     "--windowingMode","5","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER",
                     "-n",app.flattenToString());
             if(out==null||!fr.neamar.kiss.utils.FreeformLaunchCommand.accepted(out))return UNAVAILABLE;
             long deadline=SystemClock.elapsedRealtime()+2800;
             while(SystemClock.elapsedRealtime()<deadline){
-                Row task=find(atm.read(user),-1,app);
-                if(task!=null&&task.visible&&task.mode==5&&!task.bounds.isEmpty())return OPEN;
+                Row task=find(atm.read(user),-1,app,resolved);
+                if(task!=null&&task.visible&&task.mode==5&&!task.bounds.isEmpty()){opened=true;return OPEN;}
                 Thread.sleep(90);
             }
             // The firmware can ignore the launch option and open fullscreen.
             return FAILED;
         }catch(InterruptedException canceled){Thread.currentThread().interrupt();}
         catch(Exception unavailable){}
+        finally{if(attempted&&!opened)recover(atm,user,original,app,resolved,null,null);}
         return UNAVAILABLE;
     }
 
@@ -320,14 +334,39 @@ final class PlatformSplitPair {
         for(Row t:rows)if(split(t.mode)&&t.visible)return true;
         return false;
     }
-    private static Row find(List<Row> tasks,int id,ComponentName target){
-        if(tasks!=null)for(Row t:tasks)if((id<0||id==t.id)&&t.matches(target))return t;
+    // Android TaskInfo may report the real Activity behind a manifest launcher alias.
+    // Resolve only that declared alias, never replace the user's explicit launch Intent.
+    private static ComponentName canonical(Context context,ComponentName selected){
+        try{
+            ActivityInfo info=context.getPackageManager().getActivityInfo(selected,0);
+            return info.targetActivity==null?selected:new ComponentName(selected.getPackageName(),info.targetActivity);
+        }catch(Exception unavailable){return null;}
+    }
+    private static Row focused(List<Row> rows){
+        if(rows==null)return null;
+        Row match=null;
+        for(Row r:rows)if(r.focused&&r.visible){if(match!=null)return null;match=r;}
+        return match;
+    }
+    private static void recover(Tasks atm,int user,Row original,ComponentName a,ComponentName ac,ComponentName b,ComponentName bc){
+        if(atm==null||original==null||Thread.currentThread().isInterrupted())return;
+        try{
+            List<Row> rows=atm.read(user,true);
+            if(rows==null||activeSplit(rows))return;
+            Row current=focused(rows);
+            if(current==null||current.id==original.id||!(current.matches(a,ac)||b!=null&&current.matches(b,bc)))return;
+            for(Row r:rows)if(r.id==original.id&&java.util.Objects.equals(original.base,r.base)
+                    &&java.util.Objects.equals(original.top,r.top)){atm.front(r);return;}
+        }catch(Exception unavailable){}
+    }
+    private static Row find(List<Row> tasks,int id,ComponentName target,ComponentName canonical){
+        if(tasks!=null)for(Row t:tasks)if((id<0||id==t.id)&&t.matches(target,canonical))return t;
         return null;
     }
-    private static Row waitTop(Tasks atm,int user,ComponentName name,long ms)throws Exception{
+    private static Row waitTop(Tasks atm,int user,ComponentName name,ComponentName canonical,long ms)throws Exception{
         long until=SystemClock.elapsedRealtime()+ms;
         while(SystemClock.elapsedRealtime()<until){
-            Row r=find(atm.read(user),-1,name);
+            Row r=find(atm.read(user),-1,name,canonical);
             if(r!=null&&r.mode==1&&r.focused&&r.visible)return r;
             Thread.sleep(65);
         }
@@ -382,8 +421,8 @@ final class PlatformSplitPair {
             Object window=config.getClass().getField("windowConfiguration").get(config);
             bounds=new android.graphics.Rect((android.graphics.Rect)window.getClass().getMethod("getBounds").invoke(window));
         }
-        boolean matches(ComponentName name){
-            return name.equals(base)&&top!=null&&name.getPackageName().equals(top.getPackageName());
+        boolean matches(ComponentName name,ComponentName canonical){
+            return name!=null&&(name.equals(base)||canonical!=null&&canonical.equals(base))&&top!=null&&name.getPackageName().equals(top.getPackageName());
         }
     }
     private static final class Tasks {
@@ -411,7 +450,9 @@ final class PlatformSplitPair {
             Object organizer=atm.getMethod("getWindowOrganizerController").invoke(service);
             Class.forName("android.window.IWindowOrganizerController").getMethod("applyTransaction",txClass).invoke(organizer,tx);
         }
-        List<Row> read(int user)throws Exception{
+        private boolean allowedType(int type,boolean includeHome){return type==1||includeHome&&type==2;}
+        List<Row> read(int user)throws Exception{return read(user,false);}
+        List<Row> read(int user,boolean includeHome)throws Exception{
             List<?> list=(List<?>)get.invoke(service,MAX,false,false,0);
             if(list==null||list.size()>=MAX)return null;
             ArrayList<Row> out=new ArrayList<>();
@@ -419,7 +460,7 @@ final class PlatformSplitPair {
                 if(t==null)continue;
                 Class<?> c=t.getClass();
                 if(c.getField("userId").getInt(t)!=user||c.getField("displayId").getInt(t)!=0
-                        ||(Integer)c.getMethod("getActivityType").invoke(t)!=1
+                        ||!allowedType((Integer)c.getMethod("getActivityType").invoke(t),includeHome)
                         ||!c.getField("isRunning").getBoolean(t))continue;
                 out.add(new Row(t));
             }

@@ -107,7 +107,7 @@ public final class ShizukuRecentsService extends Binder {
             if(in.dataAvail()!=0)throw new IllegalArgumentException("Invalid pop-up request");
             long identity=Binder.clearCallingIdentity();
             int result;
-            try{result=PlatformSplitPair.openPopup(selected,clientUid/100000);}
+            try{result=PlatformSplitPair.openPopup(context,selected,clientUid/100000);}
             finally{Binder.restoreCallingIdentity(identity);}
             out.writeNoException();out.writeInt(result);return true;
         }
@@ -126,7 +126,7 @@ public final class ShizukuRecentsService extends Binder {
             if(in.dataAvail()!=0)throw new IllegalArgumentException("Invalid split request");
             long identity=Binder.clearCallingIdentity();
             int result;
-            try{result=PlatformSplitPair.open(first,second,clientUid/100000);}
+            try{result=PlatformSplitPair.open(context,first,second,clientUid/100000);}
             finally{Binder.restoreCallingIdentity(identity);}
             out.writeNoException();out.writeInt(result);
             return true;

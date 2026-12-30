@@ -285,7 +285,6 @@ final class ChooserWindows implements AutoCloseable {
             catch(RuntimeException ignored){}
             final boolean sent=dispatched||actuallyOpened.get();final int result=status;
             if(result==PlatformSplitPair.OPEN){
-                if(mode==SPLIT)WindowControls.saveSplitTest(app,true);
                 // A chooser geometry result must not mutate the regular panel
                 // native compatibility preference or change its working engine.
             }
