@@ -32,7 +32,9 @@ assert 'Choice current=find(c,p,chosen)' in window and 'current.disabled' in win
 assert 'p.intent().setComponent(current.component)' in window
 assert 'FLAG_ACTIVITY_MULTIPLE_TASK' in window and 'grantUriPermission' not in window
 assert 'FLAG_GRANT_WRITE_URI_PERMISSION' not in window and 'FLAG_GRANT_PERSISTABLE_URI_PERMISSION' not in window
-assert 'ShareRouting.launchWindow(this,original,live.component)' in ui
+assert 'ShareRouting.launchWindow(this,original,live.component,options)' in ui
+assert 'Intent.FLAG_ACTIVITY_MULTIPLE_TASK),options)' in window
+# Native options do not extend the read-only URI permission contract.
 assert 'button("Clear default"' in ui and 'targetComponent' not in ui
 enable=(src/"EnableActivity.java").read_text()
 assert 'ShareRouting.find(this,chosenShare,target)' in enable
