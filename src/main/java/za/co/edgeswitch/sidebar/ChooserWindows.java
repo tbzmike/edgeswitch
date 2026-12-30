@@ -40,6 +40,7 @@ final class ChooserWindows implements AutoCloseable {
     private volatile boolean closed;
     private boolean ready,busy,nativePopup,rootPopup,splitCapable;
     private String[] origin;
+    private String originLabel;
     private long captured;
     private Thread capture;
     private static final long MAX_ORIGIN_AGE=120000;
@@ -62,24 +63,34 @@ final class ChooserWindows implements AutoCloseable {
                     &&!app.getPackageName().equals(uri.getHost()))ref=uri.getHost();
         }catch(RuntimeException ignored){}
         final String referrer=ref;
+        final boolean externalSource=owner instanceof OpenWithActivity||owner instanceof ShareWithActivity
+                ||owner instanceof IncomingRouteActivity&&!((IncomingRouteActivity)owner).fromScanner();
         capture=new Thread(()->{
             String[] source=null;boolean split=false;
-            boolean nativePossible=WindowControls.canCheckSplit()&&
+            boolean nativePossible=WindowControls.canCheckSplit()&&ShizukuEnable.shellMode()&&
                     (WindowControls.popup(app)||FloatActivity.supported(app));
             boolean rootPossible=FloatActivity.supported(app)&&EdgeWindowRoot.restoreConsent(app);
-            if(WindowControls.canCheckSplit()){
+            if(WindowControls.canCheckSplit()&&ShizukuEnable.shellMode()){
                 try(ShizukuRecents access=new ShizukuRecents(app,"chooser_origin")){
-                    source=access.captureOrigin(task,referrer,3000);
-                    split=source!=null&&access.probeSplit(1500)==1;
+                    // A browser/notification/external Activity without an Android
+                    // caller identity is ambiguous. Never pair an unrelated app.
+                    if(!externalSource||referrer!=null)source=access.captureOrigin(task,referrer,3000);
+                    int capability=access.probeSplit(1500);
+                    nativePossible=nativePossible&&capability>=0;
+                    split=source!=null&&capability==1;
                 }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
-                catch(RuntimeException unavailable){}
+                catch(RuntimeException unavailable){nativePossible=false;}
             }
-            final String[] saved=source;final boolean allowedSplit=split;
+            final String[] saved=source;final boolean allowedSplit=split,allowedPopup=nativePossible;
+            String label=null;
+            if(source!=null)try{label=app.getPackageManager().getApplicationLabel(app.getPackageManager().getApplicationInfo(source[1],0)).toString();}
+                catch(Exception unavailable){label=source[1];}
+            final String sourceLabel=label;
             main.post(()->{
                 if(closed)return;
-                origin=saved;splitCapable=allowedSplit;
+                origin=saved;originLabel=sourceLabel;splitCapable=allowedSplit;
                 if(origin!=null)captured=SystemClock.elapsedRealtime();
-                nativePopup=nativePossible;rootPopup=rootPossible;
+                nativePopup=allowedPopup;rootPopup=rootPossible;
                 ready=true;refresh();
             });
         },"EdgeSwitch chooser window origin");
@@ -116,8 +127,7 @@ final class ChooserWindows implements AutoCloseable {
         String reason=reason(mode,b.target,b.compatible);
         String title=(mode==POPUP?"Open in popup":"Open split screen")+": "+b.label;
         if(mode==SPLIT&&reason==null&&origin!=null){
-            try{title+=" with "+app.getPackageManager().getApplicationLabel(app.getPackageManager().getApplicationInfo(origin[1],0));}
-            catch(Exception unavailable){title+=" with "+origin[1];}
+            title+=" with "+(originLabel==null?origin[1]:originLabel);
         }
         view.setContentDescription(reason==null?title:title+" — "+reason);
         view.setTooltipText(reason==null?title:reason);
@@ -128,9 +138,10 @@ final class ChooserWindows implements AutoCloseable {
         if(closed||!ready)return "Checking window support";
         if(busy)return "Another window request is in progress";
         if(target==null||AppLockController.suppressPreview(app,target.getPackageName()))return "Protected app; open normally to authenticate";
-        if(mode==POPUP)return nativePopup||rootPopup?null:"Popup support not verified or privileged access unavailable";
+        if(mode==POPUP)return nativePopup&&PlatformSplitPair.exactTarget(target.getPackageName())||rootPopup?null:"Popup support not verified or privileged access unavailable";
         if(!splitCapable||origin==null||SystemClock.elapsedRealtime()-captured>MAX_ORIGIN_AGE)
             return "No unambiguous supported source task; reopen the chooser";
+        if(!PlatformSplitPair.exactTarget(target.getPackageName()))return "This system or launcher task does not support the exact split route";
         if(target.getPackageName().equals(origin[1]))return "The source and destination are the same app";
         if(AppLockController.suppressPreview(app,origin[1]))return "Protected source app; split preview unavailable";
         return null;
@@ -143,7 +154,7 @@ final class ChooserWindows implements AutoCloseable {
         String reason=reason(mode,target,true);
         if(reason!=null){notice(reason);return false;}
         final String[] source=mode==SPLIT?origin.clone():null;
-        final boolean root=mode==POPUP&&!nativePopup&&rootPopup;
+        final boolean root=mode==POPUP&&(!nativePopup||!PlatformSplitPair.exactTarget(target.getPackageName()))&&rootPopup;
         if(root&&!FreeformOverlayService.prepare(owner)){notice("Could not prepare the existing popup engine.");return false;}
         busy=true;refresh();
         final java.util.concurrent.atomic.AtomicBoolean actuallyOpened=new java.util.concurrent.atomic.AtomicBoolean();
@@ -155,7 +166,15 @@ final class ChooserWindows implements AutoCloseable {
                 if(!launch.getAsBoolean())return false;
                 actuallyOpened.set(true);opened.run();return true;
             });
-            main.post(action);
+            // Android can deliver the thaw result just before restoring focus.
+            // Wait only during this explicit request; never launch behind another app.
+            final long focusDeadline=SystemClock.uptimeMillis()+650L;
+            main.post(new Runnable(){@Override public void run(){
+                if(closed||action.isCancelled()||!(owner instanceof Activity)
+                        ||((Activity)owner).hasWindowFocus()||((Activity)owner).isFinishing()||((Activity)owner).isDestroyed()
+                        ||SystemClock.uptimeMillis()>=focusDeadline)action.run();
+                else main.postDelayed(this,35L);
+            }});
             try{return action.get(8,TimeUnit.SECONDS);}
             catch(Exception unavailable){action.cancel(false);return false;}
         };

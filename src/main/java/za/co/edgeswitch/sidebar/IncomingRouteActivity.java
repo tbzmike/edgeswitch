@@ -280,6 +280,7 @@ public class IncomingRouteActivity extends Activity {
         // A declined or failed enable is separate from the user's explicit default choice.
         if(!oneOff())RoutePrefs.save(this,key,WebLinkRouting.deferred(item.component)?item.component:live.component);
         try{
+            if(prepared&&live.frozen)return false;
             if(live.frozen||!prepared&&EnableRules.configured(this,live.component.getPackageName())){
                 Intent enable=mail?MailLinkRouting.request(uri,getIntent())
                         .putExtra(MailLinkRouting.PRIVATE_REQUEST,true):
