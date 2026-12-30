@@ -49,6 +49,8 @@ adb shell cmd jobscheduler run -f "$pkg" "$job" || true
 sleep 1
 adb shell am instrument -w -e phase offline "$probe" | tee diagnostics/update-alerts-offline.txt
 grep -F 'PASS: EdgeSwitch native update alerts offline' diagnostics/update-alerts-offline.txt
+adb shell am instrument -w -e phase auto-offline "$probe" | tee diagnostics/update-alerts-auto-offline.txt
+grep -F 'PASS: EdgeSwitch native update alerts auto-offline' diagnostics/update-alerts-auto-offline.txt
 adb shell cmd connectivity airplane-mode disable
 adb shell svc wifi enable
 adb shell svc data enable

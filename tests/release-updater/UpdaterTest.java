@@ -145,8 +145,9 @@ public final class UpdaterTest extends Instrumentation {
         require(!p.contains("tag")&&!part.exists()&&!ready.exists(),"Stop did not erase pending file");
         report("PASS: true notification Pause, Resume and Stop controls; partial retained while paused and deleted on Stop.");
         // Complete but damaged download must be rejected before PackageInstaller.
-        SystemClock.sleep(600);
         seed(p,part,publicApk,true);
+        // A stale Stop from the previous token cannot affect this new transfer.
+        stop.actionIntent.send();
         runOnMainSync(()->{try{refresh.invoke(screen);}catch(Exception e){throw new AssertionError(e);}});
         runOnMainSync(()->{View v=search(screen.getWindow().getDecorView(),"Resume");require(v!=null&&v.performClick(),"Resume after Stop missing");});
         awaitPhase(p,"Download failed",150000);

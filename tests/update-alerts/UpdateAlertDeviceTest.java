@@ -72,7 +72,71 @@ public class UpdateAlertDeviceTest extends Instrumentation {
     @Override public void onStart(){
         Bundle out=new Bundle();c=getTargetContext();int code=Activity.RESULT_CANCELED;
         try{
-            if("reboot".equals(phase)){
+            if("auto-offline".equals(phase)){
+                check(!UpdateAlerts.online(c),"Offline fixture has an active network");
+                UpdateDownloadService.prefs(c).edit().clear().commit();
+                UpdateAlerts.prefs(c).edit().clear().commit();
+                check(UpdateAlerts.sync(c)&&UpdateAutoDownloadJob.enabled(c),"Automatic download isn't default-enabled");
+                check(!UpdateAutoDownloadJob.offer(c,result("v99.0.1",false)),"Offered unsigned/unchecked metadata");
+                check(UpdateAutoDownloadJob.offer(c,result("v99.0.1",true)),"Valid stable release was not queued");
+                JobInfo auto=c.getSystemService(JobScheduler.class).getPendingJob(UpdateAutoDownloadJob.JOB);
+                check(auto!=null&&auto.isPersisted()&&auto.getNetworkType()==JobInfo.NETWORK_TYPE_UNMETERED
+                    &&auto.isRequireBatteryNotLow()&&auto.isRequireStorageNotLow(),"Automatic job constraints missing");
+                check(!UpdateAutoDownloadJob.active()&&UpdateDownloadService.partial(c).length()==0,"Downloaded while offline");
+                check(UpdateAutoDownloadJob.WAITING.equals(UpdateDownloadService.prefs(c).getString("phase","")),"Wrong queued state");
+                check(!UpdateAutoDownloadJob.offer(c,result("v99.0.2",true)),"Replaced queued download");
+                report("Real persisted Android unmetered job queued; no network transfer or replacement while offline");
+                UpdateAutoDownloadJob.setEnabled(c,false);
+                check(c.getSystemService(JobScheduler.class).getPendingJob(UpdateAutoDownloadJob.JOB)==null
+                    &&UpdateDownloadService.PAUSED.equals(UpdateDownloadService.prefs(c).getString("phase","")),"Opt-out did not cancel/pause automatic job");
+                check(!UpdateAutoDownloadJob.offer(c,result("v99.0.2",true)),"Opt-out ignored");
+                UpdateDownloadService.prefs(c).edit().clear().commit();
+                UpdateAutoDownloadJob.setEnabled(c,true);
+                check(UpdateAutoDownloadJob.offer(c,result("v99.0.2",true)),"Unable to requeue after explicit opt-in");
+                UpdateDownloadService.command(c,UpdateDownloadService.STOP);
+                check(c.getSystemService(JobScheduler.class).getPendingJob(UpdateAutoDownloadJob.JOB)==null
+                    &&UpdateDownloadService.prefs(c).getString("tag","").isEmpty(),"Queued Stop did not delete metadata");
+                check(!UpdateAutoDownloadJob.offer(c,result("v99.0.2",true)),"Stopped release restarted automatically");
+                check(UpdateAutoDownloadJob.offer(c,result("v99.0.3",true)),"New stable release was not eligible");
+                UpdateAlerts.setEnabled(c,false);
+                check(!UpdateAutoDownloadJob.enabled(c)&&c.getSystemService(JobScheduler.class).getPendingJob(UpdateAutoDownloadJob.JOB)==null,
+                    "Existing alert opt-out did not stop automatic job");
+                check(!UpdateAutoDownloadJob.active()&&!UpdateDownloadService.verified(c).exists(),"Unexpected installable APK");
+                report("Opt-out, Stop suppression, later versions, notification opt-out and no installation verified");
+            }else if("auto-run".equals(phase)){
+                // The dedicated test build sets its installed version to 1.0.78;
+                // network download is a real official 1.0.79 asset. The re-signed
+                // instrumentation APK cannot accept its original signer, so the
+                // app must reject it after genuine download and SHA-256 success.
+                check("1.0.78".equals(ReleaseUpdater.installed(c)),"Wrong disposable test baseline");
+                UpdateAlerts.prefs(c).edit().clear().commit();
+                UpdateDownloadService.prefs(c).edit().clear().commit();
+                JSONObject m=metadata("v1.0.79",true);
+                m.getJSONArray("assets").getJSONObject(0).put("size",88508045)
+                    .put("digest","sha256:6152f4323a7018a7270c4361cbb1ca9461090d6e79e274d45179d90694431bdd");
+                ReleaseUpdater.Result release=ReleaseUpdater.review(ReleaseUpdater.installed(c),m);
+                check(UpdateAutoDownloadJob.offer(c,release),"Actual release not queued");
+                // The OS chooses when a constrained job starts. Force the test
+                // scheduler only in this emulator; the job itself enforces the
+                // real active validated unmetered network again before any socket.
+                android.os.ParcelFileDescriptor fd=getUiAutomation().executeShellCommand("cmd jobscheduler run -f "+c.getPackageName()+" "+UpdateAutoDownloadJob.JOB);
+                try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(fd)){while(in.read()!=-1){}}
+                long end=SystemClock.elapsedRealtime()+240000;
+                boolean downloading=false;
+                while(SystemClock.elapsedRealtime()<end){
+                    SharedPreferences prefs=UpdateDownloadService.prefs(c);
+                    String state=prefs.getString("phase","");
+                    if(UpdateDownloadService.DOWNLOADING.equals(state)||UpdateDownloadService.VERIFYING.equals(state))downloading=true;
+                    if(UpdateDownloadService.FAILED.equals(state)){
+                        check(prefs.getString("message","").contains("signing certificate differs"),"Real download failed before intended signer check: "+prefs.getString("message",""));
+                        check(!UpdateDownloadService.verified(c).exists()&&!UpdateDownloadService.partial(c).exists(),"Rejected APK retained");
+                        report("Real automatic official HTTPS APK bytes downloaded and checksum matched; mismatched test signer rejected, no installation");
+                        break;
+                    }
+                    SystemClock.sleep(250);
+                }
+                check(downloading&&UpdateDownloadService.FAILED.equals(UpdateDownloadService.prefs(c).getString("phase","")),"Automatic worker did not complete");
+            }else if("reboot".equals(phase)){
                 // Do not call sync: prove Android persisted the original job.
                 schedule();
                 check(UpdateAlerts.enabled(c),"User preference lost across reboot");

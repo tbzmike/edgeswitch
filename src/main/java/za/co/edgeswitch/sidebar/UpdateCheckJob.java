@@ -19,7 +19,9 @@ public final class UpdateCheckJob extends JobService {
             new Handler(getMainLooper()).post(()->{
                 if(running!=params)return; // Cancelled work cannot post anything.
                 try{
-                    if(UpdateAlerts.online(this))UpdateAlerts.deliver(this,checked);
+                    if(UpdateAlerts.online(this)){
+                        if(!UpdateAutoDownloadJob.offer(this,checked))UpdateAlerts.deliver(this,checked);
+                    }
                 }finally{
                     running=null;worker=null;
                     jobFinished(params,false);

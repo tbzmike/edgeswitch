@@ -15,6 +15,7 @@ public final class UpdateActivity extends Activity {
     private TextView status,transfer;
     private ProgressBar progress;
     private TextView check,download,pause,stop,install,close,allowAlerts;
+    private Switch automatic;
     private ReleaseUpdater.Result release;
     private boolean checking,visible;
     private final Runnable observer=this::refresh;
@@ -35,13 +36,19 @@ public final class UpdateActivity extends Activity {
         alerts.setTextColor(colors.text);alerts.setMinHeight(Ui.dp(this,48));
         alerts.setChecked(UpdateAlerts.enabled(this));
         Ui.place(this,body,alerts,8);
-        Ui.place(this,body,Ui.label(this,"About once a day Android checks the official release metadata when connected. One notification for each new version; no automatic downloads or installation.",13,colors.sub),6);
+        Ui.place(this,body,Ui.label(this,"About once a day Android checks the official release metadata when connected. Downloaded updates are verified, and installation always requires your confirmation.",13,colors.sub),6);
         allowAlerts=action("Allow update notifications",false,v->allowAvailabilityNotifications());
         alerts.setOnCheckedChangeListener((v,on)->{
             if(!UpdateAlerts.setEnabled(this,on))Toast.makeText(this,"Android could not schedule the check yet. Reopen EdgeSwitch to retry.",Toast.LENGTH_LONG).show();
             if(on&&!UpdateAlerts.canNotify(this))allowAvailabilityNotifications();
             refresh();
         });
+        automatic=new Switch(this);
+        automatic.setText("Automatically download updates on Wi-Fi");
+        automatic.setTextColor(colors.text);automatic.setMinHeight(Ui.dp(this,48));
+        automatic.setChecked(UpdateAutoDownloadJob.enabled(this));Ui.place(this,body,automatic,8);
+        automatic.setOnCheckedChangeListener((v,on)->{UpdateAutoDownloadJob.setEnabled(this,on);if(on)fetch();refresh();});
+        Ui.place(this,body,Ui.label(this,"Downloads wait for an unmetered connection, sufficient battery and storage, and enabled notifications. You can pause or stop them at any time. Mobile data is only used if you explicitly tap Download or Resume.",13,colors.sub),6);
         UpdateAlerts.sync(this);
         download=action("Download update",true,v->{
             if(release==null||!release.downloadable())return;
@@ -114,7 +121,8 @@ public final class UpdateActivity extends Activity {
             catch(Exception e){message="Couldn't check GitHub. Check your connection and retry.";}
             final ReleaseUpdater.Result result=r;final String msg=message;
             runOnUiThread(()->{if(isDestroyed())return;checking=false;release=result;
-                status.setText(msg+(result!=null&&result.page!=null&&!result.downloadable()?"\nA verified checksum is required before downloading.":""));refresh();});
+                status.setText(msg+(result!=null&&result.page!=null&&!result.downloadable()?"\nA verified checksum is required before downloading.":""));
+                if(result!=null)UpdateAutoDownloadJob.offer(this,result);refresh();});
         },"EdgeSwitch release check").start();
     }
     @Override protected void onStart(){super.onStart();visible=true;UpdateDownloadService.observe(observer);refresh();}
@@ -125,7 +133,7 @@ public final class UpdateActivity extends Activity {
         if(body==null||isDestroyed())return;
         SharedPreferences p=UpdateDownloadService.prefs(this);
         String phase=p.getString("phase",""),tag=p.getString("tag","");
-        if(!UpdateDownloadService.active()&&(UpdateDownloadService.DOWNLOADING.equals(phase)||UpdateDownloadService.VERIFYING.equals(phase))){
+        if(!UpdateDownloadService.active()&&!p.getBoolean("automatic",false)&&(UpdateDownloadService.DOWNLOADING.equals(phase)||UpdateDownloadService.VERIFYING.equals(phase))){
             phase=UpdateDownloadService.PAUSED;p.edit().putString("phase",phase).putString("message","Interrupted. Tap Resume to continue.").apply();
         }
         boolean exists=!tag.isEmpty(),running=UpdateDownloadService.DOWNLOADING.equals(phase),
@@ -137,6 +145,7 @@ public final class UpdateActivity extends Activity {
         transfer.setText(exists?"Version "+ReleasePolicy.displayVersion(tag)+" · "+phase+"\n"+percent+"% · "+
                 String.format(java.util.Locale.getDefault(),"%.1f / %.1f MB",done/1048576.0,total/1048576.0)+"\n"+p.getString("message",""):"");
         if(allowAlerts!=null)display(allowAlerts,UpdateAlerts.enabled(this)&&!UpdateAlerts.canNotify(this));
+        if(automatic!=null){automatic.setEnabled(UpdateAlerts.enabled(this));}
         display(progress,exists);display(transfer,exists);display(check,!checking&&!running&&!verifying&&!installing);
         display(download,!exists&&release!=null&&release.downloadable());
         display(pause,exists&&!ready&&!verifying&&!installing&&!stopping);

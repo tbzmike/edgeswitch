@@ -16,7 +16,7 @@ import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.os.Build;
 
-/** One OS-scheduled, bounded metadata check. No downloader, timer or resident service. */
+/** One OS-scheduled, bounded metadata check. Automatic download uses a separate constrained job. */
 final class UpdateAlerts {
     static final int JOB=0x45535543, NOTICE=18202;
     static final String CHANNEL="release_availability", STORE="edge_update_alerts";
@@ -58,10 +58,10 @@ final class UpdateAlerts {
         JobScheduler scheduler=c.getSystemService(JobScheduler.class);
         if(scheduler==null)return false;
         if(!enabled(c)){
-            scheduler.cancel(JOB);clear(c);return true;
+            scheduler.cancel(JOB);UpdateAutoDownloadJob.cancelQueue(c,true);clear(c);return true;
         }
         try{
-            channel(c);
+            channel(c);UpdateAutoDownloadJob.recover(c);
             JobInfo pending=scheduler.getPendingJob(JOB);
             if(pending!=null&&pending.isPeriodic()&&pending.isPersisted()
                     &&pending.getIntervalMillis()==UpdateAlertPolicy.DAY&&pending.getFlexMillis()==UpdateAlertPolicy.FLEX

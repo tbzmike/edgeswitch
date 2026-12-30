@@ -1,7 +1,11 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
-## New in 1.0.98
+## New in 1.0.99
+
+- Download verified updates automatically when Android provides an unmetered network and sufficient battery/storage; optional off switch, progress/Pause/Resume/Stop, no automatic installation. Existing explicit notification opt-out is respected. Manual download works inside EdgeSwitch.
+- Correct an Android foreground-service lifecycle crash after rapid Stop and new download; stale notification actions no longer launch foreground services. Both manual and scheduled transfers use the same trusted redirects, range resume, SHA-256, package/version and original signer checks.
+- Includes the following audited refinements from the unpublished 1.0.98 candidate.
 
 - Search reuses normalized query terms across catalog rows, avoids unnecessary fuzzy work, and shares one failed-shortcut snapshot during a search render. Existing fuzzy/alias/tag matching, hidden-shortcut search, recents and all panel modes are preserved.
 - Settings-scoped search includes real app-published preferences and network/accessibility settings, with the same launch-time validation. Added Android's app usage and notification bubble settings and additional public system Settings routes when the device exposes a suitable system handler. Not every ROM exposes every route.
