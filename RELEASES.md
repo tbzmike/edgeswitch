@@ -1,5 +1,6 @@
 ## 1.0.103
 
+- Show the exact original selected web, shared or scanned link in its chooser with a compact expandable text row and explicit Copy link action. No app is launched, and private attachment URIs are not shown.
 - Restore the existing managed floating engine as the preferred route when its separate root consent is already granted. Exact chooser actions no longer change the ordinary panel native-popup preference.
 - Show copyable window diagnostics, and request explicit confirmation before pairing a uniquely visible source when Android omits the original caller. Native popup does not repeat a failed task transition.
 - Physical Redmi/OEM confirmation is required before a stable release; native OS controls and Android task policies vary.

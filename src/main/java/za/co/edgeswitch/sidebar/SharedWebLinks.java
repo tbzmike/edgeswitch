@@ -21,6 +21,9 @@ final class SharedWebLinks {
     static List<URI> extract(String text) {
         LinkedHashMap<String,URI> links=new LinkedHashMap<>();
         if(text==null||text.isEmpty())return new ArrayList<>();
+        // A whole, valid URL is not prose; retain genuine trailing punctuation.
+        URI whole=parse(text,false);
+        if(whole!=null){links.put(whole.toASCIIString(),whole);return new ArrayList<>(links.values());}
         Matcher matcher=URL.matcher(text);
         while(links.size()<LIMIT&&matcher.find()) {
             String raw=trimProse(matcher.group());
@@ -35,6 +38,30 @@ final class SharedWebLinks {
             }
         }
         return new ArrayList<>(links.values());
+    }
+
+    /** Exact selected source substring, without URI decoding or ASCII re-encoding. */
+    static String original(String text,URI selected){
+        if(text==null||selected==null)return null;
+        String identity=selected.toASCIIString();
+        URI whole=parse(text,false);
+        if(whole!=null&&identity.equals(whole.toASCIIString()))return text;
+        Matcher matcher=URL.matcher(text);
+        while(matcher.find()){
+            String raw=trimProse(matcher.group());
+            URI parsed=parse(raw,true);
+            if(parsed!=null&&identity.equals(parsed.toASCIIString()))return raw;
+        }
+        String raw=trimProse(text.trim());
+        if(BARE.matcher(raw).matches()){
+            URI parsed=parse("https://"+raw,false);
+            if(parsed!=null&&identity.equals(parsed.toASCIIString()))return raw;
+        }
+        return null;
+    }
+
+    static boolean isExactSource(String raw){
+        return raw!=null&&(parse(raw,true)!=null||BARE.matcher(raw).matches()&&parse("https://"+raw,false)!=null);
     }
 
     static URI parse(String value,boolean addWwwScheme) {

@@ -44,6 +44,9 @@ public final class WindowSourceActivity extends Activity {
         add(layout,"Share exact text",()->startActivity(new Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT,"Exact window share content 572")
                 .setComponent(new ComponentName("za.co.edgeswitch.sidebar","za.co.edgeswitch.sidebar.ShareWithActivity"))));
+        add(layout,"Share exact web link",()->startActivity(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT,"HTTPS://www.jw.org/finder?wtlocale=E&docid=123%2F4#section!")
+                .setComponent(new ComponentName("za.co.edgeswitch.sidebar","za.co.edgeswitch.sidebar.ShareWithActivity"))));
         setContentView(layout);
     }
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("page",getIntent().getStringExtra("page"));}

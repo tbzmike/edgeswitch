@@ -181,6 +181,7 @@ public final class ShareWithActivity extends Activity {
         java.net.URI active=payload.links.get(linkIndex);
         String host=active.getHost();
         label("Open link · "+host,17,palette.text,screen);
+        ChooserLinkPreview.add(this,screen,palette,SharedWebLinks.original(payload.text,active));
         if(payload.links.size()>1){
             button("Choose link ("+(linkIndex+1)+" of "+payload.links.size()+")",()->{
                 String[] display=new String[payload.links.size()];

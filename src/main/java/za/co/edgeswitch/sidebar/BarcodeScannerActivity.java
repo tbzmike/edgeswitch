@@ -441,7 +441,7 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
         showResult(result.getBarcodeFormat(),result.getText(),null);
         if(!autoEnabled())return;
         URI web=SharedWebLinks.parse(result.getText(),false);
-        if(web!=null)pendingAuto=()->open(web,true);
+        if(web!=null)pendingAuto=()->open(web,result.getText(),true);
         else if(ScanDecoder.retail(result.getBarcodeFormat(),result.getText()))
             pendingAuto=()->searchBarcode(result.getText(),true);
         dispatchPending();
@@ -459,7 +459,7 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
         URI route=ScanDecoder.route(value);
         if(route!=null){
             if(route.getHost()!=null)Ui.place(this,rows,Ui.label(this,"Website: "+route.getHost(),14,colors.sub),6);
-            action("Open with EdgeSwitch",true,()->open(route,false));
+            action("Open with EdgeSwitch",true,()->open(route,value,false));
         }
         if(ScanDecoder.retail(format,value)&&(autoEnabled()||Ui.prefs(this).getBoolean(WebSearch.ENABLED,false)))
             action("Search web for this barcode",true,()->searchBarcode(value,false));
@@ -488,11 +488,12 @@ public final class BarcodeScannerActivity extends Activity implements SurfaceHol
             android.widget.Toast.makeText(this,"No compatible browser found.",android.widget.Toast.LENGTH_SHORT).show();
     }
 
-    private void open(URI route,boolean automatic){
+    private void open(URI route,String original,boolean automatic){
         // The private route also works if EdgeSwitch isn't the system default browser.
         boolean mail="mailto".equals(route.getScheme());
         Intent i=new Intent(mail?Intent.ACTION_SENDTO:Intent.ACTION_VIEW,
-                Uri.parse(route.toASCIIString()),this,ScannedRouteActivity.class).putExtra(ScannedRouteActivity.AUTO,automatic);
+                Uri.parse(route.toASCIIString()),this,ScannedRouteActivity.class).putExtra(ScannedRouteActivity.AUTO,automatic)
+                .putExtra(ScannedRouteActivity.ORIGINAL_LINK,original);
         try{startActivity(i);}
         catch(RuntimeException unavailable){
             android.widget.Toast.makeText(this,"Could not open this link.",android.widget.Toast.LENGTH_SHORT).show();

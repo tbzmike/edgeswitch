@@ -16,6 +16,7 @@ import java.util.List;
 public class IncomingRouteActivity extends Activity {
     private int sequence=313, awaiting;
     private URI uri;
+    private String originalLink;
     private String attemptedPackage;
     private String appQuery="";
     private boolean attemptedFrozen,retryApproval;
@@ -69,6 +70,12 @@ public class IncomingRouteActivity extends Activity {
         boolean allowed=Intent.ACTION_VIEW.equals(action)||mail&&Intent.ACTION_SENDTO.equals(action);
         uri=!allowed?null:mail?RouteInput.mail(raw):SharedWebLinks.parse(raw,false);
         if(uri==null||!available()){finish();return;}
+        originalLink=raw;
+        if(fromScanner()){
+            String scanned=source.getStringExtra(ScannedRouteActivity.ORIGINAL_LINK);
+            URI checked=scanned==null?null:ScanDecoder.route(scanned);
+            if(checked!=null&&uri.toASCIIString().equals(checked.toASCIIString()))originalLink=scanned;
+        }
         auto=saved==null&&externalRouteEnabled();
         if(saved!=null&&saved.getBoolean("waiting")){
             waiting=true;
@@ -177,6 +184,7 @@ public class IncomingRouteActivity extends Activity {
         }
         if(windows==null)windows=new ChooserWindows(this);else windows.clearRows();
         if(rows.getChildCount()>2)rows.removeViews(2,rows.getChildCount()-2);
+        ChooserLinkPreview.add(this,rows,colors,originalLink);
         Ui.place(this,rows,windows.status(colors),4);
         remember=new CheckBox(this);
         remember.setTextColor(colors.text);

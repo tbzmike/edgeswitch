@@ -8,6 +8,9 @@ jobs:
   actual-controls:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {case: [managed, link-copy]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,9 +37,9 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: MANAGED_CHOOSER_ONLY=1 bash tests/window-engine/device.sh
+          script: ${{ matrix.case == 'managed' && 'MANAGED_CHOOSER_ONLY=1' || 'LINK_COPY_ONLY=1' }} bash tests/window-engine/device.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: edge103-managed-control-diagnostics
+          name: edge103-managed-control-diagnostics-${{ matrix.case }}
           path: diagnostics/

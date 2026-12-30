@@ -25,15 +25,22 @@ a shell pm clear "$fixture"
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
-if [[ "${MANAGED_CHOOSER_ONLY:-0}" == 1 ]]; then
+if [[ "${MANAGED_CHOOSER_ONLY:-0}" == 1 || "${LINK_COPY_ONLY:-0}" == 1 ]]; then
     a install -r --no-incremental build/emulator-file-handler.apk
+fi
+if [[ "${MANAGED_CHOOSER_ONLY:-0}" == 1 ]]; then
     a install -r --no-incremental build/shizuku-test.apk
     a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so'
 fi
 a shell logcat -c
 results=$(mktemp)
 trap 'rm -f "$results"' EXIT
-if [[ "${MANAGED_CHOOSER_ONLY:-0}" == 1 ]]; then
+mkdir -p diagnostics
+trap 'a shell dumpsys activity activities > diagnostics/managed-tasks.txt || true; a shell dumpsys window windows > diagnostics/managed-windows.txt || true; a shell logcat -d -s Edge103Test:V AndroidRuntime:E > diagnostics/managed-test-log.txt || true; a exec-out screencap -p > diagnostics/managed-screen.png || true' ERR
+if [[ "${LINK_COPY_ONLY:-0}" == 1 ]]; then
+    a shell am instrument -w -r -e linkCopyOnly true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
+    grep -F 'Exact original URL copied in VIEW, share and private QR choosers.' "$results"
+elif [[ "${MANAGED_CHOOSER_ONLY:-0}" == 1 ]]; then
     a shell am instrument -w -r -e managedChooserOnly true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
     grep -F 'Exact managed chooser controls and ordinary panel preference passed.' "$results"
 elif [[ "${HANDLE_ONLY:-0}" == 1 ]]; then

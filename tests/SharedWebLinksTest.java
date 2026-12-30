@@ -20,6 +20,13 @@ final class SharedWebLinksTest {
         expect("javascript:alert(1)");
         expect("https://www.facebook.com@evil.example/");
         expect("Example without a link");
-        System.out.println("PASS: HTTP(S) URL extraction, prose punctuation, exact queries, link choice, and safe schemes.");
+        String direct="HTTPS://example.org/a%2fb?token=Ab%2B#section!";
+        expect(direct,"https://example.org/a%2fb?token=Ab%2B#section!");
+        if(!direct.equals(SharedWebLinks.original(direct,SharedWebLinks.extract(direct).get(0))))throw new AssertionError("lost exact direct link");
+        String prose="Look at (HTTPS://example.org/Path?q=A%2Fb#frag).";
+        String original=SharedWebLinks.original(prose,SharedWebLinks.extract(prose).get(0));
+        if(!"HTTPS://example.org/Path?q=A%2Fb#frag".equals(original))throw new AssertionError("lost exact shared link "+original);
+        if(SharedWebLinks.original("file:///private.pdf",URI.create("https://example.org/"))!=null)throw new AssertionError("copied unrelated content");
+        System.out.println("PASS: HTTP(S) URL extraction, prose punctuation, original query/fragment/case, link choice, and safe schemes.");
     }
 }
