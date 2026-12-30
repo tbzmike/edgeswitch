@@ -1,0 +1,42 @@
+name: Verify exact signed unsupported popup actual receiver and source restored
+on:
+  push:
+    branches: [verify/edge102-signed-fixed-popup-corrected]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixed-popup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52829955708
+          name: exact-edge102-signed-and-fixtures
+          path: .
+      - name: Confirm exact original signed production APK
+        run: |
+          echo '717eebafb6ac894b15b7a45922d44a0752fe157c63d0f7b43c67001353a1b73f  dist/EdgeSwitch-1.0.102.apk'|sha256sum -c
+          cp dist/EdgeSwitch-1.0.102.apk build/emulator-app.apk
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          WINDOW_NATIVE: '1'
+          WINDOW_CASE: fixed-social-popup
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/chooser-windows/device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-signed-fixed-popup-corrected
+          path: diagnostics/

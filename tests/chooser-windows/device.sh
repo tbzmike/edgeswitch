@@ -243,25 +243,44 @@ if [[ "$kind" == fixed-social-popup ]];then
  id=$(begin fixedpage)
  tap 'Open non-resizable link'
  tap 'Open in popup: Fixture Fixed Social' prefix enabled
- # Android can override the manifest depending on display policy. Require
- # verified genuine geometry OR verified return to the original source;
- # merely launching fullscreen is not a positive outcome.
- for _ in {1..16};do
+ # Wait for the actual exact receiver's Activity record, not the incoming
+ # chooser's URI or source page visible beneath a translucent chooser.
+ for _ in {1..24};do
   a shell dumpsys activity activities >diagnostics/chooser-fixed-popup.txt
-  if grep -E "Task\{.*$target.fixed.*mode=freeform" diagnostics/chooser-fixed-popup.txt;then
-   waitxy 'SOCIAL_OK https://social.edgeswitch.example/fixed?id=12#reply' prefix >/dev/null
-   echo "PASS Android permitted real popup despite manifest; exact content"
-   exit 0
-  fi
-  if xy 'Original source page: fixedpage' >/dev/null;then
-    grep -E "Task\{.*#$id " diagnostics/chooser-fixed-popup.txt
-    grep -F 'dat=https://social.edgeswitch.example/fixed?id=12#reply' diagnostics/chooser-fixed-popup.txt
-    echo "PASS Android refused popup after exact content delivery and returned to exact original source page"
+  if python3 - <<'PY_FIXED'
+import re,sys
+body=open('diagnostics/chooser-fixed-popup.txt').read()
+blocks=re.split(r'\n\s*\* Hist\s+#\d+: ActivityRecord',body)
+found=[b for b in blocks[1:] if 'za.co.edgeswitch.filehandler/.FixedSocialActivity' in b.splitlines()[0]
+       and re.search(r'Intent \{[^\n]*dat=https://social\.edgeswitch\.example/fixed\?id=12#reply[^\n]*cmp=za\.co\.edgeswitch\.filehandler/\.FixedSocialActivity',b)]
+sys.exit(0 if found else 1)
+PY_FIXED
+  then
+   if grep -E "Task\{.*$target.fixed.*visible=true.*mode=freeform" diagnostics/chooser-fixed-popup.txt;then
+    waitxy 'SOCIAL_OK https://social.edgeswitch.example/fixed?id=12#reply' prefix >/dev/null
+    a shell dumpsys window windows >diagnostics/chooser-fixed-windows.txt
+    python3 - <<'PY_FRAME'
+import re
+body=open('diagnostics/chooser-fixed-windows.txt').read()
+blocks=[b for b in re.split(r'\n\s*Window #\d+',body) if 'za.co.edgeswitch.filehandler.FixedSocialActivity' in b.splitlines()[0]]
+assert len(blocks)==1
+m=re.search(r'\bframe=\[(\d+),(\d+)\]\[(\d+),(\d+)\]',blocks[0]);assert m
+l,t,r,b=map(int,m.groups());assert 0<r-l<1080 and 0<b-t<2400
+PY_FRAME
+    echo "PASS Android permitted real non-fullscreen popup despite manifest; exact receiver confirmed"
     exit 0
+   fi
+   if grep -E "topResumedActivity=ActivityRecord\{.*$source/\.WindowSourceActivity t$id[ }]" diagnostics/chooser-fixed-popup.txt &&
+      ! grep -E "Task\{.*$pkg/\.WebLinkReceiver.*visible=true" diagnostics/chooser-fixed-popup.txt &&
+      xy 'Original source page: fixedpage' >/dev/null;then
+    grep -E "Task\{.*#$id .*visible=true.*mode=fullscreen" diagnostics/chooser-fixed-popup.txt
+    echo "PASS Android refused popup after exact target Activity delivery; original source is top-resumed and chooser is closed"
+    exit 0
+   fi
   fi
   sleep 1
  done
- echo "FAIL non-resizable target remained fullscreen after popup request"
+ echo "FAIL no verified actual non-resizable receiver return or popup after exact launch"
  exit 1
 fi
 if [[ "$kind" == all || "$kind" == popup-file ]];then
