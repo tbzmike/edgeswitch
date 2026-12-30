@@ -23,7 +23,12 @@ xy(){
 for n in E.parse(sys.stdin).iter("node"):
  if "EditText" in n.get("class","") and sys.argv[1]!="Search EdgeSwitch settings":continue
  texts=(n.get("text",""),n.get("content-desc",""))
- if any(t==sys.argv[1] or (sys.argv[2]=="prefix" and t.startswith(sys.argv[1])) for t in texts):
+ needle=sys.argv[1]
+ # Android framework buttons apply uppercase styling; data assertions
+ # remain strictly case-sensitive, including URL query and fragment.
+ if not needle.startswith(("WEB_OPEN_OK","READ_ONLY_OK","SHARE_OK")):
+  texts=tuple(t.casefold() for t in texts);needle=needle.casefold()
+ if any(t==needle or (sys.argv[2]=="prefix" and t.startswith(needle)) for t in texts):
   if sys.argv[3]=="enabled" and n.get("enabled")!="true": continue
   l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
   if l<r and t<b: print((l+r)//2,(t+b)//2);break
