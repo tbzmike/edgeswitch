@@ -44,9 +44,15 @@ for line in sys.stdin:
 else:sys.exit(1)' "$1"; }
 begin(){
  a shell am force-stop "$source"; a shell am force-stop "$target";a shell input keyevent KEYCODE_HOME
- a shell am start -W -n "$source/.WindowSourceActivity" --es page "$1" >/dev/null
- waitxy "Original source page: $1" >/dev/null
- taskid za.co.edgeswitch.testfixture.chooserwindow
+ # HOME task transitions can arrive after am start on an emulator under
+ # load. Let the launcher settle, and permit one actual source-start retry.
+ sleep 2
+ a shell am start -W -n "$source/.WindowSourceActivity" --es page "$1" >/dev/null || return 1
+ if ! waitxy "Original source page: $1" >/dev/null;then
+  a shell am start -W -n "$source/.WindowSourceActivity" --es page "$1" >/dev/null || return 1
+  waitxy "Original source page: $1" >/dev/null || return 1
+ fi
+ taskid za.co.edgeswitch.testfixture.chooserwindow || return 1
 }
 a install -r --no-incremental build/emulator-fixture.apk
 a install -r --no-incremental build/emulator-file-handler.apk
