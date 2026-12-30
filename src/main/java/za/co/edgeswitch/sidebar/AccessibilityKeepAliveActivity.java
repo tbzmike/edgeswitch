@@ -61,7 +61,7 @@ public final class AccessibilityKeepAliveActivity extends Activity {
         final int token=++generation;loading=true;summary.setText("Finding installed and Android-recognized accessibility services…");
         new Thread(()->{
             List<AccessibilityKeepAlive.Choice> list=AccessibilityKeepAlive.catalogue(this);
-            AccessibilityKeepAlive.Snapshot now=AccessibilityKeepAlive.snapshot(this);Set<String> live=AccessibilityKeepAlive.bound(this);
+            AccessibilityKeepAlive.Snapshot now=AccessibilityKeepAlive.snapshot(this);Set<String> live=AccessibilityKeepAlive.boundSnapshot(this);
             runOnUiThread(()->{if(token!=generation||isFinishing()||isDestroyed())return;choices=list;snapshot=now;bound=live;loading=false;render();});
         },"EdgeSwitch accessibility catalog").start();
     }

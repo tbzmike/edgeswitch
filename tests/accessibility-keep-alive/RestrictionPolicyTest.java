@@ -13,6 +13,15 @@ public class RestrictionPolicyTest {
         eq(AccessibilityRestrictionPolicy.decide(35,3,false,null),AccessibilityRestrictionPolicy.ALLOWED);
         eq(AccessibilityRestrictionPolicy.decide(34,3,false,null),AccessibilityRestrictionPolicy.DENIED);
         eq(AccessibilityRestrictionPolicy.decide(34,0,null,null),AccessibilityRestrictionPolicy.ALLOWED);
+        for(int result=1;result<=9;result++){
+            eq(AccessibilityRecoveryOutcome.rootFallback(result,false),false);
+            eq(AccessibilityRecoveryOutcome.rootFallback(result,true),result==AccessibilityRecoveryOutcome.POLICY_UNAVAILABLE||result==AccessibilityRecoveryOutcome.PROVIDER_UNAVAILABLE);
+            eq(AccessibilityRecoveryOutcome.localRetry(result,1,true,2000,650),result==AccessibilityRecoveryOutcome.PROVIDER_UNAVAILABLE||result==AccessibilityRecoveryOutcome.LOCAL_RECHECK_REQUIRED);
+            eq(AccessibilityRecoveryOutcome.localRetry(result,2,true,2000,650),false);
+            eq(AccessibilityRecoveryOutcome.localRetry(result,1,false,2000,650),false);
+            eq(AccessibilityRecoveryOutcome.localRetry(result,1,true,650,650),false);
+        }
         System.out.println("PASS verified native enhanced-confirmation vs legacy restricted-setting policy, explicit denial, default and unavailable cases.");
+        System.out.println("PASS only known pre-write incompatibility may use explicitly authorized root; bounded local retry never after restricted/uncertain mutation.");
     }
 }

@@ -23,8 +23,11 @@ public final class AccessibilityRestoreBridge {
     private static final String KEY="enabled_accessibility_services";
     private static final String GLOBAL="accessibility_enabled";
     private static final String RESULT="EDGE_ACCESSIBILITY_RESTORE_RESULT ";
-    static final int RESTORED=1,INVALID=2,STATE_CHANGED=3,TARGET_UNAVAILABLE=4,
-            POLICY_RESTRICTED=5,POLICY_UNAVAILABLE=6,PROVIDER_UNAVAILABLE=7,OUTCOME_UNVERIFIED=8,LOCAL_RECHECK_REQUIRED=9;
+    static final int RESTORED=AccessibilityRecoveryOutcome.RESTORED,INVALID=AccessibilityRecoveryOutcome.INVALID,
+            STATE_CHANGED=AccessibilityRecoveryOutcome.STATE_CHANGED,TARGET_UNAVAILABLE=AccessibilityRecoveryOutcome.TARGET_UNAVAILABLE,
+            POLICY_RESTRICTED=AccessibilityRecoveryOutcome.POLICY_RESTRICTED,POLICY_UNAVAILABLE=AccessibilityRecoveryOutcome.POLICY_UNAVAILABLE,
+            PROVIDER_UNAVAILABLE=AccessibilityRecoveryOutcome.PROVIDER_UNAVAILABLE,OUTCOME_UNVERIFIED=AccessibilityRecoveryOutcome.OUTCOME_UNVERIFIED,
+            LOCAL_RECHECK_REQUIRED=AccessibilityRecoveryOutcome.LOCAL_RECHECK_REQUIRED;
     private AccessibilityRestoreBridge(){}
     private static Object service(String name,String api)throws Exception{
         Class<?> sm=Class.forName("android.os.ServiceManager");

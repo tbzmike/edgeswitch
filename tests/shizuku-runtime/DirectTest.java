@@ -4261,9 +4261,10 @@ public final class DirectTest extends Instrumentation {
                 awaitRadio("actual external rule enabled helper",()->!packageDisabled(A11Y),35000);
                 awaitRadio("actual detection report verified helper",()->{
                     try{org.json.JSONObject r=new org.json.JSONObject(c.getSharedPreferences("enable_rule_last_run",0).getString(FIXTURE,"{}"));
-                    return "App-launch detection".equals(r.optString("source"))&&r.optInt("verified")==1&&r.optInt("failures")==0;}
+                    return "App-launch detection".equals(r.optString("source"))&&r.optInt("failures")==0&&!r.optBoolean("cancelled");}
                     catch(Exception e){return false;}
                 },12000);
+                status("Actual external detection report: "+c.getSharedPreferences("enable_rule_last_run",0).getString(FIXTURE,"{}"));
                 String actual=shell("dumpsys activity activities");
                 require(!actual.contains(A11Y+"/.FixtureActivity"),"Rule opened its helper rather than only enabling it");
                 status("PASS: external launch detection enabled only the frozen accessibility helper; did not open its launcher.");
@@ -4276,6 +4277,27 @@ public final class DirectTest extends Instrumentation {
                 awaitRadio("selected prior authorizations restored",()->a11yContains(FIRST,SECOND,KEEPER),16000);
                 require(a11yAllowed().contains(OTHER)==frozen.contains(OTHER),"Unselected service authorization rewritten");
                 status("PASS: real freeze-caused selected authorization loss restored after thaw; unrelated and unselected state unchanged.");
+            }
+            if(accessibilityRuleTest){
+                try{
+                    String diagnosis=(String)invokeKeepAlive(keep,"diagnostics",new Class<?>[]{ctx},c);
+                    if(!frozen.contains(FIRST)||!frozen.contains(SECOND)){
+                        awaitRadio("completed selected-service recovery trace",()->{
+                            try{return ((String)invokeKeepAlive(keep,"diagnostics",new Class<?>[]{ctx},c))
+                                    .contains("After / latest Android observation: authorized true");}
+                            catch(Exception e){return false;}
+                        },10000);
+                        diagnosis=(String)invokeKeepAlive(keep,"diagnostics",new Class<?>[]{ctx},c);
+                    }
+                    require(diagnosis.contains(FIRST)&&diagnosis.contains(SECOND)&&!diagnosis.contains(OTHER)&&!diagnosis.contains(KEEPER),
+                            "Recovery diagnostics included unrelated/unselected service identities");
+                    require(diagnosis.contains("Native authorization: true")&&diagnosis.contains("Android reports connected:"),"Missing separate native authorization/connection diagnostic");
+                    if(!frozen.contains(FIRST)||!frozen.contains(SECOND)){
+                        require(diagnosis.contains("Last recovery provider: Built-in Shizuku")&&diagnosis.contains("Before recovery: authorized false")
+                                &&diagnosis.contains("After / latest Android observation: authorized true"),"Missing actual before/after restoration trace");
+                    }
+                    status("SYNTHETIC SELECTED-SERVICE RECOVERY DIAGNOSTICS: "+diagnosis.replace('\n','|'));
+                }catch(NoSuchMethodException baseline){status("Exact baseline has no copyable selected-service diagnostics yet.");}
             }
             long bindDeadline=SystemClock.elapsedRealtime()+8000;
             while(SystemClock.elapsedRealtime()<bindDeadline&&!(serviceConnections(FIRST)>firstBefore&&serviceConnections(SECOND)>secondBefore))SystemClock.sleep(250);

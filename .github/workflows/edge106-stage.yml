@@ -48,7 +48,7 @@ jobs:
           java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/ChooserOriginRecord.java src/main/java/za/co/edgeswitch/sidebar/RecentDismissPolicy.java tests/ChooserOriginRecordTest.java
           java -cp "$tmp" za.co.edgeswitch.sidebar.ChooserOriginRecordTest
           tmp="$(mktemp -d)"
-          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/AccessibilityKeepAlivePolicy.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityRestrictionPolicy.java tests/accessibility-keep-alive/PolicyTest.java tests/accessibility-keep-alive/RestrictionPolicyTest.java
+          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/AccessibilityKeepAlivePolicy.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityRestrictionPolicy.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityRecoveryOutcome.java tests/accessibility-keep-alive/PolicyTest.java tests/accessibility-keep-alive/RestrictionPolicyTest.java
           java -cp "$tmp" za.co.edgeswitch.sidebar.PolicyTest
           java -cp "$tmp" za.co.edgeswitch.sidebar.RestrictionPolicyTest
           tmp="$(mktemp -d)"

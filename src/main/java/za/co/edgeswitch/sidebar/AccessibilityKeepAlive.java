@@ -31,6 +31,15 @@ final class AccessibilityKeepAlive {
     private static final Map<String,Proof> proofs=new HashMap<>();
     private static final Set<String> restoring=new HashSet<>();
     private static final Map<String,String> transientStatus=new HashMap<>();
+    // Local, per-selected-service last recovery only; no private content or history.
+    private static final Map<String,RecoveryTrace> lastRecovery=new HashMap<>();
+    private static final class RecoveryTrace {
+        final Boolean beforeAuthorized,beforeConnected;
+        Boolean afterAuthorized,afterConnected;
+        String provider="Checking authorized provider";
+        int result;
+        RecoveryTrace(Boolean authorized,Boolean connected){beforeAuthorized=authorized;beforeConnected=connected;}
+    }
     private static final long FREEZE_WINDOW=6000, THAW_WINDOW=18000;
     private static final long RECHECK=650;
     private AccessibilityKeepAlive(){}
@@ -177,20 +186,25 @@ final class AccessibilityKeepAlive {
         }catch(RuntimeException unavailable){return null;}
     }
     static Set<String> bound(Context c){
+        Set<String> current=boundSnapshot(c);return current==null?Collections.emptySet():current;
+    }
+    static Set<String> boundSnapshot(Context c){
         try{
             AccessibilityManager m=c.getSystemService(AccessibilityManager.class);
-            if(m==null)return Collections.emptySet();
+            if(m==null)return null;
+            List<AccessibilityServiceInfo> services=m.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+            if(services==null)return null;
             Set<String> out=new HashSet<>();
-            for(AccessibilityServiceInfo info:m.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
+            for(AccessibilityServiceInfo info:services){
                 String key=info==null||info.getResolveInfo()==null?null:serviceKey(info.getResolveInfo().serviceInfo);
                 if(key!=null)out.add(key);
             }
             return out;
-        }catch(RuntimeException unavailable){return Collections.emptySet();}
+        }catch(RuntimeException unavailable){return null;}
     }
     static void master(Context c,boolean on){
         synchronized(LOCK){
-            generation++;freezing.clear();proofs.clear();transientStatus.clear();
+            generation++;freezing.clear();proofs.clear();transientStatus.clear();lastRecovery.clear();
             prefs(c).edit().putBoolean(MASTER,on).commit();
         }
         start(c);if(on)schedule(c);
@@ -200,7 +214,7 @@ final class AccessibilityKeepAlive {
         if(choice==null||!choice.usable)return false;
         synchronized(LOCK){
             generation++;proofs.remove(AccessibilityKeepAlivePolicy.pkg(choice.component));freezing.remove(AccessibilityKeepAlivePolicy.pkg(choice.component));
-            transientStatus.remove(choice.component);
+            transientStatus.remove(choice.component);lastRecovery.remove(choice.component);
             if(!add){prefs(c).edit().remove(PREFIX+choice.component).commit();}
             else{
                 String pkg=AccessibilityKeepAlivePolicy.pkg(choice.component);
@@ -216,7 +230,7 @@ final class AccessibilityKeepAlive {
     }
     static void forget(Context c,String id){
         String key=AccessibilityKeepAlivePolicy.component(id);if(key==null)return;
-        synchronized(LOCK){generation++;proofs.remove(AccessibilityKeepAlivePolicy.pkg(key));freezing.remove(AccessibilityKeepAlivePolicy.pkg(key));transientStatus.remove(key);prefs(c).edit().remove(PREFIX+key).commit();}
+        synchronized(LOCK){generation++;proofs.remove(AccessibilityKeepAlivePolicy.pkg(key));freezing.remove(AccessibilityKeepAlivePolicy.pkg(key));transientStatus.remove(key);lastRecovery.remove(key);prefs(c).edit().remove(PREFIX+key).commit();}
         start(c);
     }
     static boolean resume(Context c,Choice choice){
@@ -241,6 +255,7 @@ final class AccessibilityKeepAlive {
         }
         if(now.names.containsKey(choice.component)){
             if(!s.armed)return "Authorized by Android · Tap Resume to give EdgeSwitch consent";
+            if(bound==null)return "Authorized · Android connection status unavailable (no permission rewrite)";
             return bound.contains(choice.component)?"Authorized · Android reports connected":
                     "Authorized · Android has not connected the service (no permission rewrite)";
         }
@@ -249,7 +264,7 @@ final class AccessibilityKeepAlive {
     /** Only selected service identities and local recovery state. Never copy
      * the complete Android authorization list, private screen text or credentials. */
     static String diagnostics(Context c){
-        Snapshot now=snapshot(c);Set<String> live=bound(c);
+        Snapshot now=snapshot(c);Set<String> live=boundSnapshot(c);
         String version="unknown";
         try{version=c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName;}catch(Exception ignored){}
         StringBuilder text=new StringBuilder("EdgeSwitch ").append(version).append(" Accessibility Keep Alive diagnostics\n")
@@ -269,10 +284,18 @@ final class AccessibilityKeepAlive {
                     .append("Selected consent armed: ").append(s.armed)
                     .append(" · App frozen: ").append(SearchAction.frozen(c,pkg))
                     .append(" · Native authorization: ").append(now==null?"unavailable":now.names.containsKey(id))
-                    .append(" · Android reports connected: ").append(live.contains(id)).append("\n")
+                    .append(" · Android reports connected: ").append(live==null?"unavailable":live.contains(id)).append("\n")
                     .append("Recovery proof: ").append(restoring.contains(id)?"restoring":p!=null&&p.missing.contains(id)?"verified pending":
                             f!=null&&f.selected.contains(id)?"observing verified freeze":"not present").append("\n");
                 String detail=transientStatus.get(id);if(detail!=null)text.append("Last status: ").append(detail).append("\n");
+                RecoveryTrace trace=lastRecovery.get(id);
+                if(trace!=null){
+                    text.append("Last recovery provider: ").append(trace.provider).append(" · Result: ")
+                        .append(trace.result==0?"pending":trace.result==AccessibilityRestoreBridge.RESTORED?"authorization restored":failureReason(trace.result)).append("\n");
+                    text.append("Before recovery: authorized ").append(trace.beforeAuthorized==null?"unavailable":trace.beforeAuthorized).append(", connected ").append(trace.beforeConnected==null?"unavailable":trace.beforeConnected).append("\n");
+                    text.append("After / latest Android observation: authorized ").append(trace.afterAuthorized==null?"unavailable":trace.afterAuthorized)
+                        .append(", connected ").append(trace.afterConnected==null?"unavailable":trace.afterConnected).append("\n");
+                }
             }
         }
         text.append("\nNo private screen content, credentials or unrelated service authorizations are included.");
@@ -326,8 +349,9 @@ final class AccessibilityKeepAlive {
         if(!enabled(c)||pkg==null)return;
         synchronized(LOCK){
             freezing.remove(pkg);proofs.remove(pkg);
-            for(Map.Entry<String,Selection> e:selected(c).entrySet())if(pkg.equals(AccessibilityKeepAlivePolicy.pkg(e.getKey())))
-                pause(c,e.getKey(),e.getValue());
+            for(Map.Entry<String,Selection> e:selected(c).entrySet())if(pkg.equals(AccessibilityKeepAlivePolicy.pkg(e.getKey()))){
+                lastRecovery.remove(e.getKey());pause(c,e.getKey(),e.getValue());
+            }
         }
     }
     static void packageChanged(Context c,String pkg){
@@ -449,6 +473,14 @@ final class AccessibilityKeepAlive {
             if(!enabled(c))return;
             Map<String,Selection> active=selected(c);Snapshot now=snapshot(c);
             if(now==null){proofs.clear();freezing.clear();return;}
+            if(!lastRecovery.isEmpty()){
+                Set<String> live=boundSnapshot(c);
+                for(Map.Entry<String,RecoveryTrace> e:lastRecovery.entrySet()){
+                    RecoveryTrace trace=e.getValue();
+                    trace.afterAuthorized=now.names.containsKey(e.getKey());
+                    trace.afterConnected=live==null?null:live.contains(e.getKey());
+                }
+            }
             long time=SystemClock.elapsedRealtime();
             for(Iterator<Freeze> it=freezing.values().iterator();it.hasNext();){
                 Freeze f=it.next();
@@ -552,33 +584,66 @@ final class AccessibilityKeepAlive {
             default:return PAUSED;
         }
     }
+    private static boolean rootAlreadyOptedIn(Context c){
+        return AutoFreeze.prefs(c).getBoolean(AutoFreeze.ROOT_FALLBACK,false)
+                ||Ui.prefs(c).getBoolean(AppLaunch.ROOT_OPT_IN,false);
+    }
+    private static String shizukuProvider(){
+        String name=EmbeddedShizukuProvider.isEmbedded()?"Built-in Shizuku":"External Shizuku";
+        try{return name+(rikka.shizuku.Shizuku.getUid()==0?" (root mode)":" (ADB mode)");}
+        catch(RuntimeException unavailable){return name;}
+    }
+    private static void recordProvider(Proof p,String provider){
+        synchronized(LOCK){if(p.generation!=generation)return;for(String id:p.missing){
+            RecoveryTrace trace=lastRecovery.get(id);if(trace!=null)trace.provider=provider;
+        }}
+    }
     private static void restore(Context c,Proof p){
         int outcome=AccessibilityRestoreBridge.LOCAL_RECHECK_REQUIRED;
         try{
             if(!stillAllowed(c,p))return;
             p.attempts++;
             String[] additions=p.missing.toArray(new String[0]);
-            // Only already-authorized configured providers. No new grants or
-            // permission requests, and no service toggling to force a rebind.
+            Snapshot before=snapshot(c);Set<String> beforeConnected=boundSnapshot(c);
+            synchronized(LOCK){if(p.generation==generation)for(String id:p.missing)
+                lastRecovery.put(id,new RecoveryTrace(before==null?null:before.names.containsKey(id),
+                        beforeConnected==null?null:beforeConnected.contains(id)));}
+            // The user's explicit per-service consent and already granted engine
+            // authorization permit a narrowly scoped restoration regardless of
+            // which freezer backend enabled the package. Prefer built-in (or
+            // active external) Shizuku over authorized root, with no new grant.
             outcome=AccessibilityRestoreBridge.PROVIDER_UNAVAILABLE;
-            if(AutoFreeze.provider(c)!=AutoFreeze.Provider.ROOT&&ShizukuEnable.allowed()
-                    &&(AutoFreeze.provider(c)==AutoFreeze.Provider.SHIZUKU||ShizukuEnable.automaticOptIn(c))){
+            String provider=null;
+            if(ShizukuEnable.allowed()){
+                provider=shizukuProvider();recordProvider(p,provider);
                 try(ShizukuRecents session=new ShizukuRecents(c,"accessibility_restore")){
                     long left=Math.max(1,p.thawDeadline-SystemClock.elapsedRealtime());
                     outcome=session.restoreAccessibilityDetailed(p.pkg,p.expected,p.signer,additions,
                             Math.min(left,p.attempts==1?6500L:10000L),()->stillAllowed(c,p));
                 }
-            }else if((AutoFreeze.provider(c)==AutoFreeze.Provider.ROOT&&AutoFreeze.prefs(c).getBoolean(AutoFreeze.ROOT_FALLBACK,false))
-                    ||Ui.prefs(c).getBoolean(AppLaunch.ROOT_OPT_IN,false)){
-                if(stillAllowed(c,p))outcome=AccessibilityRestoreBridge.rootResult(c,p.pkg,p.expected,p.signer,additions);
             }
+            if(AccessibilityRecoveryOutcome.rootFallback(outcome,rootAlreadyOptedIn(c))&&stillAllowed(c,p)){
+                // Both outcomes prove no Settings write was attempted. Root
+                // independently checks the same native policy and unchanged
+                // list. Never fall back for restriction, uncertain mutation,
+                // changed state or a deliberately disabled service component.
+                recordProvider(p,provider==null?"Explicitly authorized root":provider+" → explicitly authorized root");
+                outcome=AccessibilityRestoreBridge.rootResult(c,p.pkg,p.expected,p.signer,additions);
+            }else if(provider==null)recordProvider(p,"No already-authorized engine available");
         }catch(InterruptedException stopped){Thread.currentThread().interrupt();outcome=AccessibilityRestoreBridge.OUTCOME_UNVERIFIED;}
         catch(RuntimeException ignored){outcome=AccessibilityRestoreBridge.OUTCOME_UNVERIFIED;}
         finally{
             synchronized(LOCK){
                 restoring.removeAll(p.missing);Snapshot now=snapshot(c);Map<String,Selection> active=selected(c);
-                if((outcome==AccessibilityRestoreBridge.PROVIDER_UNAVAILABLE||outcome==AccessibilityRestoreBridge.LOCAL_RECHECK_REQUIRED)
-                        &&p.attempts<2&&proofContinuouslyValid(c,p)&&SystemClock.elapsedRealtime()+RECHECK<p.thawDeadline){
+                Set<String> connected=boundSnapshot(c);
+                if(p.generation==generation)for(String id:p.missing){
+                    RecoveryTrace trace=lastRecovery.get(id);
+                    if(trace!=null){trace.result=outcome;
+                        trace.afterAuthorized=now==null?null:now.names.containsKey(id);
+                        trace.afterConnected=connected==null?null:connected.contains(id);}
+                }
+                if(AccessibilityRecoveryOutcome.localRetry(outcome,p.attempts,proofContinuouslyValid(c,p),
+                        p.thawDeadline-SystemClock.elapsedRealtime(),RECHECK)){
                     // No binder invocation occurred. One bounded retry of an
                     // unchanged proof, never after an uncertain privileged write.
                     proofs.put(p.pkg,p);
