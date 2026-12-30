@@ -198,6 +198,8 @@ if [[ "$kind" == other-search-split ]];then
  tap 'Search other installed apps by name or package'
  a shell input text za.co.edgeswitch.a11yfixture
  a shell input keyevent KEYCODE_BACK
+ waitxy 'Open split screen: Keep Alive Test App' prefix enabled >/dev/null
+ a exec-out screencap -p >diagnostics/other-app-search.png
  tap 'Open split screen: Keep Alive Test App' prefix enabled
  confirm_original
  tap 'Open app only'
@@ -210,7 +212,7 @@ if [[ "$kind" == other-search-split ]];then
  grep -E "Task\{.*#$id .*visible=true.*mode=multi-window" diagnostics/other-app-tasks.txt
  grep -E 'Task\{.*za.co.edgeswitch.a11yfixture.*visible=true.*mode=multi-window' diagnostics/other-app-tasks.txt
  a shell pm list packages -e za.co.edgeswitch.a11yfixture |grep -F package:za.co.edgeswitch.a11yfixture
- grep -E 'intent=\{act=android.intent.action.MAIN.*cmp=za.co.edgeswitch.a11yfixture/' diagnostics/other-app-tasks.txt
+ grep -E 'Intent \{ act=android.intent.action.MAIN cat=\[android.intent.category.LAUNCHER\].*cmp=za.co.edgeswitch.a11yfixture/' diagnostics/other-app-tasks.txt
  ! grep -E 'dat=https:.*cmp=za.co.edgeswitch.a11yfixture/' diagnostics/other-app-tasks.txt
  a exec-out screencap -p >diagnostics/other-app-split.png
  echo "PASS searching an unmatched frozen app by package, explicit app-only confirmation, native split against exact original task with no link delivered"
@@ -274,6 +276,7 @@ if [[ "$kind" == frozen-split ]];then a shell pm disable-user --user 0 "$target"
 if [[ "$kind" == web-referrer-split ]];then tap 'Open link with web referrer';elif [[ "$kind" == implicit-referrer-split ]];then tap 'Resolve implicit link';elif [[ "$kind" == missing-source-split ]];then
  a shell am start -W -a android.intent.action.VIEW -d "'https://www.jw.org/finder?wtlocale=E&docid=123#section'" -n "$pkg/.WebLinkReceiver" >/dev/null
 else tap 'Open exact link';fi
+waitxy 'Open split screen: Fixture JW Library' prefix enabled >/dev/null
 a exec-out screencap -p >diagnostics/chooser-app-icons.png
 tap 'Open split screen: Fixture JW Library' prefix enabled
 confirm_original
