@@ -20,6 +20,7 @@ public final class ShizukuRecentsService extends Binder {
     private static final int OPEN_POPUP = SNAPSHOT+6;
     private static final int LIST_SHORTCUTS=SNAPSHOT+8;
     private static final int CAPTURE_ORIGIN=SNAPSHOT+9, VALIDATE_ORIGIN=SNAPSHOT+10, COMPLETE_EXACT=SNAPSHOT+11;
+    private static final int RESTORE_ACCESSIBILITY=SNAPSHOT+12;
     private final Context context;
     private static final int DESTROY = 16777115;
     private static final int MAX_PACKAGES = 2048;
@@ -33,7 +34,7 @@ public final class ShizukuRecentsService extends Binder {
 
     @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags)
             throws RemoteException {
-        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT && code != OPEN_POPUP && code != LIST_SHORTCUTS && code != CAPTURE_ORIGIN && code != VALIDATE_ORIGIN && code != COMPLETE_EXACT) return super.onTransact(code, in, out, flags);
+        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT && code != OPEN_POPUP && code != LIST_SHORTCUTS && code != CAPTURE_ORIGIN && code != VALIDATE_ORIGIN && code != COMPLETE_EXACT && code != RESTORE_ACCESSIBILITY) return super.onTransact(code, in, out, flags);
         int caller = Binder.getCallingUid();
         if (code == DESTROY) {
             if (caller != clientUid && caller != android.os.Process.myUid())
@@ -88,6 +89,16 @@ public final class ShizukuRecentsService extends Binder {
             if(in.dataAvail()!=0||split&&(source==null||source.length!=4)||!split&&source!=null)throw new IllegalArgumentException("Invalid exact window");
             long identity=Binder.clearCallingIdentity();
             try{out.writeNoException();out.writeInt(PlatformSplitPair.completeExact(clientUid/100000,source,selected,split));}
+            finally{Binder.restoreCallingIdentity(identity);}
+            return true;
+        }
+        if(code==RESTORE_ACCESSIBILITY){
+            String pkg=in.readString(),expected=in.readString(),signer=in.readString();
+            String[] selected=in.createStringArray();
+            if(in.dataAvail()!=0||selected==null||selected.length>AccessibilityKeepAlivePolicy.MAX_SERVICES)
+                throw new IllegalArgumentException("Invalid accessibility restore");
+            long identity=Binder.clearCallingIdentity();
+            try{out.writeNoException();out.writeInt(AccessibilityRestoreBridge.restore(pkg,expected,signer,selected,clientUid/100000)?1:0);}
             finally{Binder.restoreCallingIdentity(identity);}
             return true;
         }
@@ -169,6 +180,12 @@ public final class ShizukuRecentsService extends Binder {
         try{in.writeInterfaceToken(DESCRIPTOR);in.writeStringArray(source);
             android.content.ComponentName.writeToParcel(target,in);in.writeInt(split?1:0);
             if(!remote.transact(COMPLETE_EXACT,in,out,0))return PlatformSplitPair.UNAVAILABLE;out.readException();return out.readInt();
+        }finally{in.recycle();out.recycle();}
+    }
+    static boolean restoreAccessibility(IBinder remote,String pkg,String expected,String signer,String[] selected)throws RemoteException{
+        Parcel in=Parcel.obtain(),out=Parcel.obtain();
+        try{in.writeInterfaceToken(DESCRIPTOR);in.writeString(pkg);in.writeString(expected);in.writeString(signer);in.writeStringArray(selected);
+            if(!remote.transact(RESTORE_ACCESSIBILITY,in,out,0))return false;out.readException();return out.readInt()!=0;
         }finally{in.recycle();out.recycle();}
     }
     static String[] listPublisherShortcuts(IBinder remote,String pkg)throws RemoteException{

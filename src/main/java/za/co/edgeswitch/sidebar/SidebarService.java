@@ -395,6 +395,7 @@ public final class SidebarService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        AccessibilityKeepAlive.verify(this);
         BackupActivity.recoverInterruptedRestore(this);
         UpdateAlerts.sync(this);
         prefs = Ui.prefs(this);

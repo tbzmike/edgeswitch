@@ -1,3 +1,9 @@
+## 1.0.101
+
+- Optional Accessibility Keep Alive (off by default), searchable exact services from enabled or frozen apps. Select individual services, or choose several from one app; first authorize each in Android Accessibility Settings.
+- Tracks authorization and signing identity; when an EdgeSwitch-initiated freeze demonstrably removes only target service authorizations, attempts a narrow restoration after verified thaw using already-authorized Shizuku or explicitly opted-in root, if Android policy permits. No service is granted for the first time, no frozen app is thawed for accessibility, and unrelated settings and global disable remain untouched.
+- Settings changes, package changes, launch, reboot and update verification are event-driven. Android normally reconnects services whose authorization remains intact; ambiguous or intentional disabling, lost proof after process death/reboot, unsupported policy checks or signing changes require explicit user action. Does not force restart or toggle an authorized but disconnected service. No independent background polling.
+
 ## 1.0.100
  
 - App launch choosers for exact links/email, web searches, shares, received files and the Files panel show separate accessible popup and split-screen actions alongside their unchanged normal-row launch. Incompatible/unsupported/protected targets are explicitly disabled.

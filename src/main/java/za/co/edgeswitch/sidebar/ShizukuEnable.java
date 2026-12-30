@@ -111,6 +111,7 @@ final class ShizukuEnable implements ServiceConnection {
     private void finish(boolean enabled) {
         if (closed) return;
         close();
+        for(String pkg:packages)AccessibilityKeepAlive.packageChanged(context,pkg);
         result.completed(enabled);
     }
 

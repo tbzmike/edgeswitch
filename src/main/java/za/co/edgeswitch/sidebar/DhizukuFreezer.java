@@ -80,7 +80,13 @@ final class DhizukuFreezer {
                           java.util.function.BooleanSupplier allowed){
         return change(c,pkg,label,freeze,allowed,false);
     }
-    static synchronized boolean change(Context c,String pkg,String label,boolean freeze,
+    static boolean change(Context c,String pkg,String label,boolean freeze,
+                          java.util.function.BooleanSupplier allowed,boolean allowSystem){
+        AccessibilityKeepAlive.Freeze keep=AccessibilityKeepAlive.beforeFreeze(c,pkg,freeze);
+        try{return changeRaw(c,pkg,label,freeze,allowed,allowSystem);}
+        finally{AccessibilityKeepAlive.afterChange(c,pkg,keep,freeze);}
+    }
+    private static synchronized boolean changeRaw(Context c,String pkg,String label,boolean freeze,
                                        java.util.function.BooleanSupplier allowed,boolean allowSystem){
         if(pkg==null||!RecentDismissPolicy.validPackage(pkg)||MANAGER.equals(pkg)
                 ||freeze&&EnableCommand.providerProtected(pkg)||!allowed.getAsBoolean()||!ready(c))return false;

@@ -151,6 +151,9 @@ public final class AutoFreezeActivity extends Activity {
         Ui.place(this,body,apps,8);
         appsCount=apps;
         newAppEnrollment(body,colors);
+        TextView keepAlive=Ui.action(this,"Accessibility Keep Alive",false,colors);
+        keepAlive.setOnClickListener(v->startActivity(new android.content.Intent(this,AccessibilityKeepAliveActivity.class)));
+        Ui.place(this,body,keepAlive,8);
         int selected=AutoFreeze.prefs(this).getInt(AutoFreeze.DELAY,0);
         delayText=Ui.action(this,"Screen-off delay: "+label(selected),true,colors);
         delayText.setOnClickListener(v->delay());

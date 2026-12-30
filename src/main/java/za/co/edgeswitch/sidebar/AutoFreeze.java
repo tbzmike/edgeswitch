@@ -324,6 +324,13 @@ public final class AutoFreeze extends BroadcastReceiver {
     private static boolean change(Context c,ShizukuRecents session,String pkg,boolean freeze,
                                   java.util.function.BooleanSupplier stillAllowed,boolean allowDhizukuSystem)
             throws InterruptedException {
+        AccessibilityKeepAlive.Freeze keep=provider(c)==Provider.DHIZUKU?null:AccessibilityKeepAlive.beforeFreeze(c,pkg,freeze);
+        try{return changeRaw(c,session,pkg,freeze,stillAllowed,allowDhizukuSystem);}
+        finally{AccessibilityKeepAlive.afterChange(c,pkg,keep,freeze);}
+    }
+    private static boolean changeRaw(Context c,ShizukuRecents session,String pkg,boolean freeze,
+                                  java.util.function.BooleanSupplier stillAllowed,boolean allowDhizukuSystem)
+            throws InterruptedException {
         if(freeze&&EnableCommand.providerProtected(pkg))return false;
         if(!stillAllowed.getAsBoolean()){android.util.Log.w("EdgeRecents","Freezer operation canceled before access check");return false;}
         if(!freeze&&DhizukuFreezer.owns(c,pkg))
@@ -393,6 +400,7 @@ public final class AutoFreeze extends BroadcastReceiver {
         catch(PackageManager.NameNotFoundException|RuntimeException ex){return false;}
     }
     static void rememberChanged(Context c,String pkg) {
+        AccessibilityKeepAlive.packageChanged(c,pkg);
         FreezeBatchUndo.noteChanged(c,pkg);
         UseOnceSession.changedElsewhere(c,pkg);
         if(RECHECK.size()>=64)RECHECK.clear();
