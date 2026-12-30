@@ -24,7 +24,15 @@ for forbidden in ("FLAG_GRANT_WRITE_URI_PERMISSION","FLAG_GRANT_PREFIX_URI_PERMI
 assert 'MAX_URIS=32' in router and 'getIntent()!=null)return null' in router and '!payload.canRead(c)' in router
 assert 'ai.exported' in router and 'c.getPackageName().equals(ai.packageName)' in router
 ui=(src/"ShareWithActivity.java").read_text()
-assert ui.count("route(choice,")==1 and 'PickerWindow.attach(this,body)' in ui
+assert ui.count("route(choice,remember.isChecked())")==1 and 'PickerWindow.attach(this,body)' in ui
+assert 'windows.row(row,palette,choice.component,choice.label,true' in ui
+assert 'route(choice,remember.isChecked(),mode,false)' in ui
+window=router[router.index("    static boolean launchWindow("):router.index("    static ComponentName remembered(")]
+assert 'Choice current=find(c,p,chosen)' in window and 'current.disabled' in window
+assert 'p.intent().setComponent(current.component)' in window
+assert 'FLAG_ACTIVITY_MULTIPLE_TASK' in window and 'grantUriPermission' not in window
+assert 'FLAG_GRANT_WRITE_URI_PERMISSION' not in window and 'FLAG_GRANT_PERSISTABLE_URI_PERMISSION' not in window
+assert 'ShareRouting.launchWindow(this,original,live.component)' in ui
 assert 'button("Clear default"' in ui and 'targetComponent' not in ui
 enable=(src/"EnableActivity.java").read_text()
 assert 'ShareRouting.find(this,chosenShare,target)' in enable

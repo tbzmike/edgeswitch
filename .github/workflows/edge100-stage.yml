@@ -1,7 +1,7 @@
 name: Stage final unsigned production EdgeSwitch 1.0.100
 on:
   push:
-    branches: [stage/chooser-windows-1.0.100-v2]
+    branches: [stage/chooser-windows-1.0.100-v3]
 permissions:
   contents: read
 jobs:
@@ -38,6 +38,9 @@ jobs:
           bash tests/screen-ai-host.sh
           bash tests/screen-ai-cloud-host.sh
           bash tests/refinement-1098-host.sh
+          bash tests/route-host.sh
+          bash tests/file-opener-host.sh
+          bash tests/share-with-host.sh
           bash tests/app-lock-controls-host.sh
           bash tests/app-lock-host.sh
           bash tests/applock-integration-host.sh

@@ -126,6 +126,7 @@ final class PlatformSplitPair {
                 &&Process.myUid()==2000&&user==0;
     }
     private static boolean owner(ComponentName c){return c!=null&&"za.co.edgeswitch.sidebar".equals(c.getPackageName());}
+    static boolean exactTarget(String pkg){return validOriginPackage(pkg);}
     private static boolean validOriginPackage(String pkg){
         return RecentDismissPolicy.validPackage(pkg)&&!"android".equals(pkg)
                 &&!"com.android.systemui".equals(pkg)&&!"za.co.edgeswitch.sidebar".equals(pkg)
@@ -205,6 +206,7 @@ final class PlatformSplitPair {
                     List<Row> after=atm.read(user);
                     if(after==null)return FAILED;
                     for(Row t:after)if(t.id==target.id&&t.mode==5&&t.visible&&!t.bounds.isEmpty()
+                            &&t.bounds.width()<full.width()&&t.bounds.height()<full.height()
                             &&t.top!=null&&selected.getPackageName().equals(t.top.getPackageName()))return OPEN;
                     Thread.sleep(85);
                 }
