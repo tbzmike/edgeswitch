@@ -1,0 +1,90 @@
+name: EdgeSwitch 1.0.106 exact payload native accessibility policy failure diagnostics
+on:
+  push:
+    branches: [verify/edge106-policy-diagnostic]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Compile exact candidate instrumentation with all required handlers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18285897938/zip > "$RUNNER_TEMP/unsigned.zip"
+          echo '12fe59951eb87daafc6a999890d7a6f37dd554ab04a480c0d07a66beef3464f3  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/full"
+          echo '3331b285a1264070bd7362a032b5f1f37603f74d0a36f827c89c01b46fad3ff3  '"$RUNNER_TEMP/full/EdgeSwitch-unsigned.apk" | sha256sum -c
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          cp "$RUNNER_TEMP/full/LegacyClient-debug.apk" build/LegacyClient-debug.apk
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN="$RUNNER_TEMP/full/EdgeSwitch-unsigned.apk" TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 TEST_ACCESSIBILITY_KEEPALIVE=1 bash tests/build-test-apks.sh
+          mkdir -p "$RUNNER_TEMP/policyclasses" "$RUNNER_TEMP/policydex"
+          java -m jdk.compiler/com.sun.tools.javac.Main --release 8 -cp "$ANDROID_JAR" -d "$RUNNER_TEMP/policyclasses" tests/accessibility-keep-alive/policy-probe/NativePolicyProbe.java
+          "$BUILD_TOOLS/d8" --min-api 28 --lib "$ANDROID_JAR" --output "$RUNNER_TEMP/policydex" "$RUNNER_TEMP"/policyclasses/za/co/edgeswitch/verify/NativePolicyProbe*.class
+          (cd "$RUNNER_TEMP/policydex" && zip -q "$GITHUB_WORKSPACE/build/native-policy-probe.jar" classes.dex)
+          python3 - <<'PY'
+          import zipfile,os
+          a=zipfile.ZipFile(os.environ['RUNNER_TEMP']+'/full/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keepalive-runtime-fixtures
+          path: |
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+            build/native-policy-probe.jar
+  run:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {group: [rule-keepalive-16,root-rule-keepalive-16]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: keepalive-runtime-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group,'14') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'if [[ "$GROUP" == root-* ]]; then TEST_ROOT_ENGINE=1; else TEST_ROOT_ENGINE=0; fi;
+            result=0; TEST_EMBEDDED_ENGINE=1 TEST_ROOT_ENGINE="$TEST_ROOT_ENGINE" TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 bash tests/saved-enable-device.sh || result=$?;
+            mkdir -p diagnostics; adb push build/native-policy-probe.jar /data/local/tmp/edge-native-policy-probe.jar >/dev/null;
+            for mode in allow default ignore; do
+            echo "SYNTHETIC fixture AppOps setup: $mode" | tee -a diagnostics/native-policy-probe.txt;
+            adb shell appops set za.co.edgeswitch.a11yfixture ACCESS_RESTRICTED_SETTINGS "$mode";
+            adb shell "CLASSPATH=/data/local/tmp/edge-native-policy-probe.jar app_process /system/bin za.co.edgeswitch.verify.NativePolicyProbe" | tee -a diagnostics/native-policy-probe.txt;
+            done; adb shell appops set za.co.edgeswitch.a11yfixture ACCESS_RESTRICTED_SETTINGS allow; exit "$result"' 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: keepalive-runtime-${{ matrix.group }}
+          path: diagnostics/
