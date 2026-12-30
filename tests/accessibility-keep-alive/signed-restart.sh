@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run only on a disposable AOSP emulator. Synthetic fixture app authorizations
 # model user consent using the actual Android settings provider; no real user data.
-set -Eeuo pipefail
+set -Eexuo pipefail
 pkg=za.co.edgeswitch.sidebar
 fixture=za.co.edgeswitch.a11yfixture
 first="$fixture/$fixture.First"
@@ -60,18 +60,30 @@ tap 'Allow'
 for i in $(seq 1 10);do dump >diagnostics/keepalive-before-replacement.xml; grep -Fq 'Resume First test service' diagnostics/keepalive-before-replacement.xml && break;sleep .5;done
 grep -F 'Resume First test service' diagnostics/keepalive-before-replacement.xml >/dev/null
 # Actual, same-signer target app APK upgrade. No new permission grants.
+adb shell settings get secure enabled_accessibility_services | tee diagnostics/pre-target-update-authorizations.txt
 adb install --no-streaming -r build/emulator-a11y-fixture-updated.apk
 adb shell dumpsys package "$fixture" | grep 'versionCode=2 '
-adb shell settings get secure enabled_accessibility_services | grep -F "$keeper"
+adb shell settings get secure enabled_accessibility_services | tee diagnostics/post-target-update-authorizations.txt
+grep -F "$keeper" diagnostics/post-target-update-authorizations.txt >/dev/null
 # Model an intentional Android authorization removal while EdgeSwitch cannot observe it.
 # Force-stop creates the documented Android boot-broadcast exclusion. Next launch must verify.
 adb shell am force-stop "$pkg"
 adb shell settings delete secure enabled_accessibility_services
 adb shell settings put secure accessibility_enabled 0
-adb reboot
-adb wait-for-device
-for i in $(seq 1 120);do [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] && break;sleep 2;done
-[[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+old_boot=$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')
+adb reboot || true
+# A reboot can disconnect adb before the command returns. Require a different actual
+# kernel boot identity and completed Android startup, rather than trusting adb exit.
+rebooted=false
+for i in $(seq 1 120);do
+  new_boot=$(adb shell cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r' || true)
+  complete=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+  if [[ -n "$new_boot" && "$new_boot" != "$old_boot" && "$complete" == 1 ]]; then rebooted=true;break;fi
+  sleep 2
+done
+[[ "$rebooted" == true ]]
+echo 'PASS actual Android reboot with changed kernel boot identity.'
+adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 open_page
 dump >diagnostics/keepalive-after-reboot.xml
