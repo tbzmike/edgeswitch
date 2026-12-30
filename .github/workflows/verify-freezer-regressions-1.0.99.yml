@@ -1,0 +1,85 @@
+name: EdgeSwitch 1.0.99 combined embedded freezer and Bluetooth correctness
+on:
+  push:
+    branches: [verify/refinement-freezer-regressions-1.0.99]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Compile exact candidate instrumentation with all required handlers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18248663124/zip > "$RUNNER_TEMP/unsigned.zip"
+          echo '7cb5afb1203b9677226e2e26a35bafe859a7d23cbfc34d8f0ef85d3b99d69bd3  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/full"
+          echo '9199af6ceb7e0c1637017e285cf833b093817b803032e5b499a2531d5f0c0473  '"$RUNNER_TEMP/full/EdgeSwitch-unsigned.apk" | sha256sum -c
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          bash build.sh
+          cp "$RUNNER_TEMP/full/LegacyClient-debug.apk" build/LegacyClient-debug.apk
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN="$RUNNER_TEMP/full/EdgeSwitch-unsigned.apk" TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
+          python3 - <<'PY'
+          import zipfile,os
+          a=zipfile.ZipFile(os.environ['RUNNER_TEMP']+'/full/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: freezer-regression-fixtures
+          path: |
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+  run:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {group: [freezer-14,freezer-16,bluetooth-14,bluetooth-16]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: freezer-regression-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group,'14') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'if [[ "$GROUP" == freezer-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh;
+            else
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_BLUETOOTH_RULES=1 bash tests/saved-enable-device.sh;
+            grep -F "PASS: Auto Freeze Bluetooth exception switch defaults on and toggles the connected rule only." diagnostics/saved-enable.txt;
+            grep -F "PASS: screen-off Auto Freeze protected the active Bluetooth rule only; unrelated app froze." diagnostics/saved-enable.txt;
+            grep -F "PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app" diagnostics/saved-enable.txt;
+            fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: freezer-regression-${{ matrix.group }}
+          path: diagnostics/
