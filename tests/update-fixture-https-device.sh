@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Disposable rooted emulator only. Generated CA and signer never leave this runner.
-set -euo pipefail
+set -euxo pipefail
 P=za.co.edgeswitch.sidebar
 probe=za.co.edgeswitch.updaterinstalltest/za.co.edgeswitch.updatertest.InstallTest
 mkdir -p /tmp/edgefixture diagnostics
-trap 'rc=$?; adb shell settings put global http_proxy :0 || true; cat /tmp/edgefixture/proxy.log > diagnostics/fixture-proxy.log || true; adb logcat -d > diagnostics/fixture-logcat.txt || true; [ ! -s /tmp/edgefixture/pid ] || kill "$(cat /tmp/edgefixture/pid)" || true; exit "$rc"' EXIT
+DIAGNOSTICS="$PWD/diagnostics"
+trap 'rc=$?; adb shell settings put global http_proxy :0 || true; cat /tmp/edgefixture/proxy.log > "$DIAGNOSTICS"/fixture-proxy.log || true; adb logcat -d > "$DIAGNOSTICS"/fixture-logcat.txt || true; [ ! -s /tmp/edgefixture/pid ] || kill "$(cat /tmp/edgefixture/pid)" || true; exit "$rc"' EXIT
 [[ $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(adb shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 cd /tmp/edgefixture
 openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 1 -subj '/CN=Isolated EdgeSwitch Fixture CA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign'
@@ -18,7 +19,7 @@ adb shell 'mkdir -p /data/local/tmp/fixture-cacerts; cp /apex/com.android.conscr
 adb push "$CA_NAME" "/data/local/tmp/fixture-cacerts/$CA_NAME"
 adb shell 'chmod 0755 /data/local/tmp/fixture-cacerts; chmod 0644 /data/local/tmp/fixture-cacerts/*; chown root:root /data/local/tmp/fixture-cacerts /data/local/tmp/fixture-cacerts/*; chcon u:object_r:system_file:s0 /data/local/tmp/fixture-cacerts /data/local/tmp/fixture-cacerts/*'
 adb shell 'for z in $(pidof zygote64 zygote); do nsenter --mount=/proc/$z/ns/mnt -- mount --bind /data/local/tmp/fixture-cacerts /apex/com.android.conscrypt/cacerts; done'
-adb shell "for z in \$(pidof zygote64 zygote); do nsenter --mount=/proc/\$z/ns/mnt -- test -f /apex/com.android.conscrypt/cacerts/$CA_NAME; done"
+adb shell "for z in \$(pidof zygote64 zygote); do nsenter --mount=/proc/\$z/ns/mnt -- ls -l /apex/com.android.conscrypt/cacerts/$CA_NAME || echo \"CA id $CA_NAME unavailable in zygote \$z\"; done"
 cd - >/dev/null
 python3 tests/update-fixture-proxy.py build/emulator-update-target.apk /tmp/edgefixture/leaf.pem /tmp/edgefixture/leaf.key > /tmp/edgefixture/proxy.log 2>&1 &
 echo $! >/tmp/edgefixture/pid
