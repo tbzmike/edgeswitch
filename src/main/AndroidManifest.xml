@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="211" android:versionName="1.0.97">
+    package="za.co.edgeswitch.sidebar" android:versionCode="212" android:versionName="1.0.98">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -122,6 +122,12 @@
         <intent><action android:name="android.settings.action.MANAGE_OVERLAY_PERMISSION" /></intent>
         <intent><action android:name="android.settings.action.MANAGE_WRITE_SETTINGS" /></intent>
         <intent><action android:name="android.settings.APP_NOTIFICATION_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.APP_NOTIFICATION_BUBBLE_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.action.APP_USAGE_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.APP_SEARCH_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.WEBVIEW_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.VOICE_INPUT_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.REGION_SETTINGS" /></intent>
         <intent><action android:name="android.settings.APP_LOCALE_SETTINGS" /><data android:scheme="package" /></intent>
         <intent><action android:name="android.settings.APP_OPEN_BY_DEFAULT_SETTINGS" /><data android:scheme="package" /></intent>
         <intent><action android:name="org.adw.launcher.THEMES" /></intent>

@@ -170,10 +170,41 @@ public final class AutoFreezeActivity extends Activity {
                 "Exceptions apply to user and system apps. Notification exceptions check once at freeze time with Shizuku or connected Notification Access. Foreground exceptions need Usage Access. If Live Recents is on, they also keep live apps in Recents.",
                 13,colors.sub),4);
         Ui.place(this,body,Ui.label(this,AutoFreeze.prefs(this).getString(AutoFreeze.LAST,"No Auto Freeze run yet."),14,colors.sub),8);
+        TextView diagnostics=Ui.action(this,"Auto Freeze diagnostics",false,colors);
+        diagnostics.setOnClickListener(v->showDiagnostics());
+        Ui.place(this,body,diagnostics,8);
         Ui.place(this,body,Ui.label(this,"To thaw a frozen app, tap it in EdgeSwitch’s Disabled tab. Turning Auto Freeze off cancels future runs but does not thaw apps already frozen.",14,colors.sub),10);
         TextView back=Ui.action(this,"Back",false,colors);back.setOnClickListener(v->finish());Ui.place(this,body,back,8);
         SettingsFinder.reveal(this,body);
     }
+    /** A one-shot, read-only readiness report. Configuration is never mistaken
+     * for verified root, or for proof of a successful future freeze operation. */
+    private void showDiagnostics(){
+        android.content.SharedPreferences p=AutoFreeze.prefs(this);
+        StringBuilder message=new StringBuilder();
+        message.append("Auto Freeze: ").append(p.getInt(AutoFreeze.DELAY,0)==0?"Off":"On")
+                .append("\nSidebar: ").append(SidebarService.running?"Running":"Not running")
+                .append("\nSelected provider: ").append(providerLabel(AutoFreeze.provider(this)))
+                .append("\nSelected apps: ").append(AutoFreeze.scheduled(this).size());
+        boolean shizuku=ShizukuEnable.available(),granted=shizuku&&ShizukuEnable.allowed();
+        message.append("\nShizuku: ").append(granted?(EmbeddedPackageAccess.ready()?"Built-in connected and authorized":"External connected and authorized"):
+                shizuku?"Connected; permission not granted":"Not connected or incompatible");
+        if(AutoFreeze.provider(this)==AutoFreeze.Provider.DHIZUKU)
+            message.append("\nDhizuku: ").append(DhizukuFreezer.ready(this)?"Package access available":"Package access not ready");
+        message.append("\nRoot fallback: ").append(AutoFreeze.rootFallback(this)?"Allowed in settings; actual root not tested here":"Off");
+        message.append("\nForeground exceptions: ").append(!p.getBoolean(AutoFreeze.KEEP_FOREGROUND,true)?"Off":
+                AutoFreeze.usageGranted(this)?"Usage Access granted":"Usage Access missing; freeze may be skipped");
+        message.append("\nNotification exceptions: ").append(!p.getBoolean(AutoFreeze.KEEP_NOTIFICATIONS,false)?"Off":
+                granted||LiveNotificationArchive.granted(this)?"Access configured; checked during freeze":
+                AutoFreeze.rootFallback(this)?"Root configured; checked during freeze":"No accessible notification provider detected");
+        FreezeRunReport.Decision blocked=AutoFreeze.safetyBlock(this);
+        message.append("\nCurrent safety checks: ").append(blocked==null?"No current charging, media, call or window block detected":blocked.text);
+        message.append("\n\n").append(FreezeRunReport.summary(this))
+                .append("\n\nRead-only snapshot; conditions may change before the next screen-off run. No apps were frozen, enabled or force-stopped.");
+        new AlertDialog.Builder(this).setTitle("Auto Freeze diagnostics").setMessage(message.toString())
+                .setPositiveButton("Done",null).show();
+    }
+
     private void newAppEnrollment(LinearLayout body,Ui.Palette colors){
         Switch option=new Switch(this);
         option.setText(NewAppEnrollment.LABEL);

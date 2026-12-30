@@ -108,6 +108,10 @@ final class SystemPages {
         page("install-unknown","Install unknown apps",null,Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,"unknown sources","sideloading"),
         page("modify-settings","Modify system settings",null,Settings.ACTION_MANAGE_WRITE_SETTINGS,"write settings permission"),
         page("home","Default launcher",null,Settings.ACTION_HOME_SETTINGS,"home app","choose launcher"),
+        page("system-search","Search Android Settings",null,Settings.ACTION_APP_SEARCH_SETTINGS,"settings search","search system settings","find settings"),
+        page("webview","WebView implementation",null,Settings.ACTION_WEBVIEW_SETTINGS,"android system webview","webview provider"),
+        page("voice-input","Voice input settings",null,Settings.ACTION_VOICE_INPUT_SETTINGS,"voice input","voice typing","speech input"),
+        page("region","Region settings",null,Settings.ACTION_REGION_SETTINGS,"device region","country region"),
         page("regional","Regional preferences",null,Settings.ACTION_REGIONAL_PREFERENCES_SETTINGS,"temperature unit","measurement system","first day of week"),
         page("advanced-protection","Advanced memory protection",null,Settings.ACTION_ADVANCED_MEMORY_PROTECTION_SETTINGS,"memory tagging","mte"),
         feature("screen-timeout","Screen timeout","Display",Settings.ACTION_DISPLAY_SETTINGS,"screen sleep","screen turns off"),
@@ -195,6 +199,12 @@ final class SystemPages {
         switch(page) {
             case NOTIFICATIONS:
                 request=new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,application);
+                break;
+            case BUBBLES:
+                request=new Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,application);
+                break;
+            case USAGE:
+                request=new Intent(Settings.ACTION_APP_USAGE_SETTINGS).putExtra(Intent.EXTRA_PACKAGE_NAME,application);
                 break;
             case LANGUAGE:
                 request=new Intent(Settings.ACTION_APP_LOCALE_SETTINGS).setData(Uri.fromParts("package",application,null));

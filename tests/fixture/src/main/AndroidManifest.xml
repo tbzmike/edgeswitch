@@ -21,6 +21,9 @@
 <activity android:name=".FixtureMediaActivity" android:exported="true" />
 <activity android:name=".ExactShortcutActivity" android:exported="true" />
 <activity android:name=".PrivateShortcutActivity" android:exported="false" />
+<activity android:name=".FixturePreferences" android:exported="true" android:label="Calibration options">
+    <intent-filter><action android:name="android.intent.action.APPLICATION_PREFERENCES"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+</activity>
 <activity android:name=".SecondActivity" android:exported="true" android:taskAffinity="za.co.edgeswitch.testfixture.second" />
 </application>
 </manifest>

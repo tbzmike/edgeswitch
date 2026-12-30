@@ -25,6 +25,9 @@ public final class SettingsSearchTest {
         eq(SettingsSearch.withParent("developer usb debugging","usb debugging",new String[0],"developer options usb debugging"),4);
         eq(SettingsSearch.withParent("display timeout","screen timeout",new String[0],"display screen timeout"),4);
         eq(SettingsSearch.withParent("screen timeout","screen timeout",new String[0],"display screen timeout"),0);
+        eq(SettingsSearch.appTarget("signal notification bubbles",SettingsSearch.AppPage.BUBBLES),"signal");
+        eq(SettingsSearch.appTarget("app usage chrome",SettingsSearch.AppPage.USAGE),"chrome");
+        eq(SettingsSearch.appTarget("app bubbles",SettingsSearch.AppPage.BUBBLES),"");
         System.out.println("Settings search: "+checks+" checks passed");
     }
     private static void eq(Object a,Object b) {

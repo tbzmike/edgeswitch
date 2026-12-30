@@ -106,6 +106,33 @@ final class FreezeRunReport {
         return live.isEmpty()?"No Auto Freeze decision has been recorded for this app yet.":live;
     }
 
+    /** On-demand aggregate of the last opt-in record. Never reads notifications or
+     * starts a provider. Unknown/malformed records are not counted as successes. */
+    static String summary(Context c){
+        if(!FreezeControls.reasonsEnabled(c))return "Freeze explanations are disabled.";
+        try{
+            JSONObject data=new JSONObject(AutoFreeze.prefs(c).getString(KEY,"{}"));
+            JSONObject apps=data.optJSONObject("apps");
+            long stamp=data.optLong("at");
+            if(apps==null||stamp<=0)return "No recorded Auto Freeze decisions yet.";
+            Map<Decision,Integer> counts=new java.util.EnumMap<>(Decision.class);
+            int unknown=0;
+            java.util.Iterator<String> keys=apps.keys();
+            while(keys.hasNext()){
+                try{Decision d=Decision.valueOf(apps.optString(keys.next(),""));
+                    counts.put(d,counts.getOrDefault(d,0)+1);}
+                catch(IllegalArgumentException invalid){unknown++;}
+            }
+            StringBuilder report=new StringBuilder("Recorded decisions · ")
+                .append(DateFormat.getMediumDateFormat(c).format(new Date(stamp))).append(" ")
+                .append(DateFormat.getTimeFormat(c).format(new Date(stamp))).append("\n");
+            for(Map.Entry<Decision,Integer> count:counts.entrySet())
+                report.append("\n").append(count.getValue()).append(" × ").append(count.getKey().text);
+            if(unknown>0)report.append("\n").append(unknown).append(" × Unknown or older decision record.");
+            return report.toString();
+        }catch(org.json.JSONException|IllegalArgumentException ignored){return "Last decision report unavailable.";}
+    }
+
     static synchronized void clear(Context c){
         Ui.prefs(c).edit().putLong(FreezeControls.CLEAR_REASONS,System.nanoTime()).apply();
         AutoFreeze.prefs(c).edit().remove(KEY).apply();

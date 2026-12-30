@@ -48,6 +48,15 @@ public final class SettingsResolverTest {
         check(language.getData().toString().equals("package:com.example.notes"));
         Intent defaults=SystemPages.appSettings(context,"com.example.notes",SettingsSearch.AppPage.DEFAULTS);
         check(defaults.getAction().equals("android.settings.APP_OPEN_BY_DEFAULT_SETTINGS"));
+        Intent bubbles=SystemPages.appSettings(context,"com.example.notes",SettingsSearch.AppPage.BUBBLES);
+        check(bubbles.getAction().equals("android.settings.APP_NOTIFICATION_BUBBLE_SETTINGS"));
+        check(bubbles.getStringExtra(android.provider.Settings.EXTRA_APP_PACKAGE).equals("com.example.notes"));
+        Intent usage=SystemPages.appSettings(context,"com.example.notes",SettingsSearch.AppPage.USAGE);
+        check(usage.getAction().equals("android.settings.action.APP_USAGE_SETTINGS"));
+        check(usage.getStringExtra(Intent.EXTRA_PACKAGE_NAME).equals("com.example.notes"));
+        context.pm.rejectedAction="android.settings.action.APP_USAGE_SETTINGS";
+        check(SystemPages.appSettings(context,"com.example.notes",SettingsSearch.AppPage.USAGE)==null);
+        context.pm.rejectedAction=null;
         context.pm.installed=false;
         check(SystemPages.appInfo(context,"com.example.notes")==null);
         context.pm.feature=false;

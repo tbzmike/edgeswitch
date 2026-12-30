@@ -78,15 +78,27 @@ public final class ScreenAiAccessService extends AccessibilityService {
     private boolean allowed(){return Build.VERSION.SDK_INT>=34&&connected==this
             &&ScreenAiPrefs.captureAllowed(this)&&ScreenAiController.unlocked(this);}
 
+    private volatile boolean waitingForFocus;
+    boolean foregroundFocusMissing(){return waitingForFocus;}
     /** Window/package metadata only, no text getter before explicit, successful protection check. */
     Target foreground(){
+        waitingForFocus=false;
         if(!allowed())return null;
         List<AccessibilityWindowInfo> windows=null;
         AccessibilityNodeInfo root=null;
         try{
             windows=getWindows();
             AccessibilityWindowInfo window=focused(windows);
-            if(window==null)return null;
+            if(window==null){
+                // Retry only while no active focused window exists at all during the
+                // panel-dismiss transition, never for an IME, system or ambiguous window.
+                if(windows!=null){
+                    waitingForFocus=true;
+                    for(AccessibilityWindowInfo candidate:windows)
+                        if(candidate.isFocused()||candidate.isActive()){waitingForFocus=false;break;}
+                }
+                return null;
+            }
             root=window.getRoot(0);
             if(root==null||root.getWindowId()!=window.getId()||root.getPackageName()==null)return null;
             String pkg=root.getPackageName().toString();

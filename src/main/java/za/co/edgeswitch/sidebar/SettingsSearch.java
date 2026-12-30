@@ -9,7 +9,9 @@ final class SettingsSearch {
         INFO("App info", SettingsSearch.INFO),
         NOTIFICATIONS("Notifications", new String[]{"app notifications","notifications for","notification settings for","notifications"}),
         LANGUAGE("App language", new String[]{"app language","language for"}),
-        DEFAULTS("Open by default", new String[]{"open by default","app defaults","default links"});
+        DEFAULTS("Open by default", new String[]{"open by default","app defaults","default links"}),
+        BUBBLES("Notification bubbles", new String[]{"notification bubbles for","notification bubbles","app bubbles","chat bubbles"}),
+        USAGE("App usage", new String[]{"app usage","usage for","screen time for","digital wellbeing for"});
         final String title;
         final String[] triggers;
         AppPage(String title,String[] triggers){this.title=title;this.triggers=triggers;}
@@ -29,16 +31,24 @@ final class SettingsSearch {
     }
 
     static int withParent(String query,String label,String[] aliases,String path) {
+        return withParent(SearchRank.query(query),label,aliases,path);
+    }
+
+    static int withParent(SearchRank.Query query,String label,String[] aliases,String path) {
         int direct=settingsScore(query,label,aliases);
         if(path.isEmpty() || direct == 0) return direct;
-        int contextual=SearchRank.score(query,path,"");
+        int contextual=query.score(path,"");
         return Math.min(direct,SearchRank.demote(contextual,2));
     }
 
     static int settingsScore(String query,String label,String[] aliases) {
-        int best=SearchRank.score(query,label,"");
+        return settingsScore(SearchRank.query(query),label,aliases);
+    }
+
+    static int settingsScore(SearchRank.Query query,String label,String[] aliases) {
+        int best=query.score(label,"");
         for(String alias:aliases) {
-            int rank=SearchRank.score(query,alias,"");
+            int rank=query.score(alias,"");
             if(rank==0) return 0;
             best=Math.min(best,SearchRank.demote(rank,1));
         }

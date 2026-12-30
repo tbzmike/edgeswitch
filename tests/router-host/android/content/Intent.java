@@ -1,6 +1,7 @@
 package android.content;
 import android.net.Uri;
 public class Intent {
+    public static final String EXTRA_PACKAGE_NAME="android.intent.extra.PACKAGE_NAME";
     public static final int FLAG_ACTIVITY_NEW_TASK=0x10000000;
     private final String action;
     private Uri data;

@@ -3273,6 +3273,7 @@ public final class SidebarService extends Service {
         if(filesPanel!=null||hasViewer()){clearSemanticSearch();clearWebFallback();hideRecentUsageAccess();clearRecentDurations();stopRecentTasks();return;}
         List<String> pins = AppOrder.decode(prefs.getString("pins",""));
         List<Entry> visible = new ArrayList<>();
+        SavedShortcuts.Suppression suppression=searchKey.isEmpty()?null:new SavedShortcuts.Suppression(this);
         semanticOnly=java.util.Collections.emptySet();
         SemanticModels semanticFiles=new SemanticModels(this);
         String semanticTerm=smartSearch.term;
@@ -3310,29 +3311,32 @@ public final class SidebarService extends Service {
                 // Rank the app snapshot and the contacts returned for the current query.
                 List<List<Entry>> ranked = new ArrayList<>();
                 for (int i=0;i<SearchRank.RANK_COUNT;i++) ranked.add(new ArrayList<>());
-                java.util.EnumMap<SettingsSearch.AppPage,String> appQueries=new java.util.EnumMap<>(SettingsSearch.AppPage.class);
+                SearchRank.Query prepared=SearchRank.query(needle);
+                boolean explicitTag=needle.startsWith("tag ")&&needle.length()>4;
+                SearchRank.Query preparedTag=explicitTag?SearchRank.query(needle.substring(4)):prepared;
+                java.util.EnumMap<SettingsSearch.AppPage,SearchRank.Query> appQueries=new java.util.EnumMap<>(SettingsSearch.AppPage.class);
                 for(SettingsSearch.AppPage appPage:SettingsSearch.AppPage.values())
-                    appQueries.put(appPage,SettingsSearch.appTarget(needle,appPage));
+                    appQueries.put(appPage,SearchRank.query(SettingsSearch.appTarget(needle,appPage)));
                 Map<String,Boolean> scopedDisabled=smartSearch.mode==SmartSearchScope.Mode.FROZEN||smartSearch.running()
                         ?new HashMap<>():null;
                 boolean runningReady=runningSearchRequested&&!watchingRecentTasks&&recentSnapshotKnown&&runningSearchVisible();
                 boolean showUndo=FreezeControls.undoEnabled(this);
                 if(catalog!=null) for (Entry app : catalog) {
-                    if(!availablePanelAction(app.action))continue;
+                    if(app.action!=null&&!app.action.contact&&suppression.suppressed(app.action))continue;
                     if(!showUndo&&app.action!=null&&app.action.bulkAction()==FreezerBulkAction.UNDO)continue;
-                    boolean settings=app.page!=null||app.appPage!=null&&!needle.isEmpty();
+                    boolean settings=app.isSetting(!needle.isEmpty());
                     if(smartSearch.mode==SmartSearchScope.Mode.SETTINGS&&!settings)continue;
                     if(scopedDisabled!=null&&app.name==null)continue;
                     boolean running=runningReady&&app.name!=null&&recentTasks.getOrDefault(app.name.getPackageName(),
                             RecentTaskState.NOT_RUNNING)!=RecentTaskState.NOT_RUNNING;
                     if(smartSearch.running()&&!running)continue;
                     int ordinary=needle.isEmpty()?0:tagOnly?SearchRank.NO_MATCH
-                            :app.match(needle,app.appPage==null?"":appQueries.get(app.appPage));
+                            :app.match(prepared,app.appPage==null?null:appQueries.get(app.appPage));
                     if(!tagOnly&&!needle.isEmpty()){
                         String custom=customName(app);
-                        if(custom!=null)ordinary=Math.min(ordinary,SearchRank.score(needle,SearchRank.key(custom),""));
+                        if(custom!=null)ordinary=Math.min(ordinary,prepared.score(SearchRank.key(custom),""));
                     }
-                    int rank = Math.min(ordinary,TagRules.rank(needle,
+                    int rank = Math.min(ordinary,TagRules.rank(preparedTag,explicitTag,
                             tagSnapshot.getOrDefault(app.key,java.util.Collections.emptyList())));
                     if (rank != SearchRank.NO_MATCH){
                         // Revalidate only actual matching candidates, not all packages on each key.
@@ -3380,8 +3384,8 @@ public final class SidebarService extends Service {
                     for(Entry app:visible){seen.add(app.key);if(app.name!=null)seenPackages.add(app.name.getPackageName());}
                     java.util.Map<String,Entry> appsByPackage=new java.util.HashMap<>(),byKey=new java.util.HashMap<>();
                     for(Entry app:catalog){
-                        if(!availablePanelAction(app.action))continue;
-                        if(smartSearch.mode==SmartSearchScope.Mode.SETTINGS&&app.page==null&&app.appPage==null)continue;
+                        if(app.action!=null&&!app.action.contact&&suppression.suppressed(app.action))continue;
+                        if(smartSearch.mode==SmartSearchScope.Mode.SETTINGS&&!app.isSetting(true))continue;
                         if(!showUndo&&app.action!=null&&app.action.bulkAction()==FreezerBulkAction.UNDO)continue;
                         if(app.name!=null)appsByPackage.putIfAbsent(app.name.getPackageName(),app);
                         byKey.putIfAbsent(app.key,app);
@@ -3415,7 +3419,7 @@ public final class SidebarService extends Service {
             } else if (selected == 3) {
                 for (Entry app : catalog) if (app.disabled) visible.add(app);
             } else if (selected == 4) {
-                for (Entry app : catalog) if (app.page != null) visible.add(app);
+                for (Entry app : catalog) if (app.isSetting(false)) visible.add(app);
             } else if(selected==1){
                 // Merged below, even if the app snapshot is still loading.
             } else {
@@ -3429,7 +3433,8 @@ public final class SidebarService extends Service {
             }
         }
         if(searchKey.isEmpty()&&selected==1)visible.addAll(recentRows());
-        visible.removeIf(entry->!showPanelAction(entry.action));
+        visible.removeIf(entry->suppression!=null?
+                entry.action!=null&&!entry.action.contact&&suppression.suppressed(entry.action):!showPanelAction(entry.action));
         int profilePrefix=0;
         if(folder==null&&profileAffectsSelection()&&catalog!=null&&bluetoothRules!=null){
             BluetoothPanelProfiles.Profile profile=bluetoothRules.panelProfile();
@@ -6101,16 +6106,22 @@ public final class SidebarService extends Service {
             disabled=frozen; key=a.key; label=a.label; searchLabel=SearchRank.key(label);
             searchPackage=SearchRank.key(a.owner); settingsPath="";
         }
+        boolean isSetting(boolean hasTerm){
+            return page!=null||hasTerm&&appPage!=null||action!=null&&action.appFeature;
+        }
         int match(String query,String infoQuery) {
+            return match(SearchRank.query(query),SearchRank.query(infoQuery));
+        }
+        int match(SearchRank.Query query,SearchRank.Query infoQuery) {
             if(action!=null){
-                if(action.bulkAction()==FreezerBulkAction.DEFROST && ("unfreeze all".equals(query)||"thaw all".equals(query)))
-                    return SearchRank.score(query,query,"");
+                if(action.bulkAction()==FreezerBulkAction.DEFROST && ("unfreeze all".equals(query.key)||"thaw all".equals(query.key)))
+                    return 0;
                 return action.appFeature?action.featureRank(query)
                         :ContactSearchPolicy.shortcutRank(query,searchLabel,searchPackage);
             }
             if(page!=null) return SettingsSearch.withParent(query,searchLabel,aliases,settingsPath);
-            if(infoPackage!=null) return infoQuery.isEmpty()?SearchRank.NO_MATCH:SearchRank.score(infoQuery,searchLabel,searchPackage);
-            return SearchRank.score(query,searchLabel,searchPackage);
+            if(infoPackage!=null) return infoQuery==null?SearchRank.NO_MATCH:infoQuery.score(searchLabel,searchPackage);
+            return query.score(searchLabel,searchPackage);
         }
     }
     private boolean currentlyDisabled(Entry item,Map<String,Boolean> cache){

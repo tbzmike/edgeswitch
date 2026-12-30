@@ -26,12 +26,15 @@ final class ContactSearchPolicy {
     }
 
     static int shortcutRank(String query,String label,String owner) {
-        int direct=SearchRank.score(query,label,"");
-        if(owner.isEmpty()||query.equals(owner)) return direct;
-        int combined=SearchRank.score(query,label+" "+owner,"");
+        return shortcutRank(SearchRank.query(query),label,owner);
+    }
+
+    static int shortcutRank(SearchRank.Query query,String label,String owner) {
+        int direct=query.score(label,"");
+        if(direct==0||owner.isEmpty()||query.key.equals(owner)) return direct;
         // The app name alone must not flood the app's own result with its features.
-        if(SearchRank.score(query,owner,"")!=SearchRank.NO_MATCH) return direct;
-        return Math.min(direct,combined);
+        if(query.score(owner,"")!=SearchRank.NO_MATCH) return direct;
+        return Math.min(direct,query.score(label+" "+owner,""));
     }
 
     static String conversationOwner(String mime,Iterable<String> installed) {

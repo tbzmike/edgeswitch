@@ -21,6 +21,7 @@ final class SearchAction {
     final boolean contact;
     final boolean savedPin;
     final boolean appFeature;
+    private final String featureLabelKey,featureOwnerKey,featurePackageKey;
     String publisherSource="";
     private android.net.Uri contactPhoto;
     private int declaredIcon;
@@ -37,6 +38,12 @@ final class SearchAction {
         this.key=key; this.label=label; this.owner=owner; this.detail=detail; this.packageName=packageName;
         this.intent=intent; this.shortcutId=shortcutId; this.user=user; this.exactMime=exactMime; this.contact=contact; this.savedPin=savedPin;
         this.appFeature=key.startsWith(AppFeaturePolicy.PREFIX);
+        if(appFeature){
+            String suffix=" · "+owner;
+            featureLabelKey=SearchRank.key(label.endsWith(suffix)?label.substring(0,label.length()-suffix.length()):label);
+            featureOwnerKey=SearchRank.key(owner);
+            featurePackageKey=SearchRank.key(packageName);
+        }else featureLabelKey=featureOwnerKey=featurePackageKey="";
     }
 
     static SearchAction freezer(Context c,FreezerBulkAction action){
@@ -74,10 +81,11 @@ final class SearchAction {
     }
 
     int featureRank(String query) {
-        String suffix=" · "+owner;
-        String feature=label.endsWith(suffix)?label.substring(0,label.length()-suffix.length()):label;
-        return AppFeaturePolicy.rank(query,SearchRank.key(feature),intent.getAction(),
-                SearchRank.key(owner),SearchRank.key(packageName));
+        return featureRank(SearchRank.query(query));
+    }
+
+    int featureRank(SearchRank.Query query) {
+        return AppFeaturePolicy.rank(query,featureLabelKey,intent.getAction(),featureOwnerKey,featurePackageKey);
     }
 
     static SearchAction contact(String key,String label,String action,String owner,String pkg,Intent intent,String mime) {

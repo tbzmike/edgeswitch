@@ -58,6 +58,31 @@ final class SavedShortcuts {
         long now=stamp(c,action.packageName);
         return now<0||failure==now;
     }
+    /** A read-only search render uses a coherent snapshot. Empty failures need
+     * no shortcut key encoding, and previous failures need at most one package
+     * timestamp lookup per matching package, not per shortcut. */
+    static final class Suppression {
+        private final Context context;
+        private final Map<String,?> failures;
+        private final Map<String,Long> stamps=new HashMap<>();
+        Suppression(Context context) {
+            this.context=context;
+            failures=SavedShortcuts.failures(context).getAll();
+        }
+        private long parsed(String key){
+            Object raw=failures.get(key);
+            try{return raw instanceof String?Long.parseLong((String)raw):-2;}
+            catch(NumberFormatException malformed){return -2;}
+        }
+        boolean suppressed(SearchAction action){
+            if(failures.isEmpty()||action==null||action.shortcutId()==null)return false;
+            long failed=parsed(failureKey(action.packageName,action.label,action.shortcutId()));
+            if(!action.savedPin)failed=Math.max(failed,parsed(failureKey(action.packageName,action.label,"")));
+            if(failed==-2)return false;
+            long current=stamps.computeIfAbsent(action.packageName,pkg->stamp(context,pkg));
+            return current<0||failed==current;
+        }
+    }
     static synchronized void failed(Context c,SearchAction action) {
         if(action==null||action.shortcutId()==null||SearchAction.frozen(c,action.packageName))return;
         long version=stamp(c,action.packageName);

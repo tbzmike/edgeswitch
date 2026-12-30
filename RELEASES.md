@@ -1,3 +1,10 @@
+## 1.0.98
+
+- Search reuses normalized query terms across catalog rows, avoids unnecessary fuzzy work, and shares one failed-shortcut snapshot during a search render. Existing fuzzy/alias/tag matching, hidden-shortcut search, recents and all panel modes are preserved.
+- Settings-scoped search includes real app-published preferences and network/accessibility settings, with the same launch-time validation. Added Android's app usage and notification bubble settings and additional public system Settings routes when the device exposes a suitable system handler. Not every ROM exposes every route.
+- Auto Freeze diagnostics shows a read-only provider/access/safety snapshot and aggregates the last recorded decisions without running freeze commands or reading notification text. Configured root is not proof of working root.
+- Screen AI tolerates a single no-focus transition after dismissing the panel, and cancels a bounded text retry cleanly without a sleeping worker. Existing foreground, permission, secure-window, sensitive-content and cloud-review protections remain unchanged.
+
 ## 1.0.97
 
 - Optional new-app freezer enrollment: only genuinely new eligible installations; no upgrades, existing apps, or protected roles are automatically added. Normal freeze rules and exceptions remain.

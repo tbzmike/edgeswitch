@@ -60,6 +60,8 @@ final class ScreenAiController {
     private static final class Request {
         final Context app;final ScreenAiAccessService service;
         final Runnable start,timeout;
+        Runnable retryRead;
+        boolean focusRetried;
         volatile boolean canceled;
         boolean retried;
         ExecutorService worker;
@@ -72,12 +74,18 @@ final class ScreenAiController {
                 &&ScreenAiPrefs.captureAllowed(app)&&unlocked(app);}
         void begin(){
             if(!active()){finish(null,null,"Screen reading is unavailable.");return;}
-            worker=Executors.newSingleThreadExecutor(r->new Thread(r,"EdgeSwitch one-shot screen read"));
+            if(worker==null)worker=Executors.newSingleThreadExecutor(r->new Thread(r,"EdgeSwitch one-shot screen read"));
             worker.execute(()->{
                 ScreenAiAccessService.Target target=service.foreground();
                 main.post(()->{
                     if(!active())return;
-                    if(target==null){finish(null,null,"No permitted foreground app. Return to a supported app and retry, or allow that app. Protected screens remain unreadable.");return;}
+                    if(target==null){
+                        if(!focusRetried&&service.foregroundFocusMissing()){
+                            focusRetried=true;
+                            main.postDelayed(start,150); // one bounded metadata retry, no screen read
+                        }else finish(null,null,"No permitted foreground app. Return to a supported app and retry, or allow that app. Protected screens remain unreadable.");
+                        return;
+                    }
                     checkProtection(target);
                 });
             });
@@ -107,15 +115,18 @@ final class ScreenAiController {
                                     retried=true;
                                     // Some WebViews instantiate virtual accessibility nodes on the first read.
                                     // Re-check the exact foreground window and protection before one bounded retry.
-                                    worker.execute(()->{
-                                        SystemClock.sleep(1200);
-                                        ScreenAiAccessService.Target current=service.foreground();
-                                        main.post(()->{
-                                            if(!active())return;
-                                            if(target.same(current))checkProtection(current);
-                                            else finish(null,null,"The screen changed. Tap Screen AI again on the desired screen.");
+                                    retryRead=()->{
+                                        if(!active()||worker==null||worker.isShutdown())return;
+                                        worker.execute(()->{
+                                            ScreenAiAccessService.Target current=service.foreground();
+                                            main.post(()->{
+                                                if(!active())return;
+                                                if(target.same(current))checkProtection(current);
+                                                else finish(null,null,"The screen changed. Tap Screen AI again on the desired screen.");
+                                            });
                                         });
-                                    });
+                                    };
+                                    main.postDelayed(retryRead,1200);
                                 }else if(text==null)finish(null,null,"No safe, readable text. Password, private, changed, dense or protected screens aren't collected.");
                                 else finish(text,target.label,"Captured visible text only. Review and edit before any action.");
                             });
@@ -137,6 +148,7 @@ final class ScreenAiController {
         }
         void cancelRequest(){
             canceled=true;main.removeCallbacks(start);main.removeCallbacks(timeout);
+            if(retryRead!=null){main.removeCallbacks(retryRead);retryRead=null;}
             if(worker!=null){worker.shutdownNow();worker=null;}
         }
     }
