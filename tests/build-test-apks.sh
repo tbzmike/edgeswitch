@@ -116,6 +116,11 @@ fi
 if [[ "${TEST_ACCESSIBILITY_KEEPALIVE:-0}" == 1 ]]; then
     TEST_D8_MIN_API=28 build_test tests/accessibility-keep-alive/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-a11y-fixture.apk tests/accessibility-keep-alive/fixture/*.java
     TEST_D8_MIN_API=28 build_test tests/accessibility-keep-alive/keeper/AndroidManifest.xml "$ANDROID_JAR" build/emulator-a11y-keeper.apk tests/accessibility-keep-alive/fixture/First.java
+    mkdir -p "$temp/a11y-updated/res"
+    cp -R tests/accessibility-keep-alive/fixture/res/. "$temp/a11y-updated/res/"
+    sed 's/android:versionCode="1"/android:versionCode="2"/;s/android:versionName="1.0"/android:versionName="2.0"/' tests/accessibility-keep-alive/fixture/AndroidManifest.xml >"$temp/a11y-updated/AndroidManifest.xml"
+    TEST_D8_MIN_API=28 build_test "$temp/a11y-updated/AndroidManifest.xml" "$ANDROID_JAR" build/emulator-a11y-fixture-updated.apk tests/accessibility-keep-alive/fixture/*.java
+
 fi
 if [[ "${TEST_SAVED_ENABLE:-0}" == 1 ]]; then
     build_test tests/shizuku-runtime/AndroidManifest.xml "$ANDROID_JAR" build/emulator-saved-enable.apk \
