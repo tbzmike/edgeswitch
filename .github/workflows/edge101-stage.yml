@@ -1,7 +1,7 @@
 name: Stage final unsigned production EdgeSwitch 1.0.101
 on:
   push:
-    branches: [stage/accessibility-keep-alive-1.0.101-final]
+    branches: [stage/accessibility-keep-alive-1.0.101-safe]
 permissions:
   contents: read
 jobs:

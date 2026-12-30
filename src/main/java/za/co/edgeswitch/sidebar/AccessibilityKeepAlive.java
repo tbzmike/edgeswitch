@@ -176,7 +176,11 @@ final class AccessibilityKeepAlive {
                 context.getContentResolver().registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),false,observer);
                 context.getContentResolver().registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED),false,observer);
                 packages=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
-                    if(i!=null&&i.getData()!=null)packageChanged(c,i.getData().getSchemeSpecificPart());
+                    if(i!=null&&i.getData()!=null){
+                        String pkg=i.getData().getSchemeSpecificPart();
+                        if(Intent.ACTION_PACKAGE_REMOVED.equals(i.getAction())&&!i.getBooleanExtra(Intent.EXTRA_REPLACING,false))removed(c,pkg);
+                        packageChanged(c,pkg);
+                    }
                 }};
                 IntentFilter pf=new IntentFilter();for(String action:new String[]{Intent.ACTION_PACKAGE_CHANGED,Intent.ACTION_PACKAGE_ADDED,Intent.ACTION_PACKAGE_REPLACED,Intent.ACTION_PACKAGE_REMOVED})pf.addAction(action);
                 pf.addDataScheme("package");
@@ -203,6 +207,14 @@ final class AccessibilityKeepAlive {
             manager.addAccessibilityServicesStateChangeListener(c.getMainExecutor(),l);return l;
         }
         static void remove(AccessibilityManager manager,Object listener){manager.removeAccessibilityServicesStateChangeListener((AccessibilityManager.AccessibilityServicesStateChangeListener)listener);}
+    }
+    private static void removed(Context c,String pkg){
+        if(!enabled(c)||pkg==null)return;
+        synchronized(LOCK){
+            freezing.remove(pkg);proofs.remove(pkg);
+            for(Map.Entry<String,Selection> e:selected(c).entrySet())if(pkg.equals(AccessibilityKeepAlivePolicy.pkg(e.getKey())))
+                pause(c,e.getKey(),e.getValue());
+        }
     }
     static void packageChanged(Context c,String pkg){
         if(!enabled(c))return;
@@ -250,11 +262,11 @@ final class AccessibilityKeepAlive {
             Freeze token=new Freeze(pkg,now.raw,generation,approved,signer);freezing.put(pkg,token);return token;
         }
     }
-    static void afterChange(Context c,String pkg,Freeze token,boolean freeze){
+    static void afterChange(Context c,String pkg,Freeze token,boolean freeze,boolean backendConfirmed){
         if(!enabled(c))return;
         if(token!=null)synchronized(LOCK){
             if(freezing.get(pkg)==token){
-                if(SearchAction.frozen(c,pkg)&&token.generation==generation){
+                if(backendConfirmed&&SearchAction.frozen(c,pkg)&&token.generation==generation){
                     token.verified=true;
                     Snapshot now=snapshot(c);
                     Set<String> missing=now!=null&&now.global&&SystemClock.elapsedRealtime()<=token.deadline

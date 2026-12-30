@@ -430,8 +430,9 @@ final class UseOnceSession {
     private static boolean change(Context c,ShizukuRecents access,String pkg,boolean freeze,boolean hidden,
                                   BooleanSupplier current) throws InterruptedException{
         AccessibilityKeepAlive.Freeze keep=hidden?null:AccessibilityKeepAlive.beforeFreeze(c,pkg,freeze);
-        try{return changeRaw(c,access,pkg,freeze,hidden,current);}
-        finally{AccessibilityKeepAlive.afterChange(c,pkg,keep,freeze);}
+        boolean confirmed=false;
+        try{return confirmed=changeRaw(c,access,pkg,freeze,hidden,current);}
+        finally{AccessibilityKeepAlive.afterChange(c,pkg,keep,freeze,confirmed);}
     }
     private static boolean changeRaw(Context c,ShizukuRecents access,String pkg,boolean freeze,boolean hidden,
                                   BooleanSupplier current) throws InterruptedException{

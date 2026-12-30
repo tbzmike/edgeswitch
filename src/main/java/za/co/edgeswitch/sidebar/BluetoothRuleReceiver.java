@@ -392,8 +392,9 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
     private boolean change(String pkg,boolean freeze,boolean dhizuku,ShizukuRecents access,
                            boolean shizukuReady,java.util.function.BooleanSupplier allowed) throws InterruptedException {
         AccessibilityKeepAlive.Freeze keep=dhizuku?null:AccessibilityKeepAlive.beforeFreeze(app,pkg,freeze);
-        try{return changeRaw(pkg,freeze,dhizuku,access,shizukuReady,allowed);}
-        finally{AccessibilityKeepAlive.afterChange(app,pkg,keep,freeze);}
+        boolean confirmed=false;
+        try{return confirmed=changeRaw(pkg,freeze,dhizuku,access,shizukuReady,allowed);}
+        finally{AccessibilityKeepAlive.afterChange(app,pkg,keep,freeze,confirmed);}
     }
     private boolean changeRaw(String pkg,boolean freeze,boolean dhizuku,ShizukuRecents access,
                            boolean shizukuReady,java.util.function.BooleanSupplier allowed) throws InterruptedException {

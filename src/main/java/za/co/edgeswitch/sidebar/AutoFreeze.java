@@ -325,8 +325,9 @@ public final class AutoFreeze extends BroadcastReceiver {
                                   java.util.function.BooleanSupplier stillAllowed,boolean allowDhizukuSystem)
             throws InterruptedException {
         AccessibilityKeepAlive.Freeze keep=provider(c)==Provider.DHIZUKU?null:AccessibilityKeepAlive.beforeFreeze(c,pkg,freeze);
-        try{return changeRaw(c,session,pkg,freeze,stillAllowed,allowDhizukuSystem);}
-        finally{AccessibilityKeepAlive.afterChange(c,pkg,keep,freeze);}
+        boolean confirmed=false;
+        try{return confirmed=changeRaw(c,session,pkg,freeze,stillAllowed,allowDhizukuSystem);}
+        finally{AccessibilityKeepAlive.afterChange(c,pkg,keep,freeze,confirmed);}
     }
     private static boolean changeRaw(Context c,ShizukuRecents session,String pkg,boolean freeze,
                                   java.util.function.BooleanSupplier stillAllowed,boolean allowDhizukuSystem)
