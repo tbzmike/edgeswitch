@@ -77,6 +77,72 @@ if [[ "${WINDOW_NATIVE:-0}" != 1 ]];then
  tap 'Skip all tutorials';tap 'Skip setup for now'
  if pos=$(xy 'Continue without sidebar');then a shell input tap $pos;fi
 fi
+if [[ "${WINDOW_CASE:-all}" == ordinary-panel-split ]];then
+ # Real panel, real embedded shell-authorized provider, two ordinary launcher
+ # components (one launcher alias), and both initially frozen.
+ tap 'Start EdgeSwitch'
+ a shell input keyevent KEYCODE_HOME; sleep 2
+ a shell pm disable-user --user 0 "$source" >/dev/null
+ a shell pm disable-user --user 0 "$target" >/dev/null
+ for _ in {1..12};do
+   a shell dumpsys window windows > diagnostics/ordinary-panel-before.txt
+   handle=$(python3 - <<'HANDLE'
+import re
+s=open('diagnostics/ordinary-panel-before.txt').read()
+for b in re.split(r'\n\s*Window #\d+',s):
+ if 'EdgeSwitch handle' not in b.splitlines()[0]:continue
+ m=re.search(r'\bframe=\[(\d+),(\d+)\]\[(\d+),(\d+)\]',b)
+ if m:
+  l,t,r,v=map(int,m.groups());print((l+r)//2,(t+v)//2);break
+HANDLE
+)
+   [[ -n "$handle" ]] && break; sleep .5
+ done
+ [[ -n "$handle" ]]
+ a shell input tap $handle
+ if p=$(xy 'Show keyboard');then a shell input tap $p;fi
+ a shell input text Edge%sTest%sApp
+ tap 'Split screen with Edge Test App' exact enabled
+ # First selection must not thaw an app until the second is selected.
+ a shell pm list packages -d "$source" | grep -F "package:$source"
+ # Real second-app picker uses the same search field.
+ if p=$(xy 'Show keyboard');then a shell input tap $p;fi
+ a shell input text Fixture%sText%sReader
+ tap 'Fixture Text Reader'
+ for _ in {1..15};do
+  if p=$(xy 'Allow one-tap enable with Shizuku');then a shell input tap $p;break;fi
+  a shell dumpsys activity activities > diagnostics/ordinary-panel-tasks.txt
+  if grep -E "Task\\{.*$target.*mode=multi-window" diagnostics/ordinary-panel-tasks.txt;then break;fi
+  sleep .6
+ done
+ for _ in {1..20};do
+  a shell dumpsys activity activities > diagnostics/ordinary-panel-tasks.txt
+  if grep -E "Task\\{.*$source.*mode=multi-window" diagnostics/ordinary-panel-tasks.txt &&
+     grep -E "Task\\{.*$target.*mode=multi-window" diagnostics/ordinary-panel-tasks.txt;then break;fi
+  sleep 1
+ done
+ grep -E "Task\\{.*$source.*visible=true.*mode=multi-window" diagnostics/ordinary-panel-tasks.txt
+ grep -E "Task\\{.*$target.*visible=true.*mode=multi-window" diagnostics/ordinary-panel-tasks.txt
+ a shell pm list packages -e "$source" | grep -F "package:$source"
+ a shell pm list packages -e "$target" | grep -F "package:$target"
+ a shell dumpsys window windows > diagnostics/ordinary-panel-windows.txt
+ python3 - <<'PANEL'
+import re
+body=open('diagnostics/ordinary-panel-windows.txt').read()
+boxes=[]
+for app in ('za.co.edgeswitch.testfixture.FixtureActivity','za.co.edgeswitch.filehandler.ShareReceiverActivity'):
+ blocks=[b for b in re.split(r'\n\s*Window #\d+',body) if app in b.splitlines()[0]]
+ assert len(blocks)==1,app
+ m=re.search(r'\bframe=\[(\d+),(\d+)\]\[(\d+),(\d+)\]',blocks[0]);assert m,app
+ l,t,r,b=map(int,m.groups());assert l<r and t<b
+ boxes.append((l,t,r,b))
+a,b=boxes
+assert a[2]<=b[0] or b[2]<=a[0] or a[3]<=b[1] or b[3]<=a[1],boxes
+print("PASS actual ordinary panel frozen launcher-alias split geometry",boxes)
+PANEL
+ a exec-out screencap -p > diagnostics/ordinary-panel-split.png
+ exit 0
+fi
 # The authentic search result row must not be confused with its EditText.
 for _ in {1..10};do
  if pos=$(xy 'Search EdgeSwitch settings');then a shell input tap $pos;break;fi

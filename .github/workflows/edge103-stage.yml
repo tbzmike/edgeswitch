@@ -163,7 +163,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 6
-      matrix: {group: [keepalive-34,keepalive-36,panel-34,panel-36,panel-icon-34,panel-icon-36,normal-34,web-referrer-split-36,implicit-referrer-split-36,frozen-split-36,same-target-36,confirm-source-36,social-popup-36,frozen-social-popup-36,fixed-social-popup-36,popup-file-36,popup-share-36,root-web-referrer-split-36,root-social-popup-36]}
+      matrix: {group: [keepalive-34,keepalive-36,panel-34,panel-36,panel-icon-34,panel-icon-36,normal-34,web-referrer-split-36,implicit-referrer-split-36,frozen-split-36,same-target-36,confirm-source-36,social-popup-36,frozen-social-popup-36,fixed-social-popup-36,popup-file-36,popup-share-36,root-web-referrer-split-36,root-social-popup-36,ordinary-panel-split-36]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -185,6 +185,7 @@ jobs:
           script: >-
             bash -euo pipefail -c 'if [[ "$GROUP" == keepalive-* ]]; then
             TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == ordinary-panel-split-* ]]; then WINDOW_NATIVE=1 WINDOW_CASE=ordinary-panel-split bash tests/chooser-windows/device.sh;
             elif [[ "$GROUP" == panel-icon-* ]]; then bash tests/panel-icon-sizing-device.sh;
             elif [[ "$GROUP" == panel-* ]]; then bash tests/panel-performance-device.sh;
             elif [[ "$GROUP" == normal-* ]]; then WINDOW_NATIVE=0 bash tests/chooser-windows/device.sh;
