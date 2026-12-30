@@ -1,0 +1,40 @@
+name: EdgeSwitch read-only Auto Freeze exact UI retest
+on:
+  push:
+    branches: [verify/refinement-diagnostics-retry-1.0.99]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Materialize exact matching fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18249276386/zip > fixture.zip
+          echo '690857063ec492a2d0dd777074377127c33261d7319dfdd9f7019d732d2eae8e  fixture.zip' | sha256sum -c
+          mkdir -p build
+          unzip -q fixture.zip -d build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/freezer-refinement-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: freezer-ui-${{ matrix.api }}
+          path: diagnostics/
