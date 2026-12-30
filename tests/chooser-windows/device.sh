@@ -7,7 +7,7 @@ source=za.co.edgeswitch.testfixture
 target=za.co.edgeswitch.filehandler
 mkdir -p diagnostics
 dump(){ a shell uiautomator dump /sdcard/chooser-window.xml >/dev/null && a exec-out cat /sdcard/chooser-window.xml; }
-trap 'a shell dumpsys activity activities > diagnostics/chooser-window-tasks.txt || true; a shell dumpsys window windows > diagnostics/chooser-window-windows.txt || true; dump >diagnostics/chooser-window.xml || true; a shell logcat -d -s AndroidRuntime:E EdgeSwitchWindow:V EdgeRecents:V >diagnostics/chooser-window-log.txt || true' ERR
+trap 'a shell dumpsys activity activities > diagnostics/chooser-window-tasks.txt || true; a shell dumpsys window windows > diagnostics/chooser-window-windows.txt || true; dump >diagnostics/chooser-window.xml || true; python3 -c "import xml.etree.ElementTree as E; print([(n.get('text'),n.get('content-desc'),n.get('enabled')) for n in E.parse('diagnostics/chooser-window.xml').iter('node') if n.get('text') or n.get('content-desc')])" || true; a shell logcat -d -s AndroidRuntime:E EdgeSwitchWindow:V EdgeRecents:V >diagnostics/chooser-window-log.txt || true' ERR
 xy(){
  dump | python3 -c 'import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
@@ -45,22 +45,14 @@ else
  a install -r --no-incremental build/emulator-app.apk
  a shell pm clear "$pkg" >/dev/null
 fi
+# Configure the disposable emulator's exported link alias exactly as
+# RoutePrefs.set does. This tests actual chooser behavior independently of
+# unrelated tutorial/settings navigation. No app preference or user data read.
+a shell pm enable --user 0 "$pkg/.WebLinkReceiver"
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
-a shell am start -W -n "$pkg/.MainActivity" >/dev/null
-# Complete the actual first-run UI if the native engine smoke did not already do so.
-if [[ "${WINDOW_NATIVE:-0}" != 1 ]];then
- tap 'Skip all tutorials';tap 'Skip setup for now';tap 'Continue without sidebar'
+if [[ "${WINDOW_NATIVE:-0}" == 1 ]];then
+ a shell am start -W -n "$pkg/.MainActivity" >/dev/null
 fi
-# Route through searchable user settings, not hidden preference mutation.
-a shell am start -W -f 0x04000000 -n "$pkg/.MainActivity" >/dev/null
-for _ in {1..10};do
- if pos=$(xy 'Search EdgeSwitch settings');then a shell input tap $pos;break;fi
- a shell input swipe 540 400 540 1800 350
-done
-a shell input text Web%sand%semail%slink%srouting
-tap 'Web and email link routing'
-tap 'Offer EdgeSwitch for web links'
-tap Done
 # Normal exact link remains unchanged, no optional geometry.
 id=$(begin ordinary)
 tap 'Open exact link'

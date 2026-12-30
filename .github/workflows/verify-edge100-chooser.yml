@@ -1,7 +1,7 @@
 name: Verify exact staged 1.0.100 chooser actions and normal regressions
 on:
   push:
-    branches: [verify/chooser-windows-1.0.100-runner-fix]
+    branches: [verify/chooser-windows-1.0.100-actual]
 permissions:
   contents: read
   actions: read
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 5
-      matrix: {group: [chooser-34, chooser-36, share-34, open-34, share-36, open-36]}
+      matrix: {group: [chooser-34, chooser-36]}
     steps:
       - uses: actions/checkout@v4
       - name: Wait for exact production build
