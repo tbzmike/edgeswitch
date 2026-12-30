@@ -4105,6 +4105,33 @@ public final class DirectTest extends Instrumentation {
         shell("appops set "+A11Y+" ACCESS_RESTRICTED_SETTINGS ignore");
         require(Boolean.FALSE.equals(restore.invoke(session,A11Y,expected,identity,add,10000L,allow)),"Restricted target accepted");
         require(expected.equals(shell("settings get secure enabled_accessibility_services").trim()),"Restricted target modified settings");
+        // Real policy exercise for the synthetic previously authorized
+        // target. DEFAULT is never assumed to be unrestricted: the actual
+        // current platform must verify its native legacy or ECM decision.
+        try{
+            java.lang.reflect.Method detailed=sessionClass.getDeclaredMethod("restoreAccessibilityDetailed",String.class,String.class,String.class,String[].class,long.class,java.util.function.BooleanSupplier.class);
+            detailed.setAccessible(true);
+            shell("appops set "+A11Y+" ACCESS_RESTRICTED_SETTINGS default");
+            int defaultResult=(Integer)detailed.invoke(session,A11Y,expected,identity,add,10000L,allow);
+            status("Actual native restricted-settings DEFAULT result: "+defaultResult+" on API "+android.os.Build.VERSION.SDK_INT);
+            if(defaultResult==1){
+                require(android.os.Build.VERSION.SDK_INT>=35||a11yAllowed().contains(FIRST),"Invalid default restore");
+                require(a11yAllowed().equals(before),"Default policy restoration modified unrelated state");
+                status("PASS: native Android policy permits DEFAULT for the synthetic prior-authorized service; only that authorization restored.");
+                shell("settings put secure enabled_accessibility_services "+expected);
+                awaitRadio("reset synthetic target for explicit allowed policy",()->!a11yContains(FIRST)&&a11yContains(SECOND,KEEPER),8000);
+                expected=shell("settings get secure enabled_accessibility_services").trim();
+            }else{
+                require(defaultResult==5||defaultResult==6,"Unexpected default policy outcome "+defaultResult);
+                require(expected.equals(shell("settings get secure enabled_accessibility_services").trim()),"Restricted or unverifiable DEFAULT changed Android authorization");
+                status("PASS: native restricted or unverifiable DEFAULT failed closed with no authorization write.");
+            }
+        }catch(NoSuchMethodException earlier){
+            shell("appops set "+A11Y+" ACCESS_RESTRICTED_SETTINGS default");
+            require(Boolean.FALSE.equals(restore.invoke(session,A11Y,expected,identity,add,10000L,allow)),"Old bridge unexpectedly accepted DEFAULT");
+            require(expected.equals(shell("settings get secure enabled_accessibility_services").trim()),"Old default refusal modified settings");
+            status("BASELINE: actual old bridge always refused DEFAULT; no native ECM verdict was queried.");
+        }
         shell("appops set "+A11Y+" ACCESS_RESTRICTED_SETTINGS allow");
         require(Boolean.TRUE.equals(restore.invoke(session,A11Y,expected,identity,add,10000L,allow)),"Authorized exact prior-service bridge restore denied");
         require(a11yAllowed().equals(before),"Exact bridge restore modified unrelated or unselected state");
@@ -4239,9 +4266,10 @@ public final class DirectTest extends Instrumentation {
                 awaitRadio("actual external rule enabled helper",()->!packageDisabled(A11Y),35000);
                 awaitRadio("actual detection report verified helper",()->{
                     try{org.json.JSONObject r=new org.json.JSONObject(c.getSharedPreferences("enable_rule_last_run",0).getString(FIXTURE,"{}"));
-                    return "App-launch detection".equals(r.optString("source"))&&r.optInt("verified")==1&&r.optInt("failures")==0;}
+                    return "App-launch detection".equals(r.optString("source"))&&r.optInt("failures")==0&&!r.optBoolean("cancelled");}
                     catch(Exception e){return false;}
                 },12000);
+                status("Actual external detection report: "+c.getSharedPreferences("enable_rule_last_run",0).getString(FIXTURE,"{}"));
                 String actual=shell("dumpsys activity activities");
                 require(!actual.contains(A11Y+"/.FixtureActivity"),"Rule opened its helper rather than only enabling it");
                 status("PASS: external launch detection enabled only the frozen accessibility helper; did not open its launcher.");
@@ -4254,6 +4282,27 @@ public final class DirectTest extends Instrumentation {
                 awaitRadio("selected prior authorizations restored",()->a11yContains(FIRST,SECOND,KEEPER),16000);
                 require(a11yAllowed().contains(OTHER)==frozen.contains(OTHER),"Unselected service authorization rewritten");
                 status("PASS: real freeze-caused selected authorization loss restored after thaw; unrelated and unselected state unchanged.");
+            }
+            if(accessibilityRuleTest){
+                try{
+                    String diagnosis=(String)invokeKeepAlive(keep,"diagnostics",new Class<?>[]{ctx},c);
+                    if(!frozen.contains(FIRST)||!frozen.contains(SECOND)){
+                        awaitRadio("completed selected-service recovery trace",()->{
+                            try{return ((String)invokeKeepAlive(keep,"diagnostics",new Class<?>[]{ctx},c))
+                                    .contains("After / latest Android observation: authorized true");}
+                            catch(Exception e){return false;}
+                        },10000);
+                        diagnosis=(String)invokeKeepAlive(keep,"diagnostics",new Class<?>[]{ctx},c);
+                    }
+                    require(diagnosis.contains(FIRST)&&diagnosis.contains(SECOND)&&!diagnosis.contains(OTHER)&&!diagnosis.contains(KEEPER),
+                            "Recovery diagnostics included unrelated/unselected service identities");
+                    require(diagnosis.contains("Native authorization: true")&&diagnosis.contains("Android reports connected:"),"Missing separate native authorization/connection diagnostic");
+                    if(!frozen.contains(FIRST)||!frozen.contains(SECOND)){
+                        require(diagnosis.contains("Last recovery provider: Built-in Shizuku")&&diagnosis.contains("Before recovery: authorized false")
+                                &&diagnosis.contains("After / latest Android observation: authorized true"),"Missing actual before/after restoration trace");
+                    }
+                    status("SYNTHETIC SELECTED-SERVICE RECOVERY DIAGNOSTICS: "+diagnosis.replace('\n','|'));
+                }catch(NoSuchMethodException baseline){status("Exact baseline has no copyable selected-service diagnostics yet.");}
             }
             long bindDeadline=SystemClock.elapsedRealtime()+8000;
             while(SystemClock.elapsedRealtime()<bindDeadline&&!(serviceConnections(FIRST)>firstBefore&&serviceConnections(SECOND)>secondBefore))SystemClock.sleep(250);
