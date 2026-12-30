@@ -202,7 +202,7 @@ public final class OpenWithActivity extends Activity {
     }
 
     private boolean openViewer(FilesOpener.File file,FilesOpener.Choice choice,boolean remember,int mode){
-        if(mode!=ChooserWindows.NORMAL)return windows!=null&&windows.open(mode,choice.component,()->FilesOpener.launchWindow(this,file,choice),()->{
+        if(mode!=ChooserWindows.NORMAL)return windows!=null&&windows.open(mode,choice.component,options->FilesOpener.launchWindow(this,file,choice,options),()->{
             report(HandoffReport.Outcome.OPENED);if(remember)FilesOpener.remember(this,file,choice);finish();
         });
         if(!FilesOpener.launchExternal(this,file,choice,VIEW_FILE)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}

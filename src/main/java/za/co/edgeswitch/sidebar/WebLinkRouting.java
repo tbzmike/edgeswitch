@@ -343,7 +343,7 @@ final class WebLinkRouting {
     }
     /** Exact selected link into a distinct fresh task for explicit window actions.
      * Normal link routing remains unchanged. No URI reaches privileged shell. */
-    static boolean openWindow(Context c,URI link,ComponentName selected,boolean requireSite,boolean preferBrowsable){
+    static boolean openWindow(Context c,URI link,ComponentName selected,boolean requireSite,boolean preferBrowsable,android.os.Bundle options){
         Choice live=find(c,link,selected);
         if(live==null||live.frozen||requireSite&&!live.website)return false;
         try{
@@ -355,7 +355,7 @@ final class WebLinkRouting {
             }else{request=view(link);component=live.component;}
             request.setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|
                     Intent.FLAG_ACTIVITY_NEW_DOCUMENT|Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-            c.startActivity(request);
+            c.startActivity(request,options);
             HandoffReport.webDelivery(c,component,"Selected exact link for a window");
             return true;
         }catch(RuntimeException unavailable){return false;}

@@ -90,6 +90,9 @@ public final class DeviceSetupActivity extends Activity {
         testSplit=Ui.action(this,"Test split screen",false,colors);
         testSplit.setOnClickListener(v->startActivity(PopupLaunchActivity.splitTest(this)));
         Ui.place(this,body,testSplit,10);
+        TextView windowDiagnostics=Ui.action(this,"Copy window diagnostics",false,colors);
+        windowDiagnostics.setOnClickListener(v->{WindowDiagnostics.copy(this,WindowDiagnostics.latest(this));Toast.makeText(this,"Window diagnostics copied.",Toast.LENGTH_SHORT).show();});
+        Ui.place(this,body,windowDiagnostics,10);
         confirmSplit=Ui.action(this,"Confirm split screen works on this phone",false,colors);
         confirmSplit.setOnClickListener(v->{
             if(WindowControls.userConfirmedSplit(this)){

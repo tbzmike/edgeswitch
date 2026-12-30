@@ -4615,6 +4615,8 @@ public final class SidebarService extends Service {
 
     private void openFloatingApp(Entry item){
         if(item==null||item.name==null||panel==null)return;
+        // Never let a chooser or native compatibility test replace the managed title bar.
+        if(WindowControls.managedPopup(this)){open(item,FloatActivity.FLOATING);return;}
         if(!WindowControls.popup(this,item.name)){if(windowMiniatureReady)open(item,FloatActivity.FLOATING);return;}
         runLaunchRule(item,()->openNativePopupAfterRule(item));
     }

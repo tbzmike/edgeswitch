@@ -32,7 +32,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private static final int FIRST_COLOR = 0xffbd24d6, FIRST_PULSE = 0xffd68f24, SECOND_COLOR = 0xff106f65;
     private Context app;
     private UiAutomation ui;
-    private boolean actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly, splitThawOnly;
+    private boolean actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly, splitThawOnly, managedChooserOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
@@ -42,6 +42,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         rowActionsOnly=arguments!=null&&"true".equals(arguments.getString("rowActionsOnly"));
         handleOnly=arguments!=null&&"true".equals(arguments.getString("handleOnly"));
         splitThawOnly=arguments!=null&&"true".equals(arguments.getString("splitThawOnly"));
+        managedChooserOnly=arguments!=null&&"true".equals(arguments.getString("managedChooserOnly"));
         start();
     }
 
@@ -56,7 +57,8 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         try {
             require("0".equals(shell("su 0 id -u").trim()), "A root-enabled emulator is required");
             installTransport();
-            if(splitThawOnly) exerciseSplitThaw();
+            if(managedChooserOnly) exerciseManagedChooser();
+            else if(splitThawOnly) exerciseSplitThaw();
             else if(handleOnly) exerciseHandle();
             else if(rowActionsOnly) exerciseRowActions();
             else if(screenOnly) exerciseScreenSleep();
@@ -67,7 +69,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
                 exerciseNativeChildLaunch();
                 exerciseWindows();
             }
-            result.putString("stream",splitThawOnly?"\nEdgeSwitch split picker enabled both frozen apps via Shizuku before handoff.\n":handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
+            result.putString("stream",managedChooserOnly?"\nExact managed chooser controls and ordinary panel preference passed.\n":splitThawOnly?"\nEdgeSwitch split picker enabled both frozen apps via Shizuku before handoff.\n":handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
                     actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -76,6 +78,76 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         } finally {
             FreeformTestTransport.install(null);
         }
+    }
+
+    private void exerciseManagedChooser() throws Exception {
+        ComponentName target=new ComponentName("za.co.edgeswitch.filehandler","za.co.edgeswitch.filehandler.SocialActivity");
+        android.content.SharedPreferences prefs=app.getSharedPreferences("sidebar",Context.MODE_PRIVATE);
+        // Reproduce the affected preference state: native compatibility is marked
+        // verified, while the existing separate managed root consent remains on.
+        prefs.edit().putString("verified_native_popup_firmware",android.os.Build.FINGERPRINT).commit();
+        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        runOnMainSync(()->{
+            EdgeWindowRoot.saveConsent(app);
+            FreeformMinimizeStyle.set(app,true);
+            app.getPackageManager().setComponentEnabledSetting(new ComponentName(app.getPackageName(),app.getPackageName()+".WebLinkReceiver"),
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,android.content.pm.PackageManager.DONT_KILL_APP);
+        });
+        // External Shizuku on a disposable emulator, real authorization dialogue.
+        Class<?> shizuku=Class.forName("rikka.shizuku.Shizuku");
+        java.lang.reflect.Method ping=shizuku.getMethod("pingBinder"),permission=shizuku.getMethod("checkSelfPermission");
+        waitFor("external Shizuku binder",()->(Boolean)reflect(ping));
+        if((Integer)reflect(permission)!=0){
+            java.lang.reflect.Method request=shizuku.getMethod("requestPermission",int.class);
+            runOnMainSync(()->reflect(request,739));
+            waitFor("Shizuku permission granted",()->{
+                if((Integer)reflect(permission)==0)return true;
+                for(String label:new String[]{"Allow all the time","Always allow","Allow","Allow only this time"}){
+                    Rect ok=findBounds(label);if(ok!=null){tap(ok.centerX(),ok.centerY());break;}
+                }return false;
+            });
+        }
+        Class<?> controls=Class.forName("za.co.edgeswitch.sidebar.WindowControls");
+        java.lang.reflect.Method nativePopup=controls.getDeclaredMethod("popup",Context.class),managed=controls.getDeclaredMethod("managedPopup",Context.class);
+        nativePopup.setAccessible(true);managed.setAccessible(true);
+        require((Boolean)reflect(nativePopup,app)&&(Boolean)reflect(managed,app),"Both native and managed paths must really be eligible");
+        // Exercise external exact VIEW from its actual source page. Prelaunch
+        // singleTask destination so the existing Android task has to be reused.
+        shell("am start -W -n "+target.flattenToString());
+        NativeTaskClient.Task old=waitTask(target,0);
+        shell("am start -W -n "+FIXTURE+"/.WindowSourceActivity --es page controls");
+        tapVisible("Open single-task link");
+        tapVisible("Open in popup: Fixture Social");
+        waitFor("exact Social VIEW content",()->findBounds("SOCIAL_OK https://social.edgeswitch.example/post?id=84#reply")!=null);
+        Rect expanded=nativeWindow(old.id);
+        Rect display=FreeformOverlayService.displayArea(app);
+        require(expanded.width()<display.width()&&expanded.height()<display.height()&&Math.abs(expanded.centerX()-display.centerX())<=dp(25),"Managed popup is not centered: "+expanded);
+        waitFor("actual EdgeSwitch title and corner attachment",()->frame("EdgeSwitch freeform title "+old.id)!=null&&frame("EdgeSwitch freeform corner "+old.id)!=null);
+        require(FreeformSession.managedIds(app).contains(old.id),"Exact task not registered in managed journal");
+        Rect title=frame("EdgeSwitch freeform title "+old.id);
+        swipe(title.left+dp(12),title.centerY(),-dp(31),dp(60));
+        waitFor("managed exact popup dragged",()->{Rect f=sampleNativeWindow(old.id);return f!=null&&Math.abs(f.top-expanded.top)>dp(20);});
+        Rect moved=nativeWindow(old.id);
+        Rect grip=frame("EdgeSwitch freeform corner "+old.id);
+        swipe(grip.centerX(),grip.centerY(),-dp(48),-dp(48));
+        waitFor("managed exact popup resized",()->{Rect f=sampleNativeWindow(old.id);return f!=null&&f.height()<moved.height()-dp(10);});
+        Rect minimize=control(old.id,R.string.freeform_miniaturize);tap(minimize.centerX(),minimize.centerY());
+        NativeTaskClient.Task live=waitTask(target,-1);
+        require(live.id==old.id,"Minimize replaced exact destination task");
+        Rect mini=window(old.id,true);tap(mini.centerX(),mini.centerY());
+        waitFor("managed exact window restored",()->frame("EdgeSwitch freeform title "+old.id)!=null);
+        Rect close=control(old.id,R.string.freeform_close);tap(close.centerX(),close.centerY());
+        waitFor("exact task closed and controls removed",()->!FreeformSession.managedIds(app).contains(old.id)&&frame("EdgeSwitch freeform title "+old.id)==null);
+        // Opening from the ordinary panel must retain the managed path even
+        // after the native compatibility preference was true before chooser.
+        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        tapVisible("Start EdgeSwitch");openSidebarHandle();tapVisible("Show keyboard");shell("input text Edge%sTest%sApp");
+        tapVisible("Open Edge Test App in floating window");
+        ComponentName normal=new ComponentName(FIXTURE,FIXTURE+".FixtureActivity");
+        NativeTaskClient.Task t=waitTask(normal,0);
+        waitFor("ordinary panel still attaches managed title",()->frame("EdgeSwitch freeform title "+t.id)!=null);
+        require(FreeformSession.managedIds(app).contains(t.id),"Ordinary panel silently selected native-only window");
+        runOnMainSync(()->FreeformOverlayService.restoreAndStop(app));
     }
 
     private void exerciseHandle() {

@@ -1,3 +1,9 @@
+## 1.0.103
+
+- Restore the existing managed floating engine as the preferred route when its separate root consent is already granted. Exact chooser actions no longer change the ordinary panel native-popup preference.
+- Show copyable window diagnostics, and request explicit confirmation before pairing a uniquely visible source when Android omits the original caller. Native popup does not repeat a failed task transition.
+- Physical Redmi/OEM confirmation is required before a stable release; native OS controls and Android task policies vary.
+
 ## 1.0.102
 
 - Apply the selected app artwork scale directly to visible and recycled Full, Compact and Simple panel rows. Width-aware measurement prevents clipping on narrow custom panels while preserving the selected scale whenever it fits; shortcut controls and icon cache remain unchanged.

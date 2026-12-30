@@ -25,10 +25,18 @@ a shell pm clear "$fixture"
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
+if [[ "${MANAGED_CHOOSER_ONLY:-0}" == 1 ]]; then
+    a install -r --no-incremental build/emulator-file-handler.apk
+    a install -r --no-incremental build/shizuku-test.apk
+    a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(dirname "$p")"/lib/*/libshizuku.so'
+fi
 a shell logcat -c
 results=$(mktemp)
 trap 'rm -f "$results"' EXIT
-if [[ "${HANDLE_ONLY:-0}" == 1 ]]; then
+if [[ "${MANAGED_CHOOSER_ONLY:-0}" == 1 ]]; then
+    a shell am instrument -w -r -e managedChooserOnly true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
+    grep -F 'Exact managed chooser controls and ordinary panel preference passed.' "$results"
+elif [[ "${HANDLE_ONLY:-0}" == 1 ]]; then
     a shell am instrument -w -r -e handleOnly true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
     grep -F 'EdgeSwitch free handle and keyboard clearance passed.' "$results"
 elif [[ "${ROW_ACTIONS_ONLY:-0}" == 1 ]]; then

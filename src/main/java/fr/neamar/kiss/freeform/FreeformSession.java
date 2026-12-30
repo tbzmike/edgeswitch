@@ -326,9 +326,15 @@ final class FreeformSession {
                     if(!floatExact(c,task,area))return OpenResult.REQUESTED_UNVERIFIED;
                 } else {
                     if(task.bounds.isEmpty())return OpenResult.REQUESTED_UNVERIFIED;
-                    Entry initial=new Entry(task.id,task.component,task.bounds);
+                    // Previously opened OS-only windows may have off-centre bounds.
+                    // Adopt the actual task through the existing managed restore path,
+                    // with saved/centered geometry and a control journal.
+                    Entry initial=new Entry(task.id,task.component,popup);
                     restoreBubble(c,initial);entries.put(task.id,initial);
-                    if(!save(c,entries)||!client.action("focusPinned",task,null))return OpenResult.REQUESTED_UNVERIFIED;
+                    if(!save(c,entries))return OpenResult.REQUESTED_UNVERIFIED;
+                    if(!restoreNativePopup(c,client,task,initial,entries,popup)){
+                        entries.remove(task.id);save(c,entries);return OpenResult.REQUESTED_UNVERIFIED;
+                    }
                 }
             } else if(task.mode!=5||prior.minimized||prior.liveWindow||prior.temporarilyHidden) {
                 if (!restoreNativePopup(c, client, task, prior, entries, popup)) return OpenResult.REQUESTED_UNVERIFIED;

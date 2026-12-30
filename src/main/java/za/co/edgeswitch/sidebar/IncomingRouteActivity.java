@@ -302,9 +302,9 @@ public class IncomingRouteActivity extends Activity {
             }
             final URI expectedUri=uri;
             if(mode!=ChooserWindows.NORMAL){
-                return windows.open(mode,live.component,()->expectedUri.equals(uri)&&available()
-                        &&(mail?MailLinkRouting.openWindow(this,uri,getIntent(),live.component):
-                        WebLinkRouting.openWindow(this,uri,item.component,live.website,getIntent().hasCategory(Intent.CATEGORY_BROWSABLE))),
+                return windows.open(mode,live.component,options->expectedUri.equals(uri)&&available()
+                        &&(mail?MailLinkRouting.openWindow(this,uri,getIntent(),live.component,options):
+                        WebLinkRouting.openWindow(this,uri,item.component,live.website,getIntent().hasCategory(Intent.CATEGORY_BROWSABLE),options)),
                         ()->{report(HandoffReport.Outcome.OPENED);finish();});
             }
             if(AppLockController.intercept(this,live.component.getPackageName(),live.component.getClassName(),()->{

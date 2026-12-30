@@ -124,6 +124,27 @@ PY_FAIL
  waitxy 'Original source page: webreferrer' >/dev/null
  exit 0
 fi
+if [[ "$kind" == confirm-source ]];then
+ id=$(begin confirm_source)
+ a shell am start -W -a android.intent.action.VIEW -d 'https://www.jw.org/finder?wtlocale=E&docid=123#section' -n "$pkg/.WebLinkReceiver" >/dev/null
+ waitxy 'Split with' prefix >/dev/null
+ tap 'Split with' prefix
+ waitxy 'Window diagnostics' >/dev/null
+ waitxy 'Copy diagnostics' >/dev/null
+ tap Close
+ tap 'Open split screen: Fixture JW Library' prefix enabled
+ waitxy 'Confirm original app' >/dev/null
+ tap Cancel
+ waitxy 'Open split screen: Fixture JW Library' prefix enabled
+ tap 'Open split screen: Fixture JW Library' prefix enabled
+ tap 'Yes, split with this app'
+ for i in {1..20};do
+   a shell dumpsys activity activities >diagnostics/confirmed-source-tasks.txt
+   if grep -E "Task\{.*#$id .*mode=multi-window" diagnostics/confirmed-source-tasks.txt && grep -E "Task\{.*$target.*mode=multi-window" diagnostics/confirmed-source-tasks.txt; then echo 'PASS explicit confirmation of unique visible source; actual existing task split after refusal and retry'; exit 0;fi
+   sleep 1
+ done
+ exit 1
+fi
 if [[ "$kind" == same-target ]];then
  id=$(begin samepackage)
  tap 'Open exact link'

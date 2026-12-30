@@ -74,12 +74,12 @@ final class MailLinkRouting {
         return null;
     }
 
-    static boolean openWindow(Context c,URI uri,Intent source,ComponentName component){
+    static boolean openWindow(Context c,URI uri,Intent source,ComponentName component,android.os.Bundle options){
         WebLinkRouting.Choice live=find(c,uri,component);
         if(live==null||live.frozen)return false;
         try{
             c.startActivity(request(uri,source).setComponent(live.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                    |Intent.FLAG_ACTIVITY_NEW_DOCUMENT|Intent.FLAG_ACTIVITY_MULTIPLE_TASK));
+                    |Intent.FLAG_ACTIVITY_NEW_DOCUMENT|Intent.FLAG_ACTIVITY_MULTIPLE_TASK),options);
             return true;
         }catch(RuntimeException unavailable){return false;}
     }

@@ -217,12 +217,12 @@ final class ShareRouting {
         }catch(RuntimeException unavailable){return false;}
     }
 
-    static boolean launchWindow(Context c,Payload p,ComponentName chosen){
+    static boolean launchWindow(Context c,Payload p,ComponentName chosen,android.os.Bundle options){
         Choice current=find(c,p,chosen);
         if(current==null||current.disabled)return false;
         try{
             c.startActivity(p.intent().setComponent(current.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                    |Intent.FLAG_ACTIVITY_NEW_DOCUMENT|Intent.FLAG_ACTIVITY_MULTIPLE_TASK));
+                    |Intent.FLAG_ACTIVITY_NEW_DOCUMENT|Intent.FLAG_ACTIVITY_MULTIPLE_TASK),options);
             return true;
         }catch(RuntimeException unavailable){return false;}
     }

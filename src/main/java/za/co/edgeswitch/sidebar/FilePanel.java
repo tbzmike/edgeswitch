@@ -889,7 +889,7 @@ final class FilePanel extends LinearLayout {
     }
     private boolean finishOpen(FilesOpener.File file,FilesOpener.Choice choice,boolean remember,int mode) {
         if(mode!=ChooserWindows.NORMAL&&SearchAction.frozen(ctx,choice.component.getPackageName()))return false;
-        if(mode!=ChooserWindows.NORMAL)return fileWindows!=null&&fileWindows.open(mode,choice.component,()->FilesOpener.launchWindow(ctx,file,choice),()->{if(remember)FilesOpener.remember(ctx,file,choice);host.externalOpened();});
+        if(mode!=ChooserWindows.NORMAL)return fileWindows!=null&&fileWindows.open(mode,choice.component,options->FilesOpener.launchWindow(ctx,file,choice,options),()->{if(remember)FilesOpener.remember(ctx,file,choice);host.externalOpened();});
         if(!FilesOpener.launch(ctx,file,choice))return false;
         if(remember)FilesOpener.remember(ctx,file,choice);
         host.externalOpened();

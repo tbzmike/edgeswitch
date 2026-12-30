@@ -177,6 +177,9 @@ final class WebSearch {
         return openBrowser(c,url,pkg,useAccountSession,false);
     }
     static boolean openBrowser(Context c,String url,String pkg,boolean useAccountSession,boolean window){
+        return openBrowser(c,url,pkg,useAccountSession,window,null);
+    }
+    static boolean openBrowser(Context c,String url,String pkg,boolean useAccountSession,boolean window,Bundle options){
         if(url==null||pkg==null||pkg.equals(c.getPackageName()))return false;
         try{
             Browser browser=browser(c,pkg);
@@ -188,7 +191,7 @@ final class WebSearch {
                 Bundle extras=new Bundle();extras.putBinder(SESSION,null);extras.putBoolean(EPHEMERAL,true);
                 view.putExtras(extras);
             }
-            c.startActivity(view);
+            c.startActivity(view,options);
             return true;
         }catch(RuntimeException unavailable){return false;}
     }

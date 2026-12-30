@@ -1,6 +1,12 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.103
+
+- Restore the existing managed floating engine as the preferred route when its separate root consent is already granted. Exact chooser actions no longer change the ordinary panel native-popup preference.
+- Show copyable window diagnostics, and request explicit confirmation before pairing a uniquely visible source when Android omits the original caller. Native popup does not repeat a failed task transition.
+- Physical Redmi/OEM confirmation is required before a stable release; native OS controls and Android task policies vary.
+
 ## New in 1.0.102
 
 [Exact Android verification and device limits for the four reported bugs](docs/edge-switch-1.0.102-verification.md).

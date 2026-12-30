@@ -204,7 +204,7 @@ final class FilesOpener {
         } catch (RuntimeException blocked) { return false; }
     }
 
-    static boolean launchWindow(Context context,File file,Choice choice){
+    static boolean launchWindow(Context context,File file,Choice choice,android.os.Bundle options){
         if(choice==null||choice.isPreview()||!hasReadGrant(context,file.uri)
                 ||file.external&&!hasTemporaryRead(context,file.uri))return false;
         try{
@@ -216,7 +216,7 @@ final class FilesOpener {
             open.setClipData(ClipData.newRawUri("Read-only file",file.uri));
             // Android associates the read grant with the fresh recipient task.
             // No persistable/write/package-wide grant and no privileged URI.
-            context.startActivity(open);
+            context.startActivity(open,options);
             FileRecents.record(context,file);return true;
         }catch(RuntimeException unavailable){return false;}
     }

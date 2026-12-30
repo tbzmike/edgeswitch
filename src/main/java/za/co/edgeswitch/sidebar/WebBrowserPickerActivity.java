@@ -88,8 +88,8 @@ public final class WebBrowserPickerActivity extends Activity {
             }catch(RuntimeException unavailable){pendingWindow=ChooserWindows.NORMAL;status.setText("Could not enable this browser.");}
             return;
         }
-        if(!windows.open(mode,browser.component,()->WebSearch.openBrowser(this,url,pkg,
-                Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false),true),()->{
+        if(!windows.open(mode,browser.component,options->WebSearch.openBrowser(this,url,pkg,
+                Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false),true,options),()->{
             handled=true;
             if(remember)WebSearch.setBrowserDefault(this,pkg);
             WebRecents.remember(this,engine,query,System.currentTimeMillis());

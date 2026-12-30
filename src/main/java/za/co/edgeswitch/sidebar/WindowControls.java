@@ -93,6 +93,10 @@ final class WindowControls {
         else if(result==PlatformSplitPair.FAILED)
             Ui.prefs(c).edit().putString(block,Build.FINGERPRINT).apply();
     }
+    /** An explicitly opted-in managed session takes precedence over the OS-only popup. */
+    static boolean managedPopup(Context c){
+        return FloatActivity.supported(c)&&fr.neamar.kiss.freeform.EdgeWindowRoot.restoreConsent(c);
+    }
     static boolean floating(Context c){
         return FloatActivity.supported(c)&&(fr.neamar.kiss.freeform.EdgeWindowRoot.restoreConsent(c)||rootExecutable());
     }
