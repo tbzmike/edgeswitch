@@ -73,6 +73,12 @@ if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     # models synthetic user consent only, never modifies a real device.
     sleep 2
     initial='za.co.edgeswitch.a11ykeeper/za.co.edgeswitch.a11yfixture.First:za.co.edgeswitch.a11yfixture/.First:za.co.edgeswitch.a11yfixture/.Second:za.co.edgeswitch.a11yfixture/.Unselected'
+    if [[ ${TEST_ACCESSIBILITY_RULE:-0} == 1 ]]; then
+      # The fixture will authorize the EdgeSwitch foreground service after
+      # instrumentation starts, before Keep Alive records any consent.
+      a shell appops set za.co.edgeswitch.sidebar ACCESS_RESTRICTED_SETTINGS allow
+      instrument_args+=(-e accessibilityRuleTest true)
+    fi
     ready=false
     for setupAttempt in 1 2;do
       a shell settings put secure enabled_accessibility_services "$initial"

@@ -30,6 +30,21 @@ public final class AccessibilityKeepAliveActivity extends Activity {
         androidSettings.setOnClickListener(v->openSettings());Ui.place(this,body,androidSettings,6);
         TextView verify=Ui.action(this,"Refresh services and verify now",false,colors);
         verify.setOnClickListener(v->{AccessibilityKeepAlive.verify(this);load();});Ui.place(this,body,verify,6);
+        TextView diagnostics=Ui.action(this,"Copy Keep Alive diagnostics",false,colors);
+        diagnostics.setOnClickListener(v->{
+            diagnostics.setEnabled(false);
+            new Thread(()->{
+                String text=AccessibilityKeepAlive.diagnostics(this);
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    diagnostics.setEnabled(true);
+                    android.content.ClipboardManager manager=getSystemService(android.content.ClipboardManager.class);
+                    if(manager==null)return;
+                    manager.setPrimaryClip(android.content.ClipData.newPlainText("Accessibility Keep Alive diagnostics",text));
+                    Toast.makeText(this,"Keep Alive diagnostics copied",Toast.LENGTH_SHORT).show();
+                });
+            },"EdgeSwitch selected service diagnostics").start();
+        });Ui.place(this,body,diagnostics,6);
         summary=Ui.label(this,"Finding installed and Android-recognized accessibility services…",14,colors.sub);Ui.place(this,body,summary,8);
         search=new EditText(this);search.setHint("Search apps or services");search.setContentDescription("Search apps or services");
         search.setTextColor(colors.text);search.setHintTextColor(colors.sub);search.setSingleLine(true);Ui.place(this,body,search,6);

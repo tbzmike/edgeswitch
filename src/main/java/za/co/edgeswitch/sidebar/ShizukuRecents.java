@@ -29,7 +29,7 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
         String identity=scope+"_"+Long.toHexString(android.os.SystemClock.elapsedRealtimeNanos());
         args=new Shizuku.UserServiceArgs(new ComponentName(c,ShizukuRecentsService.class))
                 .tag("edgeswitch_recents_"+identity).processNameSuffix("shizuku_recents_"+identity)
-                .version(10).daemon(false);
+                .version(11).daemon(false);
         // The built-in server can read a fixed, bounded task snapshot directly.
         // Only create its separate UserService if a caller needs other operations
         // or the direct snapshot is unavailable. External Shizuku stays unchanged.
@@ -132,9 +132,15 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
         catch(android.os.RemoteException|RuntimeException denied){return PlatformSplitPair.UNAVAILABLE;}
     }
     boolean restoreAccessibility(String pkg,String expected,String signer,String[] selected,long ms,java.util.function.BooleanSupplier stillAllowed)throws InterruptedException{
-        IBinder service=await(ms);if(service==null||Thread.currentThread().isInterrupted()||!stillAllowed.getAsBoolean())return false;
-        try{return ShizukuRecentsService.restoreAccessibility(service,pkg,expected,signer,selected);}
-        catch(android.os.RemoteException|RuntimeException denied){return false;}
+        return restoreAccessibilityDetailed(pkg,expected,signer,selected,ms,stillAllowed)==AccessibilityRestoreBridge.RESTORED;
+    }
+    int restoreAccessibilityDetailed(String pkg,String expected,String signer,String[] selected,long ms,
+                                     java.util.function.BooleanSupplier stillAllowed)throws InterruptedException{
+        IBinder service=await(ms);
+        if(service==null)return AccessibilityRestoreBridge.PROVIDER_UNAVAILABLE; // no operation dispatched
+        if(Thread.currentThread().isInterrupted()||!stillAllowed.getAsBoolean())return AccessibilityRestoreBridge.LOCAL_RECHECK_REQUIRED;
+        try{return ShizukuRecentsService.restoreAccessibilityDetailed(service,pkg,expected,signer,selected);}
+        catch(android.os.RemoteException|RuntimeException denied){return AccessibilityRestoreBridge.OUTCOME_UNVERIFIED;}
     }
     int openPopup(ComponentName app,long ms)throws InterruptedException{
         IBinder service=await(ms);

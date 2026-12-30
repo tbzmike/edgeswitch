@@ -1,3 +1,10 @@
+## 1.0.106
+
+- Accessibility Keep Alive retains an exact verified freeze-loss proof across a bounded post-thaw Android service-registration interval, including automatically enabled rule helpers; it does not discard proof merely because the service declaration is temporarily unavailable. A single pre-dispatch engine-connection retry is allowed only while the exact proof is unchanged.
+- Check Android's current device-admin and native restricted-settings policy, including the actual read-only enhanced-confirmation decision when active. Recognize verified unrestricted legacy DEFAULT on Android 15/16; explicitly restricted or unverified policy fails closed. Never change AppOps, global switch, unrelated authorizations or previously unapproved services.
+- Report whether Android authorization is retained/restored, no verified proof exists, engine or native policy is blocking recovery, or Android reports the authorized service connected. Do not launch a frozen target solely for Keep Alive or force Android to rebind by toggling a permission. Process restart or intentional revocation still requires explicit resume if no continuously observed proof remains.
+- Preserve 1.0.105 chooser and 1.0.104 physically confirmed managed floating controls. PixelOS physical confirmation required before publication.
+
 ## 1.0.105
 
 - Chooser split uses actual Android task identity and the existing native split verification approach; do not reject a covered app or declared resize flag alone. When Android cannot identify the caller uniquely, select the original running task explicitly, with no arbitrary source selection. Android may still refuse a particular task pair.

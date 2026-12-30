@@ -30,7 +30,7 @@ public final class DirectTest extends Instrumentation {
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing;
-    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic;
+    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -39,6 +39,7 @@ public final class DirectTest extends Instrumentation {
         super.onCreate(args);
         accessibilityKeepAliveTest=args!=null&&"true".equals(args.getString("accessibilityKeepAliveTest"));
         accessibilityRebindDiagnostic=args!=null&&"true".equals(args.getString("accessibilityRebindDiagnostic"));
+        accessibilityRuleTest=args!=null&&"true".equals(args.getString("accessibilityRuleTest"));
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         iconSizingTest=args!=null&&"true".equals(args.getString("iconSizingTest"));
@@ -4104,6 +4105,28 @@ public final class DirectTest extends Instrumentation {
         shell("appops set "+A11Y+" ACCESS_RESTRICTED_SETTINGS ignore");
         require(Boolean.FALSE.equals(restore.invoke(session,A11Y,expected,identity,add,10000L,allow)),"Restricted target accepted");
         require(expected.equals(shell("settings get secure enabled_accessibility_services").trim()),"Restricted target modified settings");
+        // Real policy exercise for the synthetic previously authorized
+        // target. DEFAULT is never assumed to be unrestricted: the actual
+        // current platform must verify its native legacy or ECM decision.
+        try{
+            java.lang.reflect.Method detailed=sessionClass.getDeclaredMethod("restoreAccessibilityDetailed",String.class,String.class,String.class,String[].class,long.class,java.util.function.BooleanSupplier.class);
+            detailed.setAccessible(true);
+            shell("appops set "+A11Y+" ACCESS_RESTRICTED_SETTINGS default");
+            int defaultResult=(Integer)detailed.invoke(session,A11Y,expected,identity,add,10000L,allow);
+            status("Actual native restricted-settings DEFAULT result: "+defaultResult+" on API "+android.os.Build.VERSION.SDK_INT);
+            if(defaultResult==1){
+                require(android.os.Build.VERSION.SDK_INT>=35||a11yAllowed().contains(FIRST),"Invalid default restore");
+                require(a11yAllowed().equals(before),"Default policy restoration modified unrelated state");
+                status("PASS: native Android policy permits DEFAULT for the synthetic prior-authorized service; only that authorization restored.");
+                shell("settings put secure enabled_accessibility_services "+expected);
+                awaitRadio("reset synthetic target for explicit allowed policy",()->!a11yContains(FIRST)&&a11yContains(SECOND,KEEPER),8000);
+                expected=shell("settings get secure enabled_accessibility_services").trim();
+            }else{
+                require(defaultResult==5||defaultResult==6,"Unexpected default policy outcome "+defaultResult);
+                require(expected.equals(shell("settings get secure enabled_accessibility_services").trim()),"Restricted or unverifiable DEFAULT changed Android authorization");
+                status("PASS: native restricted or unverifiable DEFAULT failed closed with no authorization write.");
+            }
+        }catch(NoSuchMethodException earlier){status("Baseline lacks native detailed DEFAULT policy check.");}
         shell("appops set "+A11Y+" ACCESS_RESTRICTED_SETTINGS allow");
         require(Boolean.TRUE.equals(restore.invoke(session,A11Y,expected,identity,add,10000L,allow)),"Authorized exact prior-service bridge restore denied");
         require(a11yAllowed().equals(before),"Exact bridge restore modified unrelated or unselected state");
@@ -4154,6 +4177,23 @@ public final class DirectTest extends Instrumentation {
         require(!kp.getBoolean("master",false),"Master must default off");
         awaitRadio("Synthetic accessibility authorizations",()->a11yContains(FIRST,SECOND,OTHER,KEEPER),15000);
         awaitRadio("actual initial first and second AccessibilityService bind",()->serviceConnections(FIRST)>0&&serviceConnections(SECOND)>0,20000);
+        if(accessibilityRuleTest){
+            // Fixture-specific authorization of the actual ForegroundEnableService
+            // after instrumentation starts, before any production consent/proof.
+            // Pre-instrumentation authorization could leave the instrumented
+            // EdgeSwitch process marked stopped and not connected.
+            String own=EDGE+"/.ForegroundEnableService";
+            String existing=shell("settings get secure enabled_accessibility_services").trim();
+            if(!a11yAllowed().contains(EDGE+"/"+EDGE+".ForegroundEnableService"))
+                shell("settings put secure enabled_accessibility_services "+existing+":"+own);
+            shell("settings put secure accessibility_enabled 1");
+            Class<?> f=c.getClassLoader().loadClass(EDGE+".ForegroundEnableService");
+            java.lang.reflect.Field connection=f.getDeclaredField("connected");connection.setAccessible(true);
+            awaitRadio("real foreground service connected before selecting helpers",()->{
+                try{return connection.get(null)!=null;}catch(Exception e){return false;}
+            },25000);
+            require(a11yContains(FIRST,SECOND,OTHER,KEEPER),"Foreground authorization setup removed target consent");
+        }
         // Native settings screen and real app search/consent controls.
         Activity a=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".AccessibilityKeepAliveActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         java.lang.reflect.Field search=a.getClass().getDeclaredField("search");search.setAccessible(true);
@@ -4201,7 +4241,33 @@ public final class DirectTest extends Instrumentation {
             require(frozen.contains(KEEPER),"Unrelated authorization changed on freeze");
             require(packageDisabled(A11Y),"Keep Alive woke frozen app");
             status("Frozen fixture prior-authorized selected count "+((frozen.contains(FIRST)?1:0)+(frozen.contains(SECOND)?1:0)));
-            require(Boolean.TRUE.equals(manual.invoke(null,c,A11Y,false,false,session)),"Actual EdgeSwitch defrost failed");
+            if(accessibilityRuleTest){
+                // Actual external foreground accessibility event, not a direct
+                // call to thaw/restore or launch of the helper itself.
+                c.getSharedPreferences("sidebar",0).edit().putBoolean("enable_shizuku",true).commit();
+                prefs.edit().putBoolean("enable_shizuku",true).commit();
+                c.getSharedPreferences("launch_enable_rules",0).edit().putString(FIXTURE,A11Y).commit();
+                c.getSharedPreferences("enable_rule_last_run",0).edit().remove(FIXTURE).commit();
+                Class<?> foreground=c.getClassLoader().loadClass(EDGE+".ForegroundEnableService");
+                java.lang.reflect.Field service=foreground.getDeclaredField("connected");service.setAccessible(true);
+                java.lang.reflect.Field watched=foreground.getDeclaredField("targets");watched.setAccessible(true);
+                awaitRadio("real foreground-enable service connected and watching owner",()->{
+                    try{Object live=service.get(null);return live!=null&&((java.util.List<?>)watched.get(live)).contains(FIXTURE);}
+                    catch(Exception e){return false;}
+                },15000);
+                shell("pm enable --user 0 "+FIXTURE);
+                shell("am force-stop "+FIXTURE);
+                require(!shell("am start -W -n "+FIXTURE+"/.FixtureActivity").contains("Error:"),"External rule owner launch failed");
+                awaitRadio("actual external rule enabled helper",()->!packageDisabled(A11Y),35000);
+                awaitRadio("actual detection report verified helper",()->{
+                    try{org.json.JSONObject r=new org.json.JSONObject(c.getSharedPreferences("enable_rule_last_run",0).getString(FIXTURE,"{}"));
+                    return "App-launch detection".equals(r.optString("source"))&&r.optInt("verified")==1&&r.optInt("failures")==0;}
+                    catch(Exception e){return false;}
+                },12000);
+                String actual=shell("dumpsys activity activities");
+                require(!actual.contains(A11Y+"/.FixtureActivity"),"Rule opened its helper rather than only enabling it");
+                status("PASS: external launch detection enabled only the frozen accessibility helper; did not open its launcher.");
+            }else require(Boolean.TRUE.equals(manual.invoke(null,c,A11Y,false,false,session)),"Actual EdgeSwitch defrost failed");
             awaitRadio("fixture thawed",()->!packageDisabled(A11Y),12000);
             if(frozen.contains(FIRST)&&frozen.contains(SECOND)){
                 require(a11yContains(FIRST,SECOND,KEEPER),"Retained OS authorization unexpectedly lost");
@@ -4220,6 +4286,12 @@ public final class DirectTest extends Instrumentation {
             status("Synthetic app PID after thaw: "+shell("pidof "+A11Y).trim());
             String dump=shell("dumpsys accessibility");
             for(String line:dump.split("\n"))if(line.contains("crashed")||line.contains("Crashed")||line.contains(A11Y)||line.contains("bindingServices")||line.contains("boundServices")||line.contains("suppressingAccessibilityServices"))status("A11Y STATE: "+line.trim());
+            if(accessibilityRuleTest){
+                require(!shell("am start -W -n "+A11Y+"/.FixtureActivity").contains("Error:"),"Manual helper launch after rule thaw failed");
+                awaitRadio("manual helper launch left selected authorization intact",()->a11yContains(FIRST,SECOND,KEEPER),15000);
+                status("PASS: manual helper launch after external rule did not remove or regrant selected authorizations.");
+                c.getSharedPreferences("launch_enable_rules",0).edit().remove(FIXTURE).commit();
+            }
             if(accessibilityRebindDiagnostic){
                 status("PASS: authorization lifecycle verified; leave restored services untouched for post-UiAutomation binding check.");
                 return;

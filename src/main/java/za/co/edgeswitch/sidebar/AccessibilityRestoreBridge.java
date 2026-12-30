@@ -22,7 +22,9 @@ import java.util.concurrent.TimeUnit;
 public final class AccessibilityRestoreBridge {
     private static final String KEY="enabled_accessibility_services";
     private static final String GLOBAL="accessibility_enabled";
-    private static final String SUCCESS="EDGE_ACCESSIBILITY_RESTORE_OK";
+    private static final String RESULT="EDGE_ACCESSIBILITY_RESTORE_RESULT ";
+    static final int RESTORED=1,INVALID=2,STATE_CHANGED=3,TARGET_UNAVAILABLE=4,
+            POLICY_RESTRICTED=5,POLICY_UNAVAILABLE=6,PROVIDER_UNAVAILABLE=7,OUTCOME_UNVERIFIED=8,LOCAL_RECHECK_REQUIRED=9;
     private AccessibilityRestoreBridge(){}
     private static Object service(String name,String api)throws Exception{
         Class<?> sm=Class.forName("android.os.ServiceManager");
@@ -34,42 +36,65 @@ public final class AccessibilityRestoreBridge {
         try{return api.getMethod(method,kind,long.class,int.class).invoke(object,id,flags,user);}
         catch(NoSuchMethodException legacy){return api.getMethod(method,kind,int.class,int.class).invoke(object,id,(int)flags,user);}
     }
-    private static boolean targetAllowed(String pkg,int uid)throws Exception{
-        Class<?> a11y=Class.forName("android.view.accessibility.IAccessibilityManager");
-        Object a=service("accessibility","android.view.accessibility.IAccessibilityManager");
-        // This is Android's own admin permission guard. Older/OEM signatures
-        // unavailable or rejected -> fail closed, not an inferred allow.
-        if(!Boolean.TRUE.equals(a11y.getMethod("isAccessibilityTargetAllowed",String.class,int.class,int.class).invoke(a,pkg,uid,0)))return false;
-        if(Build.VERSION.SDK_INT>=33){
-            // On Android 15+ MODE_DEFAULT may be subject to ECM heuristics.
-            // Only the explicitly allowed mode shows the restriction has been cleared.
+    private static Boolean flag(String owner,String name){
+        try{Object result=Class.forName(owner).getMethod(name).invoke(null);return result instanceof Boolean?(Boolean)result:null;}
+        catch(Exception|LinkageError unavailable){return null;}
+    }
+    private static Boolean enhancedPolicy(){
+        Boolean enabled=flag("android.permission.flags.Flags","enhancedConfirmationModeApisEnabled");
+        Boolean extended=flag("android.security.Flags","extendEcmToAllSettings");
+        if(Boolean.FALSE.equals(enabled)||Boolean.FALSE.equals(extended))return false;
+        return Boolean.TRUE.equals(enabled)&&Boolean.TRUE.equals(extended)?Boolean.TRUE:null;
+    }
+    private static int targetAllowed(String pkg,int uid){
+        try{
+            Class<?> a11y=Class.forName("android.view.accessibility.IAccessibilityManager");
+            Object a=service("accessibility","android.view.accessibility.IAccessibilityManager");
+            // Android's own exact current-user device-admin restriction.
+            if(!Boolean.TRUE.equals(a11y.getMethod("isAccessibilityTargetAllowed",String.class,int.class,int.class).invoke(a,pkg,uid,0)))
+                return POLICY_RESTRICTED;
+            if(Build.VERSION.SDK_INT<33)return RESTORED; // permission checks succeeded, not a write
             int op=AppOpsManager.class.getField("OP_ACCESS_RESTRICTED_SETTINGS").getInt(null);
             Class<?> ops=Class.forName("com.android.internal.app.IAppOpsService");
             Object o=service("appops","com.android.internal.app.IAppOpsService");
             int mode=(int)ops.getMethod("checkOperation",int.class,int.class,String.class).invoke(o,op,uid,pkg);
-            if(mode!=AppOpsManager.MODE_ALLOWED)return false;
-        }
-        return true;
+            if(mode!=AppOpsManager.MODE_ALLOWED&&mode!=AppOpsManager.MODE_DEFAULT)return POLICY_RESTRICTED;
+            Boolean enhanced=enhancedPolicy(),restricted=null;
+            if(Boolean.TRUE.equals(enhanced)){
+                // Android 15/16 Settings uses this same current-user ECM
+                // decision. Query only: never clear restrictions or alter AppOps.
+                Class<?> ecmApi=Class.forName("android.app.ecm.IEnhancedConfirmationManager");
+                Object ecm=service("ecm_enhanced_confirmation","android.app.ecm.IEnhancedConfirmationManager");
+                String resource=(String)AppOpsManager.class.getField("OPSTR_BIND_ACCESSIBILITY_SERVICE").get(null);
+                Object answer=ecmApi.getMethod("isRestricted",String.class,String.class,int.class).invoke(ecm,pkg,resource,0);
+                if(answer instanceof Boolean)restricted=(Boolean)answer;
+            }
+            int decision=AccessibilityRestrictionPolicy.decide(Build.VERSION.SDK_INT,mode,enhanced,restricted);
+            return decision==AccessibilityRestrictionPolicy.ALLOWED?RESTORED:
+                    decision==AccessibilityRestrictionPolicy.DENIED?POLICY_RESTRICTED:POLICY_UNAVAILABLE;
+        }catch(Exception|LinkageError denied){return POLICY_UNAVAILABLE;}
     }
-    private static boolean verifiedTarget(String pkg,String signer,Set<String> additions)throws Exception{
+    private static int verifiedTarget(String pkg,String signer,Set<String> additions)throws Exception{
         Class<?> pmApi=Class.forName("android.content.pm.IPackageManager");
         Object pm=service("package","android.content.pm.IPackageManager");
         long flags=PackageManager.MATCH_DISABLED_COMPONENTS|PackageManager.GET_SIGNING_CERTIFICATES;
         PackageInfo info=(PackageInfo)invokeFlags(pmApi,pm,"getPackageInfo",String.class,pkg,flags,0);
         if(info==null||info.applicationInfo==null||!info.applicationInfo.enabled
-                ||!Objects.equals(signer,AccessibilityIdentity.signer(info)))return false;
+                ||!Objects.equals(signer,AccessibilityIdentity.signer(info)))return -1;
         int appState=(int)pmApi.getMethod("getApplicationEnabledSetting",String.class,int.class).invoke(pm,pkg,0);
-        if(appState!=PackageManager.COMPONENT_ENABLED_STATE_DEFAULT&&appState!=PackageManager.COMPONENT_ENABLED_STATE_ENABLED)return false;
+        if(appState!=PackageManager.COMPONENT_ENABLED_STATE_DEFAULT&&appState!=PackageManager.COMPONENT_ENABLED_STATE_ENABLED)return -1;
         // The system can bind non-exported accessibility services. Require its
         // declared accessibility action and binding permission instead of an
         // exported bit; an arbitrary raw Settings component is not evidence.
         Intent discovery=new Intent(AccessibilityService.SERVICE_INTERFACE).setPackage(pkg);
+        int serviceFlags=PackageManager.MATCH_DISABLED_COMPONENTS|PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS
+                |PackageManager.MATCH_DIRECT_BOOT_AWARE|PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
         Object slice;
         try{slice=pmApi.getMethod("queryIntentServices",Intent.class,String.class,long.class,int.class)
-                .invoke(pm,discovery,null,(long)PackageManager.MATCH_DISABLED_COMPONENTS,0);}
+                .invoke(pm,discovery,null,(long)serviceFlags,0);}
         catch(NoSuchMethodException legacy){slice=pmApi.getMethod("queryIntentServices",Intent.class,String.class,int.class,int.class)
-                .invoke(pm,discovery,null,PackageManager.MATCH_DISABLED_COMPONENTS,0);}
-        if(slice==null)return false;
+                .invoke(pm,discovery,null,serviceFlags,0);}
+        if(slice==null)return -1;
         List<?> services=(List<?>)slice.getClass().getMethod("getList").invoke(slice);
         Set<String> declared=new HashSet<>();
         for(Object item:services)if(item instanceof ResolveInfo){
@@ -101,14 +126,14 @@ public final class AccessibilityRestoreBridge {
             }
         }
         for(String id:additions){
-            if(!declared.contains(id))return false;
+            if(!declared.contains(id))return -1;
             ComponentName component=ComponentName.unflattenFromString(id);
-            ServiceInfo si=(ServiceInfo)invokeFlags(pmApi,pm,"getServiceInfo",ComponentName.class,component,PackageManager.MATCH_DISABLED_COMPONENTS,0);
-            if(si==null||!si.enabled||!Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(si.permission))return false;
+            ServiceInfo si=(ServiceInfo)invokeFlags(pmApi,pm,"getServiceInfo",ComponentName.class,component,serviceFlags,0);
+            if(si==null||!si.enabled||!Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(si.permission))return -1;
             int state=(int)pmApi.getMethod("getComponentEnabledSetting",ComponentName.class,int.class).invoke(pm,component,0);
-            if(state!=PackageManager.COMPONENT_ENABLED_STATE_DEFAULT&&state!=PackageManager.COMPONENT_ENABLED_STATE_ENABLED)return false;
+            if(state!=PackageManager.COMPONENT_ENABLED_STATE_DEFAULT&&state!=PackageManager.COMPONENT_ENABLED_STATE_ENABLED)return -1;
         }
-        return targetAllowed(pkg,info.applicationInfo.uid);
+        return info.applicationInfo.uid;
     }
     private static byte[] readBounded(InputStream in,int cap)throws IOException{
         ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[512];
@@ -132,35 +157,41 @@ public final class AccessibilityRestoreBridge {
     /** The prior authorization list must match exactly. No full-list replacement of
      * any other service, command interpolation, retries, or rollback on a race. */
     static boolean restore(String pkg,String expected,String signer,String[] rawAdditions,int user){
+        return restoreResult(pkg,expected,signer,rawAdditions,user)==RESTORED;
+    }
+    static int restoreResult(String pkg,String expected,String signer,String[] rawAdditions,int user){
         if(user!=0||(Process.myUid()!=0&&Process.myUid()!=2000)||Build.VERSION.SDK_INT<30||Build.VERSION.SDK_INT>36
                 ||pkg==null||"android".equals(pkg)||"za.co.edgeswitch.sidebar".equals(pkg)||EnableCommand.providerProtected(pkg)
                 ||signer==null||!signer.matches("[0-9a-f]{64}")||rawAdditions==null||rawAdditions.length==0
-                ||rawAdditions.length>AccessibilityKeepAlivePolicy.MAX_SERVICES)return false;
+                ||rawAdditions.length>AccessibilityKeepAlivePolicy.MAX_SERVICES)return INVALID;
+        boolean writing=false;
         try{
             Class<?> runtime=Class.forName("dalvik.system.VMRuntime");
             Object vm=runtime.getDeclaredMethod("getRuntime").invoke(null);
             runtime.getDeclaredMethod("setHiddenApiExemptions",String[].class).invoke(vm,(Object)new String[]{
                 "Landroid/os/ServiceManager;","Landroid/app/ActivityManager;","Landroid/app/AppOpsManager;",
                 "Landroid/content/pm/IPackageManager","Landroid/content/pm/ParceledListSlice;","Landroid/content/pm/BaseParceledListSlice;","Landroid/view/accessibility/IAccessibilityManager",
-                "Lcom/android/internal/app/IAppOpsService"});
-            if((int)ActivityManager.class.getMethod("getCurrentUser").invoke(null)!=0)return false;
+                "Lcom/android/internal/app/IAppOpsService;","Landroid/permission/flags/Flags;","Landroid/security/Flags;","Landroid/app/ecm/IEnhancedConfirmationManager"});
+            if((int)ActivityManager.class.getMethod("getCurrentUser").invoke(null)!=0)return INVALID;
             Set<String> additions=new LinkedHashSet<>();
             for(String item:rawAdditions){
                 String id=AccessibilityKeepAlivePolicy.component(item);
-                if(id==null||!pkg.equals(AccessibilityKeepAlivePolicy.pkg(id))||!additions.add(id))return false;
+                if(id==null||!pkg.equals(AccessibilityKeepAlivePolicy.pkg(id))||!additions.add(id))return INVALID;
             }
             String revised=AccessibilityKeepAlivePolicy.append(expected,pkg,additions);
-            if(revised==null||!"1".equals(read(GLOBAL))||!expected.equals(read(KEY)))return false;
-            if(!verifiedTarget(pkg,signer,additions))return false;
-            // Re-read immediately after policy checks. The Settings provider
-            // has no public compare-and-swap operation on these Android releases.
-            // Any observed concurrent difference aborts; never retry or roll back
-            // another actor's setting. Never change ACCESSIBILITY_ENABLED.
-            if(!"1".equals(read(GLOBAL))||!expected.equals(read(KEY)))return false;
-            if(shell("/system/bin/settings","--user","0","put","secure",KEY,revised)==null)return false;
-            return "1".equals(read(GLOBAL))&&revised.equals(read(KEY));
-        }catch(InterruptedException stopped){Thread.currentThread().interrupt();return false;}
-        catch(Exception|LinkageError denied){return false;}
+            if(revised==null||!"1".equals(read(GLOBAL))||!expected.equals(read(KEY)))return STATE_CHANGED;
+            int uid=verifiedTarget(pkg,signer,additions);
+            if(uid<0)return TARGET_UNAVAILABLE;
+            int policy=targetAllowed(pkg,uid);
+            if(policy!=RESTORED)return policy;
+            // Re-read immediately after policy checks. Never modify the global
+            // switch, retry an uncertain write, or overwrite another actor.
+            if(!"1".equals(read(GLOBAL))||!expected.equals(read(KEY)))return STATE_CHANGED;
+            writing=true;
+            if(shell("/system/bin/settings","--user","0","put","secure",KEY,revised)==null)return OUTCOME_UNVERIFIED;
+            return "1".equals(read(GLOBAL))&&revised.equals(read(KEY))?RESTORED:OUTCOME_UNVERIFIED;
+        }catch(InterruptedException stopped){Thread.currentThread().interrupt();return writing?OUTCOME_UNVERIFIED:POLICY_UNAVAILABLE;}
+        catch(Exception|LinkageError denied){return writing?OUTCOME_UNVERIFIED:POLICY_UNAVAILABLE;}
     }
     // Standalone root backend uses the same fixed validator and stdin only.
     public static void main(String[] args){
@@ -169,13 +200,17 @@ public final class AccessibilityRestoreBridge {
             String pkg=in.readUTF(),expected=in.readUTF(),signer=in.readUTF();
             int n=in.readUnsignedShort();if(n==0||n>AccessibilityKeepAlivePolicy.MAX_SERVICES)System.exit(2);
             String[] chosen=new String[n];for(int i=0;i<n;i++)chosen[i]=in.readUTF();
-            if(restore(pkg,expected,signer,chosen,0)){System.out.println(SUCCESS);System.exit(0);}
+            int result=restoreResult(pkg,expected,signer,chosen,0);
+            System.out.println(RESULT+result);System.exit(result==RESTORED?0:1);
         }catch(Exception ignored){}
         System.exit(1);
     }
     private static String quote(String value){return "'"+value.replace("'","'\\''")+"'";}
     static boolean root(Context c,String pkg,String expected,String signer,String[] additions)throws InterruptedException{
-        if(Process.myUid()/100000!=0||expected==null||expected.length()>AccessibilityKeepAlivePolicy.MAX_RAW)return false;
+        return rootResult(c,pkg,expected,signer,additions)==RESTORED;
+    }
+    static int rootResult(Context c,String pkg,String expected,String signer,String[] additions)throws InterruptedException{
+        if(Process.myUid()/100000!=0||expected==null||expected.length()>AccessibilityKeepAlivePolicy.MAX_RAW)return INVALID;
         java.lang.Process p=null;
         try{
             String command="exec /system/bin/env "+quote("CLASSPATH="+c.getApplicationInfo().sourceDir)
@@ -185,11 +220,14 @@ public final class AccessibilityRestoreBridge {
                 data.writeUTF(pkg);data.writeUTF(expected);data.writeUTF(signer);data.writeShort(additions.length);
                 for(String item:additions)data.writeUTF(item);
             }
-            if(!p.waitFor(8,TimeUnit.SECONDS)||p.exitValue()!=0)return false;
+            if(!p.waitFor(8,TimeUnit.SECONDS))return OUTCOME_UNVERIFIED;
             String result=new String(readBounded(p.getInputStream(),1024),StandardCharsets.UTF_8);
-            return result.contains(SUCCESS);
+            java.util.regex.Matcher match=java.util.regex.Pattern.compile("(?m)^"+RESULT+"([1-8])$").matcher(result);
+            if(!match.find())return OUTCOME_UNVERIFIED;
+            int code=Integer.parseInt(match.group(1));
+            return code==RESTORED&&p.exitValue()!=0?OUTCOME_UNVERIFIED:code;
         }catch(InterruptedException stopped){throw stopped;}
-        catch(Exception denied){return false;}
+        catch(Exception denied){return OUTCOME_UNVERIFIED;}
         finally{if(p!=null)p.destroyForcibly();}
     }
 }
