@@ -50,28 +50,35 @@ tap_wait() {
 tap_wait "Refresh EdgeSwitch data"
 sleep 2
 tap_wait "Search apps & settings"
-a shell input text 'settings:%scalibration%soptions'
-tap_wait "Calibration options · Edge Test App"
-wait_for xy "Exact calibration settings opened" >/dev/null
-echo 'PASS: settings-scoped search refreshed a published activity and opened the exact feature, not the parent app.'
-# Exercise a genuine Android route when the device advertises it. The action
-# must still go through the panel and include the selected app, not an alias
-# to the Settings home screen.
-verify_app_settings(){
- local action=$1 extra=$2 feature=$3 query=$4 route target
- route=$(a shell cmd package resolve-activity --brief -a "$action" --es "$extra" "$fixture" | tr -d '\r' | tail -1)
- if [[ "$route" != */* || "$route" == android/* ]]; then
-   echo "Unavailable Android handler for $action on this fixture; no physical-ROM claim."
-   return
- fi
- target=${route%%/*}
- a shell am force-stop "$pkg"
- a shell am start -W -a "$pkg.action.OPEN_SEARCH" -n "$pkg/.OpenSearchActivity"
- tap_wait "Search apps & settings"
- a shell input text "$query"
- tap_wait "Edge Test App · $feature"
- wait_for sh -c "adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F '$target/' >/dev/null"
- echo "PASS: exact app-specific $feature route reached its Android handler ($target)."
-}
-verify_app_settings android.settings.APP_NOTIFICATION_BUBBLE_SETTINGS android.provider.extra.APP_PACKAGE 'Notification bubbles' 'settings:%sedge%stest%sapp%snotification%sbubbles'
-verify_app_settings android.settings.action.APP_USAGE_SETTINGS android.intent.extra.PACKAGE_NAME 'App usage' 'settings:%sedge%stest%sapp%sapp%susage'
+case "${VERIFY_ROUTE:-publisher}" in
+ publisher)
+  a shell input text 'settings:%scalibration%soptions'
+  tap_wait "Calibration options · Edge Test App"
+  wait_for xy "Exact calibration settings opened" >/dev/null
+  echo 'PASS: settings-scoped search refreshed a published activity and opened the exact feature, not the parent app.'
+  ;;
+ bubbles|usage)
+  if [[ "$VERIFY_ROUTE" == bubbles ]]; then
+   action=android.settings.APP_NOTIFICATION_BUBBLE_SETTINGS
+   extra=android.provider.extra.APP_PACKAGE
+   feature='Notification bubbles'
+   query='settings:%sedge%stest%sapp%snotification%sbubbles'
+  else
+   action=android.settings.action.APP_USAGE_SETTINGS
+   extra=android.intent.extra.PACKAGE_NAME
+   feature='App usage'
+   query='settings:%sedge%stest%sapp%sapp%susage'
+  fi
+  route=$(a shell cmd package resolve-activity --brief -a "$action" --es "$extra" "$fixture" | tr -d '\r' | tail -1)
+  if [[ "$route" != */* || "$route" == android/* ]]; then
+    echo "Unavailable Android handler for $action on this fixture; no physical-ROM claim."
+    exit 0
+  fi
+  target=${route%%/*}
+  a shell input text "$query"
+  tap_wait "Edge Test App · $feature"
+  wait_for sh -c "adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F '$target/' >/dev/null"
+  echo "PASS: exact app-specific $feature route reached its Android handler ($target)."
+  ;;
+ *) echo "Unknown VERIFY_ROUTE";exit 2 ;;
+esac

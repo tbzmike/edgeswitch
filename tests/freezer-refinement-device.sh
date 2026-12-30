@@ -13,7 +13,7 @@ dump(){ adb shell uiautomator dump /sdcard/es-diag.xml >/dev/null; adb exec-out 
 point(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
- if n.get("text")==sys.argv[1]:
+ if sys.argv[1] in (n.get("text"),n.get("hint"),n.get("content-desc")):
   x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
   if r>x and b>y:print((x+r)//2,(y+b)//2);break
 else:sys.exit(1)
@@ -23,6 +23,10 @@ pt=
 # A fresh install first exposes the welcome screen; skip optional setup.
 for i in $(seq 1 12); do
  if pt=$(point "Skip setup for now"); then adb shell input tap $pt; break; fi
+ sleep 1
+done
+for i in $(seq 1 12); do
+ if pt=$(point "CONTINUE WITHOUT SIDEBAR"); then adb shell input tap $pt; break; fi
  sleep 1
 done
 pt=
