@@ -3,6 +3,8 @@
 
 ## New in 1.0.99
 
+[Release verification and Android-specific limitations](docs/refinement-1.0.99-verification.md).
+
 - Download verified updates automatically when Android provides an unmetered network and sufficient battery/storage; optional off switch, progress/Pause/Resume/Stop, no automatic installation. Existing explicit notification opt-out is respected. Manual download works inside EdgeSwitch.
 - Correct an Android foreground-service lifecycle crash after rapid Stop and new download; stale notification actions no longer launch foreground services. Both manual and scheduled transfers use the same trusted redirects, range resume, SHA-256, package/version and original signer checks.
 - Includes the following audited refinements from the unpublished 1.0.98 candidate.
