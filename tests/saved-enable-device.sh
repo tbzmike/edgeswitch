@@ -74,7 +74,9 @@ if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     sleep 2
     initial='za.co.edgeswitch.a11ykeeper/za.co.edgeswitch.a11yfixture.First:za.co.edgeswitch.a11yfixture/.First:za.co.edgeswitch.a11yfixture/.Second:za.co.edgeswitch.a11yfixture/.Unselected'
     if [[ ${TEST_ACCESSIBILITY_RULE:-0} == 1 ]]; then
-      initial="$initial:za.co.edgeswitch.sidebar/.ForegroundEnableService"
+      # The fixture will authorize the EdgeSwitch foreground service after
+      # instrumentation starts, before Keep Alive records any consent.
+      a shell appops set za.co.edgeswitch.sidebar ACCESS_RESTRICTED_SETTINGS allow
       instrument_args+=(-e accessibilityRuleTest true)
     fi
     ready=false

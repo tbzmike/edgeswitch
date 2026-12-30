@@ -4155,6 +4155,23 @@ public final class DirectTest extends Instrumentation {
         require(!kp.getBoolean("master",false),"Master must default off");
         awaitRadio("Synthetic accessibility authorizations",()->a11yContains(FIRST,SECOND,OTHER,KEEPER),15000);
         awaitRadio("actual initial first and second AccessibilityService bind",()->serviceConnections(FIRST)>0&&serviceConnections(SECOND)>0,20000);
+        if(accessibilityRuleTest){
+            // Fixture-specific authorization of the actual ForegroundEnableService
+            // after instrumentation starts, before any production consent/proof.
+            // Pre-instrumentation authorization could leave the instrumented
+            // EdgeSwitch process marked stopped and not connected.
+            String own=EDGE+"/.ForegroundEnableService";
+            String existing=shell("settings get secure enabled_accessibility_services").trim();
+            if(!a11yAllowed().contains(EDGE+"/"+EDGE+".ForegroundEnableService"))
+                shell("settings put secure enabled_accessibility_services "+existing+":"+own);
+            shell("settings put secure accessibility_enabled 1");
+            Class<?> f=c.getClassLoader().loadClass(EDGE+".ForegroundEnableService");
+            java.lang.reflect.Field connection=f.getDeclaredField("connected");connection.setAccessible(true);
+            awaitRadio("real foreground service connected before selecting helpers",()->{
+                try{return connection.get(null)!=null;}catch(Exception e){return false;}
+            },25000);
+            require(a11yContains(FIRST,SECOND,OTHER,KEEPER),"Foreground authorization setup removed target consent");
+        }
         // Native settings screen and real app search/consent controls.
         Activity a=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".AccessibilityKeepAliveActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         java.lang.reflect.Field search=a.getClass().getDeclaredField("search");search.setAccessible(true);
