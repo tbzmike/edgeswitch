@@ -1,0 +1,42 @@
+name: EdgeSwitch Android14 deterministic notification transfer stress
+on:
+  push:
+    branches: [verify/refinement-transfer-timed-1.0.99]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: {run: [plain,shaped]}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact previously tested fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18249737064/zip > fixture.zip
+          echo '452a9a3100135c083fb098ec5924ddf66c8f8034ec5c3205120d5a67c9789eb9  fixture.zip' | sha256sum -c
+          mkdir -p build
+          unzip -q fixture.zip -d build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          MODE: ${{ matrix.run }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/update-timed-transfer-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transfer-${{ matrix.run }}
+          path: diagnostics/
