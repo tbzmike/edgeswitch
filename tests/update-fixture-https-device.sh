@@ -10,7 +10,7 @@ trap 'rc=$?; adb shell settings put global http_proxy :0 || true; cat /tmp/edgef
 cd /tmp/edgefixture
 openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 1 -subj '/CN=Isolated EdgeSwitch Fixture CA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign'
 openssl req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj '/CN=api.github.com'
-printf 'subjectAltName=DNS:api.github.com,DNS:github.com\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' > leaf.ext
+printf 'subjectAltName=DNS:api.github.com,DNS:github.com,DNS:www.google.com,DNS:connectivitycheck.gstatic.com,DNS:clients3.google.com,DNS:connectivitycheck.android.com,DNS:www.gstatic.com,DNS:play.googleapis.com\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' > leaf.ext
 openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out leaf.pem -days 1 -extfile leaf.ext
 CA_NAME="$(openssl x509 -subject_hash_old -noout -in ca.pem).0"
 cp ca.pem "$CA_NAME"
@@ -42,7 +42,9 @@ for i in $(seq 1 30); do
  sleep 2
 done
 grep -F "FIXTURE completed $metadata" /tmp/edgefixture/proxy.log
-adb shell cmd jobscheduler run -s "$P" "$download" || true
+adb shell dumpsys connectivity > "$DIAGNOSTICS"/connectivity-before-first.txt
+adb shell dumpsys jobscheduler > "$DIAGNOSTICS"/scheduler-before-first.txt
+adb shell cmd jobscheduler run -f "$P" "$download" || true
 for i in $(seq 1 50); do
  if adb shell grep -q 'SHA-256 mismatch' "/data/user/0/$P/shared_prefs/verified_update.xml" 2>/dev/null; then break; fi
  sleep 2
@@ -63,7 +65,8 @@ for i in $(seq 1 20); do
  if [[ $(grep -c "FIXTURE completed $metadata" /tmp/edgefixture/proxy.log) -ge 2 ]]; then break; fi
  sleep 2
 done
-adb shell cmd jobscheduler run -s "$P" "$download" || true
+adb shell dumpsys connectivity > "$DIAGNOSTICS"/connectivity-before-second.txt
+adb shell cmd jobscheduler run -f "$P" "$download" || true
 for i in $(seq 1 60); do
  if adb shell test -f "/data/user/0/$P/files/verified-update/verified.apk"; then break; fi
  sleep 2
