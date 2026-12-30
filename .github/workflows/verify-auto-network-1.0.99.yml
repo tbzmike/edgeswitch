@@ -1,0 +1,72 @@
+name: EdgeSwitch scheduled automatic download real-network test
+on:
+  push:
+    branches: [verify/refinement-auto-1.0.99]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build a disposable older-version fixture from exact source
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          sed -i 's/versionCode="213" android:versionName="1.0.99"/versionCode="185" android:versionName="1.0.78"/' src/main/AndroidManifest.xml
+          grep -F 'versionName="1.0.78"' src/main/AndroidManifest.xml
+          bash build.sh
+          TEST_D8_MIN_API=28 TEST_UPDATE_ALERTS=1 bash tests/build-test-apks.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: disposable-auto-download-fixtures
+          path: |
+            build/emulator-app.apk
+            build/emulator-update-alerts.apk
+  real-transfer:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: disposable-auto-download-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: |
+            bash -euo pipefail -c 'mkdir -p diagnostics;
+            trap "adb logcat -d > diagnostics/auto-update-log.txt || true; adb shell dumpsys jobscheduler > diagnostics/auto-update-jobs.txt || true" EXIT;
+            adb install -r --no-incremental build/emulator-app.apk;
+            adb install -r --no-incremental build/emulator-update-alerts.apk;
+            adb shell pm grant za.co.edgeswitch.sidebar android.permission.POST_NOTIFICATIONS;
+            adb shell svc wifi enable;
+            adb shell am instrument -w -e phase auto-run za.co.edgeswitch.alerttest/za.co.edgeswitch.sidebar.UpdateAlertDeviceTest | tee diagnostics/real-auto-transfer.txt;
+            grep -F "PASS: EdgeSwitch native update alerts auto-run" diagnostics/real-auto-transfer.txt;
+            grep -F "Real automatic official HTTPS APK bytes downloaded and checksum matched" diagnostics/real-auto-transfer.txt'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-transfer-${{ matrix.api }}
+          path: diagnostics/
