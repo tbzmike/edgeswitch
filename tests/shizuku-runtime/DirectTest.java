@@ -3970,6 +3970,46 @@ public final class DirectTest extends Instrumentation {
         return out;
     }
     private boolean a11yContains(String... names){try{return a11yAllowed().containsAll(Arrays.asList(names));}catch(Exception e){return false;}}
+    private int serviceConnections(String component){
+        try{
+            int count=0;
+            for(String line:shell("logcat -d -s EdgeKeepAliveFixture:I").split("\n"))if(line.contains("Bound "+component))count++;
+            return count;
+        }catch(Exception e){return 0;}
+    }
+    /** Direct privileged bridge policy test only. This synthetic fixture was explicitly
+     * authorized above; the missing permission is deliberately simulated, not claimed
+     * to be a real AOSP freeze-caused loss. The production monitor is off throughout. */
+    private void verifyAccessibilityBridge(Class<?> keep,Class<?> sessionClass,Object session,android.content.Context c)throws Exception{
+        Class<?> ctx=android.content.Context.class;
+        java.lang.reflect.Method restore=sessionClass.getDeclaredMethod("restoreAccessibility",String.class,String.class,String.class,String[].class,long.class,java.util.function.BooleanSupplier.class);
+        restore.setAccessible(true);
+        String identity=(String)invokeKeepAlive(keep,"signer",new Class<?>[]{ctx,String.class},c,A11Y);
+        require(identity!=null,"Fixture signer unavailable");
+        invokeKeepAlive(keep,"master",new Class<?>[]{ctx,boolean.class},c,false);
+        Set<String> before=a11yAllowed();require(before.containsAll(Arrays.asList(FIRST,SECOND,KEEPER)),"Fixture authorization missing before bridge trial");
+        String original=shell("settings get secure enabled_accessibility_services").trim();
+        ArrayList<String> kept=new ArrayList<>();
+        for(String item:original.split(":")){ComponentName name=ComponentName.unflattenFromString(item);if(name!=null&&!FIRST.equals(name.flattenToString()))kept.add(item);}
+        String expected=String.join(":",kept);
+        shell("settings put secure enabled_accessibility_services "+expected);
+        awaitRadio("synthetic controlled bridge loss",()->!a11yContains(FIRST)&&a11yContains(SECOND,KEEPER),8000);
+        Set<String> expectedSet=new HashSet<>(before);expectedSet.remove(FIRST);
+        require(expectedSet.equals(a11yAllowed()),"Synthetic loss modified unrelated fixture state");
+        expected=shell("settings get secure enabled_accessibility_services").trim();
+        String[] add={FIRST};java.util.function.BooleanSupplier allow=()->true;
+        String fake=String.join("",Collections.nCopies(64,"0"));
+        require(Boolean.FALSE.equals(restore.invoke(session,A11Y,expected,fake,add,10000L,allow)),"Wrong signer accepted");
+        require(expected.equals(shell("settings get secure enabled_accessibility_services").trim()),"Wrong signer modified settings");
+        shell("appops set "+A11Y+" ACCESS_RESTRICTED_SETTINGS ignore");
+        require(Boolean.FALSE.equals(restore.invoke(session,A11Y,expected,identity,add,10000L,allow)),"Restricted target accepted");
+        require(expected.equals(shell("settings get secure enabled_accessibility_services").trim()),"Restricted target modified settings");
+        shell("appops set "+A11Y+" ACCESS_RESTRICTED_SETTINGS allow");
+        require(Boolean.TRUE.equals(restore.invoke(session,A11Y,expected,identity,add,10000L,allow)),"Authorized exact prior-service bridge restore denied");
+        require(a11yAllowed().equals(before),"Exact bridge restore modified unrelated or unselected state");
+        status("PASS: real authorized Shizuku bridge refused wrong signer and restricted policy; restored only one synthetic explicitly prior-authorized missing service.");
+        invokeKeepAlive(keep,"master",new Class<?>[]{ctx,boolean.class},c,true);
+    }
     private Object invokeKeepAlive(Class<?> klass,String method,Class<?>[] sig,Object... args)throws Exception{
         java.lang.reflect.Method m=klass.getDeclaredMethod(method,sig);m.setAccessible(true);return m.invoke(null,args);
     }
@@ -4013,6 +4053,7 @@ public final class DirectTest extends Instrumentation {
         SharedPreferences kp=c.getSharedPreferences("accessibility_keep_alive",0);
         require(!kp.getBoolean("master",false),"Master must default off");
         awaitRadio("Synthetic accessibility authorizations",()->a11yContains(FIRST,SECOND,OTHER,KEEPER),15000);
+        awaitRadio("actual initial first and second AccessibilityService bind",()->serviceConnections(FIRST)>0&&serviceConnections(SECOND)>0,20000);
         // Native settings screen and real app search/consent controls.
         Activity a=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".AccessibilityKeepAliveActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         java.lang.reflect.Field search=a.getClass().getDeclaredField("search");search.setAccessible(true);
@@ -4048,6 +4089,7 @@ public final class DirectTest extends Instrumentation {
         try {
             java.lang.reflect.Method connected=sessionClass.getDeclaredMethod("connected",long.class);connected.setAccessible(true);
             require(Boolean.TRUE.equals(connected.invoke(session,25000L)),"Already authorized Shizuku fixture session not connected");
+            int firstBefore=serviceConnections(FIRST),secondBefore=serviceConnections(SECOND);
             require(Boolean.TRUE.equals(manual.invoke(null,c,A11Y,true,false,session)),"Actual EdgeSwitch freeze failed");
             awaitRadio("fixture frozen",()->packageDisabled(A11Y),12000);
             SystemClock.sleep(1900);
@@ -4065,6 +4107,9 @@ public final class DirectTest extends Instrumentation {
                 require(a11yAllowed().contains(OTHER)==frozen.contains(OTHER),"Unselected service authorization rewritten");
                 status("PASS: real freeze-caused selected authorization loss restored after thaw; unrelated and unselected state unchanged.");
             }
+            awaitRadio("actual AccessibilityService rebind without app launcher",()->serviceConnections(FIRST)>firstBefore&&serviceConnections(SECOND)>secondBefore,20000);
+            status("PASS: real AccessibilityService onServiceConnected callbacks after EdgeSwitch thaw without launching target activity.");
+            verifyAccessibilityBridge(keep,sessionClass,session,c);
             // Actual shell fixture authorizations model Android user settings changes; no app code changes them.
             shell("settings put secure enabled_accessibility_services "+KEEPER+":"+SECOND);
             awaitRadio("manual disable paused",()->kp.getString("s:"+FIRST,"").endsWith("|0"),12000);
