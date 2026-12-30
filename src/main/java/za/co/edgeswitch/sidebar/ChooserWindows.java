@@ -205,9 +205,15 @@ final class ChooserWindows implements AutoCloseable {
                 try{owner.startActivity(AppLaunch.fromSidebar(target),options);AppLaunch.remember(app,target);return true;}
                 catch(RuntimeException unavailable){notice("This app could not be opened.");return false;}
             };
-            if(mode==NORMAL&&AppLockController.intercept(owner,target.getPackageName(),target.getClassName(),
-                    ()->{if(!closed)open(NORMAL,target,dispatch,opened);}))return;
-            open(mode,target,dispatch,opened);
+            if(mode==NORMAL){
+                // Enabling is asynchronous. Do not open an unrelated app on
+                // top if the user left this chooser while waiting or declined.
+                Runnable send=()->withOwnerFocus(()->open(NORMAL,target,dispatch,opened));
+                withOwnerFocus(()->{
+                    if(!AppLockController.intercept(owner,target.getPackageName(),target.getClassName(),send))
+                        send.run();
+                });
+            }else open(mode,target,dispatch,opened);
         };
         Runnable proceed=()->{
             if(closed||busy)return;
@@ -226,6 +232,19 @@ final class ChooserWindows implements AutoCloseable {
             });
             selectedThaw.start();
         }else proceed.run();
+    }
+    private void withOwnerFocus(Runnable action){
+        final long deadline=SystemClock.uptimeMillis()+700L;
+        main.post(new Runnable(){
+            public void run(){
+                if(closed||!(owner instanceof Activity))return;
+                Activity activity=(Activity)owner;
+                if(activity.isFinishing()||activity.isDestroyed())return;
+                if(activity.hasWindowFocus())action.run();
+                else if(SystemClock.uptimeMillis()<deadline)main.postDelayed(this,35L);
+                else notice("Return to the chooser to open the selected app.");
+            }
+        });
     }
     private LinearLayout.LayoutParams iconParams(){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(Ui.dp(owner,48),Ui.dp(owner,48));

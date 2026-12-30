@@ -260,8 +260,16 @@ final class PlatformSplitPair {
             }
             if(own!=null&&own.base!=null&&!owner(own.base)&&own.mode==1&&own.visible
                     &&(manual||caller!=null&&caller.pkg.equals(own.base.getPackageName())
-                    &&(caller.sourceTask<0||caller.sourceTask==own.id)))
-                return origin(own,own.base.getPackageName(),true,manual);
+                    &&(caller.sourceTask<0||caller.sourceTask==own.id))){
+                try{
+                    int uid=context.getPackageManager().getApplicationInfo(own.base.getPackageName(),0).uid;
+                    if(uid/100000==user&&(manual||caller.uid==uid)){
+                        String[] same={Integer.toString(own.id),own.base.getPackageName(),own.base.flattenToString(),"1:"+uid};
+                        if(!manual)return same;
+                        return new String[]{same[0],same[1],same[2],same[3],"confirm"};
+                    }
+                }catch(Exception unavailable){}
+            }
             // The incoming activity may be opaque on OEM firmware. Actual running
             // tasks underneath it can be invisible; visibility and resize flags
             // are not proof that native split cannot work. Never guess a hidden
@@ -337,18 +345,23 @@ final class PlatformSplitPair {
         int id;
         try{id=Integer.parseInt(origin[0]);}catch(NumberFormatException invalid){return null;}
         ComponentName base=ComponentName.unflattenFromString(origin[2]);
-        if(id<=0||base==null||!validOriginPackage(origin[1])||!("0".equals(origin[3])||"1".equals(origin[3])||"2".equals(origin[3])||origin[3].matches("3:[0-9]{1,9}")))return null;
+        if(id<=0||base==null||!validOriginPackage(origin[1])||!("0".equals(origin[3])||"1".equals(origin[3])||"2".equals(origin[3])||origin[3].matches("[13]:[0-9]{1,9}")))return null;
         Row match=null;
         for(Row r:rows)if(r.id==id&&base.equals(r.base)&&r.mode==1&&r.top!=null){
             boolean verified=origin[1].equals(r.top.getPackageName());
-            if(!verified&&before&&"1".equals(origin[3]))verified=owner(r.top)&&origin[1].equals(r.base.getPackageName());
-            if(verified&&(!origin[3].startsWith("3:")||origin[3].equals("3:"+r.topUid)))match=r;
+            boolean inside=before&&("1".equals(origin[3])||origin[3].startsWith("1:"))
+                    &&owner(r.top)&&origin[1].equals(r.base.getPackageName());
+            if(inside||verified&&(!origin[3].contains(":")||origin[3].endsWith(":"+r.topUid)))match=r;
         }
         return match;
     }
     static boolean validateOrigin(Context context,int user,String[] origin){
         if(!eligibleUser(user))return false;
-        try{List<Row> rows=new Tasks(context).read(user);Row r=source(rows,origin,true);return rows!=null&&!activeSplit(rows)&&r!=null&&(r.visible||"2".equals(origin[3])||origin[3].startsWith("3:"));}
+        try{List<Row> rows=new Tasks(context).read(user);Row r=source(rows,origin,true);
+            if(r==null||activeSplit(rows))return false;
+            if(origin[3].startsWith("1:")&&!origin[3].equals("1:"+context.getPackageManager().getApplicationInfo(origin[1],0).uid))return false;
+            return r.visible||"2".equals(origin[3])||origin[3].startsWith("3:");
+        }
         catch(Exception unavailable){return false;}
     }
     private static Row exactForeground(List<Row> tasks,ComponentName selected,int except){
@@ -378,6 +391,8 @@ final class PlatformSplitPair {
                 if(!systemUi&&!exportsSplit(run(1400,"/system/bin/cmd","window","shell","help")))return UNAVAILABLE;
             }
             int except=origin!=null?Integer.parseInt(origin[0]):-1;
+            int expectedUid=context.getPackageManager().getApplicationInfo(selected.getPackageName(),0).uid;
+            if(expectedUid/100000!=user)return UNAVAILABLE;
             Row target=null,from=null;
             long until=SystemClock.elapsedRealtime()+6500L;
             Row previous=null;int stable=0;
@@ -385,6 +400,7 @@ final class PlatformSplitPair {
                 List<Row> tasks=atm.read(user);
                 if(tasks==null||activeSplit(tasks))return UNAVAILABLE;
                 target=exactForeground(tasks,selected,except);
+                if(target!=null&&target.topUid!=expectedUid)target=null;
                 from=splitRequest?source(tasks,origin,false):null;
                 if(target!=null&&(!splitRequest||from!=null)){
                     if(!splitRequest)break;
@@ -405,7 +421,7 @@ final class PlatformSplitPair {
                 while(SystemClock.elapsedRealtime()<settle){
                     List<Row> rows=atm.read(user);if(rows==null)return FAILED;
                     Row observed=exactForeground(rows,selected,except),original=source(rows,origin,false);
-                    if(observed==null||observed.id!=target.id)return FAILED;
+                    if(observed==null||observed.id!=target.id||observed.topUid!=expectedUid)return FAILED;
                     current=observed;
                     if(current.mode==5&&original!=null&&!original.bounds.isEmpty()&&!current.bounds.isEmpty()
                             &&current.bounds.width()<original.bounds.width()&&current.bounds.height()<original.bounds.height()
@@ -449,7 +465,7 @@ final class PlatformSplitPair {
         List<Row> rows=atm.read(user);
         if(rows==null||activeSplit(rows))return false;
         Row current=exactForeground(rows,selected,-1),from=source(rows,origin,false);
-        if(current==null||current.id!=target.id||current.mode!=1||from==null||from.id==current.id)return false;
+        if(current==null||current.id!=target.id||current.topUid!=target.topUid||!java.util.Objects.equals(current.base,target.base)||current.mode!=1||from==null||from.id==current.id)return false;
         try{atm.front(from);}catch(Exception unavailable){return false;}
         long until=SystemClock.elapsedRealtime()+1200L;
         while(SystemClock.elapsedRealtime()<until){
