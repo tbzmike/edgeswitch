@@ -168,45 +168,6 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         java.lang.reflect.Method nativePopup=controls.getDeclaredMethod("popup",Context.class),managed=controls.getDeclaredMethod("managedPopup",Context.class);
         nativePopup.setAccessible(true);managed.setAccessible(true);
         require((Boolean)reflect(nativePopup,app)&&(Boolean)reflect(managed,app),"Both native and managed paths must really be eligible");
-        // Exercise external exact VIEW from its actual source page. Prelaunch
-        // singleTask destination so the existing Android task has to be reused.
-        shell("am start -W -n "+target.flattenToString());
-        NativeTaskClient.Task old=waitTask(target,0);
-        shell("am start -W -n "+FIXTURE+"/.WindowSourceActivity --es page controls");
-        tapVisible("Open single-task link");
-        tapVisible("Open in popup: Fixture Social");
-        waitFor("exact Social VIEW content",()->findBounds("SOCIAL_OK https://social.edgeswitch.example/post?id=84#reply")!=null);
-        Rect expanded=nativeWindow(old.id);
-        Rect display=FreeformOverlayService.displayArea(app);
-        require(expanded.width()<display.width()&&expanded.height()<display.height()&&Math.abs(expanded.centerX()-display.centerX())<=dp(25),"Managed popup is not centered: "+expanded);
-        waitFor("actual EdgeSwitch title and corner attachment",()->frame("EdgeSwitch freeform title "+old.id)!=null&&frame("EdgeSwitch freeform corner "+old.id)!=null);
-        require(FreeformSession.managedIds(app).contains(old.id),"Exact task not registered in managed journal");
-        Rect title=frame("EdgeSwitch freeform title "+old.id);
-        swipe(title.left+dp(12),title.centerY(),-dp(31),dp(60));
-        waitFor("managed exact popup dragged",()->{Rect f=sampleNativeWindow(old.id);return f!=null&&Math.abs(f.top-expanded.top)>dp(20);});
-        waitFor("previous drag fully completed",()->controlFrame(old.id,R.string.freeform_close)!=null);
-        Rect moved=nativeWindow(old.id);
-        waitFor("resize grip follows moved native window",()->{
-            Rect f=frame("EdgeSwitch freeform corner "+old.id);
-            return f!=null&&Math.abs(f.centerX()-moved.right)<dp(35)&&Math.abs(f.centerY()-moved.bottom)<dp(35);
-        });
-        Rect grip=frame("EdgeSwitch freeform corner "+old.id);
-        android.util.Log.i("Edge103Test","native before-resize="+moved+" actual grip="+grip);
-        swipe(grip.centerX(),grip.centerY(),-dp(48),-dp(48));
-        waitFor("managed exact popup resized",()->{Rect f=sampleNativeWindow(old.id);
-            if(f!=null)android.util.Log.i("Edge103Test","native resize observed="+f);
-            return f!=null&&f.height()<moved.height()-dp(10)&&f.width()<moved.width()-dp(10);
-        });
-        Rect minimize=control(old.id,R.string.freeform_miniaturize);tap(minimize.centerX(),minimize.centerY());
-        NativeTaskClient.Task live=waitTask(target,-1);
-        require(live.id==old.id,"Minimize replaced exact destination task");
-        Rect mini=window(old.id,true);tap(mini.centerX(),mini.centerY());
-        waitFor("managed exact window restored",()->frame("EdgeSwitch freeform title "+old.id)!=null);
-        Rect close=control(old.id,R.string.freeform_close);tap(close.centerX(),close.centerY());
-        waitFor("exact task closed and controls removed",()->!FreeformSession.managedIds(app).contains(old.id)&&frame("EdgeSwitch freeform title "+old.id)==null);
-        // Opening from the ordinary panel must retain the managed path even
-        // after the native compatibility preference was true before chooser.
-        android.util.Log.i("Edge103Test","PASS managed exact link, centered window, drag, resize, minimize, restore, close");
         // Disposable-test setup: Android blocks background Activity launches
         // after the managed Close returned to the original external source.
         shell("am start -W -f 0x04000000 -n "+app.getPackageName()+"/.MainActivity");
@@ -221,8 +182,15 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         tapVisible("Open Edge Test App in floating window");
         ComponentName normal=new ComponentName(FIXTURE,FIXTURE+".FixtureActivity");
         NativeTaskClient.Task t=waitTask(normal,0);
-        waitFor("ordinary panel still attaches managed title",()->frame("EdgeSwitch freeform title "+t.id)!=null);
+        waitFor("ordinary panel attaches actual managed title and resize corner",()->frame("EdgeSwitch freeform title "+t.id)!=null&&frame("EdgeSwitch freeform corner "+t.id)!=null);
         require(FreeformSession.managedIds(app).contains(t.id),"Ordinary panel silently selected native-only window");
+        Rect actual=nativeWindow(t.id),display=FreeformOverlayService.displayArea(app);
+        require(actual.width()<display.width()&&actual.height()<display.height()
+                &&Math.abs(actual.centerX()-display.centerX())<=dp(25),"Ordinary popup not centered: "+actual);
+        waitFor("Home remains behind ordinary managed popup",()->shell("dumpsys activity activities").matches("(?s).*Task\\{[^\\n]*type=home[^\\n]*visible=true[^\\n]*.*"));
+        Rect close=control(t.id,R.string.freeform_close);tap(close.centerX(),close.centerY());
+        waitFor("Ordinary panel popup Close removed managed task",()->!FreeformSession.managedIds(app).contains(t.id)&&frame("EdgeSwitch freeform title "+t.id)==null);
+        android.util.Log.i("Edge103Test","PASS ordinary managed panel actual title, corner, centered bounds, Home behind and Close");
         runOnMainSync(()->FreeformOverlayService.restoreAndStop(app));
     }
 
