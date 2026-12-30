@@ -61,6 +61,16 @@ if [[ ${TEST_AUTO_ENROLL:-0} == 1 ]]; then
     done
     instrument_args+=(-e autoEnrollTest true)
 fi
+if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
+    for f in emulator-a11y-fixture emulator-a11y-keeper; do a install --no-incremental -r "build/$f.apk"; done
+    # Synthetic app-only setup on disposable AOSP emulator. Owner authorization is
+    # represented by the exact Android settings and restricted-appop allowance.
+    a shell appops set za.co.edgeswitch.a11yfixture ACCESS_RESTRICTED_SETTINGS allow
+    a shell appops set za.co.edgeswitch.a11ykeeper ACCESS_RESTRICTED_SETTINGS allow
+    a shell settings put secure enabled_accessibility_services 'za.co.edgeswitch.a11ykeeper/za.co.edgeswitch.a11yfixture.First:za.co.edgeswitch.a11yfixture/.First:za.co.edgeswitch.a11yfixture/.Second:za.co.edgeswitch.a11yfixture/.Unselected'
+    a shell settings put secure accessibility_enabled 1
+    instrument_args+=(-e accessibilityKeepAliveTest true)
+fi
 if [[ ${TEST_FREEZE_RELIABILITY:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
     instrument_args+=(-e freezeReliabilityTest true)
@@ -261,3 +271,5 @@ fi
 if [[ ${TEST_HANDLE_SWIPE:-0} == 1 ]]; then
     grep -F 'PASS: opted-in down swipe opened only vertical background app icons' diagnostics/saved-enable.txt
 fi
+
+if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then grep -F "PASS: Keep Alive real freezer lifecycle and intentional-disable safeguards." diagnostics/saved-enable.txt; fi

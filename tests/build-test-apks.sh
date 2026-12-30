@@ -113,6 +113,10 @@ EOF
         sign "$temp/enroll-aligned.apk" "build/auto-enroll-fixtures/$name.apk"
     done
 fi
+if [[ "${TEST_ACCESSIBILITY_KEEPALIVE:-0}" == 1 ]]; then
+    TEST_D8_MIN_API=28 build_test tests/accessibility-keep-alive/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-a11y-fixture.apk tests/accessibility-keep-alive/fixture/*.java
+    TEST_D8_MIN_API=28 build_test tests/accessibility-keep-alive/keeper/AndroidManifest.xml "$ANDROID_JAR" build/emulator-a11y-keeper.apk tests/accessibility-keep-alive/fixture/First.java
+fi
 if [[ "${TEST_SAVED_ENABLE:-0}" == 1 ]]; then
     build_test tests/shizuku-runtime/AndroidManifest.xml "$ANDROID_JAR" build/emulator-saved-enable.apk \
         tests/shizuku-runtime/DirectTest.java

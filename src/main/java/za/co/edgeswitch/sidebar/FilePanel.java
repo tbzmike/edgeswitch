@@ -879,6 +879,7 @@ final class FilePanel extends LinearLayout {
             } catch(InterruptedException cancelled) {Thread.currentThread().interrupt();return;}
             catch(java.io.IOException|RuntimeException ignored){}
             finally {if(process!=null)process.destroyForcibly();}
+            AccessibilityKeepAlive.packageChanged(ctx,choice.component.getPackageName());
             post(()->{
                 if(closed||token!=revision)return;
                 if(!finishOpen(file,choice,remember,mode)) enableOptions(file,choice,remember,mode);

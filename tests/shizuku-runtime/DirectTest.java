@@ -1,4 +1,5 @@
 package za.co.edgeswitch.shizukutest;
+import java.util.*;
 
 import android.app.Activity;
 import android.app.Instrumentation;
@@ -29,13 +30,14 @@ public final class DirectTest extends Instrumentation {
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest;
-    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest;
+    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        accessibilityKeepAliveTest=args!=null&&"true".equals(args.getString("accessibilityKeepAliveTest"));
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         keyboardLaunchTest=args!=null&&"true".equals(args.getString("keyboardLaunchTest"));
@@ -77,7 +79,7 @@ public final class DirectTest extends Instrumentation {
     @Override public void onStart() {
         Bundle out = new Bundle();
         try {
-            ui=rulesTest?getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES):getUiAutomation();
+            ui=(rulesTest||accessibilityKeepAliveTest)?getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES):getUiAutomation();
             if(independentEnrollTest){
                 verifyIndependentEnroll();
                 out.putString("stream","\nPASS: independent auto-lock and auto-freezer switches observed real new installations with neither, either or both features enabled.\n");
@@ -174,6 +176,7 @@ public final class DirectTest extends Instrumentation {
             });
             status("Verified the second launch never attached a chooser.");
             assertOpened("second");
+            if(accessibilityKeepAliveTest)verifyAccessibilityKeepAlive();
             if(browserTest)verifyFrozenSearchBrowser();
             if(autoSiteTest){
                 verifyAutomaticSiteRoute();
@@ -3954,6 +3957,123 @@ public final class DirectTest extends Instrumentation {
         }finally{
             runOnMainSync(freezer::finish);
             freeze.edit().remove("apps").remove("manual_system_selection").putInt("delay",0).commit();
+        }
+    }
+
+    private static final String A11Y="za.co.edgeswitch.a11yfixture",KEEPER="za.co.edgeswitch.a11ykeeper/za.co.edgeswitch.a11yfixture.First";
+    private static final String FIRST=A11Y+"/"+A11Y+".First",SECOND=A11Y+"/"+A11Y+".Second",OTHER=A11Y+"/"+A11Y+".Unselected";
+    private Set<String> a11yAllowed() throws Exception {
+        Set<String> out=new HashSet<>();
+        for(String raw:shell("settings get secure enabled_accessibility_services").trim().split(":")){
+            ComponentName c=ComponentName.unflattenFromString(raw);if(c!=null)out.add(c.flattenToString());
+        }
+        return out;
+    }
+    private boolean a11yContains(String... names){try{return a11yAllowed().containsAll(Arrays.asList(names));}catch(Exception e){return false;}}
+    private Object invokeKeepAlive(Class<?> klass,String method,Class<?>[] sig,Object... args)throws Exception{
+        java.lang.reflect.Method m=klass.getDeclaredMethod(method,sig);m.setAccessible(true);return m.invoke(null,args);
+    }
+    private boolean hasActualView(Activity activity,String text){
+        AtomicBoolean found=new AtomicBoolean();
+        runOnMainSync(()->found.set(findText(activity.getWindow().getDecorView(),text)!=null));
+        return found.get();
+    }
+    private void actualClick(Activity activity,String text)throws Exception{
+        AtomicBoolean clicked=new AtomicBoolean();
+        runOnMainSync(()->{View v=findText(activity.getWindow().getDecorView(),text);if(v!=null)clicked.set(v.performClick());});
+        require(clicked.get(),"Could not click exact app UI control "+text);
+    }
+    private void verifyAccessibilityKeepAlive() throws Exception {
+        android.content.Context c=getTargetContext();
+        Class<?> keep=c.getClassLoader().loadClass(EDGE+".AccessibilityKeepAlive");
+        Class<?> sessionClass=c.getClassLoader().loadClass(EDGE+".ShizukuRecents");
+        Class<?> freezerClass=c.getClassLoader().loadClass(EDGE+".AutoFreeze");
+        Class<?> ctx=android.content.Context.class;
+        SharedPreferences kp=c.getSharedPreferences("accessibility_keep_alive",0);
+        require(!kp.getBoolean("master",false),"Master must default off");
+        awaitRadio("Synthetic accessibility authorizations",()->a11yContains(FIRST,SECOND,OTHER,KEEPER),15000);
+        // Native settings screen and real app search/consent controls.
+        Activity a=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".AccessibilityKeepAliveActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        java.lang.reflect.Field search=a.getClass().getDeclaredField("search");search.setAccessible(true);
+        runOnMainSync(()->{
+            try{((android.widget.EditText)search.get(a)).setText("Keep Alive Test App");}
+            catch(Exception e){throw new AssertionError(e);}
+        });
+        awaitRadio("visible test service catalogue",()->hasActualView(a,"First test service"),15000);
+        if(!kp.getBoolean("master",false)){
+            runOnMainSync(()->{
+                ViewGroup root=(ViewGroup)a.getWindow().getDecorView();
+                java.util.ArrayDeque<View> stack=new java.util.ArrayDeque<>();stack.add(root);
+                while(!stack.isEmpty()){
+                    View v=stack.removeFirst();if(v instanceof android.widget.Switch&&"Accessibility Keep Alive".contentEquals(((android.widget.Switch)v).getText())){
+                        ((android.widget.Switch)v).setChecked(true);break;}
+                    if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)stack.add(g.getChildAt(i));}
+                }
+            });
+        }
+        require(kp.getBoolean("master",false),"Master UI not enabled");
+        actualClick(a,"First test service");require(tapText("Allow"),"First exact consent missing");
+        awaitRadio("first consent persisted",()->kp.contains("s:"+FIRST)&&kp.getString("s:"+FIRST,"").endsWith("|1"),12000);
+        awaitRadio("catalogue reloaded",()->hasActualView(a,"First test service"),12000);
+        actualClick(a,"Second test service");require(tapText("Allow"),"Second exact consent missing");
+        awaitRadio("second consent persisted",()->kp.contains("s:"+SECOND)&&kp.getString("s:"+SECOND,"").endsWith("|1"),12000);
+        require(!kp.contains("s:"+OTHER),"Unselected service was enrolled");
+        SystemClock.sleep(800);
+        require(a11yContains(FIRST,SECOND,OTHER,KEEPER),"Selecting changed Android authorization");
+        c.getSharedPreferences("auto_freeze",0).edit().putString("freeze_provider","SHIZUKU").putBoolean("freezer_root_fallback",false).commit();
+        java.lang.reflect.Constructor<?> ctor=sessionClass.getDeclaredConstructor(ctx,String.class);ctor.setAccessible(true);
+        java.lang.reflect.Method manual=freezerClass.getDeclaredMethod("manual",ctx,String.class,boolean.class,boolean.class,sessionClass);manual.setAccessible(true);
+        Object session=ctor.newInstance(c,"keep_alive_fixture");
+        try {
+            require(Boolean.TRUE.equals(manual.invoke(null,c,A11Y,true,false,session)),"Actual EdgeSwitch freeze failed");
+            awaitRadio("fixture frozen",()->packageDisabled(A11Y),12000);
+            SystemClock.sleep(1900);
+            Set<String> frozen=a11yAllowed();
+            require(frozen.contains(KEEPER),"Unrelated authorization changed on freeze");
+            require(packageDisabled(A11Y),"Keep Alive woke frozen app");
+            status("Frozen fixture prior-authorized selected count "+((frozen.contains(FIRST)?1:0)+(frozen.contains(SECOND)?1:0)));
+            require(Boolean.TRUE.equals(manual.invoke(null,c,A11Y,false,false,session)),"Actual EdgeSwitch defrost failed");
+            awaitRadio("fixture thawed",()->!packageDisabled(A11Y),12000);
+            if(frozen.contains(FIRST)&&frozen.contains(SECOND)){
+                require(a11yContains(FIRST,SECOND,KEEPER),"Retained OS authorization unexpectedly lost");
+                status("PASS: AOSP retained selected authorization while disabled; thaw left it intact (no artificial loss or rewrite).");
+            }else{
+                awaitRadio("selected prior authorizations restored",()->a11yContains(FIRST,SECOND,KEEPER),16000);
+                require(a11yAllowed().contains(OTHER)==frozen.contains(OTHER),"Unselected service authorization rewritten");
+                status("PASS: real freeze-caused selected authorization loss restored after thaw; unrelated and unselected state unchanged.");
+            }
+            // Actual shell fixture authorizations model Android user settings changes; no app code changes them.
+            shell("settings put secure enabled_accessibility_services "+KEEPER+":"+SECOND);
+            awaitRadio("manual disable paused",()->kp.getString("s:"+FIRST,"").endsWith("|0"),12000);
+            require(!a11yContains(FIRST)&&a11yContains(SECOND,KEEPER),"Intentional disable overwritten");
+            invokeKeepAlive(keep,"verifyNow",new Class<?>[]{ctx},c);
+            require(!a11yContains(FIRST),"Launch/update verification regranted absent service");
+            shell("pm disable-user --user 0 "+A11Y);
+            awaitRadio("externally frozen fixture",()->packageDisabled(A11Y),12000);
+            SystemClock.sleep(1000);
+            require(packageDisabled(A11Y),"External freeze was reversed automatically");
+            // Catalogue must retain disabled-app services.
+            List<?> entries=(List<?>)invokeKeepAlive(keep,"catalogue",new Class<?>[]{ctx},c);
+            boolean listed=false;
+            for(Object choice:entries){
+                java.lang.reflect.Field id=choice.getClass().getDeclaredField("component");id.setAccessible(true);
+                if(FIRST.equals(id.get(choice)))listed=true;
+            }
+            require(listed,"Disabled service missing from catalogue");
+            shell("pm enable --user 0 "+A11Y);
+            SystemClock.sleep(1200);
+            require(!a11yContains(FIRST),"External enable regranted intentionally disabled service");
+            shell("settings put secure accessibility_enabled 0");
+            awaitRadio("global disabled pauses second",()->kp.getString("s:"+SECOND,"").endsWith("|0"),12000);
+            invokeKeepAlive(keep,"verifyNow",new Class<?>[]{ctx},c);
+            require("0".equals(shell("settings get secure accessibility_enabled").trim()),"Global disable was overwritten");
+            invokeKeepAlive(keep,"master",new Class<?>[]{ctx,boolean.class},c,false);
+            require(!kp.getBoolean("master",true),"Master off was ignored");
+            require(!a11yContains(FIRST),"Master off restored missing permission");
+            status("PASS: Keep Alive real freezer lifecycle and intentional-disable safeguards.");
+        } finally {
+            ((AutoCloseable)session).close();
+            runOnMainSync(a::finish);
         }
     }
 

@@ -282,6 +282,7 @@ public final class EnableActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        AccessibilityKeepAlive.verify(this);
         String value = getIntent().getStringExtra(TARGET);
         if (value != null) target = ComponentName.unflattenFromString(value);
         String saved=getIntent().getStringExtra("saved_shortcut");

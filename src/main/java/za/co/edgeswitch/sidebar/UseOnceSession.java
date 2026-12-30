@@ -429,6 +429,12 @@ final class UseOnceSession {
 
     private static boolean change(Context c,ShizukuRecents access,String pkg,boolean freeze,boolean hidden,
                                   BooleanSupplier current) throws InterruptedException{
+        AccessibilityKeepAlive.Freeze keep=hidden?null:AccessibilityKeepAlive.beforeFreeze(c,pkg,freeze);
+        try{return changeRaw(c,access,pkg,freeze,hidden,current);}
+        finally{AccessibilityKeepAlive.afterChange(c,pkg,keep,freeze);}
+    }
+    private static boolean changeRaw(Context c,ShizukuRecents access,String pkg,boolean freeze,boolean hidden,
+                                  BooleanSupplier current) throws InterruptedException{
         if(!current.getAsBoolean()||freeze&&EnableCommand.providerProtected(pkg))return false;
         if(hidden)return DhizukuFreezer.change(c,pkg,pkg,freeze,current);
         boolean root=AutoFreeze.rootFallback(c)||Ui.prefs(c).getBoolean(AppLaunch.ROOT_OPT_IN,false);
