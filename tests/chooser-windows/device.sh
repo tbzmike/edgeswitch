@@ -7,10 +7,21 @@ source=za.co.edgeswitch.testfixture
 target=za.co.edgeswitch.filehandler
 mkdir -p diagnostics
 dump(){ a shell uiautomator dump /sdcard/chooser-window.xml >/dev/null && a exec-out cat /sdcard/chooser-window.xml; }
-trap 'a shell dumpsys activity activities > diagnostics/chooser-window-tasks.txt || true; a shell dumpsys window windows > diagnostics/chooser-window-windows.txt || true; dump >diagnostics/chooser-window.xml || true; a shell logcat -d -s AndroidRuntime:E EdgeSwitchWindow:V EdgeRecents:V >diagnostics/chooser-window-log.txt || true' ERR
+diag(){
+ a shell dumpsys activity activities > diagnostics/chooser-window-tasks.txt || true
+ a shell dumpsys window windows > diagnostics/chooser-window-windows.txt || true
+ dump > diagnostics/chooser-window.xml || true
+ python3 - <<'DIAG' || true
+import xml.etree.ElementTree as E
+print([(n.get('text'),n.get('content-desc'),n.get('enabled')) for n in E.parse('diagnostics/chooser-window.xml').iter('node') if n.get('text') or n.get('content-desc')])
+DIAG
+ a shell logcat -d -s AndroidRuntime:E EdgeSwitchWindow:V EdgeRecents:V > diagnostics/chooser-window-log.txt || true
+}
+trap diag ERR
 xy(){
  dump | python3 -c 'import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
+ if "EditText" in n.get("class","") and sys.argv[1]!="Search EdgeSwitch settings":continue
  texts=(n.get("text",""),n.get("content-desc",""))
  if any(t==sys.argv[1] or (sys.argv[2]=="prefix" and t.startswith(sys.argv[1])) for t in texts):
   if sys.argv[3]=="enabled" and n.get("enabled")!="true": continue
@@ -46,13 +57,12 @@ else
  a shell pm clear "$pkg" >/dev/null
 fi
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
-a shell am start -W -n "$pkg/.MainActivity" >/dev/null
-# Complete the actual first-run UI if the native engine smoke did not already do so.
-if [[ "${WINDOW_NATIVE:-0}" != 1 ]];then
- tap 'Skip all tutorials';tap 'Skip setup for now';tap 'Continue without sidebar'
-fi
-# Route through searchable user settings, not hidden preference mutation.
 a shell am start -W -f 0x04000000 -n "$pkg/.MainActivity" >/dev/null
+if [[ "${WINDOW_NATIVE:-0}" != 1 ]];then
+ tap 'Skip all tutorials';tap 'Skip setup for now'
+ if pos=$(xy 'Continue without sidebar');then a shell input tap $pos;fi
+fi
+# The authentic search result row must not be confused with its EditText.
 for _ in {1..10};do
  if pos=$(xy 'Search EdgeSwitch settings');then a shell input tap $pos;break;fi
  a shell input swipe 540 400 540 1800 350
@@ -80,9 +90,19 @@ assert len(n)==1 and n[0].get("enabled")=="false",n'
  echo "PASS unsupported split disabled; cancel preserves original page"
  exit 0
 fi
+kind=${WINDOW_CASE:-all}
+if [[ "$kind" == all || "$kind" == split || "$kind" == frozen-split ]];then
 id=$(begin splitpage)
-tap 'Open exact link'
+if [[ "$kind" == frozen-split ]];then a shell pm disable-user --user 0 "$target" >/dev/null;fi
+tap 'Open exact link' 
 tap 'Open split screen: Fixture JW Library' prefix enabled
+if [[ "$kind" == frozen-split ]];then
+ for i in {1..10};do
+  if pos=$(xy 'Allow one-tap enable with Shizuku');then a shell input tap $pos;break;fi
+  if xy 'WEB_OPEN_OK' prefix >/dev/null;then break;fi
+  sleep .5
+ done
+fi
 waitxy 'WEB_OPEN_OK https://www.jw.org/finder?wtlocale=E&docid=123#section' prefix >/dev/null
 for _ in {1..15};do
  a shell dumpsys activity activities >diagnostics/chooser-link-split.txt
@@ -94,6 +114,12 @@ grep -E "Task\{.*#$id .*mode=multi-window" diagnostics/chooser-link-split.txt
 grep -E "Task\{.*$target.*mode=multi-window" diagnostics/chooser-link-split.txt
 dump > diagnostics/chooser-link-split.xml
 echo "PASS exact link with original source task ID in real split layout"
+if [[ "$kind" == frozen-split ]];then
+ a shell pm list packages -e "$target" | grep -F "package:$target"
+ echo "PASS frozen target enabled, exact content and native split retained"
+fi
+fi
+if [[ "$kind" == all || "$kind" == popup-file ]];then
 a shell am force-stop "$source";a shell am force-stop "$target";a shell input keyevent KEYCODE_HOME
 id=$(begin popupfile)
 tap 'Open exact file'
@@ -105,6 +131,8 @@ for _ in {1..10};do
 done
 grep -E "Task\{.*$target.*mode=freeform" diagnostics/chooser-file-popup.txt
 echo "PASS real popup with exact externally granted file; read-only"
+fi
+if [[ "$kind" == all || "$kind" == popup-share ]];then
 a shell am force-stop "$source";a shell am force-stop "$target";a shell input keyevent KEYCODE_HOME
 id=$(begin sharepopup)
 tap 'Share exact text'
@@ -119,3 +147,4 @@ for _ in {1..10};do
 done
 grep -E "Task\{.*$target.*mode=freeform" diagnostics/chooser-share-popup.txt
 echo "PASS real popup with exact share text"
+fi
