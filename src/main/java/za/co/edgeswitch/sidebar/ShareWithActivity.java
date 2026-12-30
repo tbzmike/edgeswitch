@@ -204,6 +204,9 @@ public final class ShareWithActivity extends Activity {
         Ui.place(this,screen,status,1);
         PickerAppSearch appSearch=new PickerAppSearch(screen,palette,appQuery,q->appQuery=q,
                 "No installed app or browser can open this link.");
+        java.util.Set<String> matched=new java.util.HashSet<>();
+        for(WebLinkRouting.Choice item:linkOptions)matched.add(item.component.getPackageName());
+        new ChooserOtherApps(this,screen,palette,windows,matched);
         PickerAppSearch.Group site=null,browser=null;
         for(WebLinkRouting.Choice choice:linkOptions){
             if(choice.website&&site==null)site=appSearch.group(linkHeading("Apps for this website"));

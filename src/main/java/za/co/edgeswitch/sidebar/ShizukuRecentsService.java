@@ -71,7 +71,7 @@ public final class ShizukuRecentsService extends Binder {
             int task=in.readInt();boolean external=in.readInt()!=0;
             if(in.dataAvail()!=0||task< -1)throw new IllegalArgumentException("Invalid chooser origin");
             long identity=Binder.clearCallingIdentity();
-            try{out.writeNoException();out.writeStringArray(PlatformSplitPair.captureOrigin(clientUid/100000,task,external));}
+            try{out.writeNoException();out.writeStringArray(PlatformSplitPair.captureOrigin(context,clientUid/100000,task,external));}
             finally{Binder.restoreCallingIdentity(identity);}
             return true;
         }
@@ -79,7 +79,7 @@ public final class ShizukuRecentsService extends Binder {
             String[] source=in.createStringArray();
             if(in.dataAvail()!=0||source==null||source.length!=4)throw new IllegalArgumentException("Invalid chooser source");
             long identity=Binder.clearCallingIdentity();
-            try{out.writeNoException();out.writeInt(PlatformSplitPair.validateOrigin(clientUid/100000,source)?1:0);}
+            try{out.writeNoException();out.writeInt(PlatformSplitPair.validateOrigin(context,clientUid/100000,source)?1:0);}
             finally{Binder.restoreCallingIdentity(identity);}
             return true;
         }
@@ -88,7 +88,7 @@ public final class ShizukuRecentsService extends Binder {
             boolean split=in.readInt()!=0;
             if(in.dataAvail()!=0||split&&source==null||source!=null&&source.length!=4)throw new IllegalArgumentException("Invalid exact window");
             long identity=Binder.clearCallingIdentity();
-            try{out.writeNoException();out.writeInt(PlatformSplitPair.completeExact(clientUid/100000,source,selected,split));}
+            try{out.writeNoException();out.writeInt(PlatformSplitPair.completeExact(context,clientUid/100000,source,selected,split));}
             finally{Binder.restoreCallingIdentity(identity);}
             return true;
         }

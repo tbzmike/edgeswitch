@@ -207,6 +207,11 @@ public class IncomingRouteActivity extends Activity {
         // Filter the same verified candidates, not arbitrary apps that cannot
         // open the link. Remember and Clear default remain outside the filter.
         PickerAppSearch search=new PickerAppSearch(rows,colors,appQuery,q->appQuery=q,"");
+        if(!mail){
+            java.util.Set<String> matched=new java.util.HashSet<>();
+            for(WebLinkRouting.Choice item:items)matched.add(item.component.getPackageName());
+            new ChooserOtherApps(this,rows,colors,windows,matched);
+        }
         PickerAppSearch.Group site=null,browsers=null;
         if(!mail&&!plan.apps.isEmpty()){
             TextView heading=Ui.label(this,"Site apps",14,colors.sub);

@@ -234,10 +234,10 @@ final class PlatformSplitPair {
     }
 
     /** Narrow task metadata; no URL, URI, extras, title, or screen content crosses this bridge. */
-    static String[] captureOrigin(int user,int chooserTask,boolean external){
+    static String[] captureOrigin(Context context,int user,int chooserTask,boolean external){
         if(!eligibleUser(user))return rejected("Authorized Shizuku task access unavailable");
         try{
-            Tasks tasks=new Tasks();
+            Tasks tasks=new Tasks(context);
             List<Row> rows=tasks.read(user);
             if(rows==null)return rejected("Android task information unavailable");
             if(activeSplit(rows))return rejected("Already in split screen; close it before starting another pair");
@@ -258,34 +258,41 @@ final class PlatformSplitPair {
                 for(Row row:rows)if(row.id==chooserTask&&owner(row.top))own=row;
                 if(own==null)return rejected("Original chooser task changed");
             }
-            if(own!=null&&own.base!=null&&!owner(own.base)&&own.mode==1&&own.resizable&&own.visible
+            if(own!=null&&own.base!=null&&!owner(own.base)&&own.mode==1&&own.visible
                     &&(manual||caller!=null&&caller.pkg.equals(own.base.getPackageName())
                     &&(caller.sourceTask<0||caller.sourceTask==own.id)))
                 return origin(own,own.base.getPackageName(),true,manual);
-            Row candidate=null;
-            boolean callerPresent=false,notResizable=false,directHidden=false;
+            // The incoming activity may be opaque on OEM firmware. Actual running
+            // tasks underneath it can be invisible; visibility and resize flags
+            // are not proof that native split cannot work. Never guess a hidden
+            // caller. Require explicit selection unless ActivityRecord proves it.
+            ArrayList<String> proposed=new ArrayList<>();
+            Row verifiedVisible=null;int verifiedVisibleCount=0;
             for(Row row:rows){
-                if(row.id==chooserTask||row.top==null||row.base==null||!validOriginPackage(row.top.getPackageName()))continue;
-                if(caller!=null&&(!caller.pkg.equals(row.top.getPackageName())
-                        ||row.topUid>=0&&caller.uid!=row.topUid
-                        ||caller.sourceTask>=0&&caller.sourceTask!=row.id))continue;
-                if(chooserTask<0&&!row.focused)continue;
-                callerPresent=true;
-                // Some ROMs mark the original task invisible underneath a
-                // chooser. Only trust a hidden source if Android explicitly
-                // recorded its exact task id AND actual UID, not a referrer.
-                boolean exactHidden=!row.visible&&caller!=null&&caller.sourceTask==row.id&&row.topUid>=0&&caller.uid==row.topUid;
-                if(row.mode!=1||!row.visible&&!exactHidden)continue;
-                if(!row.resizable){notResizable=true;continue;}
-                if(candidate!=null)return rejected("More than one possible original task");
-                candidate=row;directHidden=exactHidden;
+                if(row.id==chooserTask||row.top==null||row.base==null
+                        ||!validOriginPackage(row.top.getPackageName())||row.mode!=1
+                        ||!row.top.getPackageName().equals(row.base.getPackageName()))continue;
+                if(!external&&chooserTask<0&&!row.focused)continue;
+                boolean proven=caller!=null&&caller.pkg.equals(row.top.getPackageName())
+                        &&row.topUid>=0&&caller.uid==row.topUid&&caller.sourceTask==row.id;
+                if(proven)return new String[]{Integer.toString(row.id),caller.pkg,row.base.flattenToString(),"3:"+row.topUid};
+                if(row.topUid<0||row.topUid/100000!=user)continue;
+                if(caller!=null&&caller.pkg.equals(row.top.getPackageName())&&caller.uid==row.topUid
+                        &&caller.sourceTask<0&&row.visible){verifiedVisible=row;verifiedVisibleCount++;}
+                if(!external&&!row.visible)continue;
+                if(!external&&row.focused)return new String[]{Integer.toString(row.id),row.top.getPackageName(),row.base.flattenToString(),"3:"+row.topUid};
+                if(proposed.size()>=100*4)break;
+                java.util.Collections.addAll(proposed,Integer.toString(row.id),row.top.getPackageName(),
+                        row.base.flattenToString(),"3:"+row.topUid);
             }
-            if(candidate!=null){
-                if(directHidden)return new String[]{Integer.toString(candidate.id),candidate.top.getPackageName(),candidate.base.flattenToString(),"2"};
-                return origin(candidate,candidate.top.getPackageName(),false,manual);
+            if(verifiedVisibleCount==1&&verifiedVisible!=null)
+                return new String[]{Integer.toString(verifiedVisible.id),verifiedVisible.top.getPackageName(),
+                        verifiedVisible.base.flattenToString(),"3:"+verifiedVisible.topUid};
+            if(!proposed.isEmpty()){
+                proposed.add(0,"select-source");
+                return proposed.toArray(new String[0]);
             }
-            return rejected(notResizable?"Android marks the original app as not resizable":
-                    callerPresent?"Original app is not a visible fullscreen task":manual?"Android did not identify the original app and no unique visible source is available":"Original app task is unavailable");
+            return rejected("No eligible original app task identified; reopen the chooser from the source app");
         }catch(InterruptedException stopped){Thread.currentThread().interrupt();return rejected("Window check interrupted");}
         catch(Exception denied){return rejected("Android task information unavailable");}
     }
@@ -330,24 +337,25 @@ final class PlatformSplitPair {
         int id;
         try{id=Integer.parseInt(origin[0]);}catch(NumberFormatException invalid){return null;}
         ComponentName base=ComponentName.unflattenFromString(origin[2]);
-        if(id<=0||base==null||!validOriginPackage(origin[1])||!("0".equals(origin[3])||"1".equals(origin[3])||"2".equals(origin[3])))return null;
+        if(id<=0||base==null||!validOriginPackage(origin[1])||!("0".equals(origin[3])||"1".equals(origin[3])||"2".equals(origin[3])||origin[3].matches("3:[0-9]{1,9}")))return null;
         Row match=null;
-        for(Row r:rows)if(r.id==id&&base.equals(r.base)&&r.mode==1&&r.resizable&&r.top!=null){
+        for(Row r:rows)if(r.id==id&&base.equals(r.base)&&r.mode==1&&r.top!=null){
             boolean verified=origin[1].equals(r.top.getPackageName());
             if(!verified&&before&&"1".equals(origin[3]))verified=owner(r.top)&&origin[1].equals(r.base.getPackageName());
-            if(verified)match=r;
+            if(verified&&(!origin[3].startsWith("3:")||origin[3].equals("3:"+r.topUid)))match=r;
         }
         return match;
     }
-    static boolean validateOrigin(int user,String[] origin){
+    static boolean validateOrigin(Context context,int user,String[] origin){
         if(!eligibleUser(user))return false;
-        try{List<Row> rows=new Tasks().read(user);Row r=source(rows,origin,true);return rows!=null&&!activeSplit(rows)&&r!=null&&(r.visible||"2".equals(origin[3]));}
+        try{List<Row> rows=new Tasks(context).read(user);Row r=source(rows,origin,true);return rows!=null&&!activeSplit(rows)&&r!=null&&(r.visible||"2".equals(origin[3])||origin[3].startsWith("3:"));}
         catch(Exception unavailable){return false;}
     }
     private static Row exactForeground(List<Row> tasks,ComponentName selected,int except){
         if(tasks==null||selected==null)return null;
         Row found=null;
         for(Row t:tasks)if(t.id!=except&&t.focused&&t.visible&&t.top!=null
+                &&t.base!=null&&selected.getPackageName().equals(t.base.getPackageName())
                 &&selected.getPackageName().equals(t.top.getPackageName())
                 &&(t.mode==1||t.mode==5)){
             // The selected, normal-permissions launch can enter a browser's
@@ -359,11 +367,11 @@ final class PlatformSplitPair {
     }
     /** Complete an explicitly chosen window request after the owning app launched
      * the original exact Intent. Never launch a generic launcher or pass its data to shell. */
-    static int completeExact(int user,String[] origin,ComponentName selected,boolean splitRequest){
+    static int completeExact(Context context,int user,String[] origin,ComponentName selected,boolean splitRequest){
         if(!eligibleUser(user)||selected==null||!validOriginPackage(selected.getPackageName()))return UNAVAILABLE;
         if(splitRequest&&origin==null||origin!=null&&(origin.length!=4||selected.getPackageName().equals(origin[1])))return UNAVAILABLE;
         try{
-            Tasks atm=new Tasks();
+            Tasks atm=new Tasks(context);
             boolean systemUi=false;
             if(splitRequest){
                 systemUi=exportsSplit(run(2400,"/system/bin/dumpsys","activity","service","SystemUIService","WMShell","help"));
@@ -371,13 +379,20 @@ final class PlatformSplitPair {
             }
             int except=origin!=null?Integer.parseInt(origin[0]):-1;
             Row target=null,from=null;
-            long until=SystemClock.elapsedRealtime()+4500L;
+            long until=SystemClock.elapsedRealtime()+6500L;
+            Row previous=null;int stable=0;
             while(SystemClock.elapsedRealtime()<until&&!Thread.currentThread().isInterrupted()){
                 List<Row> tasks=atm.read(user);
                 if(tasks==null||activeSplit(tasks))return UNAVAILABLE;
                 target=exactForeground(tasks,selected,except);
                 from=splitRequest?source(tasks,origin,false):null;
-                if(target!=null&&(!splitRequest||from!=null&&!from.visible))break;
+                if(target!=null&&(!splitRequest||from!=null)){
+                    if(!splitRequest)break;
+                    if(previous!=null&&previous.id==target.id&&java.util.Objects.equals(previous.base,target.base)
+                            &&previous.topUid==target.topUid){if(++stable>=3)break;}
+                    else stable=1;
+                    previous=target;
+                }else{previous=null;stable=0;}
                 target=null;
                 Thread.sleep(80);
             }
@@ -401,24 +416,26 @@ final class PlatformSplitPair {
                 if(restorePopupOrigin(atm,user,origin,selected,current))return POPUP_RETURNED;
                 return current.resizable?FAILED:TARGET_NOT_RESIZABLE;
             }
-            if(from==null||target.mode!=1||!target.resizable||from.id==target.id)return FAILED;
+            if(from==null||target.mode!=1||from.id==target.id)return FAILED;
             String id=Integer.toString(from.id);
             String answer=systemUi?run(2700,"/system/bin/dumpsys","activity","service","SystemUIService","WMShell",
                     "splitscreen","moveToSideStage",id,"0"):
                     run(2300,"/system/bin/cmd","window","shell","splitscreen","moveToSideStage",id,"0");
-            if(answer==null)return FAILED;
-            long deadline=SystemClock.elapsedRealtime()+2800L;
+            if(answer==null||answer.contains("Error:")||answer.contains("Invalid command")){
+                return restorePopupOrigin(atm,user,origin,selected,target)?POPUP_RETURNED:FAILED;
+            }
+            long deadline=SystemClock.elapsedRealtime()+5000L;
             while(SystemClock.elapsedRealtime()<deadline){
                 List<Row> after=atm.read(user);if(after==null)return FAILED;
                 Row a=null,b=null;
                 for(Row row:after){
-                    if(row.id==from.id&&row.top!=null&&origin[1].equals(row.top.getPackageName()))a=row;
-                    if(row.id==target.id&&row.top!=null&&selected.getPackageName().equals(row.top.getPackageName()))b=row;
+                    if(row.id==from.id&&java.util.Objects.equals(from.base,row.base)&&row.topUid==from.topUid&&row.top!=null&&origin[1].equals(row.top.getPackageName()))a=row;
+                    if(row.id==target.id&&java.util.Objects.equals(target.base,row.base)&&row.topUid==target.topUid&&row.top!=null&&selected.getPackageName().equals(row.top.getPackageName()))b=row;
                 }
-                if(a!=null&&b!=null&&split(a.mode)&&split(b.mode)&&a.visible&&b.visible
-                        &&!a.bounds.isEmpty()&&!b.bounds.isEmpty()&&!android.graphics.Rect.intersects(a.bounds,b.bounds))return OPEN;
+                if(a!=null&&b!=null&&paired(a,b))return OPEN;
                 Thread.sleep(90);
             }
+            if(restorePopupOrigin(atm,user,origin,selected,target))return POPUP_RETURNED;
         }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
         catch(Exception unavailable){android.util.Log.w("EdgeSwitchWindow","Exact window request unavailable: "+unavailable.getClass().getSimpleName());}
         return FAILED;
@@ -530,7 +547,7 @@ final class PlatformSplitPair {
         final Object token;
         final boolean focused,visible,resizable;
         final android.graphics.Rect bounds;
-        Row(Object t)throws Exception{
+        Row(Object t,Context context)throws Exception{
             Class<?> c=t.getClass();
             id=c.getField("taskId").getInt(t);
             Object foundToken=null;try{foundToken=c.getField("token").get(t);}catch(Exception unavailable){}token=foundToken;
@@ -540,6 +557,12 @@ final class PlatformSplitPair {
             int uid=-1;
             try{android.content.pm.ActivityInfo info=(android.content.pm.ActivityInfo)c.getField("topActivityInfo").get(t);
                 if(info!=null&&info.applicationInfo!=null)uid=info.applicationInfo.uid;
+            }catch(Exception unavailable){}
+            // Some firmware omits topActivityInfo from TaskInfo. Resolve the
+            // actual system-reported top component's installed same-user UID
+            // (never a caller referrer) when the service context can do so.
+            if(uid<0&&context!=null&&top!=null)try{
+                uid=context.getPackageManager().getActivityInfo(top,AppLaunch.MATCH_INACTIVE).applicationInfo.uid;
             }catch(Exception unavailable){}
             topUid=uid;
             focused=c.getField("isFocused").getBoolean(t);
@@ -555,7 +578,10 @@ final class PlatformSplitPair {
     }
     private static final class Tasks {
         final Object service; final Method get; final Class<?> atm;
-        Tasks()throws Exception{
+        final Context context;
+        Tasks()throws Exception{this(null);}
+        Tasks(Context context)throws Exception{
+            this.context=context;
             Class<?> runtime=Class.forName("dalvik.system.VMRuntime");
             Object vm=runtime.getDeclaredMethod("getRuntime").invoke(null);
             runtime.getDeclaredMethod("setHiddenApiExemptions",String[].class).invoke(vm,(Object)new String[]{
@@ -590,7 +616,7 @@ final class PlatformSplitPair {
                 if(c.getField("userId").getInt(t)!=user||c.getField("displayId").getInt(t)!=0
                         ||!allowedType((Integer)c.getMethod("getActivityType").invoke(t),includeHome)
                         ||!c.getField("isRunning").getBoolean(t))continue;
-                out.add(new Row(t));
+                out.add(new Row(t,context));
             }
             return out;
         }

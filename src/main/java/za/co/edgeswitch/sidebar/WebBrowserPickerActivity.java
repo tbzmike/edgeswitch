@@ -138,7 +138,7 @@ public final class WebBrowserPickerActivity extends Activity {
                 }
                 finish();
             });
-            android.view.View row=settingsOnly?button:windows.row(button,palette,browser.component,browser.label,usable,
+            android.view.View row=settingsOnly?PickerViews.withLeadingIcon(this,button,browser.component):windows.row(button,palette,browser.component,browser.label,usable,
                     mode->openWindow(browser.pkg,remember.isChecked(),mode,false));
             Ui.place(this,rows,row,6);
         }

@@ -13,6 +13,26 @@ import android.widget.TextView;
 final class PickerViews {
     private PickerViews(){}
 
+    /** Keep an existing action row's click, accessibility and theme; add
+     * its real app icon only where it does not already include one. */
+    static View withLeadingIcon(Context c,View primary,ComponentName component){
+        if(component==null||primary.findViewById(R.id.picker_app_icon)!=null)return primary;
+        if(primary instanceof TextView){
+            TextView text=(TextView)primary;
+            Drawable icon=appIcon(c,component);
+            int size=Ui.dp(c,28);
+            icon.setBounds(0,0,size,size);
+            text.setCompoundDrawablesRelative(icon,null,null,null);
+            text.setCompoundDrawablePadding(Ui.dp(c,10));
+            text.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        }
+        return primary;
+    }
+    private static Drawable appIcon(Context c,ComponentName component){
+        PackageManager pm=c.getPackageManager();
+        try{return pm.getApplicationIcon(component.getPackageName());}
+        catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return pm.getDefaultActivityIcon();}
+    }
     static View appRow(Context c,Ui.Palette colors,ComponentName component,String label,
                        boolean frozen,Runnable select) {
         return appRow(c,colors,component,label,null,frozen,select);

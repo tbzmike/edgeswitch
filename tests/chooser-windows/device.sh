@@ -21,7 +21,7 @@ trap diag ERR
 xy(){
  dump | python3 -c 'import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
- if "EditText" in n.get("class","") and sys.argv[1] not in ("Search EdgeSwitch settings","Search apps or descriptions","Choose second app"):continue
+ if "EditText" in n.get("class","") and sys.argv[1] not in ("Search EdgeSwitch settings","Search apps or descriptions","Choose second app","Search other installed apps by name or package"):continue
  texts=(n.get("text",""),n.get("content-desc",""))
  needle=sys.argv[1]
  # Android framework buttons apply uppercase styling; data assertions
@@ -182,6 +182,40 @@ assert len(n)==1 and n[0].get("enabled")=="false",n'
  exit 0
 fi
 kind=${WINDOW_CASE:-all}
+confirm_original(){
+ if xy 'Choose the original app' >/dev/null;then
+   tap 'Edge Test App (za.co.edgeswitch.testfixture)' prefix
+ elif xy 'Confirm original app' >/dev/null;then
+   tap 'Yes, split with this app'
+ fi
+}
+if [[ "$kind" == other-search-split ]];then
+ a install -r --no-incremental build/emulator-a11y-fixture.apk
+ a shell pm disable-user --user 0 za.co.edgeswitch.a11yfixture >/dev/null
+ id=$(begin other_app)
+ tap 'Open exact link'
+ tap 'Search other installed apps'
+ tap 'Search other installed apps by name or package'
+ a shell input text za.co.edgeswitch.a11yfixture
+ a shell input keyevent KEYCODE_BACK
+ tap 'Open split screen: Keep Alive Test App' prefix enabled
+ confirm_original
+ tap 'Open app only'
+ for _ in {1..25};do
+  a shell dumpsys activity activities >diagnostics/other-app-tasks.txt
+  if grep -E "Task\{.*#$id .*visible=true.*mode=multi-window" diagnostics/other-app-tasks.txt &&
+      grep -E 'Task\{.*za.co.edgeswitch.a11yfixture.*visible=true.*mode=multi-window' diagnostics/other-app-tasks.txt;then break;fi
+  sleep 1
+ done
+ grep -E "Task\{.*#$id .*visible=true.*mode=multi-window" diagnostics/other-app-tasks.txt
+ grep -E 'Task\{.*za.co.edgeswitch.a11yfixture.*visible=true.*mode=multi-window' diagnostics/other-app-tasks.txt
+ a shell pm list packages -e za.co.edgeswitch.a11yfixture |grep -F package:za.co.edgeswitch.a11yfixture
+ grep -E 'intent=\{act=android.intent.action.MAIN.*cmp=za.co.edgeswitch.a11yfixture/' diagnostics/other-app-tasks.txt
+ ! grep -E 'dat=https:.*cmp=za.co.edgeswitch.a11yfixture/' diagnostics/other-app-tasks.txt
+ a exec-out screencap -p >diagnostics/other-app-split.png
+ echo "PASS searching an unmatched frozen app by package, explicit app-only confirmation, native split against exact original task with no link delivered"
+ exit 0
+fi
 if [[ "$kind" == baseline-web-referrer ]];then
  id=$(begin webreferrer)
  tap 'Open link with web referrer'
@@ -234,11 +268,15 @@ assert len(nodes)==2 and all(n.get("enabled")=="false" and "same app" in n.get("
  echo "PASS same-package popup/split disabled; original task unchanged"
  exit 0
 fi
-if [[ "$kind" == all || "$kind" == split || "$kind" == frozen-split || "$kind" == web-referrer-split || "$kind" == implicit-referrer-split ]];then
+if [[ "$kind" == all || "$kind" == split || "$kind" == frozen-split || "$kind" == web-referrer-split || "$kind" == implicit-referrer-split || "$kind" == missing-source-split ]];then
 id=$(begin splitpage)
 if [[ "$kind" == frozen-split ]];then a shell pm disable-user --user 0 "$target" >/dev/null;fi
-if [[ "$kind" == web-referrer-split ]];then tap 'Open link with web referrer';elif [[ "$kind" == implicit-referrer-split ]];then tap 'Resolve implicit link';else tap 'Open exact link';fi
+if [[ "$kind" == web-referrer-split ]];then tap 'Open link with web referrer';elif [[ "$kind" == implicit-referrer-split ]];then tap 'Resolve implicit link';elif [[ "$kind" == missing-source-split ]];then
+ a shell am start -W -a android.intent.action.VIEW -d "'https://www.jw.org/finder?wtlocale=E&docid=123#section'" -n "$pkg/.WebLinkReceiver" >/dev/null
+else tap 'Open exact link';fi
+a exec-out screencap -p >diagnostics/chooser-app-icons.png
 tap 'Open split screen: Fixture JW Library' prefix enabled
+confirm_original
 if [[ "$kind" == frozen-split ]];then
  for i in {1..10};do
   if pos=$(xy 'Allow one-tap enable with Shizuku');then a shell input tap $pos;break;fi
