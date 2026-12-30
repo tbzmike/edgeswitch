@@ -2,6 +2,7 @@
   package="za.co.edgeswitch.filehandler" android:versionCode="1" android:versionName="1">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
   <application android:description="@string/fixture_description" android:appCategory="game" android:label="Fixture Text Reader">
+    <activity android:name=".RedirectDestinationActivity" android:exported="false" android:resizeableActivity="true" android:taskAffinity="za.co.edgeswitch.filehandler.redirect"/>
     <activity android:name=".ShareReceiverActivity" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.SEND"/>

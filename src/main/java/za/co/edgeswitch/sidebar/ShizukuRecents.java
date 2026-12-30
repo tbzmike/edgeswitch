@@ -149,10 +149,16 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
         catch(android.os.RemoteException|RuntimeException unavailable){return -1;}
     }
     int openSplit(ComponentName first,ComponentName second,long ms)throws InterruptedException{
+        return splitResult(first,second,ms,false).result;
+    }
+    PlatformSplitPair.PairResult splitResult(ComponentName first,ComponentName second,long ms,boolean verifyOnly)throws InterruptedException{
         IBinder service=await(ms);
-        if(service==null||Thread.currentThread().isInterrupted())return PlatformSplitPair.UNAVAILABLE;
-        try{return ShizukuRecentsService.openSplit(service,first,second);}
-        catch(android.os.RemoteException|RuntimeException unavailable){return PlatformSplitPair.UNAVAILABLE;}
+        if(service==null||Thread.currentThread().isInterrupted())
+            return new PlatformSplitPair.PairResult(PlatformSplitPair.UNAVAILABLE,"Authorized task service did not connect");
+        try{return ShizukuRecentsService.splitResult(service,first,second,verifyOnly);}
+        catch(android.os.RemoteException|RuntimeException unavailable){
+            return new PlatformSplitPair.PairResult(PlatformSplitPair.UNAVAILABLE,"Authorized task service unavailable");
+        }
     }
     int closeBackground(String pkg,long ms)throws InterruptedException{
         IBinder service=await(ms);

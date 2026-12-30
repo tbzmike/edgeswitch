@@ -20,7 +20,7 @@ public final class ShizukuRecentsService extends Binder {
     private static final int OPEN_POPUP = SNAPSHOT+6;
     private static final int LIST_SHORTCUTS=SNAPSHOT+8;
     private static final int CAPTURE_ORIGIN=SNAPSHOT+9, VALIDATE_ORIGIN=SNAPSHOT+10, COMPLETE_EXACT=SNAPSHOT+11;
-    private static final int RESTORE_ACCESSIBILITY=SNAPSHOT+12;
+    private static final int RESTORE_ACCESSIBILITY=SNAPSHOT+12, VERIFY_SPLIT_PAIR=SNAPSHOT+13;
     private final Context context;
     private static final int DESTROY = 16777115;
     private static final int MAX_PACKAGES = 2048;
@@ -34,7 +34,7 @@ public final class ShizukuRecentsService extends Binder {
 
     @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags)
             throws RemoteException {
-        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT && code != OPEN_POPUP && code != LIST_SHORTCUTS && code != CAPTURE_ORIGIN && code != VALIDATE_ORIGIN && code != COMPLETE_EXACT && code != RESTORE_ACCESSIBILITY) return super.onTransact(code, in, out, flags);
+        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT && code != OPEN_POPUP && code != LIST_SHORTCUTS && code != CAPTURE_ORIGIN && code != VALIDATE_ORIGIN && code != COMPLETE_EXACT && code != RESTORE_ACCESSIBILITY && code != VERIFY_SPLIT_PAIR) return super.onTransact(code, in, out, flags);
         int caller = Binder.getCallingUid();
         if (code == DESTROY) {
             if (caller != clientUid && caller != android.os.Process.myUid())
@@ -120,15 +120,16 @@ public final class ShizukuRecentsService extends Binder {
             finally{Binder.restoreCallingIdentity(identity);}
             out.writeNoException();out.writeInt(result);return true;
         }
-        if(code==OPEN_SPLIT){
+        if(code==OPEN_SPLIT||code==VERIFY_SPLIT_PAIR){
             android.content.ComponentName first=android.content.ComponentName.readFromParcel(in);
             android.content.ComponentName second=android.content.ComponentName.readFromParcel(in);
             if(in.dataAvail()!=0)throw new IllegalArgumentException("Invalid split request");
             long identity=Binder.clearCallingIdentity();
-            int result;
-            try{result=PlatformSplitPair.open(context,first,second,clientUid/100000);}
+            PlatformSplitPair.PairResult result;
+            try{result=code==OPEN_SPLIT?PlatformSplitPair.openDetailed(context,first,second,clientUid/100000)
+                    :PlatformSplitPair.verifyVisiblePair(context,first,second,clientUid/100000);}
             finally{Binder.restoreCallingIdentity(identity);}
-            out.writeNoException();out.writeInt(result);
+            out.writeNoException();out.writeInt(result.result);out.writeString(result.detail);
             return true;
         }
         if(code==CLOSE_BACKGROUND){
@@ -216,13 +217,19 @@ public final class ShizukuRecentsService extends Binder {
 
     static int openSplit(IBinder remote,android.content.ComponentName first,
                          android.content.ComponentName second)throws RemoteException {
+        return splitResult(remote,first,second,false).result;
+    }
+    static PlatformSplitPair.PairResult splitResult(IBinder remote,android.content.ComponentName first,
+                         android.content.ComponentName second,boolean verifyOnly)throws RemoteException {
         Parcel in=Parcel.obtain(),out=Parcel.obtain();
         try{
             in.writeInterfaceToken(DESCRIPTOR);
             android.content.ComponentName.writeToParcel(first,in);
             android.content.ComponentName.writeToParcel(second,in);
-            if(!remote.transact(OPEN_SPLIT,in,out,0))return PlatformSplitPair.UNAVAILABLE;
-            out.readException();return out.readInt();
+            if(!remote.transact(verifyOnly?VERIFY_SPLIT_PAIR:OPEN_SPLIT,in,out,0))
+                return new PlatformSplitPair.PairResult(PlatformSplitPair.UNAVAILABLE,"Authorized split service unavailable");
+            out.readException();int code=out.readInt();
+            return new PlatformSplitPair.PairResult(code,out.dataAvail()>0?out.readString():"Legacy split service response");
         }finally{in.recycle();out.recycle();}
     }
 

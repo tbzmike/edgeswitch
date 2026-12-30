@@ -16,6 +16,7 @@ final class EnableRuleRun {
     private final Result done;
     private final String gamesFor;
     private final long timeoutMs;
+    private final boolean explicitSelected;
     private final Runnable timeout=this::expire;
     private volatile boolean closed;
     private int index,failures;
@@ -72,8 +73,23 @@ final class EnableRuleRun {
     static EnableRuleRun forSplit(Context c,List<String> pending,Result done){
         return new EnableRuleRun(c,pending,null,true,done);
     }
+    /** Deliberate two-app selection is distinct from an automatic helper rule.
+     * Only the two clicked packages may be enabled; reuse existing authorization
+     * without silently changing the general automatic-enable preference. */
+    static EnableRuleRun forExplicitSplit(Context c,List<String> pending,Result done){
+        if(pending==null||pending.isEmpty()||pending.size()>2)throw new IllegalArgumentException("Invalid selected pair");
+        for(String pkg:pending)if(!RecentDismissPolicy.validPackage(pkg)||c.getPackageName().equals(pkg))
+            throw new IllegalArgumentException("Invalid selected package");
+        EnableRuleRun run=new EnableRuleRun(c,new ArrayList<>(new java.util.LinkedHashSet<>(pending)),null,true,true,done);
+        run.retryHandoffBind=true;
+        return run;
+    }
     private EnableRuleRun(Context c,List<String> pending,String gamesFor,boolean splitPair,Result done){
+        this(c,pending,gamesFor,splitPair,false,done);
+    }
+    private EnableRuleRun(Context c,List<String> pending,String gamesFor,boolean splitPair,boolean explicitSelected,Result done){
         context=c.getApplicationContext();this.pending=new ArrayList<>(pending);this.gamesFor=gamesFor;this.done=done;
+        this.explicitSelected=explicitSelected;
         this.timeoutMs=splitPair?150000L:gamesFor==null?75000L:120000L;
     }
     void start(){
@@ -139,7 +155,7 @@ final class EnableRuleRun {
     }
 
     private boolean shizukuAllowed(){
-        return ShizukuEnable.automaticAllowed(context);
+        return explicitSelected?ShizukuEnable.allowed():ShizukuEnable.automaticAllowed(context);
     }
 
     private void next(){
@@ -162,7 +178,8 @@ final class EnableRuleRun {
         tryRoot(pkg);
     }
     private void tryRoot(String pkg){
-        if(!Ui.prefs(context).getBoolean(AppLaunch.ROOT_OPT_IN,false)){
+        if(!Ui.prefs(context).getBoolean(AppLaunch.ROOT_OPT_IN,false)
+                &&!(explicitSelected&&AutoFreeze.rootFallback(context))){
             String cause=report==null?null:shizukuAttempted.contains(pkg)?EnableRuleReport.SHIZUKU_FAILED
                     :!ShizukuEnable.automaticOptIn(context)?EnableRuleReport.NO_ACCESS
                     :!ShizukuEnable.available()?EnableRuleReport.UNAVAILABLE

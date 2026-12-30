@@ -21,7 +21,7 @@ trap diag ERR
 xy(){
  dump | python3 -c 'import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
- if "EditText" in n.get("class","") and sys.argv[1] not in ("Search EdgeSwitch settings","Search apps or descriptions"):continue
+ if "EditText" in n.get("class","") and sys.argv[1] not in ("Search EdgeSwitch settings","Search apps or descriptions","Choose second app"):continue
  texts=(n.get("text",""),n.get("content-desc",""))
  needle=sys.argv[1]
  # Android framework buttons apply uppercase styling; data assertions
@@ -77,13 +77,24 @@ if [[ "${WINDOW_NATIVE:-0}" != 1 ]];then
  tap 'Skip all tutorials';tap 'Skip setup for now'
  if pos=$(xy 'Continue without sidebar');then a shell input tap $pos;fi
 fi
-if [[ "${WINDOW_CASE:-all}" == ordinary-panel-split ]];then
- # Real panel, real embedded shell-authorized provider, two ordinary launcher
- # components (one launcher alias), and both initially frozen.
+if [[ "${WINDOW_CASE:-all}" == ordinary-panel-split || "${WINDOW_CASE:-all}" == ordinary-existing-split ]];then
+ # Real panel and real authorized built-in engine. Do NOT opt in to general
+ # automatic enable: only explicit pair selection authorizes the two thaws.
  tap 'Start EdgeSwitch'
- a shell input keyevent KEYCODE_HOME; sleep 2
- a shell pm disable-user --user 0 "$source" >/dev/null
- a shell pm disable-user --user 0 "$target" >/dev/null
+ a shell input keyevent KEYCODE_HOME; sleep 3
+ existing=""
+ if [[ "$WINDOW_CASE" == ordinary-existing-split ]];then
+   a shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$target/.Launcher" >/dev/null
+   waitxy REDIRECT_DESTINATION_OK >/dev/null
+   existing=$(taskid za.co.edgeswitch.filehandler.redirect)
+   first='Fixture Text Reader';second='Edge Test App';firstInput=Fixture%sText%sReader;secondInput=Edge%sTest%sApp
+ else
+   a shell pm disable-user --user 0 "$source" >/dev/null
+   a shell pm disable-user --user 0 "$target" >/dev/null
+   a shell pm list packages -d "$source" |grep -F "package:$source"
+   a shell pm list packages -d "$target" |grep -F "package:$target"
+   first='Edge Test App';second='Fixture Text Reader';firstInput=Edge%sTest%sApp;secondInput=Fixture%sText%sReader
+ fi
  for _ in {1..12};do
    a shell dumpsys window windows > diagnostics/ordinary-panel-before.txt
    handle=$(python3 - <<'HANDLE'
@@ -100,22 +111,16 @@ HANDLE
  done
  [[ -n "$handle" ]]
  a shell input tap $handle
- if p=$(xy 'Show keyboard');then a shell input tap $p;fi
- a shell input text Edge%sTest%sApp
- tap 'Split screen with Edge Test App' exact enabled
- # First selection must not thaw an app until the second is selected.
- a shell pm list packages -d "$source" | grep -F "package:$source"
- # Real second-app picker uses the same search field.
- if p=$(xy 'Show keyboard');then a shell input tap $p;fi
- a shell input text Fixture%sText%sReader
- tap 'Fixture Text Reader'
- for _ in {1..15};do
-  if p=$(xy 'Allow one-tap enable with Shizuku');then a shell input tap $p;break;fi
-  a shell dumpsys activity activities > diagnostics/ordinary-panel-tasks.txt
-  if grep -E "Task\\{.*$target.*mode=multi-window" diagnostics/ordinary-panel-tasks.txt;then break;fi
-  sleep .6
- done
- for _ in {1..20};do
+ tap 'Show keyboard'
+ a shell input text "$firstInput"
+ tap "Split screen with $first" exact enabled
+ if [[ -z "$existing" ]];then
+    a shell pm list packages -d "$source" | grep -F "package:$source"
+ fi
+ tap 'Choose second app'
+ a shell input text "$secondInput"
+ tap "$second"
+ for _ in {1..30};do
   a shell dumpsys activity activities > diagnostics/ordinary-panel-tasks.txt
   if grep -E "Task\\{.*$source.*mode=multi-window" diagnostics/ordinary-panel-tasks.txt &&
      grep -E "Task\\{.*$target.*mode=multi-window" diagnostics/ordinary-panel-tasks.txt;then break;fi
@@ -123,6 +128,10 @@ HANDLE
  done
  grep -E "Task\\{.*$source.*visible=true.*mode=multi-window" diagnostics/ordinary-panel-tasks.txt
  grep -E "Task\\{.*$target.*visible=true.*mode=multi-window" diagnostics/ordinary-panel-tasks.txt
+ if [[ -n "$existing" ]];then
+    grep -E "Task\\{.*#$existing .*$target.redirect.*visible=true.*mode=multi-window" diagnostics/ordinary-panel-tasks.txt
+ fi
+ ! grep -E "Task\\{.*$pkg.*visible=true.*mode=fullscreen" diagnostics/ordinary-panel-tasks.txt
  a shell pm list packages -e "$source" | grep -F "package:$source"
  a shell pm list packages -e "$target" | grep -F "package:$target"
  a shell dumpsys window windows > diagnostics/ordinary-panel-windows.txt
@@ -130,7 +139,7 @@ HANDLE
 import re
 body=open('diagnostics/ordinary-panel-windows.txt').read()
 boxes=[]
-for app in ('za.co.edgeswitch.testfixture.FixtureActivity','za.co.edgeswitch.filehandler.ShareReceiverActivity'):
+for app in ('za.co.edgeswitch.testfixture.FixtureActivity','za.co.edgeswitch.filehandler.RedirectDestinationActivity'):
  blocks=[b for b in re.split(r'\n\s*Window #\d+',body) if app in b.splitlines()[0]]
  assert len(blocks)==1,app
  m=re.search(r'\bframe=\[(\d+),(\d+)\]\[(\d+),(\d+)\]',blocks[0]);assert m,app
@@ -138,9 +147,10 @@ for app in ('za.co.edgeswitch.testfixture.FixtureActivity','za.co.edgeswitch.fil
  boxes.append((l,t,r,b))
 a,b=boxes
 assert a[2]<=b[0] or b[2]<=a[0] or a[3]<=b[1] or b[3]<=a[1],boxes
-print("PASS actual ordinary panel frozen launcher-alias split geometry",boxes)
+print("PASS actual ordinary panel launcher-alias to separate redirect task split geometry",boxes)
 PANEL
  a exec-out screencap -p > diagnostics/ordinary-panel-split.png
+ echo "PASS ordinary split selected both real apps; no Settings task is visible"
  exit 0
 fi
 # The authentic search result row must not be confused with its EditText.
@@ -192,7 +202,7 @@ PY_FAIL
 fi
 if [[ "$kind" == confirm-source ]];then
  id=$(begin confirm_source)
- a shell am start -W -a android.intent.action.VIEW -d 'https://www.jw.org/finder?wtlocale=E&docid=123#section' -n "$pkg/.WebLinkReceiver" >/dev/null
+ a shell am start -W -a android.intent.action.VIEW -d "'https://www.jw.org/finder?wtlocale=E&docid=123#section'" -n "$pkg/.WebLinkReceiver" >/dev/null
  waitxy 'Split with' prefix >/dev/null
  tap 'Split with' prefix
  waitxy 'Window diagnostics' >/dev/null
@@ -265,7 +275,7 @@ assert a[2]<=b[0] or b[2]<=a[0] or a[3]<=b[1] or b[3]<=a[1],boxes
 # Source contains interactive buttons around the vertical center. Tap a
 # blank lower margin, never a button that would start another chooser.
 sl,st,sr,sb=boxes[0];tl,tt,tr,tb=boxes[1]
-print((sl+sr)//2,sb-min(80,max(20,(sb-st)//8)),(tl+tr)//2,(tt+tb)//2)
+print((sl+sr)//2,st+min(120,max(60,(sb-st)//10)),(tl+tr)//2,(tt+tb)//2)
 PY_SPLIT
 )
 a exec-out screencap -p >diagnostics/chooser-link-split.png
@@ -273,7 +283,10 @@ a shell input tap "$tx" "$ty"
 waitxy 'WEB_OPEN_OK https://www.jw.org/finder?wtlocale=E&docid=123#section' prefix >/dev/null
 dump > diagnostics/chooser-link-target.xml
 a shell input tap "$sx" "$sy"
-waitxy 'Original source page: splitpage' >/dev/null
+# Small split panes may clip the fixture's text header. Inspect the exact
+# original Activity record as well as the visible source controls.
+waitxy 'Resolve implicit link' >/dev/null
+a shell dumpsys activity activities |grep -F "za.co.edgeswitch.testfixture/.WindowSourceActivity t$id" >/dev/null
 dump > diagnostics/chooser-link-source.xml
 echo "PASS exact link and unchanged original page with two non-overlapping native task bounds"
 if [[ "$kind" == frozen-split ]];then

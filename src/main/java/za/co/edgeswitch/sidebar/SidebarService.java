@@ -140,7 +140,7 @@ public final class SidebarService extends Service {
     private Entry splitFirst;
     private List<Entry> splitApps;
     private Future<?> splitLoad;
-    private TextView splitCaption;
+    private TextView splitCaption,splitDiagnostic;
     private int splitTicket;
     private EnableRuleRun splitEnableRun;
     private boolean splitLaunching, splitSaving, splitFromTray;
@@ -1510,6 +1510,11 @@ public final class SidebarService extends Service {
         splitCaption.setBackground(Ui.shape(windowContext,colors.container,16));
         splitCaption.setVisibility(View.GONE);
         Ui.place(windowContext,frame,splitCaption,panelAppearance.floatingCards()?5:4);
+        splitDiagnostic=Ui.label(windowContext,"",13,colors.onContainer);
+        splitDiagnostic.setPadding(dp(12),dp(6),dp(12),dp(6));
+        splitDiagnostic.setBackground(Ui.shape(windowContext,colors.container,12));
+        splitDiagnostic.setVisibility(View.GONE);
+        Ui.place(windowContext,frame,splitDiagnostic,3);
         itemMenu=new LinearLayout(windowContext);
         itemMenu.setOrientation(LinearLayout.VERTICAL);
         frame.actions=new ActionsScroll(windowContext);
@@ -4289,6 +4294,7 @@ public final class SidebarService extends Service {
         panel.dismissButton.setText("Back");
         panel.dismissButton.setContentDescription("Back to EdgeSwitch");
         splitCaption.setVisibility(View.VISIBLE);
+        if(splitDiagnostic!=null)splitDiagnostic.setVisibility(View.GONE);
         boolean canSwitchMode=!splitFromTray;
         splitCaption.setOnClickListener(canSwitchMode ? v->{
             if(!splitLaunching) { splitSaving=!splitSaving; updateSplitCaption(); }
@@ -4333,6 +4339,7 @@ public final class SidebarService extends Service {
         if(panel.hiddenPanel!=null) panel.hiddenPanel.setVisibility(View.VISIBLE);
         refreshButton.setVisibility(View.VISIBLE);
         splitCaption.setVisibility(View.GONE);
+        if(splitDiagnostic!=null)splitDiagnostic.setVisibility(View.GONE);
         search.setHint("Search phone");
         search.setContentDescription("Search apps & settings");
         search.setText(restore==null ? "" : restore);
@@ -4510,6 +4517,7 @@ public final class SidebarService extends Service {
         final Panel owner=panel;
         final int ticket=++splitTicket,menu=menuGeneration;
         splitLaunching=true;
+        if(splitDiagnostic!=null)splitDiagnostic.setVisibility(View.GONE);
         hideKeyboard();
         List<String> frozen=new ArrayList<>(2);
         if(!EnableRules.enabled(this,first.getPackageName())) frozen.add(first.getPackageName());
@@ -4518,25 +4526,60 @@ public final class SidebarService extends Service {
             sendSplitPair(first,second,fromSaved,owner,ticket,menu);
             return;
         }
-        splitEnableRun=EnableRuleRun.forSplit(this,frozen,failures->{
+        splitEnableRun=EnableRuleRun.forExplicitSplit(this,frozen,failures->{
             if(panel!=owner||ticket!=splitTicket||!splitLaunching) return;
             splitEnableRun=null;
             if(fromSaved&&menu!=menuGeneration) {splitLaunching=false;return;}
             if(failures>0) {
-                splitLaunching=false;
-                Toast.makeText(this,"Couldn’t enable a selected app. Set up automatic enable with Shizuku or root, then try again.",Toast.LENGTH_LONG).show();
+                failOrdinarySplit(first,second,"Selected app could not be enabled by your existing authorized Shizuku/root/Dhizuku access",
+                        "Selection confirmed; thaw failed before launch. No global automatic-enable preference was changed.");
                 return;
             }
-            sendSplitPair(first,second,fromSaved,owner,ticket,menu);
+            awaitSplitLaunchers(first,second,fromSaved,owner,ticket,menu,
+                    SystemClock.elapsedRealtime()+3500L);
         });
         splitEnableRun.start();
     }
 
+    private void awaitSplitLaunchers(ComponentName first,ComponentName second,boolean saved,Panel owner,int ticket,int menu,long deadline){
+        if(panel!=owner||ticket!=splitTicket||!splitLaunching)return;
+        if(SavedAppPairs.activeLauncher(this,first)&&SavedAppPairs.activeLauncher(this,second)){
+            // A frozen app's package state can be published before its queued
+            // process teardown completes. Give the confirmed publisher a short
+            // quiet interval, only for this explicit pair.
+            main.postDelayed(()->sendSplitPair(first,second,saved,owner,ticket,menu),350);
+            return;
+        }
+        if(SystemClock.elapsedRealtime()>=deadline){
+            failOrdinarySplit(first,second,"A selected launcher did not become ready after thaw","Exact launcher validation failed");
+            return;
+        }
+        main.postDelayed(()->awaitSplitLaunchers(first,second,saved,owner,ticket,menu,deadline),120);
+    }
+
+    private boolean splitCurrent(Panel owner,int ticket,boolean saved,int menu){
+        return panel==owner&&ticket==splitTicket&&splitLaunching&&(!saved||menu==menuGeneration);
+    }
+    private void failOrdinarySplit(ComponentName first,ComponentName second,String message,String detail){
+        splitLaunching=false;
+        String diagnostic=WindowDiagnostics.ordinary(this,first,second,message,detail);
+        WindowDiagnostics.remember(diagnostic);
+        if(splitDiagnostic!=null){
+            splitDiagnostic.setText(message+" · Tap to copy diagnostics");
+            splitDiagnostic.setVisibility(View.VISIBLE);
+            splitDiagnostic.setOnClickListener(v->{
+                WindowDiagnostics.copy(this,diagnostic);
+                Toast.makeText(this,"Split diagnostics copied.",Toast.LENGTH_SHORT).show();
+            });
+        }
+        Toast.makeText(this,message,Toast.LENGTH_LONG).show();
+    }
+
     private void sendSplitPair(ComponentName first,ComponentName second,boolean fromSaved,
                                Panel owner,int ticket,int menu) {
+        if(!splitCurrent(owner,ticket,fromSaved,menu))return;
         if(!SavedAppPairs.activeLauncher(this,first)||!SavedAppPairs.activeLauncher(this,second)) {
-            splitLaunching=false;
-            Toast.makeText(this,"One of these apps still has no enabled launcher screen.",Toast.LENGTH_LONG).show();
+            failOrdinarySplit(first,second,"A selected app no longer has an enabled launcher","Exact launcher validation failed");
             return;
         }
         if(FloatActivity.manages(first)||FloatActivity.manages(second)) {
@@ -4548,54 +4591,81 @@ public final class SidebarService extends Service {
                 AppLockController.suppressPreview(this,second.getPackageName())){
             splitLaunching=false;AppLockController.noticeWindow(this);return;
         }
-        if(!WindowControls.pixelReady(this)){
-            platformSplit(first,second,fromSaved,owner,ticket,menu);
+        // Prefer the already-authorized and version-checked launcher Recents
+        // bridge. Probe at the moment of a deliberate pair so a not-yet-ready
+        // UI cache does not incorrectly exclude it.
+        if(WindowControls.pixelReady(this)){sendPixelPair(first,second,fromSaved,owner,ticket,menu);return;}
+        if(NativeSplitRequest.compatible(this)){
+            NativeSplitRequest.probe(this,main,result->{
+                if(!splitCurrent(owner,ticket,fromSaved,menu))return;
+                boolean ready=result==NativeSplitRequest.APP_CHANGED;
+                WindowControls.rememberPixel(ready);
+                if(ready)sendPixelPair(first,second,fromSaved,owner,ticket,menu);
+                else platformSplit(first,second,fromSaved,owner,ticket,menu);
+            });
             return;
         }
+        platformSplit(first,second,fromSaved,owner,ticket,menu);
+    }
+    private void sendPixelPair(ComponentName first,ComponentName second,boolean fromSaved,
+                               Panel owner,int ticket,int menu){
         NativeSplitRequest.send(this,main,first,second,result->{
-            if(panel!=owner||ticket!=splitTicket||!splitLaunching) return;
-            splitLaunching=false;
-            if(fromSaved&&menu!=menuGeneration) return;
-            if(result==android.app.Activity.RESULT_OK) {
-                // The bridge acknowledges the request, not the ROM's final window layout.
-                closePanel();
-            } else {
-                if(result==NativeSplitRequest.NOT_READY){
-                    WindowControls.rememberPixel(false);
-                    refreshWindowFlags();
-                    splitLaunching=true;
-                    platformSplit(first,second,fromSaved,owner,ticket,menu);
+            if(!splitCurrent(owner,ticket,fromSaved,menu))return;
+            if(result==android.app.Activity.RESULT_OK){
+                if(!WindowControls.canCheckSplit()){
+                    // Existing launcher bridge acknowledges handoff; Android
+                    // owns actual layout. No claim of verified geometry.
+                    WindowDiagnostics.remember(WindowDiagnostics.ordinary(this,first,second,
+                            "Launcher bridge acknowledged", "No authorized task verification; check the actual layout"));
+                    splitLaunching=false;closePanel();return;
+                }
+                platformSplit(first,second,fromSaved,owner,ticket,menu,true);
+                return;
+            }
+            // UNSUPPORTED is the bridge's pre-launch manifest check. Android
+            // itself may support this pair through its native split controller.
+            if(result==NativeSplitRequest.UNSUPPORTED&&WindowControls.canCheckSplit()){
+                platformSplit(first,second,fromSaved,owner,ticket,menu);return;
+            }
+            if(result==NativeSplitRequest.NOT_READY){
+                WindowControls.rememberPixel(false);refreshWindowFlags();
+                // A lost acknowledgement is ambiguous; don't launch a second
+                // pair over a possibly in-flight launcher transition.
+                if(WindowControls.canCheckSplit()){
+                    platformSplit(first,second,fromSaved,owner,ticket,menu,true);
                     return;
                 }
-                String message=result==NativeSplitRequest.UNSUPPORTED
-                        ? "One of these apps does not support split screen."
-                        : result==NativeSplitRequest.APP_CHANGED ? "An app changed or is no longer available."
-                        : "Split screen did not reach Pixel Launcher. Check that Pixel Swipe Bridge is enabled and restart the launcher.";
-                Toast.makeText(this,message,Toast.LENGTH_LONG).show();
             }
+            failOrdinarySplit(first,second,result==NativeSplitRequest.APP_CHANGED
+                    ?"A selected app changed; choose it again":"Launcher split was not confirmed; retry",
+                    "Pixel Recents bridge reply: "+result);
         });
     }
-
     private void platformSplit(ComponentName first,ComponentName second,boolean fromSaved,
                                Panel owner,int ticket,int menu){
+        platformSplit(first,second,fromSaved,owner,ticket,menu,false);
+    }
+    private void platformSplit(ComponentName first,ComponentName second,boolean fromSaved,
+                               Panel owner,int ticket,int menu,boolean verifyOnly){
         if(!WindowControls.canCheckSplit()){
-            splitLaunching=false;
-            Toast.makeText(this,"Automatic split screen needs authorized task access or a ready Pixel Swipe Bridge.",Toast.LENGTH_LONG).show();
-            return;
+            failOrdinarySplit(first,second,"Automatic split needs authorized task access or a ready Pixel Swipe Bridge",
+                    "No authorized Android task service available");return;
         }
         foregroundWorker().submit(()->{
-            int result=PlatformSplitPair.UNAVAILABLE;
+            PlatformSplitPair.PairResult result=new PlatformSplitPair.PairResult(PlatformSplitPair.UNAVAILABLE,"Task access unavailable");
             try(ShizukuRecents shell=new ShizukuRecents(this,"split")){
-                result=shell.openSplit(first,second,3000);
+                result=shell.splitResult(first,second,4000,verifyOnly);
             }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
-            final int delivered=result;
+            final PlatformSplitPair.PairResult delivered=result;
             main.post(()->{
-                WindowControls.saveSplitTest(this,delivered==PlatformSplitPair.OPEN);
-                if(panel!=owner||ticket!=splitTicket||!splitLaunching)return;
-                splitLaunching=false;
-                if(fromSaved&&menu!=menuGeneration)return;
-                if(delivered==PlatformSplitPair.OPEN){closePanel();return;}
-                Toast.makeText(this,"Android could not pair these apps automatically. The original task will be restored if possible.",Toast.LENGTH_LONG).show();
+                if(!splitCurrent(owner,ticket,fromSaved,menu))return;
+                if(delivered.result==PlatformSplitPair.OPEN){
+                    WindowControls.saveSplitTest(this,true);
+                    WindowDiagnostics.remember(WindowDiagnostics.ordinary(this,first,second,"Android split verified",delivered.detail));
+                    splitLaunching=false;closePanel();return;
+                }
+                String phase=delivered.detail.split("\\n",2)[0];
+                failOrdinarySplit(first,second,phase.isEmpty()?"Android could not verify this split":phase,delivered.detail);
             });
         });
     }
@@ -5177,7 +5247,7 @@ public final class SidebarService extends Service {
         if(filesPanel!=null){filesPanel.close();filesPanel=null;}
         disposeViewers();
         clearSplitState();
-        splitCaption=null;
+        splitCaption=null;splitDiagnostic=null;
         cancelRefresh();
         if(ManualData.current.catalog==null)initialRequested=false;
         clearDescriptionIndex();

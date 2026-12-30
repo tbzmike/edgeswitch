@@ -20,57 +20,185 @@ final class PlatformSplitPair {
     private static final int MAX=100;
     private PlatformSplitPair(){}
 
+    static final class PairResult {
+        final int result;
+        final String detail;
+        PairResult(int result,String detail){this.result=result;this.detail=detail==null?"":detail;}
+    }
+    private static PairResult pair(int result,String phase,Row first,Row second){
+        return new PairResult(result,phase+"\nFirst task: "+describe(first)+"\nSecond task: "+describe(second));
+    }
+    private static String describe(Row r){
+        return r==null?"not identified":r.id+" / "+(r.base==null?"unknown":r.base.flattenToShortString())
+                +" / top "+(r.top==null?"unknown":r.top.flattenToShortString())+" / mode "+r.mode
+                +" / focused "+r.focused+" / visible "+r.visible+" / Android resizable flag "+r.resizable;
+    }
     static int open(Context context,ComponentName first,ComponentName second,int user) {
-        if(!eligibleUser(user)||!valid(first,second))return UNAVAILABLE;
-        Tasks atm=null; Row original=null; boolean opened=false,attempted=false;
-        ComponentName firstCanonical=canonical(context,first),secondCanonical=canonical(context,second);
-        if(firstCanonical==null||secondCanonical==null)return UNAVAILABLE;
+        return openDetailed(context,first,second,user).result;
+    }
+    static PairResult openDetailed(Context context,ComponentName first,ComponentName second,int user) {
+        if(!eligibleUser(user)||!valid(first,second))return pair(UNAVAILABLE,"Authorized Android task access unavailable",null,null);
+        Selected a=Selected.read(context,first), b=Selected.read(context,second);
+        if(a==null||b==null)return pair(UNAVAILABLE,"A selected launcher is no longer enabled or resolvable",null,null);
+        Tasks atm=null;Row original=null,one=null,two=null;boolean opened=false,attempted=false;
+        String stage="Read Android tasks";
         try{
             atm=new Tasks();
             boolean systemUi=exportsSplit(run(2400,"/system/bin/dumpsys","activity","service","SystemUIService","WMShell","help"));
-            if(!systemUi&&!exportsSplit(run(1400,"/system/bin/cmd","window","shell","help")))return UNAVAILABLE;
+            if(!systemUi&&!exportsSplit(run(1400,"/system/bin/cmd","window","shell","help")))
+                return pair(UNAVAILABLE,"Android has not exposed the native split command",null,null);
             List<Row> before=atm.read(user,true);
-            if(before==null||activeSplit(before))return UNAVAILABLE;
+            if(before==null)return pair(UNAVAILABLE,"Android task list unavailable",null,null);
+            if(activeSplit(before)){
+                PairResult existing=visiblePair(before,a,b);
+                return existing!=null?existing:pair(UNAVAILABLE,"Another split is already open; close it before requesting a different pair",null,null);
+            }
             original=focused(before);
-            attempted=true;
-            if(!launch(first))return FAILED;
-            Row one=waitTop(atm,user,first,firstCanonical,1650);
-            if(one==null||!one.resizable)return FAILED;
-            if(!launch(second))return FAILED;
-            Row two=waitTop(atm,user,second,secondCanonical,1650);
-            if(two==null||!two.resizable||one.id==two.id)return FAILED;
-            // Android can report the next task focused before the previous task has
-            // finished its fullscreen exit animation. Recheck only during this user action.
-            boolean settled=false;
-            long settleDeadline=SystemClock.elapsedRealtime()+1800;
+            // If the user picked the app already in front, preserve that exact
+            // page. Otherwise dispatch the explicitly selected launcher, not an
+            // arbitrary activity or guessed fallback component.
+            if(original!=null&&original.mode==1&&a.owns(original))one=original;
+            else{
+                attempted=true;stage="Launch first selected app";
+                if(!launch(first))return pair(FAILED,stage+" was refused",one,two);
+                stage="Identify first app's actual focused task";
+                one=waitSelected(atm,user,a,6500);
+                if(one==null)return pair(FAILED,stage+" timed out",one,two);
+            }
+            // A launcher can legitimately redirect to another task in its own
+            // package. The actual unique focused task after accepted launch,
+            // user/display and package/UID identify the selected ordinary app.
+            // A manifest/TaskInfo resizable flag alone is not a ROM's policy:
+            // let the native split controller decide, never force the setting.
+            attempted=true;stage="Launch second selected app";
+            if(!launch(second))return pair(FAILED,stage+" was refused",one,two);
+            stage="Identify second app's actual focused task";
+            two=waitSelected(atm,user,b,6500);
+            if(two==null||one.id==two.id)return pair(FAILED,stage+" timed out or was ambiguous",one,two);
+            stage="Wait for both actual tasks and second app focus";
+            long settleDeadline=SystemClock.elapsedRealtime()+4200;
+            int stable=0;
             while(SystemClock.elapsedRealtime()<settleDeadline&&!Thread.currentThread().isInterrupted()){
                 List<Row> current=atm.read(user);
-                if(current==null||activeSplit(current))return FAILED;
-                Row firstNow=find(current,one.id,first,firstCanonical), secondNow=find(current,two.id,second,secondCanonical);
-                if(firstNow==null||secondNow==null||firstNow.mode!=1||secondNow.mode!=1)return FAILED;
-                if(secondNow.focused&&secondNow.visible&&!firstNow.visible){settled=true;break;}
-                Thread.sleep(65);
+                if(current==null||activeSplit(current))return pair(FAILED,stage+" changed unexpectedly",one,two);
+                Row firstNow=sameTask(current,one,a),secondNow=sameTask(current,two,b);
+                if(secondNow==null){
+                    Row redirected=focused(current);
+                    if(b.owns(redirected)&&redirected.mode==1&&redirected.id!=one.id){
+                        two=redirected;stable=0;secondNow=redirected;
+                    }
+                }
+                if(firstNow!=null&&secondNow!=null&&firstNow.mode==1&&secondNow.mode==1
+                        &&secondNow.focused&&secondNow.visible){
+                    one=firstNow;two=secondNow;
+                    if(++stable>=2)break;
+                }else stable=0;
+                Thread.sleep(90);
             }
-            if(!settled)return FAILED;
+            if(stable<2)return pair(FAILED,stage+" timed out",one,two);
+            stage="Ask Android native split controller";
             String id=Integer.toString(one.id);
             String result=systemUi
-                    ?run(2700,"/system/bin/dumpsys","activity","service","SystemUIService","WMShell",
+                    ?run(3200,"/system/bin/dumpsys","activity","service","SystemUIService","WMShell",
                          "splitscreen","moveToSideStage",id,"0")
-                    :run(2300,"/system/bin/cmd","window","shell","splitscreen","moveToSideStage",id,"0");
-            if(result==null)return FAILED;
-            long deadline=SystemClock.elapsedRealtime()+2000;
+                    :run(3000,"/system/bin/cmd","window","shell","splitscreen","moveToSideStage",id,"0");
+            if(result==null||result.contains("Error:")||result.contains("Invalid command"))
+                return pair(FAILED,stage+" did not accept the request",one,two);
+            stage="Verify selected task IDs and visible non-overlapping panes";
+            long deadline=SystemClock.elapsedRealtime()+5000;
             while(SystemClock.elapsedRealtime()<deadline&&!Thread.currentThread().isInterrupted()){
                 List<Row> tasks=atm.read(user);
-                Row a=find(tasks,one.id,first,firstCanonical), b=find(tasks,two.id,second,secondCanonical);
-                if(a!=null&&b!=null&&split(a.mode)&&split(b.mode)&&a.visible&&b.visible
-                        && !a.bounds.isEmpty()&&!b.bounds.isEmpty()&&!android.graphics.Rect.intersects(a.bounds,b.bounds))
-                    {opened=true;return OPEN;}
-                Thread.sleep(90);
+                Row x=sameTask(tasks,one,a), y=sameTask(tasks,two,b);
+                if(x!=null&&y!=null&&paired(x,y)){
+                    opened=true;return pair(OPEN,"Android native split verified",x,y);
+                }
+                Thread.sleep(100);
+            }
+            return pair(FAILED,stage+" timed out; Android did not confirm this pair",one,two);
+        }catch(InterruptedException canceled){Thread.currentThread().interrupt();return pair(FAILED,stage+" interrupted",one,two);}
+        catch(Exception unavailable){return pair(FAILED,stage+" unavailable ("+unavailable.getClass().getSimpleName()+")",one,two);}
+        finally{if(attempted&&!opened)recoverSelected(atm,user,original,a,b);}
+    }
+
+    /** Read-only verification of a launcher bridge request. No task movement or relaunch. */
+    static PairResult verifyVisiblePair(Context context,ComponentName first,ComponentName second,int user){
+        if(!eligibleUser(user)||!valid(first,second))return pair(UNAVAILABLE,"Task verification unavailable",null,null);
+        Selected a=Selected.read(context,first),b=Selected.read(context,second);
+        if(a==null||b==null)return pair(FAILED,"Selected launcher changed",null,null);
+        try{
+            Tasks atm=new Tasks();long until=SystemClock.elapsedRealtime()+5500;
+            while(SystemClock.elapsedRealtime()<until&&!Thread.currentThread().isInterrupted()){
+                PairResult found=visiblePair(atm.read(user),a,b);
+                if(found!=null)return found;
+                Thread.sleep(100);
             }
         }catch(InterruptedException canceled){Thread.currentThread().interrupt();}
         catch(Exception unavailable){}
-        finally{if(attempted&&!opened)recover(atm,user,original,first,firstCanonical,second,secondCanonical);}
-        return FAILED;
+        return pair(FAILED,"Launcher bridge acknowledged; Android did not confirm both selected panes",null,null);
+    }
+    private static PairResult visiblePair(List<Row> rows,Selected a,Selected b){
+        if(rows==null)return null;
+        Row one=null,two=null;
+        for(Row r:rows)if(r.visible&&split(r.mode)){
+            if(a.owns(r)){if(one!=null)return null;one=r;}
+            if(b.owns(r)){if(two!=null)return null;two=r;}
+        }
+        return one!=null&&two!=null&&paired(one,two)?pair(OPEN,"Both selected Android split panes verified",one,two):null;
+    }
+    private static boolean paired(Row a,Row b){
+        return a.id!=b.id&&split(a.mode)&&split(b.mode)&&a.visible&&b.visible
+                &&!a.bounds.isEmpty()&&!b.bounds.isEmpty()&&!android.graphics.Rect.intersects(a.bounds,b.bounds);
+    }
+    private static final class Selected {
+        final ComponentName launcher;
+        final int uid;
+        Selected(ComponentName launcher,int uid){this.launcher=launcher;this.uid=uid;}
+        static Selected read(Context context,ComponentName launcher){
+            try{
+                if(!SavedAppPairs.activeLauncher(context,launcher))return null;
+                ActivityInfo info=context.getPackageManager().getActivityInfo(launcher,0);
+                return info.applicationInfo==null?null:new Selected(launcher,info.applicationInfo.uid);
+            }catch(Exception unavailable){return null;}
+        }
+        boolean owns(Row r){
+            // Row input comes only from same-user display-0 Android TaskInfo,
+            // never screen text, referrers, caller-supplied IDs or extras.
+            return r!=null&&r.base!=null&&r.top!=null
+                    &&launcher.getPackageName().equals(r.base.getPackageName())
+                    &&launcher.getPackageName().equals(r.top.getPackageName())
+                    &&(r.topUid<0||r.topUid==uid);
+        }
+    }
+    private static Row waitSelected(Tasks atm,int user,Selected selected,long ms)throws Exception{
+        long deadline=SystemClock.elapsedRealtime()+ms;
+        Row previous=null;int stable=0;
+        while(SystemClock.elapsedRealtime()<deadline&&!Thread.currentThread().isInterrupted()){
+            Row r=focused(atm.read(user));
+            if(selected.owns(r)&&r.mode==1){
+                if(previous!=null&&r.id==previous.id&&java.util.Objects.equals(previous.base,r.base)){
+                    if(++stable>=3)return r;
+                }else stable=1;
+                previous=r;
+            }else{previous=null;stable=0;}
+            Thread.sleep(150);
+        }
+        return null;
+    }
+    private static Row sameTask(List<Row> rows,Row selected,Selected app){
+        if(rows==null||selected==null)return null;
+        for(Row r:rows)if(r.id==selected.id&&java.util.Objects.equals(selected.base,r.base)&&app.owns(r))return r;
+        return null;
+    }
+    private static void recoverSelected(Tasks atm,int user,Row original,Selected a,Selected b){
+        if(atm==null||original==null||Thread.currentThread().isInterrupted())return;
+        try{
+            List<Row> rows=atm.read(user,true);
+            if(rows==null||activeSplit(rows))return;
+            Row current=focused(rows);
+            if(current==null||current.id==original.id||!(a.owns(current)||b.owns(current)))return;
+            for(Row r:rows)if(r.id==original.id&&java.util.Objects.equals(original.base,r.base)
+                    &&java.util.Objects.equals(original.top,r.top)){atm.front(r);return;}
+        }catch(Exception unavailable){}
     }
 
     static int openPopup(Context context,ComponentName app,int user){
@@ -373,7 +501,7 @@ final class PlatformSplitPair {
         return null;
     }
     private static boolean launch(ComponentName target)throws InterruptedException{
-        String output=run(2500,"/system/bin/am","start","--user","0","-f","0x10200000",
+        String output=run(3800,"/system/bin/am","start","--user","0","-f","0x10200000",
                 "-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",target.flattenToString());
         return output!=null&&!output.startsWith("Error")&&!output.contains("Error:")&&!output.contains("Exception:");
     }

@@ -1,6 +1,13 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.104
+
+- Preserve the physically confirmed managed floating panel behavior from 1.0.103; no changes to its native controls or exact link Copy action.
+- Ordinary split recognizes the real same-user app task after a clicked launcher (including redirects/aliases), preserves an already-visible first app page, allows Android's native controller to determine resizability, and verifies both actual selected panes. Prefer the existing compatible, ready Pixel Recents bridge; no automatic Settings fallback.
+- When the user explicitly selects a pair, thaw only its disabled destinations with already-authorized Shizuku or existing authorized root/Dhizuku, irrespective of the unrelated general automatic-enable preference. No permission grant, preference change, unrelated thaw or background work.
+- Copyable stage-specific ordinary split diagnostics include selected app/task identities and provider capability, without URLs or content. Physical PixelOS confirmation is required before publication.
+
 ## New in 1.0.103
 
 - Show the exact original selected web, shared or scanned link in its chooser with a compact expandable text row and explicit Copy link action. No app is launched, and private attachment URIs are not shown.

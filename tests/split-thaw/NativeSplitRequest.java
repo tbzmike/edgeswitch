@@ -21,6 +21,7 @@ final class NativeSplitRequest {
         if(context instanceof SidebarService) sidebar=new java.lang.ref.WeakReference<>((SidebarService)context);
         return true;
     }
+    static void probe(Context c,Handler h,Reply reply){h.post(()->reply.received(APP_CHANGED));}
     static void send(Context c,Handler h,ComponentName first,ComponentName second,Reply reply) {
         boolean ready=SavedAppPairs.activeLauncher(c,first)&&SavedAppPairs.activeLauncher(c,second);
         synchronized(NativeSplitRequest.class) {
