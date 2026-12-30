@@ -1,7 +1,7 @@
 name: Verify exact staged 1.0.100 chooser actions and normal regressions
 on:
   push:
-    branches: [verify/chooser-windows-1.0.100-fixture-fix]
+    branches: [verify/chooser-windows-1.0.100-runner-fix]
 permissions:
   contents: read
   actions: read
@@ -63,13 +63,7 @@ jobs:
           profile: pixel_2
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: >-
-            bash -euo pipefail -c 'case "$GROUP" in
-              chooser-34) WINDOW_NATIVE=0 bash tests/chooser-windows/device.sh ;;
-              chooser-36) WINDOW_NATIVE=1 bash tests/chooser-windows/device.sh ;;
-              share-*) bash tests/share-with-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk ;;
-              open-*) bash tests/open-with-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk ;;
-              esac'
+          script: bash tests/chooser-windows/run-group.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
