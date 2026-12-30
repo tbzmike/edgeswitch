@@ -33,16 +33,18 @@ done
 
 adb shell wm dismiss-keyguard
 adb shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
+trap 'adb logcat -d -s AndroidRuntime:E PackageInstaller:W >diagnostics/signed-upgrade-errors.txt || true; dump >diagnostics/signed-upgrade-ui-error.xml || true' ERR
 dump(){ adb shell uiautomator dump /sdcard/edge101-upgrade.xml >/dev/null && adb exec-out cat /sdcard/edge101-upgrade.xml; }
 xy(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as ET
 for n in ET.parse(sys.stdin).iter("node"):
- if n.get("text")==sys.argv[1] or n.get("content-desc")==sys.argv[1]:
+ if (n.get("text") or "").casefold()==sys.argv[1].casefold() or (n.get("content-desc") or "").casefold()==sys.argv[1].casefold():
   l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
   if l<r and t<b:print((l+r)//2,(t+b)//2);break
 else:sys.exit(1)
 ' "$1"; }
-tap(){ local pt; for i in $(seq 1 8);do if pt=$(xy "$1"); then adb shell input tap $pt; return;fi;sleep .5;done;return 1; }
+tap(){ echo "Find native control: $1" >&2; local pt; for i in $(seq 1 8);do if pt=$(xy "$1"); then adb shell input tap $pt; return;fi;sleep .5;done;return 1; }
+if pt=$(xy 'Skip setup for now'); then adb shell input tap $pt;fi
 tap 'Search EdgeSwitch settings'
 adb shell input text 'Accessibility%sKeep%sAlive'
 tap 'Accessibility Keep Alive'

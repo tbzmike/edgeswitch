@@ -1,0 +1,87 @@
+name: EdgeSwitch 1.0.101 same original-signed APK native restart retry
+on:
+  push:
+    branches: [verify/accessibility-keep-alive-original-restart-retry-1.0.101]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve exact previously verified original-signed artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18268009475/zip > original.zip
+          echo '62dd33a322a66f8c7e9270f131ec8bbf86a74fbb06e3b3f0066d796c43430d4d  original.zip' | sha256sum -c
+          unzip -q original.zip
+          echo '92bdf5a0ac9184dbe02bb8ab7446af595f5a6c9abb351b3e5566d8743b464dc6  dist/EdgeSwitch-1.0.101.apk' | sha256sum -c
+          echo 'bd869a043b5dd395a451a8950a75f90862f0d02f3490e5f18a879c3e0fd9d536  build/previous.apk' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-original-signed-candidate
+          path: |
+            dist/*.apk
+            build/previous.apk
+            build/emulator-a11y-*.apk
+  signed-upgrade:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-original-signed-candidate
+          path: .
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/accessibility-keep-alive/signed-upgrade.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-signed-upgrade-${{ matrix.api }}
+          path: diagnostics/
+  signed-restart:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-original-signed-candidate
+          path: .
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/accessibility-keep-alive/signed-restart.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-signed-restart-${{ matrix.api }}
+          path: diagnostics/
