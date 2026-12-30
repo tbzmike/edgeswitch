@@ -19,6 +19,10 @@ public final class WindowSourceActivity extends Activity {
         add(layout,"Open exact link",()->startActivity(new Intent(Intent.ACTION_VIEW,
                 Uri.parse("https://www.jw.org/finder?wtlocale=E&docid=123#section")).addCategory(Intent.CATEGORY_BROWSABLE)
                 .setComponent(new ComponentName("za.co.edgeswitch.sidebar","za.co.edgeswitch.sidebar.WebLinkReceiver"))));
+        add(layout,"Open link with web referrer",()->startActivity(new Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://www.jw.org/finder?wtlocale=E&docid=123#section")).addCategory(Intent.CATEGORY_BROWSABLE)
+                .putExtra(Intent.EXTRA_REFERRER,Uri.parse("https://example.org/current-page"))
+                .setComponent(new ComponentName("za.co.edgeswitch.sidebar","za.co.edgeswitch.sidebar.WebLinkReceiver"))));
         add(layout,"Open exact file",()->{
             Intent request=new Intent(Intent.ACTION_VIEW).setDataAndType(FixtureFileSender.FILE,FixtureFileSender.MIME)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION)

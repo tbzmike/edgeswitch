@@ -96,6 +96,24 @@ assert len(n)==1 and n[0].get("enabled")=="false",n'
  exit 0
 fi
 kind=${WINDOW_CASE:-all}
+if [[ "$kind" == baseline-web-referrer ]];then
+ id=$(begin webreferrer)
+ tap 'Open link with web referrer'
+ waitxy 'Open split screen: Fixture JW Library' prefix >/dev/null
+ sleep 5
+ dump >diagnostics/baseline-web-referrer.xml
+ a shell dumpsys activity -a activities "$pkg" >diagnostics/baseline-chooser-origin.txt
+ a shell dumpsys activity activities >diagnostics/baseline-chooser-tasks.txt
+ python3 - <<'PY_FAIL'
+import xml.etree.ElementTree as E
+rows=[n for n in E.parse('diagnostics/baseline-web-referrer.xml').iter('node') if n.get("content-desc","").startswith("Open split screen: Fixture JW Library")]
+assert len(rows)==1 and rows[0].get("enabled")=="false" and "No unambiguous" in rows[0].get("content-desc"),rows
+print("REPRODUCED: known working native split, external VIEW with web referrer, target split incorrectly disabled")
+PY_FAIL
+ tap Cancel
+ waitxy 'Original source page: webreferrer' >/dev/null
+ exit 0
+fi
 if [[ "$kind" == same-target ]];then
  id=$(begin samepackage)
  tap 'Open exact link'
