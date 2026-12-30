@@ -1,0 +1,67 @@
+name: EdgeSwitch 1.0.99 independent updater lifecycle and alerts gate
+on:
+  push:
+    branches: [verify/refinement-updater-1.0.99]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify and isolate exact candidate runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18248364479/zip > "$RUNNER_TEMP/fixtures.zip"
+          echo 'e7c85269358bc1ae9d17104484c4996166319731c792a2d417e5dbc196504ba0  '"$RUNNER_TEMP/fixtures.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/fixtures.zip" -d "$RUNNER_TEMP/fixtures"
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18248663124/zip > "$RUNNER_TEMP/unsigned.zip"
+          echo '7cb5afb1203b9677226e2e26a35bafe859a7d23cbfc34d8f0ef85d3b99d69bd3  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/full"
+          python3 - <<'PY'
+          import zipfile,os
+          d=os.environ['RUNNER_TEMP'];a=zipfile.ZipFile(d+'/full/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile(d+'/fixtures/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          PY
+          mkdir -p fixtures
+          cp "$RUNNER_TEMP/fixtures/emulator-app.apk" "$RUNNER_TEMP/fixtures/emulator-updater.apk" "$RUNNER_TEMP/fixtures/emulator-update-alerts.apk" fixtures/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-updater-runtime
+          path: fixtures/
+  updater:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {group: [transfer-14,transfer-16,alerts-14,alerts-16]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-updater-runtime
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - name: Pin transfer fixture independent of current public release
+        run: sed -i 's/-e expectedPublic 1.0.93/-e fixturesOnly yes/' tests/update-download-device.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group, '14') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash -euo pipefail -c 'if [[ "$GROUP" == transfer-* ]]; then bash tests/update-download-device.sh; else bash tests/update-alerts-device.sh; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-${{ matrix.group }}
+          path: diagnostics/
