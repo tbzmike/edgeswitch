@@ -11,6 +11,7 @@ mkdir -p diagnostics
 trap 'adb logcat -d > diagnostics/update-installer-logcat.txt || true; adb shell dumpsys package za.co.edgeswitch.sidebar > diagnostics/update-installer-package.txt || true; adb shell dumpsys activity activities > diagnostics/update-installer-activities.txt || true' ERR
 # Actual successful update terminates the target process/instrumentation, as Android intends.
 adb shell am instrument -w za.co.edgeswitch.updaterinstalltest/za.co.edgeswitch.updatertest.InstallTest | tee diagnostics/update-installer.txt || true
+grep -F 'PASS: actual scheduled verifier moved exact complete partial into verified cache; no install started.' diagnostics/update-installer.txt
 grep -F 'PASS: Android displayed installation confirmation after verified in-app installer.' diagnostics/update-installer.txt
 for _ in $(seq 1 45); do
     if adb shell dumpsys package za.co.edgeswitch.sidebar | grep -q 'versionCode=213 '; then break; fi
