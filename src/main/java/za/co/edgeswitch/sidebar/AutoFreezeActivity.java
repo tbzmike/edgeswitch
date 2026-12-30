@@ -180,6 +180,22 @@ public final class AutoFreezeActivity extends Activity {
     /** A one-shot, read-only readiness report. Configuration is never mistaken
      * for verified root, or for proof of a successful future freeze operation. */
     private void showDiagnostics(){
+        if(busy)return;
+        busy=true;
+        new Thread(()->{
+            String report;
+            try{report=diagnosticText();}
+            catch(RuntimeException unavailable){report="Could not read current freezer readiness. No changes were made.";}
+            final String message=report;
+            runOnUiThread(()->{
+                busy=false;
+                if(isFinishing()||isDestroyed()||entryLocked(this)&&!unlocked)return;
+                new AlertDialog.Builder(this).setTitle("Auto Freeze diagnostics").setMessage(message)
+                        .setPositiveButton("Done",null).show();
+            });
+        },"EdgeSwitch freezer diagnostics").start();
+    }
+    private String diagnosticText(){
         android.content.SharedPreferences p=AutoFreeze.prefs(this);
         StringBuilder message=new StringBuilder();
         message.append("Auto Freeze: ").append(p.getInt(AutoFreeze.DELAY,0)==0?"Off":"On")
@@ -201,8 +217,7 @@ public final class AutoFreezeActivity extends Activity {
         message.append("\nCurrent safety checks: ").append(blocked==null?"No current charging, media, call or window block detected":blocked.text);
         message.append("\n\n").append(FreezeRunReport.summary(this))
                 .append("\n\nRead-only snapshot; conditions may change before the next screen-off run. No apps were frozen, enabled or force-stopped.");
-        new AlertDialog.Builder(this).setTitle("Auto Freeze diagnostics").setMessage(message.toString())
-                .setPositiveButton("Done",null).show();
+        return message.toString();
     }
 
     private void newAppEnrollment(LinearLayout body,Ui.Palette colors){

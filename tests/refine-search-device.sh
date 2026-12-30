@@ -44,7 +44,7 @@ a shell input tap $(xy "Refresh EdgeSwitch data")
 sleep 2
 a shell input tap $(wait_for xy "Search apps & settings")
 a shell input text 'settings:%scalibration%soptions'
-a shell input keyevent KEYCODE_BACK
-a shell input tap $(wait_for xy "Calibration options · Edge Test App")
+wait_for xy "Calibration options · Edge Test App" >/dev/null
+a shell input keyevent KEYCODE_ENTER
 wait_for xy "Exact calibration settings opened" >/dev/null
 echo 'PASS: settings-scoped search refreshed a published activity and opened the exact feature, not the parent app.'
