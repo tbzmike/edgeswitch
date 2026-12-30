@@ -281,6 +281,16 @@ public final class SidebarService extends Service {
             }
         } else if ((AppIconSize.PREF.equals(key)||PanelRowLayout.PREF.equals(key))&&panel!=null) {
             if(list!=null && list.getAdapter() instanceof Rows) {
+                // Existing visible rows resize immediately in every mode; a
+                // deferred/recycled adapter cannot retain the previous scale.
+                if(AppIconSize.PREF.equals(key)){
+                    int step=AppIconSize.step(windowContext);
+                    for(int i=0;i<list.getChildCount();i++){
+                        View child=list.getChildAt(i);
+                        if(child instanceof Row)((Row)child).applyIconSize(step);
+                    }
+                    list.requestLayout();
+                }
                 ((Rows)list.getAdapter()).notifyDataSetChanged();
             }
         } else if ((Ui.COMPACT_PANEL.equals(key)||PanelModes.SIMPLE_PREF.equals(key))&&panel!=null) {
@@ -6276,9 +6286,10 @@ public final class SidebarService extends Service {
             // Keep the established layout for ordinary rows; give shortcut-bearing rows the whole card width.
             boolean roomy=panelAppearance.floatingCards()||appShortcuts!=null&&!appShortcuts.isEmpty();
             Row row = recycled instanceof Row && ((Row)recycled).quick==quick
-                    && ((Row)recycled).iconStep==iconStep && ((Row)recycled).layout==layout&&((Row)recycled).simple==simple
+                    && ((Row)recycled).layout==layout&&((Row)recycled).simple==simple
                     && ((Row)recycled).roomy==roomy
                     ? (Row)recycled : new Row(quick,iconStep,layout,simple,roomy);
+            row.applyIconSize(iconStep);
             row.setTranslationX(0);row.setTranslationY(0);
             String label=displayName(e);
             row.label.setText(label);
@@ -6372,8 +6383,8 @@ public final class SidebarService extends Service {
             else row.icon.clearColorFilter();
             boolean setting = e.page != null||e.web!=null||e.phoneHistory;
             row.icon.setBackground(setting ? Ui.shape(windowContext,colors.container,13) : null);
-            int inset = setting ? AppIconSize.scaled(dp(8),iconStep) : 0;
-            row.icon.setPadding(inset,inset,inset,inset);
+            row.iconInset=setting;
+            row.applyIconPadding(row.icon.getLayoutParams().width);
             return row;
         }
     }
@@ -6550,7 +6561,9 @@ public final class SidebarService extends Service {
         final ImageView icon;
         final View split,floating;
         final boolean quick,simple,roomy;
-        final int iconStep;
+        int iconStep;
+        private final LinearLayout iconBand,copyColumn;
+        private boolean iconInset;
         final PanelRowLayout layout;
 
         Row(boolean quick,int iconStep,PanelRowLayout layout,boolean simple,boolean roomy) {
@@ -6578,7 +6591,9 @@ public final class SidebarService extends Service {
             }
             setMinimumHeight(Math.max(dp(44),rowButton+2*verticalPadding));
 
+            iconBand=mainRow;
             LinearLayout copy=new LinearLayout(windowContext);
+            copyColumn=copy;
             copy.setOrientation(VERTICAL);
             copy.setGravity(align);
             LinearLayout title=new LinearLayout(windowContext);
@@ -6687,6 +6702,50 @@ public final class SidebarService extends Service {
                     addView(commands,windowSize);
                 }
             }
+        }
+
+        void applyIconSize(int step){
+            if(iconStep==step)return;
+            iconStep=step;
+            // Layout width is re-evaluated against actual current panel width
+            // in onMeasure, including the adjacent visible controls.
+            requestLayout();
+        }
+        private void applyIconPadding(int size){
+            int inset=iconInset?Math.min(AppIconSize.scaled(dp(8),iconStep),Math.max(0,size/4)):0;
+            if(icon.getPaddingLeft()!=inset)icon.setPadding(inset,inset,inset,inset);
+        }
+        @Override protected void onMeasure(int widthSpec,int heightSpec){
+            int requested=AppIconSize.scaled(dp(simple?50:34),iconStep);
+            int rowWidth=View.MeasureSpec.getSize(widthSpec);
+            int use=requested;
+            if(View.MeasureSpec.getMode(widthSpec)!=View.MeasureSpec.UNSPECIFIED&&rowWidth>0){
+                int available=Math.max(1,rowWidth-getPaddingLeft()-getPaddingRight());
+                if(iconBand!=this)available=Math.max(1,available-iconBand.getPaddingLeft()-iconBand.getPaddingRight());
+                int occupied=0;
+                if(!simple){
+                    for(int i=0;i<iconBand.getChildCount();i++){
+                        View child=iconBand.getChildAt(i);
+                        if(child==icon||child.getVisibility()==GONE)continue;
+                        android.view.ViewGroup.LayoutParams params=child.getLayoutParams();
+                        if(params instanceof LinearLayout.LayoutParams){
+                            LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)params;
+                            occupied+=p.leftMargin+p.rightMargin;
+                            // The weighted text column is accounted for separately.
+                            if(child!=copyColumn){
+                                if(p.width>0)occupied+=p.width;
+                                else if(child==commands)occupied+=PanelButtonSize.pixels(windowContext,48);
+                                else occupied+=Math.max(0,child.getMeasuredWidth());
+                            }
+                        }
+                    }
+                }
+                use=AppIconSize.fitted(requested,available,occupied,simple?0:Math.min(dp(64),available/3));
+            }
+            ViewGroup.LayoutParams params=icon.getLayoutParams();
+            if(params.width!=use||params.height!=use){params.width=use;params.height=use;}
+            applyIconPadding(use);
+            super.onMeasure(widthSpec,heightSpec);
         }
 
         void bindShortcuts(List<SearchAction> actions,Entry app,boolean frozen){

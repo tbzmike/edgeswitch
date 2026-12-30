@@ -5,6 +5,8 @@ import android.app.ActivityManager;
 import android.app.AppOpsManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.accessibilityservice.AccessibilityService;
 import android.content.pm.*;
 import android.os.Build;
 import android.os.IBinder;
@@ -58,10 +60,51 @@ public final class AccessibilityRestoreBridge {
                 ||!Objects.equals(signer,AccessibilityIdentity.signer(info)))return false;
         int appState=(int)pmApi.getMethod("getApplicationEnabledSetting",String.class,int.class).invoke(pm,pkg,0);
         if(appState!=PackageManager.COMPONENT_ENABLED_STATE_DEFAULT&&appState!=PackageManager.COMPONENT_ENABLED_STATE_ENABLED)return false;
+        // The system can bind non-exported accessibility services. Require its
+        // declared accessibility action and binding permission instead of an
+        // exported bit; an arbitrary raw Settings component is not evidence.
+        Intent discovery=new Intent(AccessibilityService.SERVICE_INTERFACE).setPackage(pkg);
+        Object slice;
+        try{slice=pmApi.getMethod("queryIntentServices",Intent.class,String.class,long.class,int.class)
+                .invoke(pm,discovery,null,(long)PackageManager.MATCH_DISABLED_COMPONENTS,0);}
+        catch(NoSuchMethodException legacy){slice=pmApi.getMethod("queryIntentServices",Intent.class,String.class,int.class,int.class)
+                .invoke(pm,discovery,null,PackageManager.MATCH_DISABLED_COMPONENTS,0);}
+        if(slice==null)return false;
+        List<?> services=(List<?>)slice.getClass().getMethod("getList").invoke(slice);
+        Set<String> declared=new HashSet<>();
+        for(Object item:services)if(item instanceof ResolveInfo){
+            ServiceInfo si=((ResolveInfo)item).serviceInfo;
+            if(si!=null&&si.applicationInfo!=null&&si.applicationInfo.uid==info.applicationInfo.uid
+                    &&pkg.equals(si.packageName)&&Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(si.permission)){
+                String key=AccessibilityKeepAlivePolicy.component(new ComponentName(si.packageName,si.name).flattenToString());
+                if(key!=null)declared.add(key);
+            }
+        }
+        if(!declared.containsAll(additions)){
+            // Some ROMs filter a non-exported service from the caller's
+            // PackageManager query even though Android's system accessibility
+            // manager recognizes it. Use that exact current-user system list,
+            // then still require the exact enabled ServiceInfo below.
+            Class<?> aApi=Class.forName("android.view.accessibility.IAccessibilityManager");
+            Object a=service("accessibility","android.view.accessibility.IAccessibilityManager");
+            Object installed=aApi.getMethod("getInstalledAccessibilityServiceList",int.class).invoke(a,0);
+            List<?> recognized=installed instanceof List?(List<?>)installed:installed==null?Collections.emptyList():
+                    (List<?>)installed.getClass().getMethod("getList").invoke(installed);
+            for(Object item:recognized)if(item instanceof android.accessibilityservice.AccessibilityServiceInfo){
+                ResolveInfo ri=((android.accessibilityservice.AccessibilityServiceInfo)item).getResolveInfo();
+                ServiceInfo si=ri==null?null:ri.serviceInfo;
+                if(si!=null&&si.applicationInfo!=null&&si.applicationInfo.uid==info.applicationInfo.uid
+                        &&pkg.equals(si.packageName)&&Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(si.permission)){
+                    String key=AccessibilityKeepAlivePolicy.component(new ComponentName(si.packageName,si.name).flattenToString());
+                    if(key!=null)declared.add(key);
+                }
+            }
+        }
         for(String id:additions){
+            if(!declared.contains(id))return false;
             ComponentName component=ComponentName.unflattenFromString(id);
             ServiceInfo si=(ServiceInfo)invokeFlags(pmApi,pm,"getServiceInfo",ComponentName.class,component,PackageManager.MATCH_DISABLED_COMPONENTS,0);
-            if(si==null||!si.enabled||!si.exported||!Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(si.permission))return false;
+            if(si==null||!si.enabled||!Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(si.permission))return false;
             int state=(int)pmApi.getMethod("getComponentEnabledSetting",ComponentName.class,int.class).invoke(pm,component,0);
             if(state!=PackageManager.COMPONENT_ENABLED_STATE_DEFAULT&&state!=PackageManager.COMPONENT_ENABLED_STATE_ENABLED)return false;
         }
@@ -98,7 +141,7 @@ public final class AccessibilityRestoreBridge {
             Object vm=runtime.getDeclaredMethod("getRuntime").invoke(null);
             runtime.getDeclaredMethod("setHiddenApiExemptions",String[].class).invoke(vm,(Object)new String[]{
                 "Landroid/os/ServiceManager;","Landroid/app/ActivityManager;","Landroid/app/AppOpsManager;",
-                "Landroid/content/pm/IPackageManager","Landroid/view/accessibility/IAccessibilityManager",
+                "Landroid/content/pm/IPackageManager","Landroid/content/pm/ParceledListSlice;","Landroid/content/pm/BaseParceledListSlice;","Landroid/view/accessibility/IAccessibilityManager",
                 "Lcom/android/internal/app/IAppOpsService"});
             if((int)ActivityManager.class.getMethod("getCurrentUser").invoke(null)!=0)return false;
             Set<String> additions=new LinkedHashSet<>();

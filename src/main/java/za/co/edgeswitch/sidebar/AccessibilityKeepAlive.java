@@ -36,9 +36,9 @@ final class AccessibilityKeepAlive {
     static android.content.SharedPreferences prefs(Context c){return c.getSharedPreferences("accessibility_keep_alive",0);}
     static boolean enabled(Context c){return prefs(c).getBoolean(MASTER,false);}
     static final class Choice {
-        final String component,label,packageLabel,signer; final boolean frozen,usable;
-        Choice(String component,String label,String packageLabel,String signer,boolean frozen,boolean usable){
-            this.component=component;this.label=label;this.packageLabel=packageLabel;this.signer=signer;this.frozen=frozen;this.usable=usable;
+        final String component,label,packageLabel,signer; final boolean frozen,usable,verified;
+        Choice(String component,String label,String packageLabel,String signer,boolean frozen,boolean usable,boolean verified){
+            this.component=component;this.label=label;this.packageLabel=packageLabel;this.signer=signer;this.frozen=frozen;this.usable=usable;this.verified=verified;
         }
     }
     static final class Selection {
@@ -63,32 +63,103 @@ final class AccessibilityKeepAlive {
     }
     private static final int QUERY=PackageManager.MATCH_DISABLED_COMPONENTS|PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS|PackageManager.MATCH_DIRECT_BOOT_AWARE|PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
     static boolean eligible(String pkg,Context c){return pkg!=null&&!c.getPackageName().equals(pkg)&&!"android".equals(pkg)&&!EnableCommand.providerProtected(pkg);}
+    private static String serviceKey(ServiceInfo si){
+        if(si==null||si.applicationInfo==null||si.applicationInfo.uid/100000!=android.os.Process.myUid()/100000
+                ||!Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(si.permission))return null;
+        return AccessibilityKeepAlivePolicy.component(new ComponentName(si.packageName,si.name).flattenToString());
+    }
+    private static void addService(Map<String,ServiceInfo> out,ServiceInfo si){
+        String id=serviceKey(si);if(id!=null)out.putIfAbsent(id,si);
+    }
+    private static void queryDeclarations(PackageManager pm,String pkg,Map<String,ServiceInfo> out){
+        try{
+            Intent request=new Intent(AccessibilityService.SERVICE_INTERFACE);
+            if(pkg!=null)request.setPackage(pkg);
+            for(ResolveInfo ri:pm.queryIntentServices(request,QUERY))if(ri!=null)addService(out,ri.serviceInfo);
+        }catch(RuntimeException ignored){}
+    }
+    private static void recognized(Context c,Map<String,ServiceInfo> out){
+        AccessibilityManager m;
+        try{m=c.getSystemService(AccessibilityManager.class);}catch(RuntimeException denied){return;}
+        if(m==null)return;
+        // Android's own currently installed and enabled services are independent
+        // authority, including services whose manifest is not publicly exported.
+        // Only same-user ServiceInfo carrying the required binding permission
+        // enters the catalog; raw secure-setting strings are not declarations.
+        try{for(AccessibilityServiceInfo info:m.getInstalledAccessibilityServiceList())
+            if(info!=null&&info.getResolveInfo()!=null)addService(out,info.getResolveInfo().serviceInfo);
+        }catch(RuntimeException ignored){}
+        try{for(AccessibilityServiceInfo info:m.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK))
+            if(info!=null&&info.getResolveInfo()!=null)addService(out,info.getResolveInfo().serviceInfo);
+        }catch(RuntimeException ignored){}
+    }
     static boolean declared(Context c,String component){
         try{
-            ComponentName name=ComponentName.unflattenFromString(component);
+            String id=AccessibilityKeepAlivePolicy.component(component);
+            if(id==null)return false;
+            ComponentName name=ComponentName.unflattenFromString(id);
             if(name==null||!eligible(name.getPackageName(),c))return false;
-            ServiceInfo si=c.getPackageManager().getServiceInfo(name,QUERY);
-            return Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(si.permission)&&si.exported;
-        }catch(Exception missing){return false;}
+            PackageManager pm=c.getPackageManager();
+            // If a direct exact declaration is available it must agree with
+            // Android's current permission and user; stale manager rows do not
+            // overrule a different current ServiceInfo.
+            try{ServiceInfo live=pm.getServiceInfo(name,QUERY);
+                if(!id.equals(serviceKey(live)))return false;
+            }catch(PackageManager.NameNotFoundException unavailable){}
+            Map<String,ServiceInfo> known=new LinkedHashMap<>();
+            // Query the exact package rather than treating the mere existence
+            // of a permission-protected service as an accessibility declaration.
+            queryDeclarations(pm,name.getPackageName(),known);
+            if(!known.containsKey(id))recognized(c,known);
+            return known.containsKey(id);
+        }catch(RuntimeException missing){return false;}
+    }
+    private static String appLabel(PackageManager pm,ApplicationInfo info,String pkg){
+        try{CharSequence label=info==null?null:info.loadLabel(pm);return label==null?pkg:label.toString();}
+        catch(RuntimeException unavailable){return pkg;}
+    }
+    private static String serviceLabel(PackageManager pm,ServiceInfo si){
+        try{CharSequence label=si.loadLabel(pm);if(label!=null)return label.toString();}
+        catch(RuntimeException unavailable){}
+        return si.name.substring(si.name.lastIndexOf('.')+1);
     }
     static List<Choice> catalogue(Context c){
         ArrayList<Choice> out=new ArrayList<>();
-        PackageManager pm=c.getPackageManager(); Map<String,String> keys=new HashMap<>();
-        try{
-            List<ResolveInfo> list=pm.queryIntentServices(new Intent(AccessibilityService.SERVICE_INTERFACE),QUERY);
-            Set<String> seen=new HashSet<>();
-            for(ResolveInfo ri:list){
-                ServiceInfo si=ri.serviceInfo;
-                if(si==null||!Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(si.permission)||!si.exported)continue;
-                String key=AccessibilityKeepAlivePolicy.component(new ComponentName(si.packageName,si.name).flattenToString());
-                if(key==null||!seen.add(key))continue;
-                String signer=keys.containsKey(si.packageName)?keys.get(si.packageName):signer(c,si.packageName);
-                keys.put(si.packageName,signer);
-                String label=si.loadLabel(pm).toString(),pkgLabel=si.applicationInfo.loadLabel(pm).toString();
-                out.add(new Choice(key,label,pkgLabel,signer,SearchAction.frozen(c,si.packageName),eligible(si.packageName,c)&&signer!=null));
+        PackageManager pm=c.getPackageManager();
+        Map<String,String> signatures=new HashMap<>();
+        Map<String,Boolean> frozen=new HashMap<>();
+        Map<String,ServiceInfo> services=new LinkedHashMap<>();
+        queryDeclarations(pm,null,services);
+        recognized(c,services);
+        Snapshot now=snapshot(c);
+        if(now!=null){
+            Set<String> requested=new HashSet<>();
+            for(String id:now.names.keySet())if(!services.containsKey(id)){
+                String pkg=AccessibilityKeepAlivePolicy.pkg(id);
+                if(requested.add(pkg))queryDeclarations(pm,pkg,services);
             }
+        }
+        for(Map.Entry<String,ServiceInfo> item:services.entrySet())try{
+            ServiceInfo si=item.getValue();String pkg=si.packageName;
+            if(!signatures.containsKey(pkg))signatures.put(pkg,signer(c,pkg));
+            if(!frozen.containsKey(pkg))frozen.put(pkg,SearchAction.frozen(c,pkg));
+            String signature=signatures.get(pkg);
+            out.add(new Choice(item.getKey(),serviceLabel(pm,si),appLabel(pm,si.applicationInfo,pkg),signature,
+                    frozen.get(pkg),eligible(pkg,c)&&signature!=null,true));
         }catch(RuntimeException ignored){}
-        out.sort(Comparator.comparing((Choice x)->x.packageLabel.toLowerCase(Locale.ROOT)).thenComparing(x->x.label.toLowerCase(Locale.ROOT)));
+        // Show an otherwise unmatched Android authorization only as a diagnostic
+        // for an installed same-user package. It is never selectable/restorable.
+        if(now!=null)for(String id:now.names.keySet())if(!services.containsKey(id))try{
+            String pkg=AccessibilityKeepAlivePolicy.pkg(id);
+            ApplicationInfo info=pm.getApplicationInfo(pkg,QUERY);
+            if(info.uid/100000!=android.os.Process.myUid()/100000)continue;
+            ComponentName component=ComponentName.unflattenFromString(id);
+            String name=component.getClassName();name=name.substring(name.lastIndexOf('.')+1);
+            out.add(new Choice(id,name,appLabel(pm,info,pkg),null,SearchAction.frozen(c,pkg),false,false));
+        }catch(Exception unavailable){}
+        out.sort(Comparator.comparing((Choice x)->x.packageLabel.toLowerCase(Locale.ROOT))
+                .thenComparing(x->AccessibilityKeepAlivePolicy.pkg(x.component))
+                .thenComparing(x->x.label.toLowerCase(Locale.ROOT)).thenComparing(x->x.component));
         return out;
     }
     static final class Snapshot {
@@ -110,7 +181,8 @@ final class AccessibilityKeepAlive {
             if(m==null)return Collections.emptySet();
             Set<String> out=new HashSet<>();
             for(AccessibilityServiceInfo info:m.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
-                String key=AccessibilityKeepAlivePolicy.component(info.getId());if(key!=null)out.add(key);
+                String key=info==null||info.getResolveInfo()==null?null:serviceKey(info.getResolveInfo().serviceInfo);
+                if(key!=null)out.add(key);
             }
             return out;
         }catch(RuntimeException unavailable){return Collections.emptySet();}
@@ -154,7 +226,8 @@ final class AccessibilityKeepAlive {
     }
     static String status(Context c,Choice choice,Snapshot now,Set<String> bound){
         Selection s=selected(c).get(choice.component);
-        if(!choice.usable)return "Managed by Android or EdgeSwitch";
+        if(!choice.verified)return "Android authorization entry · Service declaration not verified; check Android Accessibility settings";
+        if(!choice.usable)return "Managed by Android or EdgeSwitch, or signing identity unavailable";
         if(s==null)return now!=null&&now.names.containsKey(choice.component)?"Authorized by Android · Not selected":"Not authorized · Not selected";
         if(!Objects.equals(s.signer,choice.signer))return "Signing identity changed · Select again only after checking";
         synchronized(LOCK){String detail=transientStatus.get(choice.component);if(detail!=null)return detail;}

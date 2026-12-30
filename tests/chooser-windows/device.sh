@@ -189,6 +189,7 @@ if [[ "$kind" == social-popup || "$kind" == frozen-social-popup ]];then
  # Establish an existing singleTask source for the selected non-launcher app.
  a shell am start -W -n "$target/.SocialActivity" -a android.intent.action.VIEW -d 'https://social.edgeswitch.example/post?id=1#old' >/dev/null
  waitxy 'SOCIAL_OK https://social.edgeswitch.example/post?id=1#old' prefix >/dev/null
+ oldTarget=$(taskid za.co.edgeswitch.filehandler.social)
  a shell am force-stop "$source"
  a shell am start -W -n "$source/.WindowSourceActivity" --es page socialpage >/dev/null
  waitxy 'Original source page: socialpage' >/dev/null
@@ -210,8 +211,20 @@ if [[ "$kind" == social-popup || "$kind" == frozen-social-popup ]];then
   if grep -E "Task\{.*$target.*mode=freeform" diagnostics/chooser-social-popup.txt;then break;fi;sleep 1
  done
  grep -E "Task\{.*$target.*mode=freeform" diagnostics/chooser-social-popup.txt
- grep -E "Task\{.*#$id " diagnostics/chooser-social-popup.txt
+ grep -E "Task\{.*#$id .*visible=true.*mode=fullscreen" diagnostics/chooser-social-popup.txt
+ if [[ "$kind" == social-popup ]];then grep -E "Task\{.*#$oldTarget .*mode=freeform" diagnostics/chooser-social-popup.txt;fi
  a shell dumpsys window windows >diagnostics/chooser-social-windows.txt
+ python3 - <<'PY_SOCIAL'
+import re
+body=open('diagnostics/chooser-social-windows.txt').read()
+blocks=[b for b in re.split(r'\n\s*Window #\d+',body) if 'za.co.edgeswitch.filehandler.SocialActivity' in b.splitlines()[0]]
+assert len(blocks)==1, "Expected exactly one target deep-link window"
+m=re.search(r'\bframe=\[(\d+),(\d+)\]\[(\d+),(\d+)\]',blocks[0])
+assert m, "Missing real target frame"
+l,t,r,b=map(int,m.groups())
+assert 0<r-l<1080 and 0<b-t<2400,(l,t,r,b)
+print("PASS actual popup frame", (l,t,r,b))
+PY_SOCIAL
  a exec-out screencap -p >diagnostics/chooser-social-popup.png
  echo "PASS non-launcher singleTask exact deep-link popup, original task retained"
  if [[ "$kind" == frozen-social-popup ]];then a shell pm list packages -e "$target"|grep -F "package:$target";fi

@@ -29,7 +29,7 @@ public final class DirectTest extends Instrumentation {
     private SharedPreferences prefs;
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
-    private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest;
+    private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing;
     private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
@@ -41,6 +41,8 @@ public final class DirectTest extends Instrumentation {
         accessibilityRebindDiagnostic=args!=null&&"true".equals(args.getString("accessibilityRebindDiagnostic"));
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
+        iconSizingTest=args!=null&&"true".equals(args.getString("iconSizingTest"));
+        strictIconSizing=args!=null&&"true".equals(args.getString("strictIconSizing"));
         keyboardLaunchTest=args!=null&&"true".equals(args.getString("keyboardLaunchTest"));
         publisherShortcutTest=args!=null&&"true".equals(args.getString("publisherShortcutTest"));
         embeddedEngineTest=args!=null&&"true".equals(args.getString("embeddedEngineTest"));
@@ -89,6 +91,12 @@ public final class DirectTest extends Instrumentation {
             if(autoEnrollCatchup){
                 verifyAutoEnrollCatchup();
                 out.putString("stream","\nPASS: process-restart catch-up retained prior choices, enrolled a missed install and left it enabled.\n");
+                finish(Activity.RESULT_OK,out);return;
+            }
+            if(iconSizingTest){
+                prefs=getTargetContext().getSharedPreferences("sidebar",0);
+                verifyIconSizing();
+                out.putString("stream","\nPASS: actual panel icon sizing measurements in Full, Compact and Simple.\n");
                 finish(Activity.RESULT_OK,out);return;
             }
             if(panelPerformanceTest){
@@ -1354,6 +1362,88 @@ public final class DirectTest extends Instrumentation {
         android.graphics.Rect handle=scannerHandle();
         shell("input tap "+handle.centerX()+" "+handle.centerY());
         awaitRadio("normal handle opened panel, not forced Search",this::smartPanelVisible,12000);
+    }
+
+    private android.widget.ImageView iconView(View root,String label){
+        if(root instanceof android.widget.ImageView&&label.contentEquals(String.valueOf(root.getContentDescription())))
+            return (android.widget.ImageView)root;
+        if(root instanceof ViewGroup){ViewGroup group=(ViewGroup)root;
+            for(int i=0;i<group.getChildCount();i++){
+                android.widget.ImageView v=iconView(group.getChildAt(i),label);if(v!=null)return v;
+            }
+        }
+        return null;
+    }
+    private int[] measuredIcon(){
+        int[] answer=new int[6];
+        runOnMainSync(()->{
+            android.widget.EditText edit=searchField();if(edit==null)return;
+            android.widget.ListView rows=panelList(edit.getRootView());if(rows==null)return;
+            android.widget.ImageView icon=iconView(rows,"App icon: Edge Test App");
+            if(icon==null||!icon.isAttachedToWindow()||icon.getDrawable()==null)return;
+            android.graphics.Rect visible=new android.graphics.Rect();
+            if(!icon.getGlobalVisibleRect(visible))return;
+            android.graphics.RectF drawn=new android.graphics.RectF(icon.getDrawable().getBounds());
+            icon.getImageMatrix().mapRect(drawn);
+            answer[0]=icon.getWidth();answer[1]=icon.getHeight();
+            answer[2]=visible.width();answer[3]=visible.height();
+            answer[4]=Math.round(drawn.width());answer[5]=Math.round(drawn.height());
+        });
+        return answer;
+    }
+    private int[] waitIcon(int expected)throws Exception{
+        long until=SystemClock.elapsedRealtime()+6000L;int[] result;
+        do{
+            result=measuredIcon();
+            if(result[0]==expected&&result[1]==expected&&result[2]==expected&&result[3]==expected
+                    &&result[4]>=expected-2&&result[5]>=expected-2)return result;
+            SystemClock.sleep(100L);
+        }while(SystemClock.elapsedRealtime()<until);
+        return result;
+    }
+    private void verifyIconSizing()throws Exception{
+        android.content.Context c=getTargetContext();
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        prefs.edit().putBoolean("sidebar_handle_lock",false).putInt("sidebar_handle_open",0)
+                .putInt("sidebar_handle_x",950).putInt("sidebar_handle_y",500)
+                .putBoolean("keyboard_on_launch",false).putInt("tab",0)
+                .putBoolean("reduce_motion",true).putInt("panel_entrance",5)
+                .putBoolean("compact_panel",false).putBoolean("simple_panel",false)
+                .putInt("panel_portrait_width",296).putInt("panel_portrait_height",620)
+                .putInt("simple_panel_portrait_width",218).putInt("simple_panel_portrait_height",740)
+                .putInt("app_icon_size_step",0).remove("panel_subtab").commit();
+        startPersistentScannerHandle();
+        Class<?> rollback=c.getClassLoader().loadClass(EDGE+".SettingsRollback");
+        java.lang.reflect.Method set=rollback.getDeclaredMethod("set",android.content.Context.class,String.class,Object.class);set.setAccessible(true);
+        for(int mode=0;mode<3;mode++){
+            leaveSmartPanel();
+            prefs.edit().putBoolean("compact_panel",mode==1).putBoolean("simple_panel",mode==2)
+                    .putInt("app_icon_size_step",0).putInt("tab",0).commit();
+            tapNormalHandle();setSearch("Edge Test App");
+            int dp=Math.round((mode==2?50:34)*c.getResources().getDisplayMetrics().density);
+            int previous=0;
+            for(int step:new int[]{0,2,5}){
+                final int chosen=step;
+                runOnMainSync(()->{try{set.invoke(null,c,"app_icon_size_step",chosen);}catch(Exception e){throw new AssertionError(e);}});
+                int expected=Math.round(dp*(1f+step*.4f));
+                int[] b=waitIcon(expected);
+                status("ICON_SIZE mode="+mode+" step="+step+" expected="+expected+" actual="+java.util.Arrays.toString(b));
+                require(b[0]>0&&b[1]>0,"Fixture icon not rendered");
+                if(strictIconSizing){
+                    require(b[0]==expected&&b[1]==expected&&b[2]==expected&&b[3]==expected,
+                            "Icon size/clipping mismatch "+java.util.Arrays.toString(b)+" expected "+expected);
+                    require(b[4]>=expected-2&&b[5]>=expected-2,"Artwork did not fill scaled ImageView");
+                    require(b[0]>previous,"Icon scaling not increasing");
+                }
+                previous=b[0];
+            }
+            leaveSmartPanel();tapNormalHandle();setSearch("Edge Test App");
+            int expected=Math.round(dp*3f);int[] b=waitIcon(expected);
+            status("ICON_REOPEN mode="+mode+" expected="+expected+" actual="+java.util.Arrays.toString(b));
+            if(strictIconSizing)require(b[0]==expected&&b[1]==expected&&b[2]==expected&&b[3]==expected,
+                    "Icon size not retained after reopening panel");
+        }
+        leaveSmartPanel();
     }
 
     private void verifyPanelPerformance()throws Exception{
@@ -4062,7 +4152,11 @@ public final class DirectTest extends Instrumentation {
             try{((android.widget.EditText)search.get(a)).setText("Keep Alive Test App");}
             catch(Exception e){throw new AssertionError(e);}
         });
-        awaitRadio("visible test service catalogue",()->hasActualView(a,"First test service"),15000);
+        awaitRadio("visible test service catalogue",()->hasActualView(a,"First test service")&&hasActualView(a,"Second test service"),15000);
+        require(Boolean.TRUE.equals(invokeKeepAlive(keep,"declared",new Class<?>[]{ctx,String.class},c,SECOND)),"Non-exported Android-recognized service not verified");
+        require(Boolean.FALSE.equals(invokeKeepAlive(keep,"declared",new Class<?>[]{ctx,String.class},c,A11Y+"/"+A11Y+".NotDeclared")),"Permission-only service without accessibility declaration accepted");
+        require(Boolean.FALSE.equals(invokeKeepAlive(keep,"declared",new Class<?>[]{ctx,String.class},c,A11Y+"/"+A11Y+".NoPermission")),"Service without required bind permission accepted");
+        status("PASS: real Android-connected non-exported Second service visible and selectable; malformed service declarations rejected.");
         if(!kp.getBoolean("master",false)){
             runOnMainSync(()->{
                 ViewGroup root=(ViewGroup)a.getWindow().getDecorView();
@@ -4134,12 +4228,13 @@ public final class DirectTest extends Instrumentation {
             require(packageDisabled(A11Y),"External freeze was reversed automatically");
             // Catalogue must retain disabled-app services.
             List<?> entries=(List<?>)invokeKeepAlive(keep,"catalogue",new Class<?>[]{ctx},c);
-            boolean listed=false;
+            boolean listed=false,privateListed=false;
             for(Object choice:entries){
                 java.lang.reflect.Field id=choice.getClass().getDeclaredField("component");id.setAccessible(true);
                 if(FIRST.equals(id.get(choice)))listed=true;
+                if(SECOND.equals(id.get(choice)))privateListed=true;
             }
-            require(listed,"Disabled service missing from catalogue");
+            require(listed&&privateListed,"Disabled exported or non-exported service missing from catalogue");
             shell("pm enable --user 0 "+A11Y);
             SystemClock.sleep(1200);
             require(!a11yContains(FIRST),"External enable regranted intentionally disabled service");

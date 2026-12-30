@@ -30,7 +30,7 @@ public final class AccessibilityKeepAliveActivity extends Activity {
         androidSettings.setOnClickListener(v->openSettings());Ui.place(this,body,androidSettings,6);
         TextView verify=Ui.action(this,"Refresh services and verify now",false,colors);
         verify.setOnClickListener(v->{AccessibilityKeepAlive.verify(this);load();});Ui.place(this,body,verify,6);
-        summary=Ui.label(this,"Finding declared accessibility services…",14,colors.sub);Ui.place(this,body,summary,8);
+        summary=Ui.label(this,"Finding installed and Android-recognized accessibility services…",14,colors.sub);Ui.place(this,body,summary,8);
         search=new EditText(this);search.setHint("Search apps or services");search.setContentDescription("Search apps or services");
         search.setTextColor(colors.text);search.setHintTextColor(colors.sub);search.setSingleLine(true);Ui.place(this,body,search,6);
         rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);body.addView(rows,new LinearLayout.LayoutParams(-1,-2));
@@ -43,7 +43,7 @@ public final class AccessibilityKeepAliveActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();AccessibilityKeepAlive.verify(this);load();}
     private void load(){
-        final int token=++generation;loading=true;summary.setText("Finding declared accessibility services…");
+        final int token=++generation;loading=true;summary.setText("Finding installed and Android-recognized accessibility services…");
         new Thread(()->{
             List<AccessibilityKeepAlive.Choice> list=AccessibilityKeepAlive.catalogue(this);
             AccessibilityKeepAlive.Snapshot now=AccessibilityKeepAlive.snapshot(this);Set<String> live=AccessibilityKeepAlive.bound(this);
@@ -54,7 +54,7 @@ public final class AccessibilityKeepAliveActivity extends Activity {
         if(rows==null||loading)return;
         rows.removeAllViews();
         Map<String,AccessibilityKeepAlive.Selection> chosen=AccessibilityKeepAlive.selected(this);
-        summary.setText(choices.size()+" services · "+chosen.size()+" selected · "+(AccessibilityKeepAlive.enabled(this)?"Keep Alive on":"Keep Alive off"));
+        summary.setText(choices.size()+" services / authorization entries · "+chosen.size()+" selected · "+(AccessibilityKeepAlive.enabled(this)?"Keep Alive on":"Keep Alive off"));
         String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);String last=null;int found=0;
         for(AccessibilityKeepAlive.Choice item:choices){
             String hay=(item.packageLabel+" "+item.label+" "+item.component).toLowerCase(Locale.ROOT);
@@ -75,6 +75,11 @@ public final class AccessibilityKeepAliveActivity extends Activity {
             Ui.place(this,rows,check,3);
             Ui.place(this,rows,Ui.label(this,item.component,12,colors.sub),2);
             Ui.place(this,rows,Ui.label(this,AccessibilityKeepAlive.status(this,item,snapshot,bound),13,colors.text),4);
+            if(chosen.containsKey(item.component)&&!item.usable){
+                TextView forget=Ui.action(this,"Forget "+item.label,false,colors);
+                forget.setOnClickListener(v->{AccessibilityKeepAlive.forget(this,item.component);load();});
+                Ui.place(this,rows,forget,4);
+            }
             if(chosen.containsKey(item.component)&&item.usable){
                 TextView resume=Ui.action(this,"Resume "+item.label,false,colors);
                 resume.setOnClickListener(v->confirm(item,()->{
@@ -91,7 +96,7 @@ public final class AccessibilityKeepAliveActivity extends Activity {
             TextView remove=Ui.action(this,"Forget missing service",false,colors);
             remove.setOnClickListener(v->{AccessibilityKeepAlive.forget(this,missing);load();});Ui.place(this,rows,remove,4);
         }
-        if(found==0)Ui.place(this,rows,Ui.label(this,"No matching declared accessibility services.",14,colors.sub),12);
+        if(found==0)Ui.place(this,rows,Ui.label(this,"No matching installed or Android-recognized accessibility services. Check Android Accessibility settings if a service is missing.",14,colors.sub),12);
     }
     private void confirm(AccessibilityKeepAlive.Choice item,Runnable accepted){
         new AlertDialog.Builder(this).setTitle("Allow Keep Alive for "+item.label+"?")

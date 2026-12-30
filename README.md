@@ -3,6 +3,10 @@
 
 ## New in 1.0.102
 
+- Apply the selected app artwork scale directly to visible and recycled Full, Compact and Simple panel rows. Width-aware measurement prevents clipping on narrow custom panels while preserving the selected scale whenever it fits; shortcut controls and icon cache remain unchanged.
+
+- Keep Alive now lists Android-recognized accessibility services as well as package declarations, including non-exported services that Android can bind. Search app and service labels, retain disabled-app declarations, and display unverified authorization entries as read-only; no permission is granted or regranted from a catalog entry.
+
 - Fix external chooser split-screen checking when a link supplies a web referrer rather than an Android package. Read the actual Android activity/caller record through already authorized Shizuku (ADB or root mode), verify the original task, and explain/retry an unavailable split route. No unrelated task fallback.
 - Improve exact-content popup with one same-task Shell transition retry and verify actual freeform geometry; an unsupported target gets an explicit warning and returns to the original task when safely possible. Normal link, share and file routing stays unchanged.
 

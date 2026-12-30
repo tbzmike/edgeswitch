@@ -22,6 +22,12 @@ public final class AppIconSize {
         return Math.round(size * (1f + step * .4f));
     }
 
+    /** The requested six-step size is preserved whenever the row fits it.
+     * Reserve actual adjacent controls and usable text on a narrow panel. */
+    static int fitted(int requested,int available,int occupied,int textReserve){
+        return Math.max(1,Math.min(requested,Math.max(1,available-Math.max(0,occupied)-Math.max(0,textReserve))));
+    }
+
     static String label(int step) {
         int tenths = 10 + step * 4;
         return tenths % 10 == 0 ? (tenths / 10) + "×" : (tenths / 10) + "." + (tenths % 10) + "×";
