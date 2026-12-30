@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test only on disposable AOSP emulator; package fixed to consenting synthetic fixture.
-set -Eeuo pipefail
+set -Eexuo pipefail
 [[ $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 || $(adb shell getprop ro.boot.qemu | tr -d '\r') == 1 ]]
 [[ $(adb shell id -u | tr -d '\r') == 2000 ]]
 mkdir -p diagnostics
@@ -26,7 +26,9 @@ python3 - "$p" <<'PY'
 import sys
 s=open("diagnostics/current-accessibility.txt").read()
 b=s.split("Bound services:{")[1].split("Enabled services:{")[0]
-print(b.count(sys.argv[1]))
+# Android dumps the service label here, not the package/component. These
+# three unique labels belong only to the disposable fixture.
+print(sum(("Service[label="+label+",") in b for label in ("First test service","Second test service","Unselected test service")))
 PY
 }
 for i in $(seq 1 12);do [[ "$(bound)" -ge 2 ]] && break; sleep 1;done
