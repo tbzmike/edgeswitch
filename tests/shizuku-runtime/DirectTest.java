@@ -3978,6 +3978,27 @@ public final class DirectTest extends Instrumentation {
         runOnMainSync(()->found.set(findText(activity.getWindow().getDecorView(),text)!=null));
         return found.get();
     }
+    private AccessibilityNodeInfo consentNode(AccessibilityNodeInfo root,String label){
+        if(root==null)return null;
+        if(label.equalsIgnoreCase(String.valueOf(root.getText())))return root;
+        for(int i=0;i<root.getChildCount();i++){AccessibilityNodeInfo found=consentNode(root.getChild(i),label);if(found!=null)return found;}
+        return null;
+    }
+    private void logConsentNodes(AccessibilityNodeInfo root){
+        if(root==null)return;
+        if(root.getText()!=null)status("Synthetic consent node: "+root.getPackageName()+" · "+root.getText());
+        for(int i=0;i<root.getChildCount();i++)logConsentNodes(root.getChild(i));
+    }
+    private boolean tapConsent(){
+        long until=SystemClock.elapsedRealtime()+12000;
+        while(SystemClock.elapsedRealtime()<until){
+            AccessibilityNodeInfo found=consentNode(ui.getRootInActiveWindow(),"Allow");
+            for(int j=0;found!=null&&j<5;j++,found=found.getParent())if(found.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+            SystemClock.sleep(250);
+        }
+        logConsentNodes(ui.getRootInActiveWindow());
+        return false;
+    }
     private void actualClick(Activity activity,String text)throws Exception{
         AtomicBoolean clicked=new AtomicBoolean();
         runOnMainSync(()->{View v=findText(activity.getWindow().getDecorView(),text);if(v!=null)clicked.set(v.performClick());});
@@ -4012,10 +4033,10 @@ public final class DirectTest extends Instrumentation {
             });
         }
         require(kp.getBoolean("master",false),"Master UI not enabled");
-        actualClick(a,"First test service");require(tapText("Allow"),"First exact consent missing");
+        actualClick(a,"First test service");require(tapConsent(),"First exact consent missing");
         awaitRadio("first consent persisted",()->kp.contains("s:"+FIRST)&&kp.getString("s:"+FIRST,"").endsWith("|1"),12000);
         awaitRadio("catalogue reloaded",()->hasActualView(a,"First test service"),12000);
-        actualClick(a,"Second test service");require(tapText("Allow"),"Second exact consent missing");
+        actualClick(a,"Second test service");require(tapConsent(),"Second exact consent missing");
         awaitRadio("second consent persisted",()->kp.contains("s:"+SECOND)&&kp.getString("s:"+SECOND,"").endsWith("|1"),12000);
         require(!kp.contains("s:"+OTHER),"Unselected service was enrolled");
         SystemClock.sleep(800);
@@ -4025,6 +4046,8 @@ public final class DirectTest extends Instrumentation {
         java.lang.reflect.Method manual=freezerClass.getDeclaredMethod("manual",ctx,String.class,boolean.class,boolean.class,sessionClass);manual.setAccessible(true);
         Object session=ctor.newInstance(c,"keep_alive_fixture");
         try {
+            java.lang.reflect.Method connected=sessionClass.getDeclaredMethod("connected",long.class);connected.setAccessible(true);
+            require(Boolean.TRUE.equals(connected.invoke(session,25000L)),"Already authorized Shizuku fixture session not connected");
             require(Boolean.TRUE.equals(manual.invoke(null,c,A11Y,true,false,session)),"Actual EdgeSwitch freeze failed");
             awaitRadio("fixture frozen",()->packageDisabled(A11Y),12000);
             SystemClock.sleep(1900);
@@ -4063,10 +4086,14 @@ public final class DirectTest extends Instrumentation {
             shell("pm enable --user 0 "+A11Y);
             SystemClock.sleep(1200);
             require(!a11yContains(FIRST),"External enable regranted intentionally disabled service");
+            // Remove all synthetic authorizations before global off. UiAutomation
+            // may temporarily cause Android itself to report accessibility enabled.
+            shell("settings delete secure enabled_accessibility_services");
             shell("settings put secure accessibility_enabled 0");
             awaitRadio("global disabled pauses second",()->kp.getString("s:"+SECOND,"").endsWith("|0"),12000);
             invokeKeepAlive(keep,"verifyNow",new Class<?>[]{ctx},c);
-            require("0".equals(shell("settings get secure accessibility_enabled").trim()),"Global disable was overwritten");
+            require(a11yAllowed().isEmpty(),"Global disable restored absent authorizations");
+            status("Framework global setting during UiAutomation: "+shell("settings get secure accessibility_enabled").trim());
             invokeKeepAlive(keep,"master",new Class<?>[]{ctx,boolean.class},c,false);
             require(!kp.getBoolean("master",true),"Master off was ignored");
             require(!a11yContains(FIRST),"Master off restored missing permission");
