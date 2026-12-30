@@ -4558,7 +4558,9 @@ public final class SidebarService extends Service {
     }
 
     private boolean splitCurrent(Panel owner,int ticket,boolean saved,int menu){
-        return panel==owner&&ticket==splitTicket&&splitLaunching&&(!saved||menu==menuGeneration);
+        if(panel!=owner||ticket!=splitTicket||!splitLaunching)return false;
+        if(saved&&menu!=menuGeneration){splitLaunching=false;return false;}
+        return true;
     }
     private void failOrdinarySplit(ComponentName first,ComponentName second,String message,String detail){
         splitLaunching=false;

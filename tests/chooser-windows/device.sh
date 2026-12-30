@@ -111,7 +111,7 @@ HANDLE
  done
  [[ -n "$handle" ]]
  a shell input tap $handle
- tap 'Show keyboard'
+ if p=$(xy 'Show keyboard');then a shell input tap $p;fi
  a shell input text "$firstInput"
  tap "Split screen with $first" exact enabled
  if [[ -z "$existing" ]];then
