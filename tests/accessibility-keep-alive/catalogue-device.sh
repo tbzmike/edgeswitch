@@ -12,6 +12,7 @@ trap 'dump >diagnostics/catalogue-error.xml || true; a shell dumpsys accessibili
 xy(){ dump | python3 -c '
 import sys,re,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
+ if "EditText" in n.get("class","") and sys.argv[1] not in ("Search EdgeSwitch settings","Search apps or services"):continue
  if (n.get("text") or "").casefold()==sys.argv[1].casefold() or (n.get("content-desc") or "").casefold()==sys.argv[1].casefold():
   l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
   if r>l and b>t: print((l+r)//2,(t+b)//2);break
