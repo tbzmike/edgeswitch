@@ -70,7 +70,9 @@ tap EdgeSwitch
 waitxy 'report.pdf' >/dev/null
 waitxy 'Clear default for this type' >/dev/null
 picker_width(){
-    dump | python3 -c '
+  local width
+  for _ in {1..6};do
+    if width=$(dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
     if n.get("package")!="za.co.edgeswitch.sidebar":continue
@@ -78,7 +80,11 @@ for n in E.parse(sys.stdin).iter("node"):
     l,t,r,b=map(int,re.findall(r"\d+", n.get("bounds")))
     print(r-l)
     sys.exit(0)
-sys.exit(1)'
+sys.exit(1)' 2>/dev/null);then printf '%s\n' "$width";return;fi
+    sleep .4
+  done
+  echo 'Picker bounds not available' >&2
+  return 1
 }
 floating=$(picker_width)
 tap 'Full screen'

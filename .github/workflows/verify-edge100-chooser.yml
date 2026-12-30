@@ -1,7 +1,7 @@
 name: Verify exact staged 1.0.100 chooser actions and normal regressions
 on:
   push:
-    branches: [verify/chooser-windows-1.0.100-v3-labels]
+    branches: [verify/chooser-open-1.0.100-final-retry]
 permissions:
   contents: read
   actions: read
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 5
-      matrix: {group: [chooser-34, split-36, frozen-split-36, popup-file-36, popup-share-36]}
+      matrix: {group: [open-34]}
     steps:
       - uses: actions/checkout@v4
       - name: Wait for exact production build
@@ -21,7 +21,7 @@ jobs:
           GH_REPO: tbzmike/edgeswitch
         run: |
           for n in $(seq 1 120); do
-            s=$(gh api repos/$GH_REPO/actions/runs/52780380701/jobs --jq '.jobs[]|select(.name=="unsigned")|.conclusion')
+            s=$(gh api repos/$GH_REPO/actions/runs/52784438017/jobs --jq '.jobs[]|select(.name=="unsigned")|.conclusion')
             [[ "$s" == success ]] && exit 0
             [[ "$s" == failure || "$s" == cancelled ]] && exit 1
             sleep 10
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 52780380701
+          run-id: 52784438017
           name: unsigned-production-manager
           path: stage-dist
       - uses: actions/setup-java@v4
