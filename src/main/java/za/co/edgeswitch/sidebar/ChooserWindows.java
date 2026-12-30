@@ -46,6 +46,7 @@ final class ChooserWindows implements AutoCloseable {
     private final ArrayList<Buttons> buttons=new ArrayList<>();
     private volatile boolean closed;
     private boolean ready,busy,nativePopup,rootPopup,splitCapable;
+    private int splitProbe=-1;
     private String[] origin;
     private final ArrayList<String[]> sourceChoices=new ArrayList<>();
     private EnableRuleRun selectedThaw;
@@ -90,7 +91,7 @@ final class ChooserWindows implements AutoCloseable {
             if(WindowControls.canCheckSplit()&&ShizukuEnable.windowTaskAccess()){
                 try(ShizukuRecents access=new ShizukuRecents(app,"chooser_origin")){
                     String[] result=access.captureOrigin(chooserTask,externalSource,3500);
-                    for(int attempt=0;attempt<3&&result!=null&&result.length==1&&result[0].startsWith("Waiting");attempt++){
+                    for(int attempt=0;attempt<3&&(result==null||result.length==1&&result[0].startsWith("Waiting"));attempt++){
                         Thread.sleep(150L*(attempt+1));
                         result=access.captureOrigin(chooserTask,externalSource,2500);
                     }
@@ -122,11 +123,11 @@ final class ChooserWindows implements AutoCloseable {
                 if(closed)return;
                 origin=saved;sourceChoices.clear();sourceChoices.addAll(candidates);originLabel=sourceLabel;splitCapable=allowedSplit;splitFailure=blocked;
                 confirmSource=manualSource;sourceConfirmed=false;
-                diagnostic=WindowDiagnostics.describe(app,chooserTask,externalSource,saved,manualSource,probe,rootPossible,allowedPopup,allowedSplit,blocked);
+                diagnostic=WindowDiagnostics.describe(app,chooserTask,externalSource,saved,manualSource,probe,rootPossible,allowedPopup,allowedSplit&&probe==1,blocked)+"\nOriginal task candidates: "+candidates.size();
                 WindowDiagnostics.remember(diagnostic);
                 if(origin!=null||!sourceChoices.isEmpty())captured=SystemClock.elapsedRealtime();
                 if(origin!=null)callerPackage=origin[1];
-                nativePopup=allowedPopup;rootPopup=rootPossible;
+                nativePopup=allowedPopup;rootPopup=rootPossible;splitProbe=probe;
                 ready=true;refresh();
             });
         },"EdgeSwitch chooser window origin");
@@ -187,7 +188,9 @@ final class ChooserWindows implements AutoCloseable {
                 .setItems(names.toArray(new String[0]),(dialog,which)->{
                     if(closed||busy||SystemClock.elapsedRealtime()-captured>MAX_ORIGIN_AGE)return;
                     origin=choices.get(which).clone();originLabel=names.get(which);callerPackage=origin[1];
-                    confirmSource=true;sourceConfirmed=true;refresh();choose.accept(mode);
+                    confirmSource=true;sourceConfirmed=true;
+                    diagnostic+="\nExplicitly selected source task: "+origin[0]+" / "+origin[1];WindowDiagnostics.remember(diagnostic);
+                    refresh();choose.accept(mode);
                 }).setNegativeButton("Cancel",null).show();
     }
     /** Only a deliberate selection; no link, file grant or private share is
@@ -246,6 +249,7 @@ final class ChooserWindows implements AutoCloseable {
     private void refreshStatus(){
         if(splitStatus==null)return;
         if(!ready){splitStatus.setText("Checking split-screen support…");splitStatus.setEnabled(false);}
+        else if(splitCapable&&splitProbe!=1){splitStatus.setText("Split route needs recheck: "+splitFailure+". Tap the split icon to try safely, or here for details.");splitStatus.setEnabled(!busy);}
         else if(splitCapable&&!sourceChoices.isEmpty()&&origin==null){splitStatus.setText("Split screen: choose the original app when prompted. Tap for details.");splitStatus.setEnabled(!busy);}
         else if(splitCapable&&origin!=null){splitStatus.setText("Split with "+(originLabel==null?origin[1]:originLabel)+(confirmSource?" · confirm first":"")+". Tap for details.");splitStatus.setEnabled(!busy);}
         else {splitStatus.setText("Split unavailable: "+splitFailure+". Tap for details or retry.");splitStatus.setEnabled(!busy);}
