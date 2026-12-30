@@ -3,9 +3,11 @@
 
 ## New in 1.0.101
 
+[Exact Android verification, privilege limits, and manual recovery](docs/accessibility-keep-alive-1.0.101-verification.md).
+
 - Optional Accessibility Keep Alive (off by default), searchable exact services from enabled or frozen apps. Select individual services, or choose several from one app; first authorize each in Android Accessibility Settings.
 - Tracks authorization and signing identity; when an EdgeSwitch-initiated freeze demonstrably removes only target service authorizations, attempts a narrow restoration after verified thaw using already-authorized Shizuku or explicitly opted-in root, if Android policy permits. No service is granted for the first time, no frozen app is thawed for accessibility, and unrelated settings and global disable remain untouched.
-- Settings changes, package changes, launch, reboot and update verification are event-driven. Android normally reconnects services whose authorization remains intact; ambiguous or intentional disabling, lost proof after process death/reboot, unsupported policy checks or signing changes require explicit user action. Does not force restart or toggle an authorized but disconnected service. No independent background polling.
+- Settings changes, package changes, launch, reboot and update verification are event-driven. Android controls reconnection. Actual AOSP tests verified authorization restoration but exposed Android crashed-service state that can prevent an immediate service-process restart even while authorization is present. If Android reports Waiting to connect, manually restart that service from Android Accessibility settings if desired, then Resume tracking. Ambiguous/intentional disable, lost proof after process death/reboot, unsupported policy checks or signing changes require explicit user action. No forced service/permission cycling or independent background polling.
 
 ## New in 1.0.100
 
