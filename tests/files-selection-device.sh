@@ -24,6 +24,30 @@ else:sys.exit(1)
 ' "$1" 2>/dev/null; }
 waitxy(){ for _ in {1..12}; do if xy "$1"; then return;fi;sleep .35;done; echo "No UI match $1" >&2;return 1; }
 tap(){ local pos; pos=$(waitxy "$1"); a shell input tap $pos; }
+# Keyboard insertion can be asynchronous immediately when a dialog opens.
+# Never commit a destructive filesystem operation until the exact intended
+# value is visibly present in the focused, actual text editor.
+file_editor(){ dump | python3 -c '
+import sys,xml.etree.ElementTree as E
+nodes=[n for n in E.parse(sys.stdin).iter("node") if n.get("class")=="android.widget.EditText" and n.get("focused")=="true"]
+assert len(nodes)==1,nodes
+print(nodes[0].get("text",""),end="")
+' 2>/dev/null; }
+enter_file_name(){
+    local want=$1 got _ j focused
+    for _ in {1..5};do
+        tap 'File name';focused=0
+        for j in {1..8};do if got=$(file_editor);then focused=1;break;fi;sleep .3;done
+        [[ "$focused" == 1 ]] || continue
+        a shell input keycombination 113 29
+        sleep .3
+        a shell input text "$want"
+        sleep .6
+        if got=$(file_editor);then [[ "$got" == "$want" ]] && return;fi
+    done
+    echo "Expected complete editor text $want before confirmation; actual ${got:-not-focused}" >&2
+    return 1
+}
 tap_detail(){
     local p hit _
     for _ in {1..12};do
@@ -267,9 +291,8 @@ with zipfile.ZipFile('diagnostics/selection-created.zip') as z:
 PY
 # A second archive with an existing filename must not alter the original ZIP.
 archive_name=${archive##*/}
-mark_file BatchBeta.txt;tap 'Selected file actions, 1 selected';tap_detail 'Create ZIP archive…';tap 'File name'
-a shell input keycombination 113 29
-a shell input text "$archive_name"
+mark_file BatchBeta.txt;tap 'Selected file actions, 1 selected';tap_detail 'Create ZIP archive…'
+enter_file_name "$archive_name"
 tap_detail 'Create ZIP'
 waitxy 'ZIP not created:*' >/dev/null
 back_list
@@ -298,9 +321,7 @@ back_list
 a shell "test ! -e '$qadir/Keep.txt';test \"\$(cat '$qadir/Dest/Keep.txt')\" = preserve-unselected"
 # Rename one selected file; no broad editing permissions forwarded.
 mark_file Keep.txt;tap 'Selected file actions, 1 selected';tap_detail 'Rename…'
-tap 'File name'
-a shell input keycombination 113 29
-a shell input text RenamedKeep.txt
+enter_file_name RenamedKeep.txt
 tap_detail Rename
 waitxy 'Renaming finished: 1 succeeded, 0 failed*' >/dev/null
 back_list

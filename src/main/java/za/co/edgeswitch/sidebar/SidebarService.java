@@ -5096,7 +5096,8 @@ public final class SidebarService extends Service {
         refreshButton.setTooltipText("Refresh files");
         panel.tabs.showTab(filesTab);
         filesPanel=new FilePanel(windowContext,colors,new FilePanel.Host() {
-            @Override public void pickFolder(){ launchFileWindow(FilesFolderPickerActivity.launch(SidebarService.this)); }
+            @Override public void pickFolder(){pickFolder(null);}
+            @Override public void pickFolder(String volume){launchFileWindow(FilesFolderPickerActivity.choose(SidebarService.this,volume));}
             @Override public void storagePermission(){ launchFileWindow(FilesFolderPickerActivity.storage(SidebarService.this)); }
             @Override public void fullscreen(Bundle state){launchFileWindow(FilesActivity.fullscreen(SidebarService.this,state));}
             @Override public void floating(Bundle state){openFloatingFiles(state);}
@@ -5113,9 +5114,10 @@ public final class SidebarService extends Service {
         if(destroyed||!Settings.canDrawOverlays(this))return;
         detachFloatingFiles();
         FloatingFilesWindow window=new FloatingFilesWindow(windowContext,wm,this::safeSize,new FilePanel.Host(){
-            @Override public void pickFolder(){
+            @Override public void pickFolder(){pickFolder(null);}
+            @Override public void pickFolder(String volume){
                 launchFromFloatingFiles(FilesFolderPickerActivity.floating(SidebarService.this,false,
-                        floatingFiles==null?null:floatingFiles.state()));
+                        floatingFiles==null?null:floatingFiles.state()).putExtra(FilesFolderPickerActivity.VOLUME,volume));
             }
             @Override public void storagePermission(){
                 launchFromFloatingFiles(FilesFolderPickerActivity.floating(SidebarService.this,true,

@@ -44,6 +44,11 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.115".equals(version)){
+            heading("Memory cards in Files",19);
+            info("Open Files, then the Storage menu (three horizontal lines). Android-reported removable storage is listed separately from internal storage. A mounted readable card opens directly. If Android restricts direct access, choose a folder on that card through Android's native picker. Removed or read-only media are handled without broadening access. Adopted private storage may appear as internal storage.");
+            button("Open panel",false,()->panel(true));
+        }
         if("1.0.112".equals(version)){
             heading("Swipe on cards to switch tabs",19);
             info("In Full and Compact, swipe left or right across the body of any card without a visible green running dot, even in a full Recents list. Left goes to the next visible tab; right goes to the previous one. Empty-space swipes still work. A green-dot card never changes tabs: it can close an eligible background task only, subject to the existing Android protection checks. If closing is unsupported or unsafe it does nothing. Buttons and shortcuts keep their taps, long presses and vertical scrolling; Simple has no hidden tabs.");

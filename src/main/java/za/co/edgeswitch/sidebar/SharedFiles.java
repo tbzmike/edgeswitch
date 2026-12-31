@@ -31,39 +31,76 @@ final class SharedFiles {
     static final class Volume {
         final String id,title;
         final File root;
-        Volume(String id,String title,File root){this.id=id;this.title=title;this.root=root;}
+        final boolean readOnly;
+        Volume(String id,String title,File root,boolean readOnly){this.id=id;this.title=title;this.root=root;this.readOnly=readOnly;}
         Uri tree(){return DocumentsContract.buildTreeDocumentUri(AUTHORITY,id);}
     }
     static boolean permitted(){return Build.VERSION.SDK_INT>=30&&Environment.isExternalStorageManager();}
     static boolean own(Uri uri){return uri!=null&&"content".equals(uri.getScheme())&&AUTHORITY.equals(uri.getAuthority());}
+    /** Describes Android-reported storage independently of file permission. Only
+     * mounted, readable, platform-provided canonical paths become direct roots. */
+    static final class Location {
+        final String id,title,state;
+        final boolean removable;
+        final Volume direct;
+        Location(String id,String title,String state,boolean removable,Volume direct){
+            this.id=id;this.title=title;this.state=state;this.removable=removable;this.direct=direct;
+        }
+        boolean mounted(){return Environment.MEDIA_MOUNTED.equals(state)||Environment.MEDIA_MOUNTED_READ_ONLY.equals(state);}
+        boolean readOnly(){return Environment.MEDIA_MOUNTED_READ_ONLY.equals(state);}
+    }
+    static List<Location> locations(Context context) {return locations(context,null,true);}
+    private static List<Location> locations(Context context,String only,boolean allowDirect) {
+        List<Location> result=new ArrayList<>();
+        StorageManager manager=context.getSystemService(StorageManager.class);
+        if(manager==null)return result;
+        try {
+            for(StorageVolume volume:manager.getStorageVolumes()) {
+                String state=volume.getState();
+                String id=volume.isPrimary()?"primary":volume.getUuid();
+                if(only!=null&&!only.equals(id))continue;
+                String description=volume.getDescription(context);
+                String title=volume.isPrimary()?"Internal storage":(description==null||description.trim().isEmpty()?"Removable storage":description);
+                if(volume.isRemovable()&&!title.toLowerCase(Locale.ROOT).contains("sd")&&!title.toLowerCase(Locale.ROOT).contains("usb"))
+                    title+=" · Removable storage";
+                Volume direct=null;
+                if(allowDirect&&permitted()&&(Environment.MEDIA_MOUNTED.equals(state)||Environment.MEDIA_MOUNTED_READ_ONLY.equals(state))) {
+                    File path=volume.getDirectory();
+                    if(id!=null&&path!=null)try {
+                        File root=path.getCanonicalFile();
+                        if(root.isDirectory()&&root.canRead())direct=new Volume(id,title,root,Environment.MEDIA_MOUNTED_READ_ONLY.equals(state));
+                    }catch(IOException|SecurityException unavailable){}
+                }
+                Location item=new Location(id,title,state,volume.isRemovable(),direct);
+                if(volume.isPrimary())result.add(0,item);else result.add(item);
+            }
+        }catch(RuntimeException unavailable){/* Storage service temporarily unavailable. */}
+        return result;
+    }
     static Map<String,Volume> volumes(Context context) {
         Map<String,Volume> roots=new LinkedHashMap<>();
         if(!permitted())return roots;
-        StorageManager manager=context.getSystemService(StorageManager.class);
-        if(manager!=null)for(StorageVolume volume:manager.getStorageVolumes()) {
-            String state=volume.getState();
-            if(!Environment.MEDIA_MOUNTED.equals(state)&&!Environment.MEDIA_MOUNTED_READ_ONLY.equals(state))continue;
-            String id=volume.isPrimary()?"primary":volume.getUuid();
-            File root=volume.getDirectory();
-            if(id==null||root==null)continue;
-            try {
-                Volume value=new Volume(id,volume.isPrimary()?"Internal storage":volume.getDescription(context),root.getCanonicalFile());
-                if(volume.isPrimary()) {
-                    Map<String,Volume> ordered=new LinkedHashMap<>();
-                    ordered.put(id,value);ordered.putAll(roots);roots=ordered;
-                } else roots.put(id,value);
-            } catch(IOException ignored) { }
-        }
+        for(Location location:locations(context))if(location.direct!=null)roots.put(location.id,location.direct);
         return roots;
     }
+    static String title(Context context,Uri tree){
+        try {
+            String id=DocumentsContract.getTreeDocumentId(tree);
+            for(Location loc:locations(context,id,false))if(id.equals(loc.id))return loc.title;
+        }catch(RuntimeException unavailable){}
+        return title(tree);
+    }
     static Uri main(Context context){
-        for(Volume volume:volumes(context).values())return volume.tree();
+        Volume primary=volumes(context).get("primary");
+        if(primary!=null)return primary.tree();
         return null;
     }
     static Volume volume(Context context,Uri tree){
         try {
             if(!own(tree)||!DocumentsContract.isTreeUri(tree))return null;
-            return volumes(context).get(DocumentsContract.getTreeDocumentId(tree));
+            if(!permitted())return null;
+            for(Location location:locations(context,DocumentsContract.getTreeDocumentId(tree),true))if(location.direct!=null)return location.direct;
+            return null;
         } catch(RuntimeException invalid){return null;}
     }
     static String title(Uri tree) {
