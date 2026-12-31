@@ -42,6 +42,17 @@ final class AccessibilityKeepAlivePolicy {
         if(loss(last,current,pkg,selected)==null)return null;
         return loss(original,current,pkg,selected);
     }
+    /** Remove one selected disconnected service only if another authorized
+     * service remains connected. Never disable the global accessibility switch. */
+    static String restartRemoval(String expected,String target,Set<String> bound){
+        Map<String,String> current=parse(expected);
+        if(current==null||bound==null||!current.containsKey(target)||bound.contains(target))return null;
+        boolean other=false;
+        for(String id:bound)if(!target.equals(id)&&current.containsKey(id)){other=true;break;}
+        if(!other)return null;
+        current.remove(target);
+        return String.join(":",current.values());
+    }
     /** Append only the explicitly approved missing components; preserve all other raw entries. */
     static String append(String expected,String pkg,Set<String> chosen){
         Map<String,String> current=parse(expected);

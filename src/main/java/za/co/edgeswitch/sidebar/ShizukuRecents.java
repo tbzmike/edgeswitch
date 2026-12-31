@@ -136,10 +136,13 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
     }
     int restoreAccessibilityDetailed(String pkg,String expected,String signer,String[] selected,long ms,
                                      java.util.function.BooleanSupplier stillAllowed)throws InterruptedException{
+        return accessibilityChangeDetailed(pkg,expected,signer,selected,ms,stillAllowed,false);
+    }
+    int accessibilityChangeDetailed(String pkg,String expected,String signer,String[] selected,long ms,java.util.function.BooleanSupplier stillAllowed,boolean remove)throws InterruptedException{
         IBinder service=await(ms);
         if(service==null)return AccessibilityRestoreBridge.PROVIDER_UNAVAILABLE; // no operation dispatched
         if(Thread.currentThread().isInterrupted()||!stillAllowed.getAsBoolean())return AccessibilityRestoreBridge.LOCAL_RECHECK_REQUIRED;
-        try{return ShizukuRecentsService.restoreAccessibilityDetailed(service,pkg,expected,signer,selected);}
+        try{return ShizukuRecentsService.accessibilityChangeDetailed(service,pkg,expected,signer,selected,remove);}
         catch(android.os.RemoteException|RuntimeException denied){return AccessibilityRestoreBridge.OUTCOME_UNVERIFIED;}
     }
     int openPopup(ComponentName app,long ms)throws InterruptedException{

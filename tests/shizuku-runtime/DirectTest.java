@@ -31,7 +31,7 @@ public final class DirectTest extends Instrumentation {
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
-    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest;
+    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -44,6 +44,7 @@ public final class DirectTest extends Instrumentation {
         accessibilityAutoFreezeTest=args!=null&&"true".equals(args.getString("accessibilityAutoFreezeTest"));
         accessibilityManualUiTest=args!=null&&"true".equals(args.getString("accessibilityManualUiTest"));
         accessibilityStagedLossTest=args!=null&&"true".equals(args.getString("accessibilityStagedLossTest"));
+        accessibilityRestartTest=args!=null&&"true".equals(args.getString("accessibilityRestartTest"));
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         panelTabSwipeTest=args!=null&&"true".equals(args.getString("panelTabSwipeTest"));
@@ -4545,6 +4546,15 @@ public final class DirectTest extends Instrumentation {
         actualClick(a,"Second test service");require(tapConsent(),"Second exact consent missing");
         awaitRadio("second consent persisted",()->kp.contains("s:"+SECOND)&&kp.getString("s:"+SECOND,"").endsWith("|1"),12000);
         require(!kp.contains("s:"+OTHER),"Unselected service was enrolled");
+        if(accessibilityRestartTest){
+            require(!kp.contains("restart:"+FIRST)&&!kp.contains("restart:"+SECOND),"Restart must default off per-service");
+            String label="Restart First test service once if disconnected after verified thaw";
+            awaitRadio("actual selected restart control",()->hasActualView(a,label),12000);
+            actualClick(a,label);require(tapConsent(),"Selected restart consent missing");
+            awaitRadio("selected exact restart consent",()->kp.contains("restart:"+FIRST),12000);
+            require(!kp.contains("restart:"+SECOND),"Unselected restart enabled");
+            status("PASS: actual rendered per-service restart consent default off and enabled only for First.");
+        }
         SystemClock.sleep(800);
         require(a11yContains(FIRST,SECOND,OTHER,KEEPER),"Selecting changed Android authorization");
         require(keepFreezer.getStringSet("apps",java.util.Collections.emptySet()).equals(exactSelection),"Keep Alive changed selected freezer list");
@@ -4688,6 +4698,22 @@ public final class DirectTest extends Instrumentation {
                 }
                 require(a11yAllowed().contains(OTHER)==frozen.contains(OTHER),"Unselected service authorization rewritten");
                 status("PASS: real freeze-caused selected authorization loss restored after thaw; unrelated and unselected state unchanged.");
+            }
+            if(accessibilityRestartTest){
+                require(!frozen.contains(FIRST),"Native Android did not lose selected authorization; fixture cannot prove real restart after recovery");
+                awaitRadio("one restart actual outcome",()->{
+                    String diag=keepDiagnostic(keep,c);
+                    return diag.contains("Android reports connected after restart")||diag.contains("Still disconnected after one restart")||diag.contains("Already connected; no change")||diag.contains("Restart not confirmed")||diag.contains("Skipped: connection");
+                },25000);
+                String trace=keepDiagnostic(keep,c);
+                status("ONE-SHOT RESTART DIAGNOSTICS: "+trace.replace('\n','|'));
+                require(trace.contains("Android reports connected after restart"),"Did not prove actual selected-service rebind");
+                require(serviceConnections(FIRST)>firstBefore,"No real new connection callback from selected service");
+                Set<?> connectedAfter=(Set<?>)invokeKeepAlive(keep,"bound",new Class<?>[]{ctx},c);
+                require(connectedAfter.contains(FIRST),"Android active-service list missing selected service");
+                require(a11yContains(FIRST,SECOND,KEEPER)&&a11yAllowed().contains(OTHER)==frozen.contains(OTHER),"Restart changed unrelated authorization");
+                require(!packageDisabled(A11Y),"Restart changed package state");
+                status("PASS: one explicitly opted-in restart after real verified freeze/rule thaw produced actual service connection; other authorization unchanged.");
             }
             if(accessibilityRuleTest){
                 try{

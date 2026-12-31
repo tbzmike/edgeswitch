@@ -165,6 +165,24 @@ public final class AccessibilityRestoreBridge {
         return restoreResult(pkg,expected,signer,rawAdditions,user)==RESTORED;
     }
     static int restoreResult(String pkg,String expected,String signer,String[] rawAdditions,int user){
+        return changeResult(pkg,expected,signer,rawAdditions,user,false);
+    }
+    static int restartRemoveResult(String pkg,String expected,String signer,String[] target,int user){
+        return changeResult(pkg,expected,signer,target,user,true);
+    }
+    private static Set<String> connected()throws Exception{
+        Class<?> api=Class.forName("android.view.accessibility.IAccessibilityManager");
+        Object a=service("accessibility","android.view.accessibility.IAccessibilityManager");
+        Object result=api.getMethod("getEnabledAccessibilityServiceList",int.class,int.class).invoke(a,android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK,0);
+        if(!(result instanceof List))return null;
+        Set<String> out=new HashSet<>();
+        for(Object item:(List<?>)result)if(item instanceof android.accessibilityservice.AccessibilityServiceInfo){
+            String id=AccessibilityKeepAlivePolicy.component(((android.accessibilityservice.AccessibilityServiceInfo)item).getId());
+            if(id!=null)out.add(id);
+        }
+        return out;
+    }
+    private static int changeResult(String pkg,String expected,String signer,String[] rawAdditions,int user,boolean remove){
         if(user!=0||(Process.myUid()!=0&&Process.myUid()!=2000)||Build.VERSION.SDK_INT<30||Build.VERSION.SDK_INT>36
                 ||pkg==null||"android".equals(pkg)||"za.co.edgeswitch.sidebar".equals(pkg)||EnableCommand.providerProtected(pkg)
                 ||signer==null||!signer.matches("[0-9a-f]{64}")||rawAdditions==null||rawAdditions.length==0
@@ -183,7 +201,7 @@ public final class AccessibilityRestoreBridge {
                 String id=AccessibilityKeepAlivePolicy.component(item);
                 if(id==null||!pkg.equals(AccessibilityKeepAlivePolicy.pkg(id))||!additions.add(id))return INVALID;
             }
-            String revised=AccessibilityKeepAlivePolicy.append(expected,pkg,additions);
+            String revised=remove?(additions.size()==1?AccessibilityKeepAlivePolicy.restartRemoval(expected,additions.iterator().next(),connected()):null):AccessibilityKeepAlivePolicy.append(expected,pkg,additions);
             if(revised==null||!"1".equals(read(GLOBAL))||!expected.equals(read(KEY)))return STATE_CHANGED;
             int uid=verifiedTarget(pkg,signer,additions);
             if(uid<0)return TARGET_UNAVAILABLE;
@@ -192,6 +210,7 @@ public final class AccessibilityRestoreBridge {
             // Re-read immediately after policy checks. Never modify the global
             // switch, retry an uncertain write, or overwrite another actor.
             if(!"1".equals(read(GLOBAL))||!expected.equals(read(KEY)))return STATE_CHANGED;
+            if(remove&&!revised.equals(AccessibilityKeepAlivePolicy.restartRemoval(expected,additions.iterator().next(),connected())))return STATE_CHANGED;
             writing=true;
             if(shell("/system/bin/settings","--user","0","put","secure",KEY,revised)==null)return OUTCOME_UNVERIFIED;
             return "1".equals(read(GLOBAL))&&revised.equals(read(KEY))?RESTORED:OUTCOME_UNVERIFIED;
@@ -200,12 +219,12 @@ public final class AccessibilityRestoreBridge {
     }
     // Standalone root backend uses the same fixed validator and stdin only.
     public static void main(String[] args){
-        if(args.length!=0||Process.myUid()!=0)System.exit(2);
+        if((args.length!=0&&(args.length!=1||!"restart-remove".equals(args[0])))||Process.myUid()!=0)System.exit(2);
         try(DataInputStream in=new DataInputStream(System.in)){
             String pkg=in.readUTF(),expected=in.readUTF(),signer=in.readUTF();
             int n=in.readUnsignedShort();if(n==0||n>AccessibilityKeepAlivePolicy.MAX_SERVICES)System.exit(2);
             String[] chosen=new String[n];for(int i=0;i<n;i++)chosen[i]=in.readUTF();
-            int result=restoreResult(pkg,expected,signer,chosen,0);
+            int result=changeResult(pkg,expected,signer,chosen,0,args.length==1);
             System.out.println(RESULT+result);System.exit(result==RESTORED?0:1);
         }catch(Exception ignored){}
         System.exit(1);
@@ -215,11 +234,14 @@ public final class AccessibilityRestoreBridge {
         return rootResult(c,pkg,expected,signer,additions)==RESTORED;
     }
     static int rootResult(Context c,String pkg,String expected,String signer,String[] additions)throws InterruptedException{
+        return rootChangeResult(c,pkg,expected,signer,additions,false);
+    }
+    static int rootChangeResult(Context c,String pkg,String expected,String signer,String[] additions,boolean remove)throws InterruptedException{
         if(Process.myUid()/100000!=0||expected==null||expected.length()>AccessibilityKeepAlivePolicy.MAX_RAW)return INVALID;
         java.lang.Process p=null;
         try{
             String command="exec /system/bin/env "+quote("CLASSPATH="+c.getApplicationInfo().sourceDir)
-                    +" /system/bin/app_process /system/bin "+AccessibilityRestoreBridge.class.getName();
+                    +" /system/bin/app_process /system/bin "+AccessibilityRestoreBridge.class.getName()+(remove?" restart-remove":"");
             p=new ProcessBuilder("su","-c",command).redirectErrorStream(true).start();
             try(DataOutputStream data=new DataOutputStream(p.getOutputStream())){
                 data.writeUTF(pkg);data.writeUTF(expected);data.writeUTF(signer);data.writeShort(additions.length);

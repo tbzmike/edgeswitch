@@ -1,6 +1,10 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.109
+
+Optional, separately consented one-time accessibility restart for a previously authorized selected service after a verified EdgeSwitch thaw and restoration, only if Android still reports that service disconnected. Another authorized service must be connected; EdgeSwitch never writes the global switch or changes other service membership. Exact signer, declaration, authorization list, native policy, enabled package and active consent are checked before each phase. If interrupted or uncertain, the restart stops without a retry and Android Accessibility can be used to authorize and Resume manually. Android controls binding; the diagnostic reports real connection, not merely authorization.
+
 ## New in 1.0.108
 
 - Swipe horizontally on blank space in the app list, outside any app card, to switch to the previous/next visible tab. Running appears only when supported and nonempty; hidden tabs are skipped, and first/last tabs do not wrap.

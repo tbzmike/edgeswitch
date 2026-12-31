@@ -104,6 +104,15 @@ public final class AccessibilityKeepAliveActivity extends Activity {
                 Ui.place(this,rows,forget,4);
             }
             if(chosen.containsKey(item.component)&&item.usable){
+                CheckBox restart=new CheckBox(this);restart.setText("Restart "+item.label+" once if disconnected after verified thaw");restart.setTextColor(colors.text);
+                restart.setChecked(AccessibilityKeepAlive.restartOptIn(this,item.component));restart.setEnabled(chosen.get(item.component).armed||restart.isChecked());
+                restart.setOnClickListener(v->{
+                    if(!restart.isChecked()){AccessibilityKeepAlive.setRestartOptIn(this,item,false);load();return;}
+                    restart.setChecked(false);
+                    new AlertDialog.Builder(this).setTitle("Allow one selected-service restart?")
+                        .setMessage("After a verified EdgeSwitch thaw and successful restoration, if Android still reports this exact service disconnected, EdgeSwitch may disable and re-enable only this service once. Android authorization and policy must still allow it, and another authorized service must stay connected. If interrupted or uncertain, manually authorize and Resume in Android Settings. Never restarts frozen apps or changes the global switch.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Allow",(d,w)->{AccessibilityKeepAlive.setRestartOptIn(this,item,true);load();}).show();
+                });Ui.place(this,rows,restart,4);
                 TextView resume=Ui.action(this,"Resume "+item.label,false,colors);
                 resume.setOnClickListener(v->confirm(item,()->{
                     String failure=AccessibilityKeepAlive.resumeFailure(this,item);

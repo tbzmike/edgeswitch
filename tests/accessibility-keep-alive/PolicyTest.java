@@ -27,6 +27,13 @@ public class PolicyTest {
         eq(AccessibilityKeepAlivePolicy.append(D+":"+A,PKG,chosen),null);
         eq(AccessibilityKeepAlivePolicy.append(D,PKG,Collections.singleton(E)),null);
         eq(AccessibilityKeepAlivePolicy.append(D,PKG,Collections.emptySet()),null);
+        String normalizedD=AccessibilityKeepAlivePolicy.component(D);
+        eq(AccessibilityKeepAlivePolicy.restartRemoval(D+":"+A+":"+B,A,Collections.singleton(normalizedD)),D+":"+B);
+        eq(AccessibilityKeepAlivePolicy.restartRemoval(D+":"+A+":"+B,A,new HashSet<>(Arrays.asList(normalizedD,A))),null);
+        eq(AccessibilityKeepAlivePolicy.restartRemoval(A,A,Collections.emptySet()),null);
+        eq(AccessibilityKeepAlivePolicy.restartRemoval(D+":"+A,A,Collections.singleton(E)),null);
+        eq(AccessibilityKeepAlivePolicy.restartRemoval(D+":"+A,A,null),null);
+        eq(AccessibilityKeepAlivePolicy.restartRemoval(D+":"+A,B,Collections.singleton(normalizedD)),null);
         System.out.println("PASS strict multi-service staged target-only monotonic subtraction and exact append; rejects re-additions, unrelated or malformed changes.");
     }
 }

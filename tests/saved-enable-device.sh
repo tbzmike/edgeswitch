@@ -65,6 +65,7 @@ if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     if [[ ${TEST_ACCESSIBILITY_AUTO_FREEZE:-0} == 1 ]]; then instrument_args+=(-e accessibilityAutoFreezeTest true); fi
     if [[ ${TEST_ACCESSIBILITY_MANUAL_UI:-0} == 1 ]]; then instrument_args+=(-e accessibilityManualUiTest true); fi
     if [[ ${TEST_ACCESSIBILITY_STAGED_LOSS:-0} == 1 ]]; then instrument_args+=(-e accessibilityStagedLossTest true); fi
+    if [[ ${TEST_ACCESSIBILITY_RESTART:-0} == 1 ]]; then instrument_args+=(-e accessibilityRestartTest true); fi
     for f in emulator-a11y-fixture emulator-a11y-keeper; do a install --no-incremental -r "build/$f.apk"; done
     # Synthetic app-only setup on disposable AOSP emulator. Owner authorization is
     # represented by the exact Android settings and restricted-appop allowance.
@@ -317,6 +318,7 @@ if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     grep -Ei 'crashed|binding services|bound services|za.co.edgeswitch.a11yfixture' diagnostics/accessibility-post-automation.txt | cut -c1-600 | head -30 || true
     grep -F 'EdgeKeepAliveFixture' diagnostics/accessibility-connection-log.txt | tail -12 || true
   else
+    if [[ ${TEST_ACCESSIBILITY_RESTART:-0} == 1 ]]; then grep -F "PASS: one explicitly opted-in restart after real verified freeze/rule thaw produced actual service connection" diagnostics/saved-enable.txt; fi
     grep -F "PASS: Keep Alive real freezer lifecycle and intentional-disable safeguards." diagnostics/saved-enable.txt
   fi
 fi

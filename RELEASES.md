@@ -1,3 +1,7 @@
+## 1.0.109
+
+- Optional one-time, selected-service-only accessibility restart after verified thaw, if Android has not connected the already authorized service. Explicit per-service consent required; no global switch, unrelated authorization changes, new permission grants or repeated retries. Separate actual connection diagnostic. Android / OEM binding remains platform-controlled.
+
 ## 1.0.108
 
 - Swipe horizontally on blank space in the app list, outside any app card, to switch to the previous/next visible tab. Running appears only when supported and nonempty; hidden tabs are skipped, and first/last tabs do not wrap.

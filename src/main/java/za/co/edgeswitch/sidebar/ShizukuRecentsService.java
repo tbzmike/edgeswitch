@@ -20,7 +20,7 @@ public final class ShizukuRecentsService extends Binder {
     private static final int OPEN_POPUP = SNAPSHOT+6;
     private static final int LIST_SHORTCUTS=SNAPSHOT+8;
     private static final int CAPTURE_ORIGIN=SNAPSHOT+9, VALIDATE_ORIGIN=SNAPSHOT+10, COMPLETE_EXACT=SNAPSHOT+11;
-    private static final int RESTORE_ACCESSIBILITY=SNAPSHOT+12, VERIFY_SPLIT_PAIR=SNAPSHOT+13, RESTORE_ACCESSIBILITY_DETAIL=SNAPSHOT+14;
+    private static final int RESTORE_ACCESSIBILITY=SNAPSHOT+12, VERIFY_SPLIT_PAIR=SNAPSHOT+13, RESTORE_ACCESSIBILITY_DETAIL=SNAPSHOT+14, RESTART_ACCESSIBILITY_REMOVE=SNAPSHOT+15;
     private final Context context;
     private static final int DESTROY = 16777115;
     private static final int MAX_PACKAGES = 2048;
@@ -34,7 +34,7 @@ public final class ShizukuRecentsService extends Binder {
 
     @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags)
             throws RemoteException {
-        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT && code != OPEN_POPUP && code != LIST_SHORTCUTS && code != CAPTURE_ORIGIN && code != VALIDATE_ORIGIN && code != COMPLETE_EXACT && code != RESTORE_ACCESSIBILITY && code != VERIFY_SPLIT_PAIR && code != RESTORE_ACCESSIBILITY_DETAIL) return super.onTransact(code, in, out, flags);
+        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT && code != OPEN_POPUP && code != LIST_SHORTCUTS && code != CAPTURE_ORIGIN && code != VALIDATE_ORIGIN && code != COMPLETE_EXACT && code != RESTORE_ACCESSIBILITY && code != VERIFY_SPLIT_PAIR && code != RESTORE_ACCESSIBILITY_DETAIL && code != RESTART_ACCESSIBILITY_REMOVE) return super.onTransact(code, in, out, flags);
         int caller = Binder.getCallingUid();
         if (code == DESTROY) {
             if (caller != clientUid && caller != android.os.Process.myUid())
@@ -92,14 +92,14 @@ public final class ShizukuRecentsService extends Binder {
             finally{Binder.restoreCallingIdentity(identity);}
             return true;
         }
-        if(code==RESTORE_ACCESSIBILITY||code==RESTORE_ACCESSIBILITY_DETAIL){
+        if(code==RESTORE_ACCESSIBILITY||code==RESTORE_ACCESSIBILITY_DETAIL||code==RESTART_ACCESSIBILITY_REMOVE){
             String pkg=in.readString(),expected=in.readString(),signer=in.readString();
             String[] selected=in.createStringArray();
             if(in.dataAvail()!=0||selected==null||selected.length>AccessibilityKeepAlivePolicy.MAX_SERVICES)
                 throw new IllegalArgumentException("Invalid accessibility restore");
             long identity=Binder.clearCallingIdentity();
-            try{int result=AccessibilityRestoreBridge.restoreResult(pkg,expected,signer,selected,clientUid/100000);
-                out.writeNoException();out.writeInt(code==RESTORE_ACCESSIBILITY_DETAIL?result:result==AccessibilityRestoreBridge.RESTORED?1:0);}
+            try{int result=code==RESTART_ACCESSIBILITY_REMOVE?AccessibilityRestoreBridge.restartRemoveResult(pkg,expected,signer,selected,clientUid/100000):AccessibilityRestoreBridge.restoreResult(pkg,expected,signer,selected,clientUid/100000);
+                out.writeNoException();out.writeInt(code!=RESTORE_ACCESSIBILITY?result:result==AccessibilityRestoreBridge.RESTORED?1:0);}
             finally{Binder.restoreCallingIdentity(identity);}
             return true;
         }
@@ -191,9 +191,12 @@ public final class ShizukuRecentsService extends Binder {
         }finally{in.recycle();out.recycle();}
     }
     static int restoreAccessibilityDetailed(IBinder remote,String pkg,String expected,String signer,String[] selected)throws RemoteException{
+        return accessibilityChangeDetailed(remote,pkg,expected,signer,selected,false);
+    }
+    static int accessibilityChangeDetailed(IBinder remote,String pkg,String expected,String signer,String[] selected,boolean remove)throws RemoteException{
         Parcel in=Parcel.obtain(),out=Parcel.obtain();
         try{in.writeInterfaceToken(DESCRIPTOR);in.writeString(pkg);in.writeString(expected);in.writeString(signer);in.writeStringArray(selected);
-            if(!remote.transact(RESTORE_ACCESSIBILITY_DETAIL,in,out,0))return AccessibilityRestoreBridge.PROVIDER_UNAVAILABLE;
+            if(!remote.transact(remove?RESTART_ACCESSIBILITY_REMOVE:RESTORE_ACCESSIBILITY_DETAIL,in,out,0))return AccessibilityRestoreBridge.PROVIDER_UNAVAILABLE;
             out.readException();int result=out.readInt();
             return result>=AccessibilityRestoreBridge.RESTORED&&result<=AccessibilityRestoreBridge.OUTCOME_UNVERIFIED
                     ?result:AccessibilityRestoreBridge.OUTCOME_UNVERIFIED;
