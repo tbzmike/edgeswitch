@@ -20,7 +20,7 @@ public final class ShizukuRecentsService extends Binder {
     private static final int OPEN_POPUP = SNAPSHOT+6;
     private static final int LIST_SHORTCUTS=SNAPSHOT+8;
     private static final int CAPTURE_ORIGIN=SNAPSHOT+9, VALIDATE_ORIGIN=SNAPSHOT+10, COMPLETE_EXACT=SNAPSHOT+11;
-    private static final int RESTORE_ACCESSIBILITY=SNAPSHOT+12, VERIFY_SPLIT_PAIR=SNAPSHOT+13, RESTORE_ACCESSIBILITY_DETAIL=SNAPSHOT+14, RESTART_ACCESSIBILITY_REMOVE=SNAPSHOT+15;
+    private static final int RESTORE_ACCESSIBILITY=SNAPSHOT+12, VERIFY_SPLIT_PAIR=SNAPSHOT+13, RESTORE_ACCESSIBILITY_DETAIL=SNAPSHOT+14, RESTART_ACCESSIBILITY_REMOVE=SNAPSHOT+15, DEMAND_ACCESSIBILITY=SNAPSHOT+16;
     private final Context context;
     private static final int DESTROY = 16777115;
     private static final int MAX_PACKAGES = 2048;
@@ -34,7 +34,7 @@ public final class ShizukuRecentsService extends Binder {
 
     @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags)
             throws RemoteException {
-        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT && code != OPEN_POPUP && code != LIST_SHORTCUTS && code != CAPTURE_ORIGIN && code != VALIDATE_ORIGIN && code != COMPLETE_EXACT && code != RESTORE_ACCESSIBILITY && code != VERIFY_SPLIT_PAIR && code != RESTORE_ACCESSIBILITY_DETAIL && code != RESTART_ACCESSIBILITY_REMOVE) return super.onTransact(code, in, out, flags);
+        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT && code != OPEN_POPUP && code != LIST_SHORTCUTS && code != CAPTURE_ORIGIN && code != VALIDATE_ORIGIN && code != COMPLETE_EXACT && code != RESTORE_ACCESSIBILITY && code != VERIFY_SPLIT_PAIR && code != RESTORE_ACCESSIBILITY_DETAIL && code != RESTART_ACCESSIBILITY_REMOVE && code != DEMAND_ACCESSIBILITY) return super.onTransact(code, in, out, flags);
         int caller = Binder.getCallingUid();
         if (code == DESTROY) {
             if (caller != clientUid && caller != android.os.Process.myUid())
@@ -89,6 +89,17 @@ public final class ShizukuRecentsService extends Binder {
             if(in.dataAvail()!=0||split&&source==null||source!=null&&source.length!=4)throw new IllegalArgumentException("Invalid exact window");
             long identity=Binder.clearCallingIdentity();
             try{out.writeNoException();out.writeInt(PlatformSplitPair.completeExact(context,clientUid/100000,source,selected,split));}
+            finally{Binder.restoreCallingIdentity(identity);}
+            return true;
+        }
+        if(code==DEMAND_ACCESSIBILITY){
+            String pkg=in.readString(),expected=in.readString(),signer=in.readString();
+            String[] selected=in.createStringArray();int mode=in.readInt();boolean global=in.readInt()!=0;
+            if(in.dataAvail()!=0||selected==null||selected.length>AccessibilityKeepAlivePolicy.MAX_SERVICES)
+                throw new IllegalArgumentException("Invalid exact accessibility action");
+            long identity=Binder.clearCallingIdentity();
+            try{int result=AccessibilityRestoreBridge.demandResult(pkg,expected,signer,selected,clientUid/100000,mode,global);
+                out.writeNoException();out.writeInt(result);}
             finally{Binder.restoreCallingIdentity(identity);}
             return true;
         }
@@ -200,6 +211,14 @@ public final class ShizukuRecentsService extends Binder {
             out.readException();int result=out.readInt();
             return result>=AccessibilityRestoreBridge.RESTORED&&result<=AccessibilityRestoreBridge.OUTCOME_UNVERIFIED
                     ?result:AccessibilityRestoreBridge.OUTCOME_UNVERIFIED;
+        }finally{in.recycle();out.recycle();}
+    }
+    static int demandAccessibility(IBinder remote,String pkg,String expected,String signer,String[] selected,int mode,boolean global)throws RemoteException{
+        Parcel in=Parcel.obtain(),out=Parcel.obtain();
+        try{in.writeInterfaceToken(DESCRIPTOR);in.writeString(pkg);in.writeString(expected);in.writeString(signer);in.writeStringArray(selected);in.writeInt(mode);in.writeInt(global?1:0);
+            if(!remote.transact(DEMAND_ACCESSIBILITY,in,out,0))return AccessibilityRestoreBridge.PROVIDER_UNAVAILABLE;
+            out.readException();int result=out.readInt();
+            return result>=AccessibilityRestoreBridge.RESTORED&&result<=AccessibilityRestoreBridge.OUTCOME_UNVERIFIED?result:AccessibilityRestoreBridge.OUTCOME_UNVERIFIED;
         }finally{in.recycle();out.recycle();}
     }
     static String[] listPublisherShortcuts(IBinder remote,String pkg)throws RemoteException{

@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 public final class AccessibilityRestoreBridge {
     private static final String KEY="enabled_accessibility_services";
     private static final String GLOBAL="accessibility_enabled";
+    static final int DEMAND_ENABLE=1,DEMAND_DISABLE=2,FROZEN_DISABLE=3;
     private static final String RESULT="EDGE_ACCESSIBILITY_RESTORE_RESULT ";
     static final int RESTORED=AccessibilityRecoveryOutcome.RESTORED,INVALID=AccessibilityRecoveryOutcome.INVALID,
             STATE_CHANGED=AccessibilityRecoveryOutcome.STATE_CHANGED,TARGET_UNAVAILABLE=AccessibilityRecoveryOutcome.TARGET_UNAVAILABLE,
@@ -79,15 +80,16 @@ public final class AccessibilityRestoreBridge {
                     decision==AccessibilityRestrictionPolicy.DENIED?POLICY_RESTRICTED:POLICY_UNAVAILABLE;
         }catch(Exception|LinkageError denied){return POLICY_UNAVAILABLE;}
     }
-    private static int verifiedTarget(String pkg,String signer,Set<String> additions)throws Exception{
+    private static int verifiedTarget(String pkg,String signer,Set<String> additions,boolean frozen)throws Exception{
         Class<?> pmApi=Class.forName("android.content.pm.IPackageManager");
         Object pm=service("package","android.content.pm.IPackageManager");
         long flags=PackageManager.MATCH_DISABLED_COMPONENTS|PackageManager.GET_SIGNING_CERTIFICATES;
         PackageInfo info=(PackageInfo)invokeFlags(pmApi,pm,"getPackageInfo",String.class,pkg,flags,0);
-        if(info==null||info.applicationInfo==null||!info.applicationInfo.enabled
+        if(info==null||info.applicationInfo==null
                 ||!Objects.equals(signer,AccessibilityIdentity.signer(info)))return -1;
         int appState=(int)pmApi.getMethod("getApplicationEnabledSetting",String.class,int.class).invoke(pm,pkg,0);
-        if(appState!=PackageManager.COMPONENT_ENABLED_STATE_DEFAULT&&appState!=PackageManager.COMPONENT_ENABLED_STATE_ENABLED)return -1;
+        boolean active=info.applicationInfo.enabled&&(appState==PackageManager.COMPONENT_ENABLED_STATE_DEFAULT||appState==PackageManager.COMPONENT_ENABLED_STATE_ENABLED);
+        if(frozen?active||appState==PackageManager.COMPONENT_ENABLED_STATE_DEFAULT||appState==PackageManager.COMPONENT_ENABLED_STATE_ENABLED:!active)return -1;
         // The system can bind non-exported accessibility services. Require its
         // declared accessibility action and binding permission instead of an
         // exported bit; an arbitrary raw Settings component is not evidence.
@@ -165,10 +167,10 @@ public final class AccessibilityRestoreBridge {
         return restoreResult(pkg,expected,signer,rawAdditions,user)==RESTORED;
     }
     static int restoreResult(String pkg,String expected,String signer,String[] rawAdditions,int user){
-        return changeResult(pkg,expected,signer,rawAdditions,user,false);
+        return changeResult(pkg,expected,signer,rawAdditions,user,0,true);
     }
     static int restartRemoveResult(String pkg,String expected,String signer,String[] target,int user){
-        return changeResult(pkg,expected,signer,target,user,true);
+        return changeResult(pkg,expected,signer,target,user,-1,true);
     }
     private static Set<String> connected()throws Exception{
         Class<?> api=Class.forName("android.view.accessibility.IAccessibilityManager");
@@ -182,7 +184,12 @@ public final class AccessibilityRestoreBridge {
         }
         return out;
     }
-    private static int changeResult(String pkg,String expected,String signer,String[] rawAdditions,int user,boolean remove){
+    static int demandResult(String pkg,String expected,String signer,String[] target,int user,int mode,boolean global){
+        if(mode<DEMAND_ENABLE||mode>FROZEN_DISABLE||mode!=DEMAND_ENABLE&&!global
+                ||!global&&(expected==null||!expected.isEmpty()))return INVALID;
+        return changeResult(pkg,expected,signer,target,user,mode,global);
+    }
+    private static int changeResult(String pkg,String expected,String signer,String[] rawAdditions,int user,int mode,boolean global){
         if(user!=0||(Process.myUid()!=0&&Process.myUid()!=2000)||Build.VERSION.SDK_INT<30||Build.VERSION.SDK_INT>36
                 ||pkg==null||"android".equals(pkg)||"za.co.edgeswitch.sidebar".equals(pkg)||EnableCommand.providerProtected(pkg)
                 ||signer==null||!signer.matches("[0-9a-f]{64}")||rawAdditions==null||rawAdditions.length==0
@@ -201,30 +208,47 @@ public final class AccessibilityRestoreBridge {
                 String id=AccessibilityKeepAlivePolicy.component(item);
                 if(id==null||!pkg.equals(AccessibilityKeepAlivePolicy.pkg(id))||!additions.add(id))return INVALID;
             }
-            String revised=remove?(additions.size()==1?AccessibilityKeepAlivePolicy.restartRemoval(expected,additions.iterator().next(),connected()):null):AccessibilityKeepAlivePolicy.append(expected,pkg,additions);
-            if(revised==null||!"1".equals(read(GLOBAL))||!expected.equals(read(KEY)))return STATE_CHANGED;
-            int uid=verifiedTarget(pkg,signer,additions);
+            boolean remove=mode==DEMAND_DISABLE||mode==FROZEN_DISABLE;
+            if((mode==DEMAND_ENABLE||mode==DEMAND_DISABLE)&&additions.size()!=1)return INVALID;
+            String revised=mode==-1?(additions.size()==1?AccessibilityKeepAlivePolicy.restartRemoval(expected,additions.iterator().next(),connected()):null):
+                    remove?AccessibilityKeepAlivePolicy.removeExact(expected,pkg,additions):AccessibilityKeepAlivePolicy.append(expected,pkg,additions);
+            String globalRaw=global?"1":"0";
+            if(revised==null||!globalRaw.equals(read(GLOBAL))||!expected.equals(read(KEY)))return STATE_CHANGED;
+            int uid=verifiedTarget(pkg,signer,additions,mode==FROZEN_DISABLE);
             if(uid<0)return TARGET_UNAVAILABLE;
             int policy=targetAllowed(pkg,uid);
-            if(policy!=RESTORED)return policy;
+            if(policy!=RESTORED&&mode!=DEMAND_DISABLE&&mode!=FROZEN_DISABLE)return policy;
             // Re-read immediately after policy checks. Never modify the global
             // switch, retry an uncertain write, or overwrite another actor.
-            if(!"1".equals(read(GLOBAL))||!expected.equals(read(KEY)))return STATE_CHANGED;
-            if(remove&&!revised.equals(AccessibilityKeepAlivePolicy.restartRemoval(expected,additions.iterator().next(),connected())))return STATE_CHANGED;
+            if(!globalRaw.equals(read(GLOBAL))||!expected.equals(read(KEY)))return STATE_CHANGED;
+            if(mode==-1&&!revised.equals(AccessibilityKeepAlivePolicy.restartRemoval(expected,additions.iterator().next(),connected())))return STATE_CHANGED;
+            if(mode>0&&verifiedTarget(pkg,signer,additions,mode==FROZEN_DISABLE)<0)return TARGET_UNAVAILABLE;
             writing=true;
             if(shell("/system/bin/settings","--user","0","put","secure",KEY,revised)==null)return OUTCOME_UNVERIFIED;
-            return "1".equals(read(GLOBAL))&&revised.equals(read(KEY))?RESTORED:OUTCOME_UNVERIFIED;
+            // AOSP derives the master indication from the bound/authorized list.
+            // Never force it ON or OFF: an empty target-only list can naturally
+            // turn it off, and adding the sole prior authorization can rebind.
+            return revised.equals(read(KEY))&&(mode>0||"1".equals(read(GLOBAL)))?RESTORED:OUTCOME_UNVERIFIED;
         }catch(InterruptedException stopped){Thread.currentThread().interrupt();return writing?OUTCOME_UNVERIFIED:POLICY_UNAVAILABLE;}
         catch(Exception|LinkageError denied){return writing?OUTCOME_UNVERIFIED:POLICY_UNAVAILABLE;}
     }
     // Standalone root backend uses the same fixed validator and stdin only.
     public static void main(String[] args){
-        if((args.length!=0&&(args.length!=1||!"restart-remove".equals(args[0])))||Process.myUid()!=0)System.exit(2);
+        if(Process.myUid()!=0||args.length>1)System.exit(2);
+        int mode=0;boolean global=true;
+        if(args.length==1)switch(args[0]){
+            case "restart-remove":mode=-1;break;
+            case "demand-enable":mode=DEMAND_ENABLE;break;
+            case "demand-enable-sole":mode=DEMAND_ENABLE;global=false;break;
+            case "demand-disable":mode=DEMAND_DISABLE;break;
+            case "frozen-disable":mode=FROZEN_DISABLE;break;
+            default:System.exit(2);
+        }
         try(DataInputStream in=new DataInputStream(System.in)){
             String pkg=in.readUTF(),expected=in.readUTF(),signer=in.readUTF();
             int n=in.readUnsignedShort();if(n==0||n>AccessibilityKeepAlivePolicy.MAX_SERVICES)System.exit(2);
             String[] chosen=new String[n];for(int i=0;i<n;i++)chosen[i]=in.readUTF();
-            int result=changeResult(pkg,expected,signer,chosen,0,args.length==1);
+            int result=mode>0?demandResult(pkg,expected,signer,chosen,0,mode,global):changeResult(pkg,expected,signer,chosen,0,mode,true);
             System.out.println(RESULT+result);System.exit(result==RESTORED?0:1);
         }catch(Exception ignored){}
         System.exit(1);
@@ -237,11 +261,19 @@ public final class AccessibilityRestoreBridge {
         return rootChangeResult(c,pkg,expected,signer,additions,false);
     }
     static int rootChangeResult(Context c,String pkg,String expected,String signer,String[] additions,boolean remove)throws InterruptedException{
+        return rootCommand(c,pkg,expected,signer,additions,remove?" restart-remove":"");
+    }
+    static int rootDemandResult(Context c,String pkg,String expected,String signer,String[] additions,int mode,boolean global)throws InterruptedException{
+        String op=mode==DEMAND_ENABLE?(global?" demand-enable":" demand-enable-sole"):mode==DEMAND_DISABLE?" demand-disable":mode==FROZEN_DISABLE?" frozen-disable":null;
+        if(op==null)return INVALID;
+        return rootCommand(c,pkg,expected,signer,additions,op);
+    }
+    private static int rootCommand(Context c,String pkg,String expected,String signer,String[] additions,String op)throws InterruptedException{
         if(Process.myUid()/100000!=0||expected==null||expected.length()>AccessibilityKeepAlivePolicy.MAX_RAW)return INVALID;
         java.lang.Process p=null;
         try{
             String command="exec /system/bin/env "+quote("CLASSPATH="+c.getApplicationInfo().sourceDir)
-                    +" /system/bin/app_process /system/bin "+AccessibilityRestoreBridge.class.getName()+(remove?" restart-remove":"");
+                    +" /system/bin/app_process /system/bin "+AccessibilityRestoreBridge.class.getName()+op;
             p=new ProcessBuilder("su","-c",command).redirectErrorStream(true).start();
             try(DataOutputStream data=new DataOutputStream(p.getOutputStream())){
                 data.writeUTF(pkg);data.writeUTF(expected);data.writeUTF(signer);data.writeShort(additions.length);

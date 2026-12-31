@@ -24,7 +24,9 @@ final class EnableRuleRun {
     private boolean started,retryHandoffBind,observedRule;
     private final java.util.Set<String> shizukuAttempted=new java.util.HashSet<>();
     private ShizukuEnable shizuku;
-    private Thread root,discovery;
+    private Thread root,discovery,accessibilityThread;
+    private List<AccessibilityDemand.Rule> accessibility=java.util.Collections.emptyList();
+    private boolean accessStarted;
     private volatile Process command;
 
     static List<String> needed(Context context,String pkg){
@@ -44,7 +46,8 @@ final class EnableRuleRun {
         if(rule.isEmpty())return null; // ordinary launcher tap: no helper parsing or queries
         List<String> configured=EnableRules.helpers(c,pkg);
         boolean games=EnableRules.allGames(c,pkg);
-        if(configured.isEmpty()&&!games)return null;
+        List<AccessibilityDemand.Rule> actions=EnableRules.accessibility(c,pkg);
+        if(configured.isEmpty()&&!games&&actions.isEmpty())return null;
         List<String> helpers=new ArrayList<>();
         EnableRuleReport report=new EnableRuleReport(pkg,rule,source);
         boolean observed=EnableRuleReport.DETECTION.equals(source);
@@ -54,12 +57,19 @@ final class EnableRuleRun {
             if(observed&&state==EnableRules.HelperState.ABSENT){report.skipped(helper);continue;}
             helpers.add(helper);
         }
-        if(helpers.isEmpty()&&!games){
+        // A deliberate launch already targets this frozen app. Enable it
+        // normally before its own explicitly configured service action. A
+        // manual rule test or passive detection must never thaw solely for accessibility.
+        if((EnableRuleReport.LAUNCH.equals(source)||EnableRuleReport.HANDOFF.equals(source))
+                &&!EnableRules.enabled(c,pkg)&&actions.stream().anyMatch(a->a.enable&&pkg.equals(AccessibilityKeepAlivePolicy.pkg(a.id))))
+            helpers.add(pkg);
+        if(helpers.isEmpty()&&!games&&actions.isEmpty()){
             report.save(c,false);
             return null;
         }
         EnableRuleRun run=new EnableRuleRun(c,helpers,games?pkg:null,result);
         run.report=report;
+        run.accessibility=actions;
         run.observedRule=observed;
         run.retryHandoffBind=EnableRuleReport.HANDOFF.equals(source);
         return run;
@@ -167,7 +177,7 @@ final class EnableRuleRun {
 
     private void next(){
         if(closed)return;
-        if(index>=pending.size()){finish();return;}
+        if(index>=pending.size()){runAccessActions();return;}
         String pkg=pending.get(index);
         if(EnableRules.enabled(context,pkg)){resume(true,null);return;}
         if(DhizukuFreezer.owns(context,pkg)){
@@ -239,9 +249,30 @@ final class EnableRuleRun {
         index++;
         main.post(this::next);
     }
+    private void runAccessActions(){
+        if(accessibility.isEmpty()||failures>0){finish();return;}
+        if(accessStarted)return;accessStarted=true;
+        accessibilityThread=new Thread(()->{
+            List<String> errors=new ArrayList<>();int successes=0;
+            for(AccessibilityDemand.Rule action:accessibility){
+                if(closed||Thread.currentThread().isInterrupted())return;
+                if(observedRule&&EnableRules.state(context,AccessibilityKeepAlivePolicy.pkg(action.id))==EnableRules.HelperState.ABSENT)continue;
+                String failure=AccessibilityDemand.execute(context,action,()->!closed&&!Thread.currentThread().isInterrupted());
+                if(failure!=null)errors.add(action.label()+": "+failure);else successes++;
+            }
+            final int passed=successes;
+            main.post(()->{
+                accessibilityThread=null;if(closed)return;
+                for(String error:errors)recordFailure(null,error,1);
+                if(report!=null)for(int i=0;i<passed;i++)report.verified();
+                finish();
+            });
+        },"EdgeSwitch authorized accessibility rule");
+        accessibilityThread.start();
+    }
     private void expire(){
         if(!closed){
-            recordFailure(null,EnableRuleReport.TIMEOUT,pending.size()-index+(discovery!=null?1:0));
+            recordFailure(null,EnableRuleReport.TIMEOUT,Math.max(1,pending.size()-index+(discovery!=null?1:0)));
             finish();
         }
     }
@@ -261,6 +292,7 @@ final class EnableRuleRun {
         if(shizuku!=null){shizuku.close();shizuku=null;}
         if(root!=null){root.interrupt();root=null;}
         if(discovery!=null){discovery.interrupt();discovery=null;}
+        if(accessibilityThread!=null){accessibilityThread.interrupt();accessibilityThread=null;}
         Process p=command;
         if(p!=null)p.destroyForcibly();
     }

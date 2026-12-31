@@ -48,6 +48,21 @@ final class Ui {
  String getString(String key,String def){return "test rule";}
  boolean getBoolean(String key,boolean d){return key.equals("shizuku")&&authorized;}
 }
+final class AccessibilityDemand {
+ static final List<String> calls=new ArrayList<>();
+ static boolean managed(Context c,String id,String signer){return true;}
+ static String execute(Context c,Rule r,java.util.function.BooleanSupplier allowed){
+   if(!allowed.getAsBoolean())return "cancelled";
+   String pkg=AccessibilityKeepAlivePolicy.pkg(r.id);calls.add(pkg);
+   return EnableRules.enabled(c,pkg)?null:"frozen";
+ }
+ static class Rule {
+   final String id,signer="test";final boolean enable;
+   Rule(String id,boolean enable){this.id=id;this.enable=enable;}
+   String token(){return id;} String label(){return id;}
+   static Rule parse(String x){return null;}
+ }
+}
 final class EnableRules {
  static final Set<String> enabled=new HashSet<>();
  static final Set<String> installed=new HashSet<>(Arrays.asList("first","second","already","broken"));
@@ -55,7 +70,8 @@ final class EnableRules {
  static boolean allGames(Context c,String p){return false;}
  static Ui prefs(Context c){return new Ui();}
  static List<String> disabledGames(Context c,String p){return Arrays.asList("second","first");}
- static List<String> helpers(Context c,String p){return Arrays.asList("already","first","second","missing","broken");}
+ static List<String> helpers(Context c,String p){return "test.owner".equals(p)?Collections.emptyList():Arrays.asList("already","first","second","missing","broken");}
+ static List<AccessibilityDemand.Rule> accessibility(Context c,String p){return "test.owner".equals(p)?Collections.singletonList(new AccessibilityDemand.Rule("test.owner/.Service",true)):Collections.emptyList();}
  static boolean enabled(Context c,String p){return enabled.contains(p);}
  static boolean installed(Context c,String p){return installed.contains(p);}
  enum HelperState { ENABLED, DISABLED, ABSENT, UNKNOWN }
@@ -163,6 +179,16 @@ public final class Driver {
    seen[0]=-1;
    EnableRuleRun.forRule(c,"test",EnableRuleReport.DETECTION,n->seen[0]=n).start();Handler.run();
    if(seen[0]!=0||EnableRuleReport.lastVerified!=1||EnableRuleReport.lastSkipped!=1)throw new AssertionError("mixed missing and disabled helpers");
+   EnableRules.installed.add("test.owner");
+   seen[0]=-1;
+   EnableRuleRun.forRule(c,"test.owner",EnableRuleReport.TEST,n->seen[0]=n).start();
+   for(int i=0;i<60&&seen[0]<0;i++){Handler.run();Thread.sleep(5);}
+   if(seen[0]!=1||EnableRules.enabled(c,"test.owner"))throw new AssertionError("service rule test thawed app solely for access");
+   seen[0]=-1;
+   EnableRuleRun.forLaunch(c,"test.owner",n->seen[0]=n).start();
+   for(int i=0;i<60&&seen[0]<0;i++){Handler.run();Thread.sleep(5);}
+   if(seen[0]!=0||!EnableRules.enabled(c,"test.owner"))throw new AssertionError("real launch did not thaw owner before its service action");
+   System.out.println("PASS: deliberate owner launch thaw precedes configured accessibility action; test action cannot thaw solely for accessibility.");
    System.out.println("PASS: missing passive helper skipped without a provider; explicit dependency remains fail-closed; real disabled helper still enabled.");
    System.out.println("PASS: incoming handoff retries the authorized helper once after a Shizuku disconnect.");
    System.out.println("PASS: one-way user rule order, verified enabled state, missing helper, cancellation, and no implicit permission.");
@@ -189,7 +215,7 @@ cat >"$tmp/android/os/SystemClock.java" <<'JAVA'
 package android.os;
 public class SystemClock { public static long elapsedRealtime(){return System.nanoTime()/1000000;} }
 JAVA
-java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" "$tmp"/android/{content,os,util,widget}/*.java "$tmp"/za/co/edgeswitch/sidebar/Driver.java src/main/java/za/co/edgeswitch/sidebar/EnableRuleRun.java
+java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" "$tmp"/android/{content,os,util,widget}/*.java "$tmp"/za/co/edgeswitch/sidebar/Driver.java src/main/java/za/co/edgeswitch/sidebar/EnableRuleRun.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityKeepAlivePolicy.java
 java -cp "$tmp" za.co.edgeswitch.sidebar.Driver
 python3 - <<'PY'
 from pathlib import Path

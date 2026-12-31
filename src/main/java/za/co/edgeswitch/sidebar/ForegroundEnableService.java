@@ -98,6 +98,8 @@ public final class ForegroundEnableService extends AccessibilityService {
         for(String owner:EnableRules.targets(this)){
             for(String helper:EnableRules.helpers(this,owner))
                 helperOwners.computeIfAbsent(helper,k->new java.util.HashSet<>()).add(owner);
+            for(AccessibilityDemand.Rule action:EnableRules.accessibility(this,owner))
+                helperOwners.computeIfAbsent(AccessibilityKeepAlivePolicy.pkg(action.id),k->new java.util.HashSet<>()).add(owner);
             if(EnableRules.allGames(this,owner))gamesOwners.add(owner);
         }
     }

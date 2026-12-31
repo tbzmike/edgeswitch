@@ -473,7 +473,7 @@ final class AccessibilityKeepAlive {
     }
     static final class Freeze{
         final String pkg,raw;String lastRaw;final long generation;long deadline;final Set<String> selected;final String signer;
-        boolean verified,observedFrozen,recheckQueued;
+        boolean verified,observedFrozen,recheckQueued,suspendQueued;
         Freeze(String pkg,String raw,long generation,Set<String> selected,String signer){
             this.pkg=pkg;this.raw=raw;this.lastRaw=raw;this.generation=generation;this.selected=selected;this.signer=signer;
             this.deadline=SystemClock.elapsedRealtime()+FreezeObservationGuard.TRANSACTION_WINDOW;
@@ -566,6 +566,49 @@ final class AccessibilityKeepAlive {
         noteObservation(c,f.pkg,"Verified package freeze and target-only prior authorization loss recorded: "+missing.size()+" of "+f.selected.size()+" selected prior service(s).");
         for(String id:missing)transientStatus.put(id,"Frozen · Verified authorization loss recorded");
     }
+    private static void queueSuspend(Context c,Freeze f){
+        if(f.suspendQueued||!f.verified||!f.observedFrozen)return;
+        if(f.selected.stream().noneMatch(id->AccessibilityDemand.suspendOnFreeze(c,id)))return;
+        f.suspendQueued=true;
+        Context ctx=c.getApplicationContext();
+        new Thread(()->{
+            synchronized(AccessibilityDemand.WRITES){
+                Snapshot before;Set<String> chosen=new LinkedHashSet<>();
+                synchronized(LOCK){
+                    before=snapshot(ctx);
+                    if(!suspendAllowed(ctx,f,before))return;
+                    for(String id:f.selected)if(before.names.containsKey(id)&&AccessibilityDemand.suspendOnFreeze(ctx,id))chosen.add(id);
+                    if(chosen.isEmpty())return; // Android already revoked them.
+                }
+                int result=AccessibilityRestoreBridge.OUTCOME_UNVERIFIED;
+                try{
+                    result=AccessibilityDemand.change(ctx,f.pkg,f.signer,chosen.toArray(new String[0]),AccessibilityRestoreBridge.FROZEN_DISABLE,before,()->{
+                        synchronized(LOCK){
+                            Snapshot live=snapshot(ctx);
+                            return suspendAllowed(ctx,f,live)&&before.raw.equals(live.raw)
+                                    &&chosen.stream().allMatch(id->AccessibilityDemand.suspendOnFreeze(ctx,id));
+                        }
+                    });
+                }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+                finally{
+                    synchronized(LOCK){
+                        if(freezing.get(f.pkg)==f){
+                            if(result==AccessibilityRestoreBridge.RESTORED)
+                                noteObservation(ctx,f.pkg,"Selected exact authorizations removed after confirmed freeze.");
+                            else noteObservation(ctx,f.pkg,"Selected freeze revoke not verified (provider result "+result+"); no retry.");
+                        }
+                    }
+                    schedule(ctx);
+                }
+            }
+        },"EdgeSwitch verified freeze accessibility stop").start();
+    }
+    private static boolean suspendAllowed(Context c,Freeze f,Snapshot live){
+        return enabled(c)&&observer!=null&&freezing.get(f.pkg)==f&&f.generation==generation
+                &&f.verified&&f.observedFrozen&&SystemClock.elapsedRealtime()<f.deadline
+                &&live!=null&&live.global&&SearchAction.frozen(c,f.pkg)
+                &&AccessibilityKeepAlivePolicy.accumulatedLoss(f.raw,f.lastRaw,live.raw,f.pkg,f.selected)!=null;
+    }
     static void afterChange(Context c,String pkg,Freeze token,boolean freeze,boolean backendConfirmed){
         FreezeObservationGuard.complete(()->afterChangeChecked(c,pkg,token,freeze,backendConfirmed),()->observationFailed(c,pkg));
     }
@@ -589,7 +632,7 @@ final class AccessibilityKeepAlive {
                     Set<String> missing=observedLoss(token,current);
                     if(missing==null){freezing.remove(pkg);discardOwnProof(token);noteObservation(c,pkg,"Authorization list changed outside the verified target freeze; proof discarded.");}
                     else{
-                        if(token.observedFrozen)collectFrozenLoss(c,token,current,missing);
+                        if(token.observedFrozen){collectFrozenLoss(c,token,current,missing);queueSuspend(c,token);}
                         // Keep the observer even after the first selected loss:
                         // a second service may disappear on a later event.
                         queueFreezeCheck(c,token);
@@ -656,7 +699,7 @@ final class AccessibilityKeepAlive {
                 if(missing==null){discardOwnProof(f);noteObservation(c,f.pkg,"Authorization list changed outside verified target freeze; proof discarded.");it.remove();continue;}
                 if(f.verified&&frozen){
                     f.observedFrozen=true;
-                    collectFrozenLoss(c,f,now,missing);
+                    collectFrozenLoss(c,f,now,missing);queueSuspend(c,f);
                 }
                 if(f.verified)queueFreezeCheck(c,f);
             }
@@ -746,6 +789,34 @@ final class AccessibilityKeepAlive {
             default:return PAUSED;
         }
     }
+    // User-directed disable must invalidate the selected service's recovery
+    // proof BEFORE the exact service entry is removed.
+    static boolean pendingForDemand(Context c,String id){
+        synchronized(LOCK){
+            String pkg=AccessibilityKeepAlivePolicy.pkg(id);
+            Proof p=proofs.get(pkg);Freeze f=freezing.get(pkg);
+            return enabled(c)&&(restoring.contains(id)||(p!=null&&p.missing.contains(id))||(f!=null&&f.selected.contains(id)));
+        }
+    }
+    static void pauseForDemand(Context c,String id){
+        synchronized(LOCK){
+            Selection prior=selected(c).get(id);String pkg=AccessibilityKeepAlivePolicy.pkg(id);
+            generation++;proofs.remove(pkg);freezing.remove(pkg);pendingRestart.remove(pkg);
+            RestartTransaction restart=restartTransactions.get(id);if(restart!=null)restart.invalidated=true;
+            if(prior!=null)pause(c,id,prior,"Paused by an explicit EdgeSwitch accessibility action");
+        }
+        start(c);
+    }
+    static void rearmAfterDemand(Context c,String id,String signer){
+        synchronized(LOCK){
+            Selection prior=selected(c).get(id);Snapshot now=snapshot(c);
+            if(prior!=null&&signer.equals(prior.signer)&&now!=null&&now.names.containsKey(id)&&now.global){
+                prefs(c).edit().putString(PREFIX+id,signer+"|1").commit();
+                transientStatus.remove(id);
+            }
+        }
+        start(c);schedule(c);
+    }
     private static boolean rootAlreadyOptedIn(Context c){
         return AutoFreeze.prefs(c).getBoolean(AutoFreeze.ROOT_FALLBACK,false)
                 ||Ui.prefs(c).getBoolean(AppLaunch.ROOT_OPT_IN,false);
@@ -781,7 +852,7 @@ final class AccessibilityKeepAlive {
         Context ctx=c.getApplicationContext();
         long expires=SystemClock.elapsedRealtime()+15000;
         MAIN.postDelayed(()->new Thread(()->{
-            synchronized(restartSerial){
+            synchronized(AccessibilityDemand.WRITES){
                 try{
                     String raw=expected;
                     for(String id:ids){
@@ -862,6 +933,9 @@ final class AccessibilityKeepAlive {
         }
     }
     private static void restore(Context c,Proof p){
+        synchronized(AccessibilityDemand.WRITES){restoreSerialized(c,p);}
+    }
+    private static void restoreSerialized(Context c,Proof p){
         int outcome=AccessibilityRestoreBridge.LOCAL_RECHECK_REQUIRED;
         try{
             if(!stillAllowed(c,p))return;
