@@ -20,7 +20,7 @@ final class RecentSwipeList extends ListView {
     private int blankTab=PanelTabSwipePolicy.NONE;
     private View row;
     private float x,y;
-    private boolean horizontal,vertical,touching,scrolling;
+    private boolean cardHit,horizontal,vertical,touching,scrolling;
     // ListView may retain only an anchor child after a variable-height refresh
     // during fling. Repair only a genuinely underfilled laid-out viewport.
     // No polling, no adapter replacement, and never interrupt an active finger.
@@ -172,8 +172,12 @@ final class RecentSwipeList extends ListView {
         if(pos!=INVALID_POSITION){
             // ALL card hits belong to the card/list path, including cards
             // which cannot be closed. A swipe on those may never change tabs.
+            cardHit=true;
             key=listener.candidate(pos);
-            if(key!=null)row=getChildAt(pos-getFirstVisiblePosition());
+            if(key!=null){
+                row=getChildAt(pos-getFirstVisiblePosition());
+                if(row==null)key=null;
+            }
         }else if(x>=0&&x<getWidth()&&y>=0&&y<getHeight()&&e.getPointerCount()==1){
             blankTab=listener.blankTab();
         }
@@ -191,7 +195,10 @@ final class RecentSwipeList extends ListView {
         return super.onInterceptTouchEvent(e);
     }
     private boolean activate(MotionEvent e){
-        if(((key==null||row==null)&&blankTab==PanelTabSwipePolicy.NONE)||vertical||e.getPointerCount()!=1)return false;
+        // Native ListView may convert a large horizontal drag on an
+        // ineligible card into a tap. Consume that deliberate gesture as a
+        // no-op, never as a tab change or app launch.
+        if((!cardHit&&blankTab==PanelTabSwipePolicy.NONE)||vertical||e.getPointerCount()!=1)return false;
         if(horizontal)return true;
         int axis=RecentDismissPolicy.axis(e.getX()-x,e.getY()-y,slop);
         if(axis==RecentDismissPolicy.VERTICAL){vertical=true;return false;}
@@ -227,7 +234,7 @@ final class RecentSwipeList extends ListView {
     }
     private void reset(){
         if(row!=null)row.setTranslationX(0);
-        row=null;key=null;blankTab=PanelTabSwipePolicy.NONE;horizontal=false;vertical=false;
+        row=null;key=null;cardHit=false;blankTab=PanelTabSwipePolicy.NONE;horizontal=false;vertical=false;
     }
     @Override protected void onDetachedFromWindow(){
         discardDeferred();removeCallbacks(repairViewport);removeCallbacks(checkAfterLayout);repairPending=false;repairedFrame=null;

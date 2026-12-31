@@ -4,7 +4,7 @@
 ## New in 1.0.108
 
 - Swipe horizontally on blank space in the app list, outside any app card, to switch to the previous/next visible tab. Running appears only when supported and nonempty; hidden tabs are skipped, and first/last tabs do not wrap.
-- Full mode uses its existing tab order. Compact supports its visible Recent/Running pair. Simple has no tab strip and remains unchanged. Card swipes retain existing background-task close behavior where authorized; swipes beginning on any card do not change tabs. Vertical-first/mixed movements, canceled gestures, keyboard/search, subpages and resize grips preserve their existing behavior.
+- Full mode uses its existing tab order. Compact supports its visible Recent/Running pair. Simple has no tab strip and remains unchanged. Card swipes retain existing background-task close behavior where authorized; a deliberate horizontal swipe on a card that cannot be closed is a no-op rather than an unintended tap/launch. Swipes beginning on any card do not change tabs. Vertical-first/mixed movements, canceled gestures, keyboard/search, subpages and resize grips preserve their existing behavior.
 - Keep 1.0.107 Accessibility Keep Alive independent freezer behavior and explicit rearm diagnostics. Multiple selected services removed in separate events during the same verified frozen package are collected monotonically inside the existing bounded observation window, never after thaw; unrelated changes or re-additions discard proof. Preserve prior chooser/window controls and history. No new idle background work.
 
 ## New in 1.0.107

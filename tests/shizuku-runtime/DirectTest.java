@@ -1640,7 +1640,12 @@ public final class DirectTest extends Instrumentation {
         swipePanel(false,false);expectTab(0,"First visible tab does not wrap");
         panelTabClick("runningTab",false);
         // Card close is API35+ only. API34 card gestures must not become tabs.
-        if(android.os.Build.VERSION.SDK_INT<35){swipePanel(true,true);expectTab(7,"API34 app card does not navigate");}
+        if(android.os.Build.VERSION.SDK_INT<35){
+            swipePanel(true,true);expectTab(7,"API34 app card does not navigate");
+            require(smartPanelVisible()&&nativeFixtureBackground()&&!packageDisabled(FIXTURE),
+                    "Non-closable card swipe launched or disabled the background fixture");
+            status("PASS: Android14 non-closable card horizontal swipe is a no-op, not an accidental tap.");
+        }
         preparePanelTabs(1);
         panelTabClick("compactRunning",true);expectTab(7,"Compact Running");
         swipePanel(false,false);expectTab(1,"Compact blank swipe right to Recent");
@@ -1670,6 +1675,7 @@ public final class DirectTest extends Instrumentation {
             // snapshot. Hidden Running must be skipped on the next swipe.
             leaveSmartPanel();shell("am force-stop "+FIXTURE);prefs.edit().putBoolean("simple_panel",false).putBoolean("compact_panel",false).putInt("tab",1).commit();tapNormalHandle();
         }
+        sparseActualPanel();
         awaitRadio("Running hidden after actual fixture task removal",()->{
             AtomicBoolean hidden=new AtomicBoolean();
             runOnMainSync(()->{try{View root=actualPanelRoot();if(root!=null)hidden.set(!((View)value(value(root,"this$0"),"runningTab")).isShown());}
