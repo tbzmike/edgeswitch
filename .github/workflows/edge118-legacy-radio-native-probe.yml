@@ -1,0 +1,37 @@
+name: Probe privacy-minimized native legacy radio state
+on:
+  push:
+    branches: [stage/edge118-legacy-radio-native-probe]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30,31,32]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Compile isolated shell-state reader
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          mkdir -p build/probe-classes
+          javac -source 8 -target 8 -cp "$ANDROID_HOME/platforms/android-35/android.jar" -d build/probe-classes tests/radio-legacy-state-probe.java
+          "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 30 --output build/legacy-radio-state.jar build/probe-classes/LegacyRadioStateProbe.class
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: python3 tests/radio-legacy-state-probe.py
