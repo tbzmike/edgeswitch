@@ -6048,8 +6048,13 @@ public final class DirectTest extends Instrumentation {
         require(foreignClick("com.android.settings","Allow"),"Native service authorization not explicitly accepted");
         awaitRadio("Actual native Toolbox authorization and bind",()->a11yContains(TOOLBOX_SERVICE)&&toolboxConnected(keep,c),20000);
         status("PASS: actual Toolbox Smart Select first authorized using Android Settings consent UI.");
-        shell("input keyevent KEYCODE_HOME");
+        // Do not send asynchronous HOME immediately before starting EdgeSwitch:
+        // the launcher transition can overtake the fresh Activity and make
+        // Instrumentation wait forever. Start directly above native Settings.
+        SystemClock.sleep(500);
+        status("Toolbox fixture: opening EdgeSwitch settings after native consent.");
         Activity a=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".AccessibilityKeepAliveActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        status("Toolbox fixture: fresh EdgeSwitch settings Activity returned.");
         java.lang.reflect.Field search=a.getClass().getDeclaredField("search");search.setAccessible(true);
         runOnMainSync(()->{try{((android.widget.EditText)search.get(a)).setText("Toolbox Smart Select");}catch(Exception e){throw new AssertionError(e);}});
         awaitRadio("Toolbox Keep Alive consent and controls",()->hasActualView(a,TOOLBOX_LABEL)&&hasActualView(a,"Allow on-demand controls for "+TOOLBOX_LABEL),20000);

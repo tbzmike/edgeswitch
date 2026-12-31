@@ -402,7 +402,8 @@ final class AccessibilityDemand {
                 reconnectStatus.put(action.id,"State changed after exact remove; no retry");
                 return "Scoped restart interrupted. Review this service in Android Settings.";
             }
-            Thread.sleep(450L);
+            // Match the established, native-tested verified-thaw restart settle interval.
+            Thread.sleep(1200L);
             // The exact removed state must remain unchanged, with another
             // service still connected, before the one permitted re-add.
             Set<String> other=AccessibilityKeepAlive.boundSnapshot(c);
