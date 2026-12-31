@@ -31,7 +31,7 @@ public final class DirectTest extends Instrumentation {
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
-    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest;
+    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -45,6 +45,7 @@ public final class DirectTest extends Instrumentation {
         accessibilityManualUiTest=args!=null&&"true".equals(args.getString("accessibilityManualUiTest"));
         accessibilityStagedLossTest=args!=null&&"true".equals(args.getString("accessibilityStagedLossTest"));
         accessibilityRestartTest=args!=null&&"true".equals(args.getString("accessibilityRestartTest"));
+        accessibilityRestartRevokedTest=args!=null&&"true".equals(args.getString("accessibilityRestartRevokedTest"));
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         panelTabSwipeTest=args!=null&&"true".equals(args.getString("panelTabSwipeTest"));
@@ -4698,6 +4699,24 @@ public final class DirectTest extends Instrumentation {
                 }
                 require(a11yAllowed().contains(OTHER)==frozen.contains(OTHER),"Unselected service authorization rewritten");
                 status("PASS: real freeze-caused selected authorization loss restored after thaw; unrelated and unselected state unchanged.");
+            }
+            if(accessibilityRestartRevokedTest){
+                // Model an explicit native user revoke after the proven restore,
+                // before the one-shot timer fires. This is disposable AOSP only.
+                String raw=shell("settings get secure enabled_accessibility_services").trim();
+                ArrayList<String> remain=new ArrayList<>();
+                for(String token:raw.split(":")){
+                    ComponentName component=ComponentName.unflattenFromString(token);
+                    if(component!=null&&!FIRST.equals(component.flattenToString()))remain.add(token);
+                }
+                shell("settings put secure enabled_accessibility_services "+String.join(":",remain));
+                awaitRadio("explicit user revoke before restart disarms",()->!a11yContains(FIRST)&&kp.getString("s:"+FIRST,"").endsWith("|0"),10000);
+                SystemClock.sleep(8000);
+                require(!a11yContains(FIRST)&&a11yContains(SECOND,KEEPER)&&!packageDisabled(A11Y),"Pending restart overwrote explicit user revocation");
+                require(!keepDiagnostic(keep,c).contains("Android reports connected after restart"),"Pending restart reconnected an explicitly revoked service");
+                status("PASS: pending opt-in restart respects actual native revocation after verified restoration; other service authorization unchanged.");
+                status("PASS: Keep Alive real freezer lifecycle and intentional-disable safeguards.");
+                return;
             }
             if(accessibilityRestartTest){
                 require(!frozen.contains(FIRST),"Native Android did not lose selected authorization; fixture cannot prove real restart after recovery");

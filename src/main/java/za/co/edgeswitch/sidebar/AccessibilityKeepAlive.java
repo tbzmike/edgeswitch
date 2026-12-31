@@ -35,6 +35,8 @@ final class AccessibilityKeepAlive {
     private static final Map<String,RecoveryTrace> lastRecovery=new HashMap<>();
     private static final Map<String,String> lastRestart=new HashMap<>();
     private static final Map<String,Proof> pendingRestart=new HashMap<>();
+    private static final Map<String,RestartTransaction> restartTransactions=new HashMap<>();
+    private static final class RestartTransaction {\n        final Proof proof; final String before,removed,after; boolean sawRemoval,reenableDispatched,invalidated;\n        RestartTransaction(Proof p,String b,String r,String a){proof=p;before=b;removed=r;after=a;}\n    }
     private static final long RESTART_WAIT=3000,RESTART_SETTLE=1200;
     // Local selected-package decisions only, independent of the general report.
     private static final Map<String,String> lastManualFreeze=new HashMap<>(),lastAutoFreeze=new HashMap<>(),lastFreezeObservation=new HashMap<>();
@@ -239,7 +241,7 @@ final class AccessibilityKeepAlive {
     }
     static void master(Context c,boolean on){
         synchronized(LOCK){
-            generation++;freezing.clear();proofs.clear();transientStatus.clear();lastRecovery.clear();lastRestart.clear();pendingRestart.clear();lastManualFreeze.clear();lastAutoFreeze.clear();lastFreezeObservation.clear();
+            generation++;freezing.clear();proofs.clear();transientStatus.clear();lastRecovery.clear();lastRestart.clear();pendingRestart.clear();restartTransactions.clear();lastManualFreeze.clear();lastAutoFreeze.clear();lastFreezeObservation.clear();
             prefs(c).edit().putBoolean(MASTER,on).commit();
         }
         start(c);if(on)schedule(c);
@@ -604,7 +606,7 @@ final class AccessibilityKeepAlive {
         synchronized(LOCK){
             if(!enabled(c))return;
             Map<String,Selection> active=selected(c);Snapshot now=snapshot(c);
-            if(now==null){proofs.clear();freezing.clear();return;}
+            if(now==null){proofs.clear();freezing.clear();restartTransactions.values().forEach(t->t.invalidated=true);return;}\n            for(RestartTransaction t:restartTransactions.values()){\n                if(!now.global)t.invalidated=true;\n                else if(t.removed.equals(now.raw))t.sawRemoval=true;\n                else if(t.sawRemoval&&!t.reenableDispatched)t.invalidated=true;\n                else if(!t.before.equals(now.raw)&&!t.after.equals(now.raw))t.invalidated=true;\n            }
             if(!lastRecovery.isEmpty()){
                 Set<String> live=boundSnapshot(c);
                 for(Map.Entry<String,RecoveryTrace> e:lastRecovery.entrySet()){
@@ -748,6 +750,8 @@ final class AccessibilityKeepAlive {
                     ||!restartOptIn(c,id)||now==null||!now.global||!expected.equals(now.raw)
                     ||SearchAction.frozen(c,p.pkg)||!p.signer.equals(signer(c,p.pkg))||!declared(c,id)
                     ||freezing.containsKey(p.pkg)||proofs.containsKey(p.pkg))return false;
+            RestartTransaction transaction=restartTransactions.get(id);
+            if(transaction!=null&&(transaction.proof!=p||transaction.invalidated))return false;
             return !removal||AccessibilityKeepAlivePolicy.restartRemoval(expected,id,boundSnapshot(c))!=null;
         }
     }
@@ -774,30 +778,43 @@ final class AccessibilityKeepAlive {
     private static int restartChange(Context c,Proof p,String id,String expected,boolean remove,long expires)throws InterruptedException{
         java.util.function.BooleanSupplier allowed=()->SystemClock.elapsedRealtime()<expires&&restartAllowed(c,p,id,expected,remove);
         if(!allowed.getAsBoolean())return AccessibilityRestoreBridge.STATE_CHANGED;
+        java.util.function.BooleanSupplier dispatch=()->{
+            synchronized(LOCK){
+                if(!allowed.getAsBoolean())return false;
+                RestartTransaction tx=restartTransactions.get(id);
+                if(tx==null||tx.proof!=p||tx.invalidated)return false;
+                if(!remove)tx.reenableDispatched=true;
+                return true;
+            }
+        };
         String[] array={id};int outcome=AccessibilityRestoreBridge.PROVIDER_UNAVAILABLE;
         if(ShizukuEnable.allowed())try(ShizukuRecents session=new ShizukuRecents(c,"accessibility_restart")){
-            outcome=session.accessibilityChangeDetailed(p.pkg,expected,p.signer,array,4500L,allowed,remove);
+            outcome=session.accessibilityChangeDetailed(p.pkg,expected,p.signer,array,4500L,dispatch,remove);
         }
-        if(AccessibilityRecoveryOutcome.rootFallback(outcome,rootAlreadyOptedIn(c))&&allowed.getAsBoolean())
+        if(AccessibilityRecoveryOutcome.rootFallback(outcome,rootAlreadyOptedIn(c))&&dispatch.getAsBoolean())
             outcome=AccessibilityRestoreBridge.rootChangeResult(c,p.pkg,expected,p.signer,array,remove);
         return outcome;
     }
     private static String restartOnce(Context c,Proof p,String id,String expected,long expires){
         String removed;
         synchronized(LOCK){
-            if(!restartAllowed(c,p,id,expected,false))return null;
+            if(!restartAllowed(c,p,id,expected,false)){
+                if(p.generation==generation)lastRestart.put(id,"Skipped: consent, package or exact authorization state changed; no retry");
+                return null;
+            }
             Set<String> bound=boundSnapshot(c);
             if(bound!=null&&bound.contains(id)){lastRestart.put(id,"Already connected; no change");return expected;}
             removed=AccessibilityKeepAlivePolicy.restartRemoval(expected,id,bound);
             if(removed==null){lastRestart.put(id,"Skipped: connection unknown or no other authorized connected service; use Android Settings");return expected;}
             if(!restoring.add(id)){lastRestart.put(id,"Skipped: recovery already in progress");return null;}
+            restartTransactions.put(id,new RestartTransaction(p,expected,removed,AccessibilityKeepAlivePolicy.append(removed,p.pkg,Collections.singleton(id))));
         }
         int result=AccessibilityRestoreBridge.OUTCOME_UNVERIFIED;
         String revised=AccessibilityKeepAlivePolicy.append(removed,p.pkg,Collections.singleton(id));
         try{
             result=restartChange(c,p,id,expected,true,expires);
             if(result!=AccessibilityRestoreBridge.RESTORED)return null;
-            // Wait once for Android to process the native disable. No retry
+            synchronized(LOCK){RestartTransaction tx=restartTransactions.get(id);if(tx!=null)tx.sawRemoval=true;}\n            // Wait once for Android to process the native disable. No retry
             // loop, app launch, global write or process-kill operation.
             Thread.sleep(RESTART_SETTLE);
             result=restartChange(c,p,id,removed,false,expires);
@@ -807,7 +824,7 @@ final class AccessibilityKeepAlive {
         catch(RuntimeException denied){return null;}
         finally{
             synchronized(LOCK){
-                restoring.remove(id);
+                restoring.remove(id);restartTransactions.remove(id);
                 if(p.generation==generation){
                     Snapshot now=snapshot(c);Selection chosen=selected(c).get(id);
                     if(result==AccessibilityRestoreBridge.RESTORED&&now!=null&&now.global&&revised.equals(now.raw)){
@@ -817,7 +834,7 @@ final class AccessibilityKeepAlive {
                             lastRestart.put(id,after==null||!after.global||!after.names.containsKey(id)?"Authorization changed; no retry":actual==null?"Connection unavailable; no retry":actual.contains(id)?"Android reports connected after restart":"Still disconnected after one restart; use Android Settings");
                         }}},5000);
                     }else{
-                        lastRestart.put(id,"Restart not confirmed; no retry. Check Android Accessibility settings");
+                        lastRestart.put(id,"Restart not confirmed; no retry. "+failureReason(result));
                         if(chosen!=null&&(now==null||!now.names.containsKey(id)))pause(c,id,chosen,"Restart interrupted or state changed; authorize and Resume manually");
                     }
                 }
@@ -878,7 +895,7 @@ final class AccessibilityKeepAlive {
                             "App enabled · Waiting for the already-authorized engine":"App enabled · Rechecking Android service registration");
                     queueProofCheck(c,p);
                 }else {
-                    if(outcome==AccessibilityRestoreBridge.RESTORED&&now!=null&&now.global&&p.generation==generation&&now.names.keySet().containsAll(p.missing))queueRestart(c,p,now.raw);
+                    if(outcome==AccessibilityRestoreBridge.RESTORED&&now!=null&&now.global&&p.generation==generation&&Objects.equals(now.raw,AccessibilityKeepAlivePolicy.append(p.expected,p.pkg,p.missing)))queueRestart(c,p,now.raw);
                     for(String id:p.missing){
                     Selection s=active.get(id);if(s==null||generation!=p.generation||!enabled(c))continue;
                     if(outcome==AccessibilityRestoreBridge.RESTORED&&now!=null&&now.global&&now.names.containsKey(id))
