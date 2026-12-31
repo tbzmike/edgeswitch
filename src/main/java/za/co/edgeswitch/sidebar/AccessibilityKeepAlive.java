@@ -36,7 +36,10 @@ final class AccessibilityKeepAlive {
     private static final Map<String,String> lastRestart=new HashMap<>();
     private static final Map<String,Proof> pendingRestart=new HashMap<>();
     private static final Map<String,RestartTransaction> restartTransactions=new HashMap<>();
-    private static final class RestartTransaction {\n        final Proof proof; final String before,removed,after; boolean sawRemoval,reenableDispatched,invalidated;\n        RestartTransaction(Proof p,String b,String r,String a){proof=p;before=b;removed=r;after=a;}\n    }
+    private static final class RestartTransaction {
+        final Proof proof; final String before,removed,after; boolean sawRemoval,reenableDispatched,invalidated;
+        RestartTransaction(Proof p,String b,String r,String a){proof=p;before=b;removed=r;after=a;}
+    }
     private static final long RESTART_WAIT=3000,RESTART_SETTLE=1200;
     // Local selected-package decisions only, independent of the general report.
     private static final Map<String,String> lastManualFreeze=new HashMap<>(),lastAutoFreeze=new HashMap<>(),lastFreezeObservation=new HashMap<>();
@@ -482,7 +485,8 @@ final class AccessibilityKeepAlive {
         synchronized(LOCK){
             Map<String,Selection> active=selected(c);
             if(active.keySet().stream().noneMatch(id->pkg.equals(AccessibilityKeepAlivePolicy.pkg(id))))return null;
-            pendingRestart.remove(pkg); // A new authorized freezer transaction cancels an older rebind.\n            if(SearchAction.frozen(c,pkg)){noteObservation(c,pkg,"Already frozen; no new proof created.");return null;}
+            pendingRestart.remove(pkg); // A new authorized freezer transaction cancels an older rebind.
+            if(SearchAction.frozen(c,pkg)){noteObservation(c,pkg,"Already frozen; no new proof created.");return null;}
             // An exact before-state and continuously registered observer are
             // mandatory. A previously selected checkbox is not authorization.
             if(observer==null){noteObservation(c,pkg,"Observer not registered before freeze; no proof.");return null;}
@@ -606,7 +610,13 @@ final class AccessibilityKeepAlive {
         synchronized(LOCK){
             if(!enabled(c))return;
             Map<String,Selection> active=selected(c);Snapshot now=snapshot(c);
-            if(now==null){proofs.clear();freezing.clear();restartTransactions.values().forEach(t->t.invalidated=true);return;}\n            for(RestartTransaction t:restartTransactions.values()){\n                if(!now.global)t.invalidated=true;\n                else if(t.removed.equals(now.raw))t.sawRemoval=true;\n                else if(t.sawRemoval&&!t.reenableDispatched)t.invalidated=true;\n                else if(!t.before.equals(now.raw)&&!t.after.equals(now.raw))t.invalidated=true;\n            }
+            if(now==null){proofs.clear();freezing.clear();restartTransactions.values().forEach(t->t.invalidated=true);return;}
+            for(RestartTransaction t:restartTransactions.values()){
+                if(!now.global)t.invalidated=true;
+                else if(t.removed.equals(now.raw))t.sawRemoval=true;
+                else if(t.sawRemoval&&!t.reenableDispatched)t.invalidated=true;
+                else if(!t.before.equals(now.raw)&&!t.after.equals(now.raw))t.invalidated=true;
+            }
             if(!lastRecovery.isEmpty()){
                 Set<String> live=boundSnapshot(c);
                 for(Map.Entry<String,RecoveryTrace> e:lastRecovery.entrySet()){
@@ -814,7 +824,8 @@ final class AccessibilityKeepAlive {
         try{
             result=restartChange(c,p,id,expected,true,expires);
             if(result!=AccessibilityRestoreBridge.RESTORED)return null;
-            synchronized(LOCK){RestartTransaction tx=restartTransactions.get(id);if(tx!=null)tx.sawRemoval=true;}\n            // Wait once for Android to process the native disable. No retry
+            synchronized(LOCK){RestartTransaction tx=restartTransactions.get(id);if(tx!=null)tx.sawRemoval=true;}
+            // Wait once for Android to process the native disable. No retry
             // loop, app launch, global write or process-kill operation.
             Thread.sleep(RESTART_SETTLE);
             result=restartChange(c,p,id,removed,false,expires);
