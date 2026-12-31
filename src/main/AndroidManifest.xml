@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="229" android:versionName="1.0.115">
+    package="za.co.edgeswitch.sidebar" android:versionCode="230" android:versionName="1.0.116">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -311,8 +311,11 @@
             </intent-filter>
         </activity>
         <activity android:name=".ShortcutCaptureActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <!-- A saved shortcut is a transient foreground launch gateway, not
+             the settings task. Preserve the original source task underneath
+             any publisher's translucent destination. -->
         <activity android:name=".SavedShortcutLaunchActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
-            android:theme="@style/ShortcutLaunchTheme" android:excludeFromRecents="true" />
+            android:taskAffinity="" android:theme="@style/ShortcutLaunchTheme" android:excludeFromRecents="true" />
         <activity-alias android:name=".ShortcutCaptureHome" android:targetActivity=".ShortcutCaptureActivity"
             android:enabled="false" android:exported="true" android:label="EdgeSwitch Shortcut Capture">
             <intent-filter>

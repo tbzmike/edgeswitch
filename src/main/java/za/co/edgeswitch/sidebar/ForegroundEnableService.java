@@ -34,6 +34,15 @@ public final class ForegroundEnableService extends AccessibilityService {
     };
     private static volatile ForegroundEnableService connected;
     private static Runnable visibilityChanged;
+    /** A durable rule commit may notify SharedPreferences listeners before
+     * the background writer finishes. Refresh the existing subscription once
+     * after the confirmed state is visible, without starting the service. */
+    static void confirmedRulesChanged(){
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+            ForegroundEnableService service=connected;
+            if(service!=null){service.budget.reset();service.rebuildDependencies();service.updatePackages();}
+        });
+    }
     private final SharedPreferences.OnSharedPreferenceChangeListener hiddenChanges=(prefs,key)->{
         if(key==null||HandleHiddenApps.KEY.equals(key))updatePackages();
     };
@@ -98,6 +107,8 @@ public final class ForegroundEnableService extends AccessibilityService {
         for(String owner:EnableRules.targets(this)){
             for(String helper:EnableRules.helpers(this,owner))
                 helperOwners.computeIfAbsent(helper,k->new java.util.HashSet<>()).add(owner);
+            for(AccessibilityDemand.Rule action:EnableRules.accessibility(this,owner))
+                helperOwners.computeIfAbsent(AccessibilityKeepAlivePolicy.pkg(action.id),k->new java.util.HashSet<>()).add(owner);
             if(EnableRules.allGames(this,owner))gamesOwners.add(owner);
         }
     }
@@ -217,7 +228,7 @@ public final class ForegroundEnableService extends AccessibilityService {
                 if(failures>0&&budget.notice(pkg,now)){
                     android.util.Log.i("EdgeSwitchRules","Passive helper warning shown");
                     android.widget.Toast.makeText(this,
-                            "EdgeSwitch: a helper could not be verified enabled. Open Enable rules for details.",
+                            "EdgeSwitch: a configured helper or accessibility action could not be verified. Open Enable rules for details.",
                             android.widget.Toast.LENGTH_LONG).show();
                 }
                 next();

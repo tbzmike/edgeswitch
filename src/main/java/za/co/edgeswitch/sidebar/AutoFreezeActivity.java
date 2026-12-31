@@ -65,6 +65,7 @@ public final class AutoFreezeActivity extends Activity {
     };
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        AccessibilityKeepAlive.verify(this); // cold Quick Freezer entry, before review or confirmation
         NewAppEnrollment.sync(this);
         AutoFreeze.prefs(this).registerOnSharedPreferenceChangeListener(selectionListener);
         shortcut=FreezerBulkAction.fromAction(getIntent().getAction());

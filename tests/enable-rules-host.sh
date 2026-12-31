@@ -34,6 +34,7 @@ import android.content.Context;
 import android.os.Handler;
 import java.util.*;
 
+final class ForegroundEnableService { static void confirmedRulesChanged(){} }
 final class AutoFreeze { static void rememberChanged(Context c,String pkg){} static boolean rootFallback(Context c){return false;} }
 final class RecentDismissPolicy { static boolean validPackage(String p){return p!=null;} }
 final class AppLaunch {
@@ -48,14 +49,37 @@ final class Ui {
  String getString(String key,String def){return "test rule";}
  boolean getBoolean(String key,boolean d){return key.equals("shizuku")&&authorized;}
 }
+final class AccessibilityDemand {
+ static final List<String> calls=new ArrayList<>();
+ static boolean managed(Context c,String id,String signer){return true;}
+ static boolean scopeOnly(Context c,String id){return "scope.owner/.Service".equals(id);}
+ static String execute(Context c,Rule r,java.util.function.BooleanSupplier allowed){
+   if(!allowed.getAsBoolean())return "cancelled";
+   String pkg=AccessibilityKeepAlivePolicy.pkg(r.id);calls.add(pkg);
+   return EnableRules.enabled(c,pkg)?null:"frozen";
+ }
+ static class Rule {
+   final String id,signer="test",scope,scopeSigner;final boolean enable;
+   Rule(String id,boolean enable){this(id,enable,null);}
+   Rule(String id,boolean enable,String scope){this.id=id;this.enable=enable;this.scope=scope;scopeSigner=scope==null?null:String.join("",Collections.nCopies(64,"a"));}
+   String token(){return id;} String label(){return id;}
+   static Rule parse(String x){return null;}
+ }
+}
+final class AccessibilityKeepAlive { static String signer(Context c,String pkg){return String.join("",Collections.nCopies(64,"a"));} }
 final class EnableRules {
  static final Set<String> enabled=new HashSet<>();
  static final Set<String> installed=new HashSet<>(Arrays.asList("first","second","already","broken"));
  static boolean valid(Context c,String p){return p!=null;}
  static boolean allGames(Context c,String p){return false;}
  static Ui prefs(Context c){return new Ui();}
+ static String rawRule(Context c,String p){return prefs(c).getString(p,"");}
+ static boolean allGames(Context c,String p,String raw){return allGames(c,p);}
+ static List<String> helpers(Context c,String p,String raw){return helpers(c,p);}
+ static List<AccessibilityDemand.Rule> accessibility(Context c,String p,String raw){return accessibility(c,p);}
  static List<String> disabledGames(Context c,String p){return Arrays.asList("second","first");}
- static List<String> helpers(Context c,String p){return Arrays.asList("already","first","second","missing","broken");}
+ static List<String> helpers(Context c,String p){return "test.owner".equals(p)||"scope.owner".equals(p)?Collections.emptyList():Arrays.asList("already","first","second","missing","broken");}
+ static List<AccessibilityDemand.Rule> accessibility(Context c,String p){return "test.owner".equals(p)?Collections.singletonList(new AccessibilityDemand.Rule("test.owner/.Service",true)):"scope.owner".equals(p)?Collections.singletonList(new AccessibilityDemand.Rule("scope.owner/.Service",true,"shortcut:select_text")):Collections.emptyList();}
  static boolean enabled(Context c,String p){return enabled.contains(p);}
  static boolean installed(Context c,String p){return installed.contains(p);}
  enum HelperState { ENABLED, DISABLED, ABSENT, UNKNOWN }
@@ -98,6 +122,7 @@ final class EnableRuleReport {
  private String failure;
  EnableRuleReport(String owner,String rule,String source){}
  void verified(){verified++;}
+ void accessibilityVerified(){}
  void skipped(String name){skipped++;}
  void failed(String name,String why,int count){failure=why;}
  void save(Context c,boolean cancelled){saved=true;EnableRuleReport.cancelled=cancelled;lastVerified=verified;lastSkipped=skipped;lastFailure=failure;}
@@ -163,6 +188,26 @@ public final class Driver {
    seen[0]=-1;
    EnableRuleRun.forRule(c,"test",EnableRuleReport.DETECTION,n->seen[0]=n).start();Handler.run();
    if(seen[0]!=0||EnableRuleReport.lastVerified!=1||EnableRuleReport.lastSkipped!=1)throw new AssertionError("mixed missing and disabled helpers");
+   EnableRules.installed.add("test.owner");
+   seen[0]=-1;
+   EnableRuleRun.forRule(c,"test.owner",EnableRuleReport.TEST,n->seen[0]=n).start();
+   for(int i=0;i<60&&seen[0]<0;i++){Handler.run();Thread.sleep(5);}
+   if(seen[0]!=1||EnableRules.enabled(c,"test.owner"))throw new AssertionError("service rule test thawed app solely for access");
+   seen[0]=-1;
+   EnableRuleRun.forLaunch(c,"test.owner",n->seen[0]=n).start();
+   for(int i=0;i<60&&seen[0]<0;i++){Handler.run();Thread.sleep(5);}
+   if(seen[0]!=0||!EnableRules.enabled(c,"test.owner"))throw new AssertionError("real launch did not thaw owner before its service action");
+   EnableRules.installed.add("scope.owner");
+   int beforeScoped=AccessibilityDemand.calls.size();
+   if(EnableRuleRun.forLaunch(c,"scope.owner","shortcut:other_tool",n->seen[0]=n)!=null
+           ||EnableRuleRun.forRule(c,"scope.owner",EnableRuleReport.DETECTION,n->seen[0]=n)!=null
+           ||AccessibilityDemand.calls.size()!=beforeScoped)throw new AssertionError("Scoped rule fell back to package-only trigger");
+   seen[0]=-1;
+   EnableRuleRun.forLaunch(c,"scope.owner","shortcut:select_text",n->seen[0]=n).start();
+   for(int i=0;i<60&&seen[0]<0;i++){Handler.run();Thread.sleep(5);}
+   if(seen[0]!=0||!EnableRules.enabled(c,"scope.owner")||AccessibilityDemand.calls.size()!=beforeScoped+1)throw new AssertionError("Exact scoped launch action did not run after thaw");
+   System.out.println("PASS: scoped rule matches exact publisher ID, not unrelated tool or passive package event.");
+   System.out.println("PASS: deliberate owner launch thaw precedes configured accessibility action; test action cannot thaw solely for accessibility.");
    System.out.println("PASS: missing passive helper skipped without a provider; explicit dependency remains fail-closed; real disabled helper still enabled.");
    System.out.println("PASS: incoming handoff retries the authorized helper once after a Shizuku disconnect.");
    System.out.println("PASS: one-way user rule order, verified enabled state, missing helper, cancellation, and no implicit permission.");
@@ -189,7 +234,7 @@ cat >"$tmp/android/os/SystemClock.java" <<'JAVA'
 package android.os;
 public class SystemClock { public static long elapsedRealtime(){return System.nanoTime()/1000000;} }
 JAVA
-java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" "$tmp"/android/{content,os,util,widget}/*.java "$tmp"/za/co/edgeswitch/sidebar/Driver.java src/main/java/za/co/edgeswitch/sidebar/EnableRuleRun.java
+java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" "$tmp"/android/{content,os,util,widget}/*.java "$tmp"/za/co/edgeswitch/sidebar/Driver.java src/main/java/za/co/edgeswitch/sidebar/EnableRuleRun.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityKeepAlivePolicy.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityRuleScope.java
 java -cp "$tmp" za.co.edgeswitch.sidebar.Driver
 python3 - <<'PY'
 from pathlib import Path
@@ -201,7 +246,8 @@ m=Path('src/main/AndroidManifest.xml').read_text()
 assert '.EnableRulesActivity"' in m and 'android:exported="false"' in m.split('.EnableRulesActivity"',1)[1].split('/>',1)[0]
 src=Path('src/main/java/za/co/edgeswitch/sidebar')
 gate=(src/'EnableActivity.java').read_text()
-assert 'EnableRuleRun.forRule(this,pkg,EnableRuleReport.HANDOFF' in gate
+assert 'EnableRuleRun.forRule(this,pkg,AccessibilityDemand.route(target,shortcut),EnableRuleReport.HANDOFF' in gate
+assert 'EnableRuleRun.forLaunch(this,pkg,AccessibilityDemand.route(app.name,app.action)' in s
 assert gate.index('if(awaitHandoffHelpers())return true;') < gate.index('if(!MailLinkRouting.open')
 assert 'if(!fileStillAvailable()){finish();return true;}' in gate
 assert 'handoffRule.close();' in gate and 'rule.equals(handoffRuleSnapshot)' in gate

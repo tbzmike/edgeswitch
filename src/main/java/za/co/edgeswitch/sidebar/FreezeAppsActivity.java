@@ -139,6 +139,7 @@ public final class FreezeAppsActivity extends Activity {
     }
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
+        AccessibilityKeepAlive.verify(this); // cold freezer review initializes configured observer
         if(!AutoFreezeActivity.consumeEntry(this,getIntent())){
             finish();
             return;

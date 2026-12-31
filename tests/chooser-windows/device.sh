@@ -317,9 +317,12 @@ done
 grep -E "Task\{.*#$id .*mode=multi-window" diagnostics/chooser-link-split.txt
 grep -E "Task\{.*$target.*mode=multi-window" diagnostics/chooser-link-split.txt
 grep -F 'dat=https://www.jw.org/finder?wtlocale=E&docid=123#section' diagnostics/chooser-link-split.txt
+# ActivityManager moves each task before WindowManager delivers its new
+# frame. Wait boundedly for both actual non-overlapping frames, not just
+# split-mode task metadata; keep the original rigorous geometry criterion.
+split_geometry(){
 a shell dumpsys window windows > diagnostics/chooser-link-windows.txt
-# Independently check both actual WindowState frames and tap the target pane.
-read -r sx sy tx ty < <(python3 - <<'PY_SPLIT'
+python3 - <<'PY_SPLIT'
 import re
 body=open('diagnostics/chooser-link-windows.txt').read()
 boxes=[]
@@ -337,7 +340,14 @@ assert a[2]<=b[0] or b[2]<=a[0] or a[3]<=b[1] or b[3]<=a[1],boxes
 sl,st,sr,sb=boxes[0];tl,tt,tr,tb=boxes[1]
 print((sl+sr)//2,st+min(120,max(60,(sb-st)//10)),(tl+tr)//2,(tt+tb)//2)
 PY_SPLIT
-)
+}
+geometry=""
+for _ in {1..20};do
+ if geometry=$(split_geometry 2>/dev/null);then break;fi
+ sleep .5
+done
+if [[ -z "$geometry" ]];then split_geometry;exit 1;fi
+read -r sx sy tx ty <<<"$geometry"
 a exec-out screencap -p >diagnostics/chooser-link-split.png
 a shell input tap "$tx" "$ty"
 waitxy 'WEB_OPEN_OK https://www.jw.org/finder?wtlocale=E&docid=123#section' prefix >/dev/null

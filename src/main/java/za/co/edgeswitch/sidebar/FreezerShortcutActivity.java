@@ -50,7 +50,7 @@ public final class FreezerShortcutActivity extends Activity {
             } else if(key!=null&&SavedShortcuts.find(this,key)!=null){
                 SearchAction shortcut=SavedShortcuts.find(this,key);
                 if(shortcut==null){finish();return;}
-                withRule(shortcut.contact?null:shortcut.packageName,()->{
+                withRule(shortcut.contact?null:shortcut.packageName,AccessibilityDemand.route(null,shortcut),()->{
                     startActivity(SavedShortcutLaunchActivity.intent(this,key));
                 });
                 return;
@@ -60,7 +60,7 @@ public final class FreezerShortcutActivity extends Activity {
                 String pkg=component.getPackageName();
                 boolean hidden=DhizukuFreezer.owns(this,pkg);
                 if(!hidden&&(!EnableRules.valid(this,pkg)||!SavedAppPairs.selectableLauncher(this,component))){finish();return;}
-                withRule(pkg,()->openComponent(component,target));
+                withRule(pkg,AccessibilityDemand.route(component,null),()->openComponent(component,target));
                 return;
             } else Toast.makeText(this,"This launcher shortcut is unavailable.",Toast.LENGTH_SHORT).show();
         } catch(android.content.pm.PackageManager.NameNotFoundException|RuntimeException removed){
@@ -69,8 +69,8 @@ public final class FreezerShortcutActivity extends Activity {
         finish();
     }
 
-    private void withRule(String pkg,Runnable open){
-        ruleRun=EnableRuleRun.forLaunch(this,pkg,failed->{
+    private void withRule(String pkg,String route,Runnable open){
+        ruleRun=EnableRuleRun.forLaunch(this,pkg,route,failed->{
             ruleRun=null;
             if(isFinishing()||isDestroyed())return;
             if(failed>0){EnableRuleRun.showBlocked(this);finish();}

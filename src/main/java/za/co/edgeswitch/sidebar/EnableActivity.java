@@ -109,7 +109,7 @@ public final class EnableActivity extends Activity {
         }
         if(handoffRule!=null)return true;
         String pkg=targetPackage();
-        String rule=EnableRules.prefs(this).getString(pkg,"");
+        String rule=EnableRules.rawRule(this,pkg);
         if(handoffChecked){
             if(rule.equals(handoffRuleSnapshot))return false;
             android.widget.Toast.makeText(this,"The enable rule changed. Choose the app again.",
@@ -120,7 +120,7 @@ public final class EnableActivity extends Activity {
         if(!EnableRules.configured(this,pkg))return false;
         if(!fileStillAvailable()){finish();return true;}
         handoffRuleSnapshot=rule;
-        handoffRule=EnableRuleRun.forRule(this,pkg,EnableRuleReport.HANDOFF,failures->{
+        handoffRule=EnableRuleRun.forRule(this,pkg,AccessibilityDemand.route(target,shortcut),EnableRuleReport.HANDOFF,failures->{
             handoffRule=null;
             if(isFinishing()||isDestroyed())return;
             if(failures>0){
@@ -140,7 +140,7 @@ public final class EnableActivity extends Activity {
         progress.setPadding(inset,inset,inset,inset);
         Ui.Palette palette=new Ui.Palette(this);
         progress.setBackgroundColor(palette.bg);
-        Ui.place(this,progress,Ui.label(this,"Enabling configured helper apps…",18,palette.text),12);
+        Ui.place(this,progress,Ui.label(this,"Running configured launch rules…",18,palette.text),12);
         TextView cancel=Ui.action(this,"Cancel",false,palette);
         cancel.setOnClickListener(v->finish());
         Ui.place(this,progress,cancel,8);

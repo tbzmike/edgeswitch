@@ -25,13 +25,14 @@ final class EnableRuleReport {
     private final String owner,rule,source;
     private final long started=System.currentTimeMillis();
     private final JSONArray details=new JSONArray();
-    private int failures,verified,skipped;
+    private int failures,verified,skipped,accessibilityVerified;
 
     EnableRuleReport(String owner,String rule,String source){
         this.owner=owner;this.rule=rule;this.source=source;
     }
 
     void verified(){verified++;}
+    void accessibilityVerified(){accessibilityVerified++;}
     void skipped(String name){
         skipped++;
         if(details.length()<MAX_DETAILS)details.put(name+": Not installed. Skipped by app-launch detection; edit the rule to remove it.");
@@ -42,7 +43,7 @@ final class EnableRuleReport {
     }
 
     void save(Context c,boolean cancelled){
-        if(!rule.equals(EnableRules.prefs(c).getString(owner,"")))return;
+        if(!rule.equals(EnableRules.rawRule(c,owner)))return;
         JSONObject previous=read(c,owner);
         if(previous!=null&&previous.optLong("started")>started)return;
         // Foreground window callbacks can repeat while an IME or app is still open.
@@ -55,6 +56,7 @@ final class EnableRuleReport {
                 // must not erase the useful success diagnostic.
                 &&(previous.optInt("verified")==verified||
                     failures==0&&verified==0&&previous.optInt("verified")>0)
+                &&previous.optInt("accessibilityVerified")==accessibilityVerified
                 &&previous.optInt("skipped")==skipped
                 &&details.toString().equals(previous.optString("details"))
                 &&started>=previous.optLong("time")&&started-previous.optLong("time")<300_000L)return;
@@ -62,7 +64,7 @@ final class EnableRuleReport {
             JSONObject data=new JSONObject();
             data.put("rule",rule).put("source",source).put("started",started)
                 .put("time",System.currentTimeMillis()).put("verified",verified)
-                .put("failures",failures).put("skipped",skipped).put("cancelled",cancelled).put("details",details);
+                .put("failures",failures).put("accessibilityVerified",accessibilityVerified).put("skipped",skipped).put("cancelled",cancelled).put("details",details);
             c.getSharedPreferences("enable_rule_last_run",0).edit().putString(owner,data.toString()).apply();
         }catch(JSONException ignored){ /* Reporting must not interrupt launches. */ }
     }
@@ -76,7 +78,7 @@ final class EnableRuleReport {
         if(raw.isEmpty())return null;
         try{
             JSONObject data=new JSONObject(raw);
-            return data.optString("rule").equals(EnableRules.prefs(c).getString(owner,""))?data:null;
+            return data.optString("rule").equals(EnableRules.rawRule(c,owner))?data:null;
         }catch(JSONException invalid){return null;}
     }
 
@@ -85,6 +87,7 @@ final class EnableRuleReport {
         if(data==null)return "Last run: Not run yet";
         int verified=data.optInt("verified");
         int failures=data.optInt("failures");
+        int access=data.optInt("accessibilityVerified");
         int skipped=data.optInt("skipped");
         boolean cancelled=data.optBoolean("cancelled");
         StringBuilder out=new StringBuilder("Last recorded run: ");
@@ -94,9 +97,10 @@ final class EnableRuleReport {
         if(cancelled)out.append(CANCELLED);
         else if(failures>0)out.append("Rule incomplete");
         else if(skipped>0)out.append("Missing helpers skipped: ").append(skipped);
-        else if(verified==0)out.append("No helpers needed enabling.");
+        else if(verified==0&&access==0)out.append("No helpers needed enabling.");
         else out.append("Rule passed");
         if(verified>0)out.append(" · ").append(verified).append(" verified enabled");
+        if(access>0)out.append(" · ").append(access).append(" accessibility action(s) verified");
         JSONArray details=data.optJSONArray("details");
         if(details!=null)for(int i=0;i<details.length();i++)out.append('\n').append(details.optString(i));
         return out.toString();

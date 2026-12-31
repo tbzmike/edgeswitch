@@ -1,3 +1,11 @@
+## 1.0.116
+
+- Add explicit Enable and Disable actions for individually consented accessibility services, also available in existing app-launch rules. First authorize the exact service in Android Settings; no silent first grant. An explicit stop pauses Keep Alive until a proven, permitted restart. Consent-bearing rule edits/removals are confirmed only after a checked background disk commit.
+- Optionally revoke an individually selected service only after its app is actually frozen, respecting existing freezer rules and exceptions. Cold Quick Freezer and Auto Freeze initialize the configured observer before observing a new verified freeze. A verified thaw can restore its prior authorization, or defer restoration to a selected exact shortcut/activity rule. This enables a dedicated Smart Select shortcut without restoring the service for unrelated utilities in the same app.
+- Scoped rules match the exact published shortcut ID or supported activity route from EdgeSwitch. Thaw the app normally, enable the selected service, verify Android's authorization and connection where supported, then launch. Root fallback and Shizuku require existing user authorization. No global accessibility toggle, automatic first grant, unrelated service changes or service-only app thaw. A scoped launch may need the optional per-service verified-thaw restart to reconnect after Android suppresses a crashed service. An uncertain grant, native revocation, Android policy or loss of proof may require manual Android authorization again. See docs/ACCESSIBILITY_ACTIONS.md.
+- Retains 1.0.115 removable storage, 1.0.113 file selection and 1.0.112 card swipes. Transient saved shortcut launchers preserve the source task beneath translucent publisher destinations. Physical device/ROM confirmation remains required.
+
+
 ## 1.0.115
 
 - Files → Storage lists Android-reported removable memory cards and other shared storage independently of All files access. Mounted readable cards have their own storage location and UUID; unavailable or read-only storage is explicitly described instead of hidden.

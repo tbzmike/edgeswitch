@@ -1,7 +1,10 @@
 package za.co.edgeswitch.a11yfixture;
 public class FixtureActivity extends android.app.Activity {
  @Override protected void onCreate(android.os.Bundle state){
-  super.onCreate(state);
+  super.onCreate(state);render();
+ }
+ @Override protected void onNewIntent(android.content.Intent intent){super.onNewIntent(intent);setIntent(intent);render();}
+ private void render(){
   String mode=getIntent().getStringExtra("fixture_notification");
   if(mode!=null){
    android.app.NotificationManager n=getSystemService(android.app.NotificationManager.class);
@@ -13,6 +16,10 @@ public class FixtureActivity extends android.app.Activity {
    }else if("cancel".equals(mode))n.cancel(107);
    finishAndRemoveTask();return;
   }
-  android.widget.TextView text=new android.widget.TextView(this);text.setText("Synthetic accessibility fixture");setContentView(text);
+  android.widget.TextView text=new android.widget.TextView(this);
+  String tool=getIntent().getStringExtra("tool");
+  if("smart-select".equals(tool)&&"edgeswitch-a11y-fixture://open/smart-select".equals(getIntent().getDataString()))text.setText("Smart Select fixture opened · "+(First.connected!=null?"service connected":"service disconnected"));
+  else if("ordinary".equals(tool)&&"edgeswitch-a11y-fixture://open/ordinary-tool".equals(getIntent().getDataString()))text.setText("Ordinary tool fixture opened · "+(First.connected!=null?"service connected":"service disconnected"));
+  else text.setText("Synthetic accessibility fixture");setContentView(text);
  }
 }

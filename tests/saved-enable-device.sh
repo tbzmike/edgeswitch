@@ -62,6 +62,13 @@ if [[ ${TEST_AUTO_ENROLL:-0} == 1 ]]; then
     instrument_args+=(-e autoEnrollTest true)
 fi
 if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
+    if [[ ${TEST_ACCESSIBILITY_DEMAND:-0} == 1 ]]; then instrument_args+=(-e accessibilityDemandTest true); fi
+    if [[ ${TEST_ACCESSIBILITY_TOOLBOX:-0} == 1 ]]; then
+      a install --no-incremental -r build/toolbox-test-exact.apk
+      a install --no-incremental -r build/toolbox-smart-fixture.apk
+      instrument_args+=(-e accessibilityToolboxTest true)
+      if [[ -n ${TEST_TOOLBOX_PHASE:-} ]];then instrument_args+=(-e accessibilityToolboxPhase "$TEST_TOOLBOX_PHASE");fi
+    fi
     if [[ ${TEST_ACCESSIBILITY_AUTO_FREEZE:-0} == 1 ]]; then instrument_args+=(-e accessibilityAutoFreezeTest true); fi
     if [[ ${TEST_ACCESSIBILITY_MANUAL_UI:-0} == 1 ]]; then instrument_args+=(-e accessibilityManualUiTest true); fi
     if [[ ${TEST_ACCESSIBILITY_STAGED_LOSS:-0} == 1 ]]; then instrument_args+=(-e accessibilityStagedLossTest true); fi
@@ -323,7 +330,13 @@ if [[ ${TEST_HANDLE_SWIPE:-0} == 1 ]]; then
 fi
 
 if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
-  if [[ ${TEST_ACCESSIBILITY_REBIND_DIAGNOSTIC:-0} == 1 ]]; then
+  if [[ ${TEST_ACCESSIBILITY_TOOLBOX:-0} == 1 ]]; then
+    if [[ ${TEST_TOOLBOX_PHASE:-} == search ]];then grep -F "PASS: actual Toolbox scoped search connected and exact native target resumed; shell result verification next." diagnostics/saved-enable.txt
+    elif [[ ${TEST_TOOLBOX_PHASE:-} == configure ]];then grep -F "PASS: actual native Toolbox consent and exact scoped rule configured; finish instrumentation before normal freeze and capture." diagnostics/saved-enable.txt
+    else grep -F "PASS: actual Toolbox search aliases, exact service-scoped launch, timed revoke, and exact frozen Recents route." diagnostics/saved-enable.txt; fi
+  elif [[ ${TEST_ACCESSIBILITY_DEMAND:-0} == 1 ]]; then
+    grep -F 'PASS: selected accessibility action and confirmed-freeze safeguards.' diagnostics/saved-enable.txt
+  elif [[ ${TEST_ACCESSIBILITY_REBIND_DIAGNOSTIC:-0} == 1 ]]; then
     grep -F 'PASS: authorization lifecycle verified; leave restored services untouched for post-UiAutomation binding check.' diagnostics/saved-enable.txt
     # Instrumentation UiAutomation has disconnected. Do not start or toggle the target!
     sleep 15
