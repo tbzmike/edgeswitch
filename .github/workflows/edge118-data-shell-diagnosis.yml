@@ -1,0 +1,54 @@
+name: Edge118 headless telephony context diagnosis
+on:
+  push:
+    branches: [stage/edge118-data-shell-diagnosis]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34,36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 53028113492
+          path: fixture
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Compile diagnostic
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          mkdir -p out diagnostics
+          javac -source 8 -target 8 -cp "$ANDROID_HOME/platforms/android-36/android.jar" -d out tests/diagnosis/ShellDataProbe.java
+          "$ANDROID_HOME/build-tools/36.0.0/d8" --lib "$ANDROID_HOME/platforms/android-36/android.jar" --min-api 28 --output probe.jar out/*.class
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb install --no-incremental fixture/emulator-app.apk
+            adb push probe.jar /data/local/tmp/edge118-probe.jar
+            adb shell 'id; getprop ro.kernel.qemu'
+            adb shell cmd phone data disable
+            adb shell 'CLASSPATH=/data/local/tmp/edge118-probe.jar app_process /system/bin ShellDataProbe' | tee diagnostics/probe.txt
+            adb shell cmd phone data enable
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: data-shell-probe-${{ matrix.api }}
+          path: diagnostics/
