@@ -4,6 +4,8 @@ EdgeSwitch brings **universal phone search with real, offline semantic search an
 
 [Latest stable release — signed APK, matching source ZIP and release notes](https://github.com/tbzmike/edgeswitch/releases/latest)
 
+**Latest stable: EdgeSwitch 1.0.110.** Fixed repetitive helper warnings after uninstall, coalesced foreground rule work to reduce unnecessary idle processing, and corrected Full-panel Freeze All/Defrost All with Lock Freezer off while preserving separate system-app authentication. Android 14–16 native regression evidence and performance measurements appear in the [1.0.110 release notes](https://github.com/tbzmike/edgeswitch/releases/tag/v1.0.110). Physical ROM and battery-percentage verification remains device-specific.
+
 **Try it without root:** install the latest APK, open the sidebar and search for an Android setting such as Bluetooth. The optional built-in engine can then be enabled for freezing and other privileged features.
 
 ## Universal semantic search and HNSW for Android
