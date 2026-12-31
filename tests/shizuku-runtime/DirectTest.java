@@ -30,7 +30,7 @@ public final class DirectTest extends Instrumentation {
     private SharedPreferences prefs;
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
-    private boolean profileFramesTest;
+    private boolean profileFramesTest,openPackageStateTest;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
     private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
@@ -49,6 +49,7 @@ public final class DirectTest extends Instrumentation {
         accessibilityRestartRevokedTest=args!=null&&"true".equals(args.getString("accessibilityRestartRevokedTest"));
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         profileFramesTest=args!=null&&"true".equals(args.getString("profileFramesTest"));
+        openPackageStateTest=args!=null&&"true".equals(args.getString("openPackageStateTest"));
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         panelTabSwipeTest=args!=null&&"true".equals(args.getString("panelTabSwipeTest"));
         iconSizingTest=args!=null&&"true".equals(args.getString("iconSizingTest"));
@@ -121,6 +122,12 @@ public final class DirectTest extends Instrumentation {
                 prefs=getTargetContext().getSharedPreferences("sidebar",0);
                 verifyPanelTabSwipes();
                 out.putString("stream","\nPASS: real sparse floating panel blank-body tab swipes, card and scroll isolation.\n");
+                finish(Activity.RESULT_OK,out);return;
+            }
+            if(openPackageStateTest){
+                prefs=getTargetContext().getSharedPreferences("sidebar",0);
+                verifyOpenPackageState();
+                out.putString("stream","\nPASS: open package state updates, frozen filter, scroll continuity and authoritative native launch.\n");
                 finish(Activity.RESULT_OK,out);return;
             }
             if(profileFramesTest){
@@ -2463,6 +2470,159 @@ public final class DirectTest extends Instrumentation {
             }
         }
         status("PASS: real animated floating panel, scroll, tab and launch frame profile across Full Compact Simple.");
+    }
+
+    /** Observe the actual bound image content description and disabled detail,
+     * not the production frozen-state cache or private package resolver. */
+    private boolean displayedPackageState(String label,boolean frozen){
+        AtomicBoolean matches=new AtomicBoolean();
+        runOnMainSync(()->{
+            View root=actualPanelRoot();if(root==null)return;
+            android.widget.ListView lv=panelList(root);if(lv==null)return;
+            for(int i=0;i<lv.getChildCount();i++){
+                View row=lv.getChildAt(i);if(findText(row,label)==null)continue;
+                View icon=iconView(row,(frozen?"Frozen icon: ":"App icon: ")+label);
+                if(icon!=null&&icon.isShown()&&icon.isAttachedToWindow()
+                        &&(!frozen||findText(row,"Disabled app")!=null)){
+                    matches.set(true);return;
+                }
+            }
+        });return matches.get();
+    }
+    private void verifyOpenPackageState()throws Exception{
+        android.content.Context c=getTargetContext();
+        final String target=FIXTURE, helper=BROWSER, profilePkg="za.co.edgeswitch.profilefixture.p2";
+        final String label="Edge Test App", profileLabel="Profile application 02-01";
+        SharedPreferences rules=c.getSharedPreferences("launch_enable_rules",0);
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        prefs.edit().putBoolean("enable_shizuku",true).putBoolean("root_app_enable",false)
+            .putBoolean("sidebar_handle_lock",false).putInt("sidebar_handle_open",0)
+            .putInt("sidebar_handle_x",950).putInt("sidebar_handle_y",500)
+            .putBoolean("keyboard_on_launch",false).putInt("tab",1)
+            .putBoolean("reduce_motion",false).putInt("panel_entrance",2).putInt("panel_entrance_speed",2)
+            .putInt("recent_limit",100).putBoolean("web_search_recents",true).putString("pins","")
+            .putBoolean("compact_panel",false).putBoolean("simple_panel",false)
+            .putString("appearance_v1","2:6:4:#3673AB").remove("panel_subtab").commit();
+        rules.edit().remove(target).commit();
+        shell("pm enable --user 0 "+target);shell("pm enable --user 0 "+helper);shell("pm enable --user 0 "+profilePkg);
+        startPersistentScannerHandle();
+        try{
+            leaveSmartPanel();tapNormalHandle();
+            // Real platform launcher identities for variable-height icon/card
+            // rows. No private state writes used to simulate package changes.
+            Class<?> manual=c.getClassLoader().loadClass(EDGE+".ManualData");
+            java.lang.reflect.Field current=manual.getDeclaredField("current");current.setAccessible(true);
+            List<String> ids=new ArrayList<>();long until=SystemClock.elapsedRealtime()+45000L;
+            while(SystemClock.elapsedRealtime()<until){
+                Object catalog=value(current.get(null),"catalog");
+                if(catalog!=null){
+                    List<String> sample=new ArrayList<>();
+                    for(Object item:(List<?>)value(catalog,"items")){
+                        if(value(item,"name")==null)continue;
+                        String key=(String)value(item,"key");if(!sample.contains(key))sample.add(key);
+                    }
+                    if(sample.size()>=100){ids.addAll(sample);break;}
+                }
+                SystemClock.sleep(100);
+            }
+            require(ids.size()>=100,"Real indexed launcher entries missing "+ids.size());
+            String primary=new ComponentName(target,target+".FixtureActivity").flattenToString();
+            require(ids.remove(primary),"Exact actual target route missing");
+            ids.add(0,primary);leaveSmartPanel();
+            while(ids.size()<1000)ids.add("stale.packageprofile."+ids.size()+"/.PreviouslyInstalled");
+            long now=System.currentTimeMillis();SharedPreferences.Editor history=prefs.edit().putString("recent",String.join("\n",ids));
+            org.json.JSONArray webs=new org.json.JSONArray();
+            for(int i=0;i<1000;i++){
+                history.putString("recent_time:"+ids.get(i),Long.toString(now-2000L*i));
+                webs.put(new org.json.JSONObject().put("q","State profile article "+i).put("engine","google").put("at",now-2000L*i-1000L));
+            }
+            history.commit();c.getSharedPreferences("edge_web_recents",0).edit().putString("rows",webs.toString()).commit();
+            for(int mode=0;mode<3;mode++){
+                final int m=mode;
+                if(smartPanelVisible())leaveSmartPanel();
+                prefs.edit().putBoolean("compact_panel",mode==1).putBoolean("simple_panel",mode==2)
+                    .putInt("tab",1).remove("panel_subtab").commit();
+                tapNormalHandle();setSearch(label);settleSearchKeyboard();
+                awaitRadio("Actual enabled bound card mode "+m,()->displayedPackageState(label,false),20000);
+                Object displayAdapter=currentPanelAdapter();
+                require(shell("pm disable-user --user 0 "+target).contains("disabled-user"),"Actual package disable failed");
+                require(packageDisabled(target),"Native target remained enabled");
+                awaitRadio("Actual on-screen frozen icon/detail mode "+m,()->displayedPackageState(label,true),22000);
+                require(smartPanelVisible(),"Package broadcast dismissed open panel");
+                require(packageDisabled(target),"Rendering automatically enabled a frozen package");
+                require(currentPanelAdapter()==displayAdapter,"Package state-only update replaced same-query adapter");
+                require(shell("pm enable --user 0 "+target).contains("enabled"),"Actual package enable failed");
+                awaitRadio("Actual on-screen enabled icon mode "+m,()->displayedPackageState(label,false),22000);
+                require(currentPanelAdapter()==displayAdapter,"Thaw replaced same-query adapter");
+                status("PASS: package broadcasts refreshed actual frozen/enabled card in existing panel mode "+m);
+                if(mode==0){
+                    // Disabled scope must include newly disabled packages and
+                    // remove only actually re-enabled packages, without manual refresh.
+                    shell("pm disable-user --user 0 "+profilePkg);shell("pm disable-user --user 0 "+target);
+                    panelTabClick("disabledTab",false);expectTab(3,"Actual Disabled scope");
+                    awaitRadio("newly disabled target and unrelated disabled package in scope",
+                        ()->resultNames().contains(label)&&resultNames().contains(profileLabel),22000);
+                    shell("pm enable --user 0 "+target);
+                    awaitRadio("enabled target removed but other frozen rows retained",
+                        ()->!resultNames().contains(label)&&resultNames().contains(profileLabel),22000);
+                    require(actualPanelTab()==3&&packageDisabled(profilePkg),"Disabled scope changed or unrelated package thawed");
+                    shell("pm enable --user 0 "+profilePkg);panelTabClick("recentTab",false);expectTab(1,"Back to real Recent scope");
+                }else setSearch("");
+                profileAwaitPanel(100);
+                Object adapter=currentPanelAdapter();
+                android.graphics.Rect r=scrollViewport();require(r.height()>simpleDp(100),"Recent viewport too small");
+                int x=r.centerX(),y1=r.top+r.height()*4/5,y2=r.top+r.height()/5;
+                // Two actual swipes guarantee an off-top anchor before the
+                // native package broadcast is delivered during ongoing fling.
+                shell("input swipe "+x+" "+y1+" "+x+" "+y2+" 220");
+                SystemClock.sleep(250);
+                shell("input swipe "+x+" "+y1+" "+x+" "+y2+" 190");
+                shell("pm disable-user --user 0 "+profilePkg);
+                require(packageDisabled(profilePkg),"Package freeze witness absent");
+                SystemClock.sleep(250);verifyScrollTiles(false);
+                long deadline=SystemClock.elapsedRealtime()+6000L;
+                while(!profileScrollIdle()&&SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(80);
+                verifyScrollTiles(true);
+                require(currentPanelAdapter()==adapter,"Frozen snapshot invalidation replaced the scrolling adapter");
+                require(profileFirst()>0,"Frozen package update reset scroll anchor to top");
+                setSearch(profileLabel);settleSearchKeyboard();
+                awaitRadio("actual just-disabled alias shows frozen icon mode "+m,()->displayedPackageState(profileLabel,true),22000);
+                shell("pm enable --user 0 "+profilePkg);
+                awaitRadio("actual alias thaws on same open panel",()->displayedPackageState(profileLabel,false),22000);
+                status("PASS: native package broadcast during actual scrolling retained painted viewport/anchor and accurate row icon mode "+m);
+                leaveSmartPanel();
+            }
+            // Stale display snapshots must NEVER govern actual launch permission.
+            // Disable helper AFTER actual visible owner row is rendered then tap
+            // its real coordinates without waiting for a UI snapshot refresh.
+            prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false).putInt("tab",1).commit();
+            rules.edit().putString(target,helper).commit();
+            tapNormalHandle();setSearch(label);settleSearchKeyboard();
+            awaitRadio("visible owner launch row",()->!profileResultBounds(label).isEmpty(),15000);
+            android.graphics.Rect row=profileResultBounds(label);
+            require(shell("pm disable-user --user 0 "+helper).contains("disabled-user"),"Native helper could not be disabled");
+            require(packageDisabled(helper),"Actual helper not disabled before owner tap");
+            profileTap(row);
+            assertOpened("fresh package state owner launch");
+            awaitRadio("actual disabled helper thawed by real owner launch",()->!packageDisabled(helper),35000);
+            require(!packageDisabled(target),"Owner remained disabled");
+            status("PASS: actual row launch rechecked native disabled helper and thawed it before the owner opened");
+            rules.edit().remove(target).commit();
+            shell("input keyevent KEYCODE_HOME");SystemClock.sleep(750);
+            shell("pm enable --user 0 "+target);tapNormalHandle();setSearch(label);settleSearchKeyboard();
+            awaitRadio("fresh enabled owner row",()->displayedPackageState(label,false),15000);
+            android.graphics.Rect enabledRow=profileResultBounds(label);
+            require(shell("pm disable-user --user 0 "+target).contains("disabled-user"),"Native owner disable failed");
+            require(packageDisabled(target),"Actual owner not disabled before tap");
+            profileTap(enabledRow);
+            assertOpened("fresh disabled owner launch");
+            require(!packageDisabled(target),"Actual disabled target didn't thaw first");
+            status("PASS: actual row tap checked current native package status, thawed then launched previously-disabled owner");
+        }finally{
+            rules.edit().remove(target).commit();
+            for(String p:new String[]{target,helper,profilePkg})shell("pm enable --user 0 "+p);
+            leaveSmartPanel();
+        }
     }
 
     private void verifyPanelPerformance()throws Exception{
