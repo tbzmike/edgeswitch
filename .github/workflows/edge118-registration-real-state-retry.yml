@@ -1,0 +1,46 @@
+name: Verify exact final native data radio registration evidence
+on:
+  push:
+    branches: [stage/edge118-registration-real-state-retry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34,36]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify immutable final candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/53040343450" --jq '.head_sha')" = 859ba0647ddea55f7711b2d0ac25e9d94d8fc946
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 53040343450
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release;
+            python3 tests/keep-data-device.py'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge118-real-radio-state-${{ matrix.api }}
+          path: diagnostics/
+          if-no-files-found: ignore

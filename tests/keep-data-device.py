@@ -49,17 +49,48 @@ def verify():
     mobile(False);data_toggle(True)
     g.wait("Airplane refusal status",lambda:g.label_contains("Paused · airplane mode"),25)
     stays_off();assert setting("airplane_mode_on")=="1"
-    # Hold registration briefly using only the emulator radio fixture.
-    # Neither the product nor the test changes roaming settings.
-    g.adb("emu","gsm","voice","unregistered")
-    g.adb("emu","gsm","data","unregistered")
+    def voice_state():
+        state=g.shell("dumpsys","telephony.registry")
+        match=re.search(r"^\s*mServiceState=\{mVoiceRegState=(\d+)\(",state,re.M)
+        assert match,"Native voice registration unavailable"
+        return int(match.group(1))
+    # Real airplane OFF may itself reset the emulator modem to home
+    # registration. Do not equate an emulator console command to confirmed
+    # Android registration. Sample actual current native state, and never
+    # flag an authorized ON transition after real home registration.
+    transition=[]
     airplane(False);g.wait("User airplane off",lambda:setting("airplane_mode_on")=="0")
+    end=time.monotonic()+5
+    while time.monotonic()<end:
+        state=voice_state();enabled=mobile_state()
+        transition.append((state,enabled))
+        # A prior observed registered state can legitimately have enabled
+        # the switch; later temporary network loss must not turn it off.
+        if enabled:break
+        time.sleep(.15)
+    print("Native airplane-off registration/switch observations: "+repr(transition),flush=True)
+    g.wait("Authorized mobile-data recovery after airplane mode off",mobile_state,90)
+    # Independent native unregistered refusal: establish the actual modem
+    # state while guard is OFF, then explicitly opt in and prove no write.
+    data_toggle(False);g.wait("Data guard stopped before unregistered fixture",lambda:not g.service_active(),45)
+    mobile(False)
     try:
-        stays_off(2)
+        print("Emulator voice unregistered: "+repr(g.adb("emu","gsm","voice","unregistered")),flush=True)
+        print("Emulator data unregistered: "+repr(g.adb("emu","gsm","data","unregistered")),flush=True)
+        g.wait("Confirmed native unregistered voice state",lambda:voice_state()==1,25)
+        data_toggle(True)
+        end=time.monotonic()+4
+        while time.monotonic()<end:
+            assert voice_state()==1,"Emulator reverted unregistered fixture unexpectedly"
+            assert not mobile_state(),"Mobile-data guard wrote during confirmed unregistered network"
+            time.sleep(.25)
+        print("PASS: no data write against actual confirmed unregistered network.",flush=True)
+        data_toggle(False);g.wait("Unregistered guard stopped",lambda:not g.service_active(),45)
     finally:
         g.adb("emu","gsm","voice","home")
         g.adb("emu","gsm","data","home")
-    g.wait("Authorized mobile-data recovery after airplane mode off",mobile_state,90)
+        g.wait("Confirmed home network restored",lambda:voice_state()==0,30)
+    data_toggle(True);g.wait("Confirmed registered network permits data restore",mobile_state,65)
     data_toggle(False);g.wait("Data monitor off",lambda:not g.service_active(),45)
     mobile(False)
     g.set_user_restriction("no_config_mobile_networks",True)
