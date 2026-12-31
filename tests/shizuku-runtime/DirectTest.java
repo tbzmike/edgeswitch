@@ -6124,6 +6124,18 @@ public final class DirectTest extends Instrumentation {
         SharedPreferences fp=c.getSharedPreferences("auto_freeze",0);
         fp.edit().putString("freeze_provider","SHIZUKU").putBoolean("freezer_root_fallback",false).putStringSet("apps",Collections.singleton(TOOLBOX))
                 .putBoolean("skip_foreground_apps",false).putBoolean("skip_active_notifications",false).putBoolean("skip_charging",false).commit();
+        if("configure".equals(accessibilityToolboxPhase)){
+            // Finish instrumentation BEFORE any freeze/thaw or capture. The
+            // next shell-only phase uses actual published freezer/panel
+            // entry points with normal UiAutomation-disconnected interaction.
+            fp.edit().putBoolean("lock_freezer_entry",false).putInt("delay",1).commit();
+            prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false).putBoolean("keyboard_on_launch",false)
+                    .putBoolean("enable_shizuku",true).putInt("tab",1).putInt("recent_limit",100).putBoolean("live_recents_enabled",false).commit();
+            shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+            require(a11yContains(TOOLBOX_SERVICE)&&toolboxConnected(keep,c),"Configured Toolbox already disconnected");
+            status("PASS: actual native Toolbox consent and exact scoped rule configured; finish instrumentation before normal freeze and capture.");
+            return;
+        }
         java.lang.reflect.Constructor<?> constructor=sessionType.getDeclaredConstructor(ctx,String.class);constructor.setAccessible(true);
         java.lang.reflect.Method manual=freezer.getDeclaredMethod("manual",ctx,String.class,boolean.class,boolean.class,sessionType);manual.setAccessible(true);
         Object session=constructor.newInstance(c,"actual_toolbox_scope");

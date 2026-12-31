@@ -332,6 +332,7 @@ fi
 if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
   if [[ ${TEST_ACCESSIBILITY_TOOLBOX:-0} == 1 ]]; then
     if [[ ${TEST_TOOLBOX_PHASE:-} == search ]];then grep -F "PASS: actual Toolbox scoped search connected and exact native target resumed; shell result verification next." diagnostics/saved-enable.txt
+    elif [[ ${TEST_TOOLBOX_PHASE:-} == configure ]];then grep -F "PASS: actual native Toolbox consent and exact scoped rule configured; finish instrumentation before normal freeze and capture." diagnostics/saved-enable.txt
     else grep -F "PASS: actual Toolbox search aliases, exact service-scoped launch, timed revoke, and exact frozen Recents route." diagnostics/saved-enable.txt; fi
   elif [[ ${TEST_ACCESSIBILITY_DEMAND:-0} == 1 ]]; then
     grep -F 'PASS: selected accessibility action and confirmed-freeze safeguards.' diagnostics/saved-enable.txt
