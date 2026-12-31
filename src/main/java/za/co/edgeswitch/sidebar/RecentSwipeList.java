@@ -4,11 +4,13 @@ import android.content.Context;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.widget.ListView;
 
-/** Horizontal card dismissal or a blank-body tab swipe. Taps, long presses and vertical scrolling remain ListView's. */
+/** Horizontal navigation on blank/non-running card body; rendered green cards are dismissal-only. */
 final class RecentSwipeList extends ListView {
     interface Dismiss {
+        int cardKind(int position,View rendered);
         String candidate(int position);
         void close(String key);
         int blankTab();
@@ -17,7 +19,7 @@ final class RecentSwipeList extends ListView {
     private final Dismiss listener;
     private final float slop,minimum;
     private String key;
-    private int blankTab=PanelTabSwipePolicy.NONE;
+    private int tabOrigin=PanelTabSwipePolicy.NONE;
     private View row;
     private float x,y;
     private boolean cardHit,horizontal,vertical,touching,scrolling;
@@ -130,8 +132,8 @@ final class RecentSwipeList extends ListView {
         }
         boolean handled=super.dispatchTouchEvent(event);
         // A completely empty ListView may not consume DOWN itself. Preserve
-        // only an eligible blank-origin stream so later MOVE/UP can be routed.
-        if(action==MotionEvent.ACTION_DOWN&&blankTab!=PanelTabSwipePolicy.NONE)handled=true;
+        // only an eligible navigation-origin stream so later MOVE/UP can be routed.
+        if(action==MotionEvent.ACTION_DOWN&&tabOrigin!=PanelTabSwipePolicy.NONE)handled=true;
         if(action==MotionEvent.ACTION_DOWN&&!handled){touching=false;reset();scheduleDrain();}
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
             touching=false;scheduleDrain();checkViewport();
@@ -169,17 +171,37 @@ final class RecentSwipeList extends ListView {
         x=e.getX();y=e.getY();
         int pos=pointToPosition((int)x,(int)y);
         if(pos!=INVALID_POSITION){
-            // ALL card hits belong to the card/list path, including cards
-            // which cannot be closed. A swipe on those may never change tabs.
             cardHit=true;
-            key=listener.candidate(pos);
-            if(key!=null){
-                row=getChildAt(pos-getFirstVisiblePosition());
-                if(row==null)key=null;
-            }
+            View rendered=getChildAt(pos-getFirstVisiblePosition());
+            if(rendered==null)return;
+            int kind=listener.cardKind(pos,rendered);
+            // A visible button/shortcut/dot-reason control is never a tab
+            // gesture origin. Preserve taps, long presses and vertical scroll;
+            // a deliberate horizontal drag is cancelled rather than clicking.
+            boolean control=touchesControl(rendered,x-rendered.getX(),y-rendered.getY());
+            String closeKey=kind==PanelTabSwipePolicy.CARD_GREEN&&!control?listener.candidate(pos):null;
+            int visibleOrigin=kind==PanelTabSwipePolicy.CARD_PLAIN&&!control?listener.blankTab():PanelTabSwipePolicy.NONE;
+            int route=PanelTabSwipePolicy.cardRoute(kind,control,closeKey!=null,visibleOrigin);
+            if(route==PanelTabSwipePolicy.CLOSE){key=closeKey;row=rendered;}
+            else if(route==PanelTabSwipePolicy.TAB)tabOrigin=visibleOrigin;
+            // Snapshot only the selected route. A running-state update while
+            // the finger is down cannot turn navigation into close or vice versa.
         }else if(x>=0&&x<getWidth()&&y>=0&&y<getHeight()&&e.getPointerCount()==1){
-            blankTab=listener.blankTab();
+            tabOrigin=listener.blankTab();
         }
+    }
+    private static boolean touchesControl(View root,float x,float y){
+        if(!(root instanceof ViewGroup))return false;
+        ViewGroup group=(ViewGroup)root;
+        for(int i=group.getChildCount()-1;i>=0;i--){
+            View child=group.getChildAt(i);
+            if(child.getVisibility()!=View.VISIBLE||!child.isShown())continue;
+            float localX=x+group.getScrollX()-child.getX();
+            float localY=y+group.getScrollY()-child.getY();
+            if(localX<0||localY<0||localX>=child.getWidth()||localY>=child.getHeight())continue;
+            if(child.isClickable()||child.isLongClickable()||touchesControl(child,localX,localY))return true;
+        }
+        return false;
     }
     @Override public boolean onInterceptTouchEvent(MotionEvent e){
         switch(e.getActionMasked()){
@@ -196,8 +218,8 @@ final class RecentSwipeList extends ListView {
     private boolean activate(MotionEvent e){
         // Native ListView may convert a large horizontal drag on an
         // ineligible card into a tap. Consume that deliberate gesture as a
-        // no-op, never as a tab change or app launch.
-        if((!cardHit&&blankTab==PanelTabSwipePolicy.NONE)||vertical||e.getPointerCount()!=1)return false;
+        // no-op rather than an accidental app launch.
+        if((!cardHit&&tabOrigin==PanelTabSwipePolicy.NONE)||vertical||e.getPointerCount()!=1)return false;
         if(horizontal)return true;
         int axis=RecentDismissPolicy.axis(e.getX()-x,e.getY()-y,slop);
         if(axis==RecentDismissPolicy.VERTICAL){vertical=true;return false;}
@@ -217,7 +239,7 @@ final class RecentSwipeList extends ListView {
         }
         if(horizontal&&(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN)){
             String selected=key;
-            int origin=blankTab;
+            int origin=tabOrigin;
             float dx=e.getX()-x;
             boolean completed=action==MotionEvent.ACTION_UP&&e.getPointerCount()==1
                     &&RecentDismissPolicy.completed(dx,e.getY()-y,Math.max(minimum,getWidth()*.17f));
@@ -233,7 +255,7 @@ final class RecentSwipeList extends ListView {
     }
     private void reset(){
         if(row!=null)row.setTranslationX(0);
-        row=null;key=null;cardHit=false;blankTab=PanelTabSwipePolicy.NONE;horizontal=false;vertical=false;
+        row=null;key=null;cardHit=false;tabOrigin=PanelTabSwipePolicy.NONE;horizontal=false;vertical=false;
     }
     @Override protected void onDetachedFromWindow(){
         discardDeferred();removeCallbacks(repairViewport);removeCallbacks(checkAfterLayout);repairPending=false;repairedFrame=null;

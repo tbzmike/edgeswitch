@@ -30,7 +30,7 @@ public final class DirectTest extends Instrumentation {
     private SharedPreferences prefs;
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
-    private boolean profileFramesTest,openPackageStateTest,idleFrameProfileTest;
+    private boolean profileFramesTest,openPackageStateTest,idleFrameProfileTest,denseCardTabSwipeTest;
     private int profileRepeats=1;
     private boolean profileShortcutRows;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
@@ -57,6 +57,7 @@ public final class DirectTest extends Instrumentation {
         idleFrameProfileTest=args!=null&&"true".equals(args.getString("idleFrameProfileTest"));
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         panelTabSwipeTest=args!=null&&"true".equals(args.getString("panelTabSwipeTest"));
+        denseCardTabSwipeTest=args!=null&&"true".equals(args.getString("denseCardTabSwipeTest"));
         iconSizingTest=args!=null&&"true".equals(args.getString("iconSizingTest"));
         strictIconSizing=args!=null&&"true".equals(args.getString("strictIconSizing"));
         keyboardLaunchTest=args!=null&&"true".equals(args.getString("keyboardLaunchTest"));
@@ -121,6 +122,12 @@ public final class DirectTest extends Instrumentation {
                 prefs=getTargetContext().getSharedPreferences("sidebar",0);
                 verifyIconSizing();
                 out.putString("stream","\nPASS: actual panel icon sizing measurements in Full, Compact and Simple.\n");
+                finish(Activity.RESULT_OK,out);return;
+            }
+            if(denseCardTabSwipeTest){
+                prefs=getTargetContext().getSharedPreferences("sidebar",0);
+                verifyDenseCardTabSwipes();
+                out.putString("stream","\nPASS: actual dense Recents card body tab swipes, green close, scroll, tap, long press and child controls.\n");
                 finish(Activity.RESULT_OK,out);return;
             }
             if(panelTabSwipeTest){
@@ -1987,6 +1994,21 @@ public final class DirectTest extends Instrumentation {
             int left=list.getPaddingLeft()+Math.max(12,list.getWidth()/7);
             int right=list.getWidth()-list.getPaddingRight()-Math.max(12,list.getWidth()/7);
             if(right-left<50)return;
+            if(card){
+                // Horizontal swipes on clickable descendants are now reserved;
+                // exercise the genuine non-control row body in both directions.
+                int top=Math.max(low,row.getTop())+simpleDp(5),bottom=Math.min(high,row.getBottom())-simpleDp(5);
+                boolean found=false;
+                for(int candidateY=top;candidateY<bottom;candidateY+=Math.max(3,simpleDp(4))){
+                    if(list.pointToPosition(left,candidateY)==android.widget.AdapterView.INVALID_POSITION
+                            ||list.pointToPosition(right,candidateY)==android.widget.AdapterView.INVALID_POSITION)continue;
+                    if(!denseClickableAt(row,origin[0]+left,origin[1]+candidateY)
+                            &&!denseClickableAt(row,origin[0]+right,origin[1]+candidateY)){
+                        y=candidateY;found=true;break;
+                    }
+                }
+                if(!found)return;
+            }
             int position=list.pointToPosition((left+right)/2,y);
             if(card?position==android.widget.AdapterView.INVALID_POSITION:position!=android.widget.AdapterView.INVALID_POSITION)return;
             out[0]=origin[0]+left;out[1]=origin[0]+right;out[2]=origin[1]+y;out[3]=origin[1]+low;out[4]=origin[1]+high;
@@ -2118,6 +2140,244 @@ public final class DirectTest extends Instrumentation {
         sparseActualPanel();
         swipePanel(true,false);expectTab(2,"Swipe skips hidden Running tab");
         leaveSmartPanel();
+    }
+
+    /** Real dense Recents test: never fabricate running or visible-card state. */
+    private static final class DenseGesture {
+        final int x,y,endX,position;final String pkg,label;final boolean green;
+        DenseGesture(int x,int y,int endX,int position,String pkg,String label,boolean green){
+            this.x=x;this.y=y;this.endX=endX;this.position=position;this.pkg=pkg;this.label=label;this.green=green;
+        }
+        @Override public String toString(){return pkg+" row="+position+" green="+green+" ("+x+","+y+")->"+endX;}
+    }
+    private boolean denseClickableAt(View root,int x,int y){
+        if(!(root instanceof ViewGroup))return false;
+        ViewGroup group=(ViewGroup)root;
+        for(int i=0;i<group.getChildCount();i++){
+            View child=group.getChildAt(i);android.graphics.Rect bounds=screenRect(child);
+            if(!child.isShown()||!bounds.contains(x,y))continue;
+            if(child.isClickable()||child.isLongClickable()||denseClickableAt(child,x,y))return true;
+        }
+        return false;
+    }
+    private DenseGesture actualDensePoint(boolean green,boolean left){
+        final java.util.concurrent.atomic.AtomicReference<DenseGesture> result=new java.util.concurrent.atomic.AtomicReference<>();
+        runOnMainSync(()->{try{
+            View panel=actualPanelRoot();if(panel==null)return;
+            android.widget.ListView list=panelList(panel);if(list==null||list.isLayoutRequested()||!list.isShown())return;
+            android.graphics.Rect viewport=screenRect(list);if(viewport.isEmpty())return;
+            int[] origin=new int[2];list.getLocationOnScreen(origin);
+            for(int i=0;i<list.getChildCount();i++){
+                View row=list.getChildAt(i);int pos=list.getFirstVisiblePosition()+i;
+                Object entry=list.getItemAtPosition(pos);ComponentName name=(ComponentName)value(entry,"name");
+                if(name==null)continue;String pkg=name.getPackageName();
+                if(green?!FIXTURE.equals(pkg):!pkg.startsWith(PROFILE_PKG))continue;
+                View dot=(View)value(row,"running");if(dot.isShown()!=green)continue;
+                android.graphics.Rect b=screenRect(row);if(!b.intersect(viewport)||b.height()<simpleDp(25))continue;
+                int end=left?b.left+simpleDp(12):b.right-simpleDp(12);
+                int startMin=left?b.centerX():b.left+simpleDp(10),startMax=left?b.right-simpleDp(10):b.centerX();
+                for(int y=b.top+simpleDp(7);y<b.bottom-simpleDp(7);y+=Math.max(3,simpleDp(5))){
+                    for(int x=startMin;x<=startMax;x+=Math.max(5,simpleDp(9))){
+                        if(Math.abs(end-x)<Math.max(simpleDp(95),list.getWidth()/3))continue;
+                        if(list.pointToPosition(x-origin[0],y-origin[1])!=pos||denseClickableAt(row,x,y))continue;
+                        String label=String.valueOf(((android.widget.TextView)value(row,"label")).getText());
+                        result.set(new DenseGesture(x,y,end,pos,pkg,label,green));return;
+                    }
+                }
+            }
+        }catch(Exception e){throw new AssertionError(e);}});
+        return result.get();
+    }
+    private DenseGesture waitDensePoint(boolean green,boolean left)throws Exception{
+        final java.util.concurrent.atomic.AtomicReference<DenseGesture> point=new java.util.concurrent.atomic.AtomicReference<>();
+        awaitRadio("actual rendered "+(green?"green fixture":"non-green card body")+" with non-control swipe origin",()->{
+            point.set(actualDensePoint(green,left));return point.get()!=null;
+        },15000);
+        status("DENSE_GESTURE "+point.get());return point.get();
+    }
+    private void denseSelectVisibleOwner(boolean green){
+        runOnMainSync(()->{try{
+            android.widget.ListView list=panelList(actualPanelRoot());require(list!=null,"Dense list missing");
+            for(int i=0;i<list.getCount();i++){
+                ComponentName name=(ComponentName)value(list.getItemAtPosition(i),"name");
+                if(name!=null&&(green?FIXTURE.equals(name.getPackageName()):name.getPackageName().startsWith(PROFILE_PKG))){
+                    list.setSelection(i);return;
+                }
+            }
+            throw new AssertionError("Required fixture not in real recent adapter");
+        }catch(Exception e){throw new AssertionError(e);}});
+    }
+    private boolean nativeDenseTaskPresent(String pkg)throws Exception{
+        for(String line:shell("dumpsys activity activities").split("\n"))if(line.contains("ActivityRecord{")&&line.contains(pkg+"/"))return true;
+        return false;
+    }
+    private void denseSwipe(DenseGesture p)throws Exception{
+        shell("input swipe "+p.x+" "+p.y+" "+p.endX+" "+p.y+" 330");
+    }
+    private void denseNoNavigation(int tab,DenseGesture p,boolean taskBefore,String why)throws Exception{
+        expectTab(tab,why);require(smartPanelVisible(),why+" closed the actual panel");
+        require(!packageDisabled(p.pkg),why+" disabled the app");
+        require(nativeDenseTaskPresent(p.pkg)==taskBefore,why+" unexpectedly launched or removed its native task");
+    }
+    private void reopenDenseRecent(int mode)throws Exception{
+        if(smartPanelVisible())leaveSmartPanel();
+        prefs.edit().putBoolean("compact_panel",mode==1).putBoolean("simple_panel",mode==2)
+            .putInt("tab",1).remove("panel_subtab").commit();
+        require(!shell("am start -W -n "+FIXTURE+"/.FixtureActivity").contains("Error:"),"Fixture background start failed");
+        shell("input keyevent KEYCODE_HOME");SystemClock.sleep(400);
+        tapNormalHandle();profileAwaitPanel(100);
+        awaitRadio("native fixture runs in background on dense Recents",this::nativeFixtureBackground,25000);
+        require(actualPanelTab()==1,"Dense Recent entry not selected");
+    }
+    private void denseRecentTab(int mode)throws Exception{
+        if(actualPanelTab()!=1){
+            require(mode!=2,"Simple has no tab to click");panelTabClick(mode==1?"compactRecent":"recentTab",mode==1);expectTab(1,"Actual Recent tab restored");
+        }
+        profileAwaitPanel(100);denseSelectVisibleOwner(false);
+    }
+    private void denseMenuAndTap(int mode)throws Exception{
+        denseRecentTab(mode);DenseGesture p=waitDensePoint(false,true);boolean existed=nativeDenseTaskPresent(p.pkg);
+        shell("input swipe "+p.x+" "+p.y+" "+p.x+" "+p.y+" 720");
+        awaitRadio("actual app long-press menu",()->{
+            AtomicBoolean found=new AtomicBoolean();runOnMainSync(()->{
+                for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                    View b=findText(root,"Rename app");if(b!=null&&b.isShown()){found.set(true);break;}
+                }
+            });return found.get();
+        },10000);
+        require(nativeDenseTaskPresent(p.pkg)==existed,"Long press accidentally opened app");
+        awaitRadio("dismiss actual app menu",()->clickEdgeText("Cancel"),10000);
+        expectTab(1,"Long press menu did not navigate tabs");
+        denseSelectVisibleOwner(false);p=waitDensePoint(false,true);
+        shell("input tap "+p.x+" "+p.y);
+        final String pkg=p.pkg,owner=profileOwnerLabel(pkg.substring(PROFILE_PKG.length()));
+        awaitRadio("actual card body tap opened right app",()->{
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();return root!=null&&pkg.contentEquals(root.getPackageName())&&containsHandoffText(root,"Profile recipient "+owner+" action ",0);
+        },20000);
+        require(!smartPanelVisible(),"Card tap kept panel visible");
+        shell("am force-stop "+pkg);shell("input keyevent KEYCODE_HOME");
+        status("PASS: dense native long press menu and ordinary body tap mode="+mode);
+    }
+    private void denseChildControl(int mode)throws Exception{
+        denseRecentTab(mode);
+        final java.util.concurrent.atomic.AtomicReference<DenseGesture> point=new java.util.concurrent.atomic.AtomicReference<>();
+        awaitRadio("actual rendered static shortcut control",()->{
+            runOnMainSync(()->{try{
+                android.widget.ListView list=panelList(actualPanelRoot());if(list==null)return;
+                android.graphics.Rect viewport=screenRect(list);if(viewport.isEmpty())return;
+                for(int i=0;i<list.getChildCount();i++){
+                    View row=list.getChildAt(i);int pos=list.getFirstVisiblePosition()+i;String owner=profileOwnerAt(list,pos);if(owner==null)continue;
+                    View dot=(View)value(row,"running");if(dot.isShown())continue;
+                    View b=findText(row,"Profile shortcut "+profileOwnerLabel(owner)+"-1");
+                    if(b==null||!b.isShown()||!b.isClickable())continue;
+                    android.graphics.Rect r=screenRect(b);if(!r.intersect(viewport)||r.width()<simpleDp(15)||r.height()<simpleDp(16))continue;
+                    int x=r.centerX(),y=r.centerY(),end=x<viewport.centerX()?viewport.right-simpleDp(12):viewport.left+simpleDp(12);
+                    if(Math.abs(x-end)<Math.max(simpleDp(75),list.getWidth()/4))continue;
+                    point.set(new DenseGesture(x,y,end,pos,PROFILE_PKG+owner,"Profile shortcut "+profileOwnerLabel(owner)+"-1",false));return;
+                }
+            }catch(Exception e){throw new AssertionError(e);}});return point.get()!=null;
+        },20000);
+        DenseGesture p=point.get();boolean before=nativeDenseTaskPresent(p.pkg);
+        denseSwipe(p);denseNoNavigation(1,p,before,"Horizontal shortcut-origin drag reserved for child in mode "+mode);
+        // Use actual bound button again, with fresh bounds after release.
+        final java.util.concurrent.atomic.AtomicReference<android.graphics.Rect> tap=new java.util.concurrent.atomic.AtomicReference<>();
+        awaitRadio("same actual shortcut button after drag",()->{
+            runOnMainSync(()->{try{
+                android.widget.ListView list=panelList(actualPanelRoot());if(list==null)return;
+                for(int i=0;i<list.getChildCount();i++){
+                    View row=list.getChildAt(i);String owner=profileOwnerAt(list,list.getFirstVisiblePosition()+i);
+                    if(owner==null||!(PROFILE_PKG+owner).equals(p.pkg))continue;
+                    View b=findText(row,p.label);
+                    if(b!=null&&b.isShown()&&b.isClickable()){
+                        android.graphics.Rect r=screenRect(b);if(r.intersect(screenRect(list))&&!r.isEmpty()){tap.set(r);return;}
+                    }
+                }
+            }catch(Exception e){throw new AssertionError(e);}});return tap.get()!=null;
+        },10000);
+        profileTap(tap.get());final String owner=profileOwnerLabel(p.pkg.substring(PROFILE_PKG.length()));
+        awaitRadio("actual child tap opens exact static shortcut action",()->{
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();return root!=null&&p.pkg.contentEquals(root.getPackageName())&&containsHandoffText(root,"Profile recipient "+owner+" action "+p.pkg+".OPEN_1",0);
+        },20000);
+        require(!smartPanelVisible(),"Shortcut tap kept panel visible");
+        shell("am force-stop "+p.pkg);shell("input keyevent KEYCODE_HOME");
+        status("PASS: child-origin horizontal drag does not navigate/launch; child tap opens exact action mode="+mode);
+    }
+    private void verifyDenseCardTabSwipes()throws Exception{
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        prefs.edit().putBoolean("sidebar_handle_lock",false).putInt("sidebar_handle_open",0)
+            .putInt("sidebar_handle_x",950).putInt("sidebar_handle_y",500).putBoolean("keyboard_on_launch",false)
+            .putBoolean("reduce_motion",true).putInt("panel_entrance",5).putBoolean("live_recents_enabled",true)
+            .putBoolean("live_recents_shizuku",true).putBoolean("live_recents_root",false).putBoolean("web_search_recents",false)
+            .putBoolean("panel_show_app_shortcuts",true).putInt("recent_limit",100).putString("pins","").putInt("tab",1).commit();
+        startPersistentScannerHandle();tapNormalHandle();
+        final java.util.ArrayList<String> realKeys=new java.util.ArrayList<>();
+        awaitRadio("at least 100 genuine launcher routes from eight installed profile publishers",()->{
+            runOnMainSync(()->{try{
+                View root=actualPanelRoot();if(root==null)return;List<?> catalog=(List<?>)value(value(root,"this$0"),"catalog");if(catalog==null)return;
+                for(Object entry:catalog){ComponentName name=(ComponentName)value(entry,"name");String key=(String)value(entry,"key");
+                    if(name!=null&&name.getPackageName().startsWith(PROFILE_PKG)&&!realKeys.contains(key))realKeys.add(key);
+                }
+            }catch(Exception e){throw new AssertionError(e);}});return realKeys.size()>=100;
+        },60000);
+        leaveSmartPanel();String fixtureKey=new ComponentName(FIXTURE,FIXTURE+".FixtureActivity").flattenToString();
+        realKeys.remove(fixtureKey);realKeys.add(0,fixtureKey);int genuine=realKeys.size();
+        while(realKeys.size()<1000)realKeys.add("uninstalled.dense.fixture"+realKeys.size()+"/.OldActivity");
+        SharedPreferences.Editor edit=prefs.edit().putString("recent",String.join("\n",realKeys));long now=System.currentTimeMillis();
+        for(int i=0;i<realKeys.size();i++)edit.putString("recent_time:"+realKeys.get(i),Long.toString(now-2000L*i));edit.commit();
+        status("DENSE_HISTORY genuine_launchers="+genuine+" retained=1000 visible=100");
+        for(int mode=0;mode<3;mode++){
+            reopenDenseRecent(mode);denseSelectVisibleOwner(false);
+            DenseGesture p=waitDensePoint(false,true);boolean before=nativeDenseTaskPresent(p.pkg);denseSwipe(p);
+            if(mode==2)denseNoNavigation(1,p,before,"Simple non-green left swipe has no hidden navigation");
+            else{expectTab(7,"Dense non-green left card body swipe moves Recent to Running");require(smartPanelVisible()&&nativeDenseTaskPresent(p.pkg)==before,"Non-green tab swipe opened or removed a task");}
+            denseRecentTab(mode);p=waitDensePoint(false,false);before=nativeDenseTaskPresent(p.pkg);denseSwipe(p);
+            if(mode==0){expectTab(0,"Dense Full non-green right swipe Recent to Pinned");require(nativeDenseTaskPresent(p.pkg)==before,"Non-green right swipe affected task");}
+            else denseNoNavigation(1,p,before,"Compact boundary/Simple reverse card swipe remains on Recent");
+            if(mode==0){
+                panelTabClick("allTab",false);expectTab(2,"Full actual All apps selected");
+                profileAwaitPanel(100);denseSelectVisibleOwner(false);p=waitDensePoint(false,false);before=nativeDenseTaskPresent(p.pkg);
+                denseSwipe(p);expectTab(7,"Full All apps non-green card right swipe moves to visible Running");
+                require(nativeDenseTaskPresent(p.pkg)==before,"All apps right swipe affected native task");
+                panelTabClick("allTab",false);expectTab(2,"Full All apps restored");
+                profileAwaitPanel(100);denseSelectVisibleOwner(false);p=waitDensePoint(false,true);before=nativeDenseTaskPresent(p.pkg);
+                denseSwipe(p);expectTab(3,"Full All apps non-green card left swipe moves to Disabled");
+                require(nativeDenseTaskPresent(p.pkg)==before,"All apps left swipe affected native task");
+                status("PASS: Full All apps actual non-green card swipes reach Running and Disabled.");
+            }
+            denseRecentTab(mode);p=waitDensePoint(false,true);before=nativeDenseTaskPresent(p.pkg);
+            // Cancellation and below-threshold drags are not navigation, taps or close.
+            long down=SystemClock.uptimeMillis();injectPanelMotion(down,MotionEvent.ACTION_DOWN,p.x,p.y);
+            SystemClock.sleep(50);injectPanelMotion(down,MotionEvent.ACTION_MOVE,p.endX,p.y);
+            SystemClock.sleep(50);injectPanelMotion(down,MotionEvent.ACTION_CANCEL,p.endX,p.y);
+            denseNoNavigation(1,p,before,"Canceled dense card swipe");
+            int small=p.x+((p.endX<p.x)?-simpleDp(28):simpleDp(28));
+            shell("input swipe "+p.x+" "+p.y+" "+small+" "+p.y+" 330");
+            denseNoNavigation(1,p,before,"Below-threshold horizontal card drag");
+            String old=currentScrollFrame();android.graphics.Rect viewport=scrollViewport();
+            int endY=viewport.top+simpleDp(15);
+            if(p.y-endY<simpleDp(60)){endY=viewport.bottom-simpleDp(15);}
+            require(Math.abs(endY-p.y)>simpleDp(60),"Not enough real viewport for vertical swipe");
+            shell("input swipe "+p.x+" "+p.y+" "+p.x+" "+endY+" 340");
+            awaitRadio("real dense vertical scroll moved cards",()->{String frame=currentScrollFrame();return frame!=null&&!frame.equals(old);},10000);
+            denseNoNavigation(1,p,before,"Vertical card scroll isolation");
+            status("PASS: dense non-green swipes, boundary, cancellation and vertical isolation mode="+mode);
+            // Green dot path must remain reserved in both directions, including
+            // platforms that cannot close that task and Simple without tabs.
+            for(boolean left:new boolean[]{true,false}){
+                reopenDenseRecent(mode);denseSelectVisibleOwner(true);p=waitDensePoint(true,left);
+                require(nativeDenseTaskPresent(FIXTURE)&&nativeFixtureBackground(),"Green dot isn't a real native background task");
+                denseSwipe(p);
+                if(android.os.Build.VERSION.SDK_INT>=35){
+                    awaitRadio("actual swiped green background task removed",()->{try{return !nativeDenseTaskPresent(FIXTURE);}catch(Exception e){return false;}},20000);
+                    require(smartPanelVisible()&&actualPanelTab()==1&&!packageDisabled(FIXTURE),"Green close navigated, closed panel or disabled package");
+                }else denseNoNavigation(1,p,true,"API34 genuine green task swipe reserved no-op");
+                status("PASS: actual green card swipe mode="+mode+" left="+left+" api="+android.os.Build.VERSION.SDK_INT);
+            }
+            reopenDenseRecent(mode);denseMenuAndTap(mode);
+            reopenDenseRecent(mode);denseChildControl(mode);
+            require(prefs.getString("recent","").split("\n").length>=1000,"Dense history truncated by gesture/launch");
+        }
+        if(smartPanelVisible())leaveSmartPanel();
     }
 
     // A Choreographer callback observes actual main-looper vsync availability; it

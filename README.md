@@ -1,6 +1,13 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.112 (private device test)
+
+- Horizontally swipe the body of a rendered card without a green running dot to switch to an adjacent visible tab in Full or Compact, even when Recents fills the entire panel. Left = next; right = previous. Empty-space gestures remain.
+- Green-dot cards never navigate tabs. Only eligible background tasks can close using the existing live Android authorization, protection and task checks; foreground, unsupported or otherwise protected cards remain no-op. Route is captured at touch-down from the actual rendered badge and row identity.
+- Child controls (shortcuts, floating/split actions, notification/tag controls and long-press green-dot reason) retain their normal taps and long presses, not tab navigation; horizontal drags on controls are cancelled. Vertical scrolling, simple mode's lack of hidden tabs and visible-tab boundary behavior are preserved.
+- Based on the private 1.0.111 evaluation. No new broad animation performance claim; on-device confirmation is still required.
+
 ## New in 1.0.111 (private device test)
 
 - Reuse recycled shortcut controls and icon backgrounds, avoid unchanged label/layout rebinding, and defer advisory package checks until the entrance or an active scroll finishes. Actual app launch and freezer checks remain authoritative.

@@ -44,6 +44,11 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.112".equals(version)){
+            heading("Swipe on cards to switch tabs",19);
+            info("In Full and Compact, swipe left or right across the body of any card without a visible green running dot, even in a full Recents list. Left goes to the next visible tab; right goes to the previous one. Empty-space swipes still work. A green-dot card never changes tabs: it can close an eligible background task only, subject to the existing Android protection checks. If closing is unsupported or unsafe it does nothing. Buttons and shortcuts keep their taps, long presses and vertical scrolling; Simple has no hidden tabs.");
+            button("Open Recents",false,()->panel(true));
+        }
         if("1.0.111".equals(version)){
             heading("Smoother floating panel",19);
             info("The established entrance rendering, direction, speed, card style and icon sizes remain unchanged. Performance work is confined to reducing repeated row binding, layout and package-state reads around animation and scrolling. Frozen/running badges use bounded background package-state reads; explicit actions still verify Android state. Advisory background package checks wait until the entrance and active scrolling finish. Recycled rows retain their controls and normal icon artwork when unchanged, avoiding repeated allocations. Scrolling no longer performs viewport repair while a finger or fling is active. Existing history, settings and controls remain.");

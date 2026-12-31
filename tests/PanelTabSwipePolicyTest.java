@@ -18,6 +18,18 @@ public final class PanelTabSwipePolicyTest {
         eq(PanelTabSwipePolicy.adjacent(7,false,compact,new boolean[]{true,true}),1);
         eq(PanelTabSwipePolicy.adjacent(7,true,compact,new boolean[]{true,true}),n);
         eq(PanelTabSwipePolicy.adjacent(1,true,compact,new boolean[]{true,false}),n);
-        System.out.println("PASS visible tab order, hidden Running skipped, Compact pair only and no wrap.");
+        int plain=PanelTabSwipePolicy.CARD_PLAIN,green=PanelTabSwipePolicy.CARD_GREEN,unknown=PanelTabSwipePolicy.CARD_UNKNOWN;
+        int blocked=PanelTabSwipePolicy.BLOCKED,close=PanelTabSwipePolicy.CLOSE,tab=PanelTabSwipePolicy.TAB;
+        eq(PanelTabSwipePolicy.cardRoute(plain,false,false,1),tab);
+        eq(PanelTabSwipePolicy.cardRoute(plain,false,true,1),tab); // never close a non-green card
+        eq(PanelTabSwipePolicy.cardRoute(plain,false,false,n),blocked);
+        eq(PanelTabSwipePolicy.cardRoute(green,false,true,1),close);
+        eq(PanelTabSwipePolicy.cardRoute(green,false,false,1),blocked); // protected/foreground/API/permission
+        eq(PanelTabSwipePolicy.cardRoute(green,false,false,n),blocked);
+        eq(PanelTabSwipePolicy.cardRoute(green,false,true,n),close); // Simple still closes real eligible green
+        eq(PanelTabSwipePolicy.cardRoute(plain,true,false,1),blocked);
+        eq(PanelTabSwipePolicy.cardRoute(green,true,true,1),blocked);
+        eq(PanelTabSwipePolicy.cardRoute(unknown,false,true,1),blocked); // stale/rebound row
+        System.out.println("PASS visible tab order, hidden Running skipped, Compact pair only, no wrap; rendered card route, controls and safe no-op.");
     }
 }

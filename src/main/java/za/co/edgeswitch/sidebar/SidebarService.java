@@ -1726,6 +1726,7 @@ public final class SidebarService extends Service {
         if(panelAppearance.floatingCards())empty.setBackground(Ui.shape(windowContext,colors.panel,18));
         Ui.place(windowContext,frame,empty,panelAppearance.floatingCards()?5:0);
         list = new RecentSwipeList(windowContext,new RecentSwipeList.Dismiss(){
+            @Override public int cardKind(int position,View rendered){return renderedSwipeCard(frame,position,rendered);}
             @Override public String candidate(int position){return backgroundSwipeKey(position);}
             @Override public void close(String key){dismissBackgroundRecent(key);}
             @Override public int blankTab(){return blankSwipeOrigin(frame);}
@@ -1962,7 +1963,7 @@ public final class SidebarService extends Service {
     }
 
     private int blankSwipeOrigin(Panel owner){
-        if(owner!=panel||owner.results!=list||owner.simple||hasPanelSubpage()
+        if(owner!=panel||owner.results!=list||owner.entrance!=null||owner.simple||hasPanelSubpage()
                 ||!searchKey.isEmpty()||owner.keyboardVisible())return PanelTabSwipePolicy.NONE;
         if(owner.compact)return owner.compactTabs.isShown()?selected:PanelTabSwipePolicy.NONE;
         return owner.tabs.isShown()?selected:PanelTabSwipePolicy.NONE;
@@ -2655,6 +2656,19 @@ public final class SidebarService extends Service {
     private String taskPackage(Entry entry){
         return entry.name!=null?entry.name.getPackageName():AppLaunch.recentTarget(prefs,entry.key);
     }
+    private int renderedSwipeCard(Panel owner,int position,View rendered){
+        if(owner!=panel||owner.results!=list||owner.entrance!=null||list==null||!(rendered instanceof Row)
+                ||!rendered.isAttachedToWindow()||!rendered.isShown()
+                ||!(list.getAdapter() instanceof Rows))return PanelTabSwipePolicy.CARD_UNKNOWN;
+        Rows entries=(Rows)list.getAdapter();
+        Row row=(Row)rendered;
+        if(position<0||position>=entries.getCount()||!TextUtils.equals(row.swipeEntryKey,entries.getItem(position).key))
+            return PanelTabSwipePolicy.CARD_UNKNOWN;
+        // Use exactly the displayed dot. Foreground, unsupported or protected
+        // green cards cannot navigate even if the strict close eligibility fails.
+        return row.running.getVisibility()==View.VISIBLE&&row.running.isShown()
+                ?PanelTabSwipePolicy.CARD_GREEN:PanelTabSwipePolicy.CARD_PLAIN;
+    }
     private String backgroundSwipeKey(int position){
         if(Build.VERSION.SDK_INT<35||closingBackgroundRecent||!recentTaskListVisible()||
                 !recentSnapshotKnown||!RecentTaskSnapshot.allowed(this)||!(list.getAdapter() instanceof Rows))return null;
@@ -2666,7 +2680,7 @@ public final class SidebarService extends Service {
     }
 
     private void dismissBackgroundRecent(String key){
-        if(key==null||closingBackgroundRecent||!recentTaskListVisible()||!recentSnapshotKnown||
+        if(Build.VERSION.SDK_INT<35||key==null||closingBackgroundRecent||!recentTaskListVisible()||!recentSnapshotKnown||
                 !RecentTaskSnapshot.allowed(this)||!(list.getAdapter() instanceof Rows))return;
         Rows entries=(Rows)list.getAdapter();
         for(int i=0;i<entries.getCount();i++){
@@ -6505,6 +6519,7 @@ public final class SidebarService extends Service {
                     && ((Row)recycled).layout==layout&&((Row)recycled).simple==simple
                     && ((Row)recycled).roomy==roomy
                     ? (Row)recycled : new Row(quick,iconStep,layout,simple,roomy);
+            row.swipeEntryKey=e.key;
             row.applyIconSize(iconStep);
             row.setTranslationX(0);row.setTranslationY(0);
             String label=displayName(e);
@@ -6812,6 +6827,7 @@ public final class SidebarService extends Service {
         final LinearLayout launchTimes,commands,shortcuts;
         private Future<?> iconWork;
         private int iconToken;
+        private String swipeEntryKey;
         private int paintedIconEpoch;
         private String paintedIconKey;
         private Drawable.ConstantState paintedIconState;
