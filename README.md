@@ -4,7 +4,7 @@ EdgeSwitch brings **universal phone search with real, offline semantic search an
 
 [Latest stable release — signed APK, matching source ZIP and release notes](https://github.com/tbzmike/edgeswitch/releases/latest)
 
-**Latest stable: EdgeSwitch 1.0.110.** Fixed repetitive helper warnings after uninstall, coalesced foreground rule work to reduce unnecessary idle processing, and corrected Full-panel Freeze All/Defrost All with Lock Freezer off while preserving separate system-app authentication. Android 14–16 native regression evidence and performance measurements appear in the [1.0.110 release notes](https://github.com/tbzmike/edgeswitch/releases/tag/v1.0.110). Physical ROM and battery-percentage verification remains device-specific.
+**Latest stable: EdgeSwitch 1.0.113.** File manager multi-selection, batch details, copy/same-volume move, rename, confirmed deletion, ZIP creation and multi-file sharing are available in authorized storage. Full and Compact support horizontal swipes on ordinary cards even in dense Recents; green-dot cards preserve background-task dismissal. Includes earlier rule/freezer and targeted panel workload fixes. Native Android 14/16 verification and limitations are documented in the [1.0.113 release notes](https://github.com/tbzmike/edgeswitch/releases/tag/v1.0.113). Physical ROM, arbitrary writable SAF provider behavior and universal animation/launch speed remain unverified.
 
 **Try it without root:** install the latest APK, open the sidebar and search for an Android setting such as Bluetooth. The optional built-in engine can then be enabled for freezing and other privileged features.
 
