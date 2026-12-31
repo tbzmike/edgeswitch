@@ -297,14 +297,15 @@ replace(server/"BinderSender.kt",'PorterServer.sendBinderToManager(porterBinder,
         'PorterServer.sendBinderToManager(porterBinder, userId)\n                    PorterServer.sendBinderToUserApp(ClientRouting.Wire.SHIZUKU, shizukuBinder, packageName, userId)')
 # A cold :engine manager provider can lack its native Porter server binder while the
 # already authorized own app process and shell server survive (verified Android 12/12L).
-# Before the approved user-service start command is returned, schedule a single
-# manager provider readiness check on the server main handler. This is delivery
+# Before the approved user-service start command is returned, confirm the
+# manager provider readiness once on the existing start executor. This is delivery
 # of the existing native endpoint only, never a new client grant or token bypass.
 us=server/"ShizukuUserServiceManager.kt"
 replace(us,"    /** One live record and the identity it was created for. */",'''    // Installed at bootstrap before the first authorized user-service bind.
-    @Volatile private var prepareManagerBinder: ((() -> Boolean) -> Unit)? = null
+    @Volatile private var prepareManagerBinder: ((() -> Boolean) -> Boolean)? = null
+    private val prepareLog = rikka.shizuku.server.util.Logger("PorterNativePrepare")
 
-    fun setManagerBinderPreparation(callback: (() -> Boolean) -> Unit) {
+    fun setManagerBinderPreparation(callback: (() -> Boolean) -> Boolean) {
         check(prepareManagerBinder == null)
         prepareManagerBinder = callback
     }
@@ -313,16 +314,32 @@ replace(us,"    /** One live record and the identity it was created for. */",'''
         record: UserServiceRecord, identity: PackageIdentity.Identity,
         packageName: String, callingUid: Int,
     ): Boolean {
-        if (!synchronized(this) { !accessPaused && hostIdentities[record] === identity }) return false
+        if (!synchronized(this) { !accessPaused && !record.isRemoved && hostIdentities[record] === identity }) {
+            prepareLog.w("Native preparation refused: live approved record unavailable")
+            return false
+        }
         return try {
             val userId = UserHandleCompat.getUserId(callingUid)
             val info = Android17Compat.getPackageInfoOrThrow(packageName, PackageIdentity.lookupFlags(), userId)
-            val app = info?.applicationInfo ?: return false
-            app.uid == callingUid && app.enabled &&
-                (app.flags and android.content.pm.ApplicationInfo.FLAG_STOPPED) == 0 &&
-                identity.matches(PackageIdentity.classify(info, userId).observed) &&
-                synchronized(this) { !accessPaused && hostIdentities[record] === identity }
-        } catch (_: Exception) { false }
+            val app = info?.applicationInfo ?: run {
+                prepareLog.w("Native preparation refused: client installation unavailable")
+                return false
+            }
+            if (app.uid != callingUid || !identity.matches(PackageIdentity.classify(info, userId).observed)) {
+                prepareLog.w("Native preparation refused: client installation identity changed")
+                return false
+            }
+            if (!app.enabled || (app.flags and android.content.pm.ApplicationInfo.FLAG_STOPPED) != 0) {
+                prepareLog.w("Native preparation refused: client disabled or deliberately stopped")
+                return false
+            }
+            val live = synchronized(this) { !accessPaused && !record.isRemoved && hostIdentities[record] === identity }
+            if (!live) prepareLog.w("Native preparation refused: approved record revoked")
+            live
+        } catch (_: Exception) {
+            prepareLog.w("Native preparation refused: client identity lookup unavailable")
+            false
+        }
     }
 
     /** One live record and the identity it was created for. */''')
@@ -339,46 +356,84 @@ replace(us,'''        return ServiceStarter.commandForUserService(
             PorterServer.MANAGER_APPLICATION_ID,
             token, packageName, classname, processNameSuffix, callingUid, identity.signerDigests, debug,
         )
-        prepareManagerBinder?.invoke { launchStillLive(record, identity, packageName, callingUid) }
+        // The pinned user-service manager calls this on its existing start
+        // executor, outside the record monitor. Confirm the endpoint before
+        // spawning the starter; an asynchronous main-handler post can arrive
+        // too late or silently fail. The starter still validates its own token.
+        val prepare = prepareManagerBinder ?: throw SecurityException("Native manager preparation unavailable")
+        if (!prepare { launchStillLive(record, identity, packageName, callingUid) })
+            throw SecurityException("Native manager binder could not be confirmed")
         return command''')
 replace(server/"PorterServer.kt",'''    companion object {
 
         const val MANAGER_APPLICATION_ID: String = PorterProtocol.MANAGER_APPLICATION_ID''','''    private fun managerCanReceivePreparedBinder(): Boolean {
         return try {
-            if (!isManagerInstallation(managerAppId)) return false
+            if (!isManagerInstallation(managerAppId)) {
+                LOGGER.w("Native preparation refused: manager identity changed")
+                return false
+            }
             val info = Android17Compat.getPackageInfoOrThrow(
                 MANAGER_APPLICATION_ID, PackageIdentity.lookupFlags(), MANAGER_USER_ID,
-            ) ?: return false
+            ) ?: run {
+                LOGGER.w("Native preparation refused: manager installation unavailable")
+                return false
+            }
             val app = info.applicationInfo ?: return false
-            app.uid == managerAppId && app.enabled &&
+            val allowed = app.uid == managerAppId && app.enabled &&
                 (app.flags and android.content.pm.ApplicationInfo.FLAG_STOPPED) == 0
-        } catch (_: Exception) { false }
+            if (!allowed) LOGGER.w("Native preparation refused: manager disabled, stopped or different user")
+            allowed
+        } catch (_: Exception) {
+            LOGGER.w("Native preparation refused: manager identity lookup unavailable")
+            false
+        }
     }
 
     /** No poll, new grant or token bypass: deliver the existing native endpoint
      * to the exact already-authorized manager provider only if cold/missing. */
-    private fun prepareManagerForAuthorizedLaunch(stillLive: () -> Boolean) {
-        if (!stillLive() || !managerCanReceivePreparedBinder()) return
+    private fun prepareManagerForAuthorizedLaunch(stillLive: () -> Boolean): Boolean {
+        if (!stillLive() || !managerCanReceivePreparedBinder()) return false
         val name = MANAGER_APPLICATION_ID + ClientRouting.providerSuffix(ClientRouting.Wire.PORTER)
         var provider: IContentProvider? = null
         try {
             provider = ActivityManagerApis.getContentProviderExternal(name, MANAGER_USER_ID, null, name)
-            if (provider == null || !provider.asBinder().pingBinder()) return
+            if (provider == null || !provider.asBinder().pingBinder()) {
+                LOGGER.w("Native preparation refused: manager provider unavailable")
+                return false
+            }
             val reply = IContentProviderCompat.call(
                 provider, null, null, name, PorterProtocol.DELIVERY_METHOD_GET_BINDER, null, Bundle(),
             )
             val current = reply?.getBinder(PorterProtocol.DELIVERY_EXTRA_BINDER)
-            if (current != null && current === porterEndpoint && current.pingBinder()) return
+            if (current != null && current.pingBinder()) {
+                if (current !== porterEndpoint) {
+                    LOGGER.w("Native preparation refused: unexpected live manager endpoint")
+                    return false
+                }
+                return stillLive() && managerCanReceivePreparedBinder()
+            }
             // The provider reference is already held. Do not wake or whitelist
             // anything again, and never deliver after a stopped/replaced host.
-            if (!stillLive() || !managerCanReceivePreparedBinder()) return
+            if (!stillLive() || !managerCanReceivePreparedBinder()) return false
             val extra = Bundle().apply { putBinder(PorterProtocol.DELIVERY_EXTRA_BINDER, porterEndpoint) }
-            val sent = IContentProviderCompat.call(
+            IContentProviderCompat.call(
                 provider, null, null, name, PorterProtocol.DELIVERY_METHOD_SEND_BINDER, null, extra,
             )
-            if (sent != null) LOGGER.i("Prepared native manager binder for a live authorized user-service launch")
+            // Deliver is synchronous. One exact read-back, not a poll, proves
+            // the expected existing endpoint really reached the cold provider.
+            val verified = IContentProviderCompat.call(
+                provider, null, null, name, PorterProtocol.DELIVERY_METHOD_GET_BINDER, null, Bundle(),
+            )?.getBinder(PorterProtocol.DELIVERY_EXTRA_BINDER)
+            if (verified == null || verified !== porterEndpoint || !verified.pingBinder()) {
+                LOGGER.w("Native preparation refused: manager binder delivery not confirmed")
+                return false
+            }
+            if (!stillLive() || !managerCanReceivePreparedBinder()) return false
+            LOGGER.i("Prepared native manager binder for a live authorized user-service launch")
+            return true
         } catch (tr: Throwable) {
             LOGGER.w(tr, "Native manager binder preparation unavailable; launch validation remains required")
+            return false
         } finally {
             if (provider != null) {
                 try { ActivityManagerApis.removeContentProviderExternal(name, null) }
@@ -394,7 +449,7 @@ replace(server/"PorterServer.kt",'''            userServiceManager.setReconciler
 
             BinderSender.register(service.endpoint, service.porterEndpoint)''','''            userServiceManager.setReconciler(reconciler)
             userServiceManager.setManagerBinderPreparation { live ->
-                service.mainHandler.post { service.prepareManagerForAuthorizedLaunch(live) }
+                service.prepareManagerForAuthorizedLaunch(live)
             }
 
             BinderSender.register(service.endpoint, service.porterEndpoint)''')
