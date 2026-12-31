@@ -129,7 +129,16 @@ def toggle_value(label="Keep GPS on"):
 def toggle(desired,label="Keep GPS on"):
     if toggle_value(label)!=desired:tap(label,"android.widget.Switch")
     wait("Switch did not reflect selection "+label,lambda:toggle_value(label)==desired)
-def native_state():return shell("cmd","location","is-location-enabled","--user","0").strip()=="true"
+def native_state():
+    # Android 11 implements the setter but not the later shell query.
+    # Its authoritative user-scoped master Location setting is LOCATION_MODE.
+    if shell("getprop","ro.build.version.sdk")=="30":
+        mode=shell("settings","--user","0","get","secure","location_mode").strip()
+        assert mode in ("0","1","2","3"),"Android native location state unavailable: "+mode
+        return mode!="0"
+    result=shell("cmd","location","is-location-enabled","--user","0").strip()
+    assert result in ("true","false"),"Android native location state unavailable"
+    return result=="true"
 def set_user_restriction(key,on):
     # Android shell cannot impose user policy; use root only on the disposable
     # emulator to act as its administrator. Never grant app or engine root.
