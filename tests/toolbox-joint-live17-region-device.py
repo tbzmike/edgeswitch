@@ -75,7 +75,25 @@ if phase.startswith("text-"):
         assert len(points)>30,"Actual live native text handles not visible"
         maxx=max(x for x,y in points);near=[(x,y) for x,y in points if x>=maxx-round(16*d)]
         x=round((min(x for x,y in near)+max(x for x,y in near))/2);y=round(sum(y for x,y in near)/len(near))
-        sh("input","swipe",str(x),str(y),str(round(.85*w)),str(round(.48*h)),"600");time.sleep(.4);highlight()
+        # Derive the chosen first line and actual second word's last glyph
+        # from this known synthetic screenshot. The second line can be
+        # wider; dragging to a guessed far-right fraction might select it.
+        tint=[]
+        for yy in range(int(.35*h),int(.64*h)):
+            for xx in range(int(.07*w),int(.94*w)):
+                r,g,b=pic.getpixel((xx,yy))
+                if 100<r<180 and g>195 and b>175:tint.append((xx,yy))
+        assert tint,"Actual first-line selection highlight missing"
+        top=min(yy for xx,yy in tint);bottom=max(yy for xx,yy in tint)
+        glyphs=[]
+        for yy in range(top,bottom+1):
+            for xx in range(x+max(2,round(5*d)),int(.94*w)):
+                r,g,b=pic.getpixel((xx,yy))
+                if r<65 and g<65 and b<65:glyphs.append((xx,yy))
+        assert glyphs,"Could not locate unselected TEST word in the actual first line"
+        last=max(xx for xx,yy in glyphs);ends=[(xx,yy) for xx,yy in glyphs if xx>=last-round(4*d)]
+        targetx=last;targety=round(sum(yy for xx,yy in ends)/len(ends))
+        sh("input","swipe",str(x),str(y),str(targetx),str(targety),"600");time.sleep(.4);highlight()
     rawtap(w/2-54*d,114*d);time.sleep(8)
     assert "Smart Select live screen" not in sh("dumpsys","window","windows"),"Live Copy did not dismiss overlay"
     assert re.search(r"(topResumedActivity|ResumedActivity|Resumed:).*za.co.tebza.smartfixture",sh("dumpsys","activity","activities"))

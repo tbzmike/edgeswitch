@@ -1,0 +1,97 @@
+name: Verify unchanged exact EdgeSwitch 1.0.116 and Toolbox 0.2.17 direct live word handles, images and actual freezer timer
+on:
+  push:
+    branches: [stage/edge116-live17-stable]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  payloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Confirm immutable exact production provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/52993549494" --jq '.head_sha')" == 94b7745e4fdc65fe4da375bcd4235672af61800e ]]
+          [[ "$(gh api "/repos/tbzmike/TebzaToolbox/actions/runs/52999034030" --jq '.head_sha')" == ad8f11f6ccea282c53b2b31b2fa6fd66868a483e ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          github-token: ${{ github.token }}
+          run-id: 52993549494
+          path: edge-stage
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 52993549494
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: smart-select-exact-payload
+          repository: tbzmike/TebzaToolbox
+          github-token: ${{ github.token }}
+          run-id: 52999034030
+          path: toolbox-stage
+      - name: Verify exact application payloads, unchanged production code/resources
+        run: |
+          set -euo pipefail
+          echo '78d0d66cc5037dd4cc4f50b8057393478412e8310c53f50111c29e0b2a169b55  edge-stage/EdgeSwitch-unsigned.apk' | sha256sum -c
+          echo '80e33990695e6a200fade748d51c136eeac5ef416daed538541eb6790e7845a9  toolbox-stage/out/ready.apk' | sha256sum -c
+          echo '3ef2852a8089602a723527000b6ff631aa44aa7479a97023c32fd03a60092498  toolbox-stage/out/TebzaToolbox.apk' | sha256sum -c
+          python3 - <<'PY'
+          import zipfile,hashlib
+          def same(a,b):
+              z=zipfile.ZipFile(a);w=zipfile.ZipFile(b)
+              payload=lambda v:{n for n in v.namelist() if not n.startswith('META-INF/')}
+              assert payload(z)==payload(w) and all(z.read(n)==w.read(n) for n in payload(z))
+              print(a,'PASS: exact production payload equals test APK,',len(payload(z)),'entries.')
+          same('edge-stage/EdgeSwitch-unsigned.apk','build/emulator-app.apk')
+          same('toolbox-stage/out/ready.apk','toolbox-stage/out/TebzaToolbox.apk')
+          PY
+          cp toolbox-stage/out/TebzaToolbox.apk build/toolbox-test-exact.apk
+          cp toolbox-stage/fixture/smart-fixture.apk build/toolbox-smart-fixture.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-edge116-toolbox17-stable-payload
+          path: |
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+            build/profile-fixtures/*.apk
+            build/toolbox-*.apk
+  native:
+    needs: payloads
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-edge116-toolbox17-stable-payload
+          path: build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enable KVM and image verification dependency
+        run: sudo chmod 666 /dev/kvm; python3 -m pip install --quiet Pillow
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/toolbox-joint-live17-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-toolbox17-stable-${{ matrix.api }}-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
