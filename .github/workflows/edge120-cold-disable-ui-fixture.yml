@@ -1,0 +1,39 @@
+name: Exact EdgeSwitch 1.0.120 Android16 cold restoration and explicit engine disable UI retry
+on:
+  push:
+    branches: [stage/edge120-cold-disable-ui-fixture]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 53056441680
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: python3 tests/radio-cold-manager-device.py disable
+      - name: Summarize native cold preparation evidence
+        if: always()
+        run: |
+          if [[ -f diagnostics/radio-cold-manager-log.txt ]]; then grep -E -i 'PorterNativePrepare|native preparation refused|Prepared native manager|PorterServiceStarter|UserServiceManager|token is not live|no server binder' diagnostics/radio-cold-manager-log.txt | tail -n 100 || true; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-cold-disable-ui
+          path: diagnostics
