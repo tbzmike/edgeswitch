@@ -39,6 +39,7 @@ public final class DirectTest extends Instrumentation {
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
     private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
     private boolean accessibilityDemandTest,accessibilityToolboxTest;
+    private String accessibilityToolboxPhase;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean idleAuditTest,quickFreezerLockTest,passiveRuleBudgetTest,browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -47,6 +48,7 @@ public final class DirectTest extends Instrumentation {
         super.onCreate(args);
         accessibilityDemandTest=args!=null&&"true".equals(args.getString("accessibilityDemandTest"));
         accessibilityToolboxTest=args!=null&&"true".equals(args.getString("accessibilityToolboxTest"));
+        accessibilityToolboxPhase=args==null?null:args.getString("accessibilityToolboxPhase");
         accessibilityKeepAliveTest=args!=null&&"true".equals(args.getString("accessibilityKeepAliveTest"));
         accessibilityRebindDiagnostic=args!=null&&"true".equals(args.getString("accessibilityRebindDiagnostic"));
         accessibilityRuleTest=args!=null&&"true".equals(args.getString("accessibilityRuleTest"));
@@ -6007,13 +6009,20 @@ public final class DirectTest extends Instrumentation {
         awaitHandoffText("TEBZA TEST");
         SystemClock.sleep(400);
     }
-    private void assertToolboxRegion(Class<?> keep,android.content.Context c)throws Exception{
+    private void awaitToolboxTarget(Class<?> keep,android.content.Context c)throws Exception{
         awaitRadio("Android reports exact Toolbox SmartSelectActivity resumed",()->{
             try{String tasks=shell("dumpsys activity activities");
                 for(String line:tasks.split("\n"))if((line.contains("mResumedActivity")||line.contains("topResumedActivity"))&&line.contains(TOOLBOX)&&line.contains("SmartSelectActivity"))return true;
                 return false;
             }catch(Exception e){return false;}
         },35000);
+        require(a11yContains(TOOLBOX_SERVICE,KEEPER)&&toolboxConnected(keep,c),"Exact target opened without connected service");
+        String report=c.getSharedPreferences("enable_rule_last_run",0).getString(TOOLBOX,"");
+        org.json.JSONObject q=new org.json.JSONObject(report);
+        require(q.optInt("accessibilityVerified")==1&&q.optInt("failures")==0&&!q.optBoolean("cancelled"),"Exact scoped rule was not verified: "+report);
+    }
+    private void assertToolboxRegion(Class<?> keep,android.content.Context c)throws Exception{
+        awaitToolboxTarget(keep,c);
         // The standalone native Toolbox test waits 8 seconds without a
         // competing UIAutomation tree request while its one-shot screenshot
         // is in progress. Observe the same boundary in the joint test.
@@ -6052,6 +6061,16 @@ public final class DirectTest extends Instrumentation {
         Class<?> rule=cl.loadClass(EDGE+".AccessibilityDemand$Rule"),rules=cl.loadClass(EDGE+".EnableRules");
         Class<?> freezer=cl.loadClass(EDGE+".AutoFreeze"),sessionType=cl.loadClass(EDGE+".ShizukuRecents");
         SharedPreferences kp=c.getSharedPreferences("accessibility_keep_alive",0),dp=c.getSharedPreferences("accessibility_demand",0);
+        if("recents".equals(accessibilityToolboxPhase)){
+            require(dp.contains("scope-only:"+TOOLBOX_SERVICE)&&kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|1"),"Original user-consented scoped policy not retained across test process");
+            require(c.getSharedPreferences("launch_enable_rules",0).getString(TOOLBOX,"").contains("@access on "+TOOLBOX_SERVICE),"Exact saved rule lost");
+            awaitRadio("Prior confirmed Toolbox connection after test UiAutomation reconnect",()->a11yContains(TOOLBOX_SERVICE,KEEPER)&&toolboxConnected(keep,c),25000);
+            openSmartPanel();leaveSmartPanel(); // real production sidebar entry and monitor
+            awaitRadio("Toolbox Keep Alive monitoring restored on normal panel start",()->keepDiagnostic(keep,c).contains("Continuous observation registered: true"),12000);
+            Set<String> other=a11yAllowed();
+            verifyToolboxTimerRecents(c,keep,freezer,kp,c.getSharedPreferences("auto_freeze",0),other,true);
+            return;
+        }
         require(!a11yContains(TOOLBOX_SERVICE),"Toolbox native accessibility was granted before explicit test-owner UI authorization");
         Set<String> other=a11yAllowed();
         shell("am start -W -a android.settings.ACCESSIBILITY_SETTINGS");
@@ -6126,12 +6145,26 @@ public final class DirectTest extends Instrumentation {
             awaitRadio("Smart Select exact search key",()->resultKeys().contains(TOOLBOX_ROUTE),22000);
             setSearch("Select Text");
             awaitRadio("Select Text exact search key",()->resultKeys().contains(TOOLBOX_ROUTE),22000);
-            tapExactResult(TOOLBOX_ROUTE);try{assertToolboxRegion(keep,c);}
+            tapExactResult(TOOLBOX_ROUTE);
+            if("search".equals(accessibilityToolboxPhase)){
+                awaitToolboxTarget(keep,c);
+                awaitRadio("Actual exact Toolbox Recents saved",()->prefs.getString("recent","").contains(TOOLBOX_ROUTE),12000);
+                awaitRadio("Actual Toolbox observer rearmed",()->kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|1")&&keepDiagnostic(keep,c).contains("Continuous observation registered: true"),12000);
+                // End only this test process so the standalone shell
+                // UiAutomation can examine the protected result UI.
+                status("PASS: actual Toolbox scoped search connected and exact native target resumed; shell result verification next.");
+                return;
+            }
+            try{assertToolboxRegion(keep,c);}
             catch(AssertionError blocked){status("ACTUAL TOOLBOX RULE DIAGNOSTIC "+c.getSharedPreferences("enable_rule_last_run",0).getString(TOOLBOX,"")+" | "+keepDiagnostic(keep,c).replace('\n','|'));throw blocked;}
             awaitRadio("Actual exact Toolbox Recents saved",()->prefs.getString("recent","").contains(TOOLBOX_ROUTE),12000);
             awaitRadio("Actual Toolbox observer rearmed",()->kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|1")&&keepDiagnostic(keep,c).contains("Continuous observation registered: true"),12000);
+            verifyToolboxTimerRecents(c,keep,freezer,kp,fp,other,false);
+        }finally{((AutoCloseable)session).close();}
+    }
+    private void verifyToolboxTimerRecents(android.content.Context c,Class<?> keep,Class<?> freezer,SharedPreferences kp,SharedPreferences fp,Set<String> other,boolean split)throws Exception{
             // Actual screen-off receiver, test clock accelerated only.
-            java.lang.reflect.Field token=freezer.getDeclaredField("ARMED"),busy=freezer.getDeclaredField("busy"),running=cl.loadClass(EDGE+".SidebarService").getDeclaredField("running");
+            java.lang.reflect.Field token=freezer.getDeclaredField("ARMED"),busy=freezer.getDeclaredField("busy"),running=c.getClassLoader().loadClass(EDGE+".SidebarService").getDeclaredField("running");
             token.setAccessible(true);busy.setAccessible(true);running.setAccessible(true);
             java.util.concurrent.atomic.AtomicLong armed=(java.util.concurrent.atomic.AtomicLong)token.get(null);
             android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);boolean prior=running.getBoolean(null);
@@ -6145,11 +6178,17 @@ public final class DirectTest extends Instrumentation {
             awaitRadio("Real scheduled scope proof transferred",()->kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|0"),15000);
             openToolboxSyntheticSource();openSmartPanel();setSearch("");settleSearchKeyboard();
             awaitRadio("Real Toolbox exact recent row",()->resultKeys().contains(TOOLBOX_ROUTE),22000);
-            tapExactResult(TOOLBOX_ROUTE);try{assertToolboxRegion(keep,c);}
+            tapExactResult(TOOLBOX_ROUTE);
+            if(split){
+                awaitToolboxTarget(keep,c);
+                require(!packageDisabled(TOOLBOX)&&a11yAllowed().containsAll(other),"Actual Toolbox Recents restore changed unrelated services");
+                status("PASS: actual Toolbox timed revoke and exact frozen Recents rebind/target; shell result verification next.");
+                return;
+            }
+            try{assertToolboxRegion(keep,c);}
             catch(AssertionError blocked){status("ACTUAL TOOLBOX RULE DIAGNOSTIC "+c.getSharedPreferences("enable_rule_last_run",0).getString(TOOLBOX,"")+" | "+keepDiagnostic(keep,c).replace('\n','|'));throw blocked;}
             require(!packageDisabled(TOOLBOX)&&a11yAllowed().containsAll(other),"Actual Toolbox Recents restore changed unrelated services");
             status("PASS: actual Toolbox search aliases, exact service-scoped launch, timed revoke, and exact frozen Recents route.");
-        }finally{((AutoCloseable)session).close();}
     }
     /** Native demand controls: real rendered consent, actual settings and
      * AccessibilityService callbacks. Shell writes below represent synthetic
