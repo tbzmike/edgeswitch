@@ -1,0 +1,33 @@
+name: Observe native Android13 package-replacement versus force-stop exit history
+on:
+  push:
+    branches: [stage/edge118-radio-update-exit-reason]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact public release
+        run: |
+          mkdir -p build
+          curl -fsSL --retry 2 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.118/EdgeSwitch-1.0.118.apk -o build/emulator-app.apk
+          echo 'a5599a70d155081f45954edb3c9003a6b0a6d66fad2330acc4d37b91eaa1e708  build/emulator-app.apk' | sha256sum -c
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: python3 tests/radio-update-exit-reason-probe.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-api33-exit-history
+          path: diagnostics/
+          if-no-files-found: ignore
