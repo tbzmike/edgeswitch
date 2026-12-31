@@ -1,5 +1,7 @@
 ## 1.0.111 (private device test)
 
+- Reuse recycled shortcut controls and icon backgrounds, avoid unchanged label/layout rebinding, and defer advisory package checks until the entrance or an active scroll finishes. Actual app launch and freezer checks remain authoritative.
+
 - Display-vsync entrance animation scheduling, hardware-accelerated overlay panel and render-property fade preserve motion speed, direction, card styles and existing controls.
 - Move UI package state reads off the render thread using bounded, stale-response-safe event-driven snapshots. Actual launches and freezer/authentication checks remain authoritative. Invalidate only changed-package native icon entries, coalesce row refreshes, and repair underfilled viewports only after scrolling settles.
 - Actual native animation, scroll, tab, and launch frame pacing comparison with exact 1.0.110 baseline, 1,000+1,000 histories. No physical battery or phone-smoothness claims from emulator measurements.

@@ -2055,6 +2055,7 @@ public final class SidebarService extends Service {
     private Future<?> presentationWork;
     private final Runnable drainPackageReads=this::readPackagePresentation;
     private final Object PACKAGE_PRESENTATION_ROWS=new Object();
+    private final Object PACKAGE_PRESENTATION_READS=new Object();
     private final Runnable packageRowsRefresh=()->{
         if(panel==null||list==null||destroyed||inSplitPicker()||filesPanel!=null||hasViewer())return;
         RecentSwipeList owner=list;
@@ -2101,9 +2102,19 @@ public final class SidebarService extends Service {
     private void readPackagePresentation(){
         final Panel owner=panel;
         if(owner==null||destroyed||presentationWork!=null)return;
+        // Package presentation is advisory. Do not compete with the first
+        // visible frame or an active drag/fling; authoritative launches still
+        // query Android independently.
+        if(owner.entrance!=null)return;
+        if(list!=null&&list.interacting()){
+            list.whenSettled(PACKAGE_PRESENTATION_READS,drainPackageReads);
+            return;
+        }
         final List<PanelPackageState.Request> batch=packagePresentation.take();
         if(batch.isEmpty())return;
-        if(presentationWorker==null)presentationWorker=Executors.newSingleThreadExecutor(r->new Thread(r,"EdgeSwitch visible package states"));
+        if(presentationWorker==null)presentationWorker=Executors.newSingleThreadExecutor(r->new Thread(()->{
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);r.run();
+        },"EdgeSwitch visible package states"));
         presentationWork=presentationWorker.submit(()->{
             Map<PanelPackageState.Request,PanelPackageState.State> read=new java.util.LinkedHashMap<>();
             for(PanelPackageState.Request r:batch){
@@ -5826,6 +5837,7 @@ public final class SidebarService extends Service {
             Runnable callback=finishKeyboard;
             finishKeyboard=null;
             if(complete&&panel==this&&isAttachedToWindow()) {
+                main.removeCallbacks(drainPackageReads);main.post(drainPackageReads);
                 if(callback!=null)callback.run();
                 if(panelAppearanceDirty) {
                     main.removeCallbacks(applyPanelAppearance);
@@ -6416,8 +6428,10 @@ public final class SidebarService extends Service {
             });
         }
         void updateRunningOrderNow(){
+            List<Entry> previous=entries;
+            Map<Entry,Integer> oldRunning=new HashMap<>(runningRows);
             rebuildRecentOrder();
-            super.notifyDataSetChanged();
+            if(!previous.equals(entries)||!oldRunning.equals(runningRows))super.notifyDataSetChanged();
         }
         private void rebuildRecentOrder(){
             entries=timeline;
@@ -6481,7 +6495,7 @@ public final class SidebarService extends Service {
             row.notificationBadge.setOnClickListener(count>0?v->showNotificationPreview(entry):null);
             row.notificationBadge.setContentDescription(count>0?displayName(entry)+": "+count
                     +(count==1?" active notification":" active notifications")+". View notifications.":null);
-            row.notificationBadge.setText(count>99?"99+":String.valueOf(count));
+            textIfChanged(row.notificationBadge,count>99?"99+":String.valueOf(count));
         }
         private boolean currentlyDisabled(Entry item){return SidebarService.this.currentlyDisabled(item);}
         @Override public View getView(int index,View recycled,ViewGroup parent) {
@@ -6500,7 +6514,7 @@ public final class SidebarService extends Service {
             row.applyIconSize(iconStep);
             row.setTranslationX(0);row.setTranslationY(0);
             String label=displayName(e);
-            row.label.setText(label);
+            textIfChanged(row.label,label);
             bindNotificationBadge(row,e);
             boolean savedSearch=e.archived||e.web!=null||e.phoneHistory;
             row.label.setTextColor(savedSearch?colors.savedSearch:colors.text);
@@ -6510,14 +6524,14 @@ public final class SidebarService extends Service {
             long launched=selected==1&&!pickingSplit&&searchKey.isEmpty()
                     &&(!simple||simpleRecentKeys.contains(e.key))?recentStamp(e):0;
             String launchTime=formatRecentLaunch(launched);
-            row.launchTime.setText(launchTime.replace('\n',' '));
+            textIfChanged(row.launchTime,launchTime.replace('\n',' '));
             row.launchTime.setContentDescription(launchTime.isEmpty()?null
                     :getString(R.string.recent_launch_description,launchTime.replace('\n',' ')));
             row.launchTime.setVisibility(launchTime.isEmpty()?View.GONE:View.VISIBLE);
             long duration=selected==1&&!pickingSplit&&searchKey.isEmpty()?recentDurations.getOrDefault(e.key,0L):0L;
             String elapsed=duration==0?"":formatRecentDuration(Math.abs(duration));
             row.launchDuration.setMaxLines(duration<0?2:1);
-            row.launchDuration.setText(duration<0?"Last use\n"+elapsed:elapsed);
+            textIfChanged(row.launchDuration,duration<0?"Last use\n"+elapsed:elapsed);
             row.launchDuration.setContentDescription(elapsed.isEmpty()?null
                     :getString(R.string.recent_duration_description,elapsed));
             row.launchDuration.setVisibility(elapsed.isEmpty()?View.GONE:View.VISIBLE);
@@ -6525,7 +6539,7 @@ public final class SidebarService extends Service {
             List<String> resultTags=searchKey.isEmpty()||pickingSplit?java.util.Collections.emptyList()
                     :tagSnapshot.getOrDefault(e.key,java.util.Collections.emptyList());
             row.tags.setVisibility(resultTags.isEmpty()?View.GONE:View.VISIBLE);
-            row.tags.setText(resultTags.isEmpty()?"":"Tags: "+TextUtils.join(" · ",resultTags));
+            textIfChanged(row.tags,resultTags.isEmpty()?"":"Tags: "+TextUtils.join(" · ",resultTags));
             String kind = e.action!=null ? e.action.detail+(disabled?" · App frozen":"") : disabled ? "Disabled app" : e.page != null
                     ? SystemPages.detail(e.page) : e.infoPackage != null ? "Android Settings" : e.web!=null?e.web.engine.label+" search":e.phoneHistory?"Phone search":"";
             if(kind==null)kind="Android Settings";
@@ -6547,7 +6561,7 @@ public final class SidebarService extends Service {
             } else row.setAlpha(1f);
             if(!pickingSplit&&semanticOnly.contains(e.key))kind=kind.isEmpty()?"Meaning match":kind+" · Meaning match";
             boolean pin = pins.contains(e.key);
-            row.detail.setText(pin ? kind.isEmpty() ? "Pinned" : kind + " · Pinned" : kind);
+            textIfChanged(row.detail,pin ? kind.isEmpty() ? "Pinned" : kind + " · Pinned" : kind);
             row.detail.setVisibility(!pin && kind.isEmpty() ? View.GONE : View.VISIBLE);
             if(quick) {
                 boolean splitReady=windowSplitReady;
@@ -6569,7 +6583,7 @@ public final class SidebarService extends Service {
             boolean editTags=!pickingSplit && !searchKey.isEmpty() && e.web==null && !e.archived;
             boolean editSaved=!pickingSplit && e.web!=null;
             row.tagButton.setVisibility((editTags||editSaved) ? View.VISIBLE : View.GONE);
-            row.tagButton.setText(editSaved?"↖":"Tags");
+            textIfChanged(row.tagButton,editSaved?"↖":"Tags");
             row.tagButton.setTextSize(editSaved?18+PanelButtonSize.selected(windowContext)*2:12+PanelButtonSize.selected(windowContext));
             row.tagButton.setContentDescription(editSaved?"Edit saved web search: "+label:editTags?"Tags for "+label:null);
             row.tagButton.setOnClickListener(editSaved?v->editSavedWeb(e):editTags?v->showResultTagChoices(e):null);
@@ -6590,8 +6604,12 @@ public final class SidebarService extends Service {
             if(disabled) row.icon.setColorFilter(PanelPreferences.FROZEN_FILTER);
             else row.icon.clearColorFilter();
             boolean setting = e.page != null||e.web!=null||e.phoneHistory;
-            row.icon.setBackground(setting ? Ui.shape(windowContext,colors.container,13) : null);
-            row.iconInset=setting;
+            if(setting!=row.iconInset){
+                if(setting&&row.iconContainerBackground==null)
+                    row.iconContainerBackground=Ui.shape(windowContext,colors.container,13);
+                row.icon.setBackground(setting?row.iconContainerBackground:null);
+                row.iconInset=setting;
+            }
             row.applyIconPadding(row.icon.getLayoutParams().width);
             return row;
         }
@@ -6645,13 +6663,23 @@ public final class SidebarService extends Service {
         resultAvatars.bind(row.icon,entry.action,image);
     }
     private void bindPanelIcon(Row row,Entry entry){
-        if(row.iconWork!=null){row.iconWork.cancel(false);row.iconWork=null;}
-        final int token=++row.iconToken,epoch=panelIconEpoch;
         final Panel owner=panel;
         final IconPacks.Pack pack=iconPack;
         final String key=(pack==null?"":"pack:"+IconPacks.selected(this)+":")+nativeIconKey(entry);
+        // For a normal app row the already painted, immutable cache identity is
+        // sufficient. Never bypass ResultAvatars for contacts or shortcuts:
+        // their separate private-grant checks must always run on rebinding.
+        Drawable.ConstantState state=nativeIconStates.get(key);
+        if(entry.name!=null&&entry.action==null&&state!=null&&state==row.paintedIconState
+                &&TextUtils.equals(key,row.paintedIconKey)&&row.paintedIconEpoch==panelIconEpoch)return;
+        row.paintedIconState=null;row.paintedIconKey=null;
+        if(row.iconWork!=null){row.iconWork.cancel(false);row.iconWork=null;}
+        final int token=++row.iconToken,epoch=panelIconEpoch;
         Drawable hit=cachedIcon(key);
-        if(hit!=null){paintPanelIcon(row,entry,hit);return;}
+        if(hit!=null){
+            paintPanelIcon(row,entry,hit);
+            rememberPaintedIcon(row,entry,key,epoch);return;
+        }
         // Generic web/settings glyphs have no expensive external resources.
         if(entry.name==null&&entry.page==null&&entry.infoPackage==null
                 &&(entry.action==null||entry.action.packageName==null)){
@@ -6682,7 +6710,8 @@ public final class SidebarService extends Service {
                     if(panel!=owner||panelIconEpoch!=epoch||iconPack!=pack||result==null)return;
                     rememberNativeIcon(key,entry,result);
                     // Recycled rows must never receive a different app's icon.
-                    if(row.iconToken==token){row.iconWork=null;paintPanelIcon(row,entry,result);}
+                    if(row.iconToken==token){row.iconWork=null;paintPanelIcon(row,entry,result);
+                        rememberPaintedIcon(row,entry,key,epoch);}
                 });
             });
         }catch(java.util.concurrent.RejectedExecutionException full){
@@ -6691,6 +6720,10 @@ public final class SidebarService extends Service {
                 if(row.isAttachedToWindow())requestPanelIcon(row,entry,owner,pack,key,token,epoch);
             },80);
         }
+    }
+    private void rememberPaintedIcon(Row row,Entry entry,String key,int epoch){
+        if(entry.name==null||entry.action!=null)return;
+        row.paintedIconState=nativeIconStates.get(key);row.paintedIconKey=key;row.paintedIconEpoch=epoch;
     }
     private final Map<String,String> nativeIconOwners=new HashMap<>();
     private final android.util.LruCache<String,Drawable.ConstantState> nativeIconStates=
@@ -6775,21 +6808,32 @@ public final class SidebarService extends Service {
         }
     }
 
+    private static void textIfChanged(TextView view,CharSequence text){
+        if(!TextUtils.equals(view.getText(),text))view.setText(text);
+    }
+
     private final class Row extends LinearLayout {
         final TextView notificationBadge;
         final TextView label,detail,tags,tagButton,running,launchTime,launchDuration,more;
         final LinearLayout launchTimes,commands,shortcuts;
         private Future<?> iconWork;
         private int iconToken;
+        private int paintedIconEpoch;
+        private String paintedIconKey;
+        private Drawable.ConstantState paintedIconState;
         private List<SearchAction> boundShortcuts;
         private String boundApp,boundQuery;
         private boolean boundFrozen,boundTwo;
+        private final List<LinearLayout> shortcutLines=new ArrayList<>();
+        private final List<TextView> shortcutButtons=new ArrayList<>();
+        private TextView shortcutMore;
         final ImageView icon;
         final View split,floating;
         final boolean quick,simple,roomy;
         int iconStep;
         private final LinearLayout iconBand,copyColumn;
         private boolean iconInset;
+        private Drawable iconContainerBackground;
         final PanelRowLayout layout;
 
         Row(boolean quick,int iconStep,PanelRowLayout layout,boolean simple,boolean roomy) {
@@ -6980,44 +7024,66 @@ public final class SidebarService extends Service {
             if(boundShortcuts==actions&&TextUtils.equals(boundApp,app.key)
                     &&TextUtils.equals(boundQuery,query)&&boundFrozen==frozen&&boundTwo==two)return;
             boundShortcuts=actions;boundApp=app.key;boundQuery=query;boundFrozen=frozen;boundTwo=two;
-            shortcuts.removeAllViews();
+            // Reuse the row's small fixed shortcut view pool across recycled
+            // owners, rather than repeatedly allocating and inflating buttons
+            // during fast scrolling. Only width configuration changes rebuild it.
+            if(!shortcutButtons.isEmpty()&&shortcutButtons.get(0).getLayoutParams().width!=(two?0:LayoutParams.MATCH_PARENT)){
+                shortcuts.removeAllViews();shortcutLines.clear();shortcutButtons.clear();shortcutMore=null;
+            }
             shortcuts.setVisibility(actions==null||actions.isEmpty()?View.GONE:View.VISIBLE);
-            if(actions==null||actions.isEmpty())return;
-            List<SearchAction> ordered=actions;
-            if(!query.isEmpty()){
-                ordered=new ArrayList<>(actions);
+            List<SearchAction> ordered=actions==null?java.util.Collections.emptyList():actions;
+            if(!query.isEmpty()&&!ordered.isEmpty()){
+                ordered=new ArrayList<>(ordered);
                 Map<SearchAction,Integer> ranks=new HashMap<>();
                 for(SearchAction a:ordered)ranks.put(a,SearchRank.score(query,SearchRank.key(a.label),""));
                 ordered.sort((a,b)->Integer.compare(ranks.get(a),ranks.get(b)));
             }
             final int limit=Math.min(4,ordered.size());
-            // Narrow Simple mode stacks shortcuts; a wider panel uses two columns.
-            LinearLayout line=null;
-            for(int i=0;i<limit;i++){
-                if(!two||i%2==0){
+            for(int i=shortcutButtons.size();i<limit;i++){
+                int index=two?i/2:i;
+                LinearLayout line;
+                if(index==shortcutLines.size()){
                     line=new LinearLayout(windowContext);line.setOrientation(HORIZONTAL);
                     LayoutParams p=new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT);
-                    p.topMargin=dp(7);shortcuts.addView(line,p);
-                }
-                final SearchAction action=ordered.get(i);
-                TextView button=PanelButtonSize.action(windowContext,action.label,false,colors);
+                    p.topMargin=dp(7);shortcutLines.add(line);
+                    shortcuts.addView(line,shortcutMore==null?shortcuts.getChildCount():shortcuts.getChildCount()-1,p);
+                }else line=shortcutLines.get(index);
+                TextView button=PanelButtonSize.action(windowContext,"",false,colors);
                 button.setTextSize(14+PanelButtonSize.selected(windowContext));
                 button.setMinHeight(dp(44));button.setMaxLines(2);
                 button.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
                 button.setEllipsize(TextUtils.TruncateAt.END);button.setPadding(dp(8),dp(4),dp(8),dp(4));
-                button.setContentDescription(action.label+" · "+app.label+" shortcut");
                 button.setFocusable(false);
-                button.setOnClickListener(v->open(new Entry(action,frozen)));
                 LayoutParams placement=new LayoutParams(two?0:LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT,two?1:0);
                 if(two&&i%2==1)placement.leftMargin=dp(7);
-                line.addView(button,placement);
+                line.addView(button,placement);shortcutButtons.add(button);
             }
-            if(ordered.size()>limit){
-                TextView more=PanelButtonSize.action(windowContext,"More shortcuts",false,colors);
-                more.setTextSize(14+PanelButtonSize.selected(windowContext));more.setMinHeight(dp(44));more.setFocusable(false);
-                more.setOnClickListener(v->showItemMenu(app));
+            for(int i=0;i<shortcutButtons.size();i++){
+                TextView button=shortcutButtons.get(i);
+                boolean visible=i<limit;
+                button.setVisibility(visible?View.VISIBLE:View.GONE);
+                if(visible){
+                    final SearchAction action=ordered.get(i);
+                    textIfChanged(button,action.label);
+                    button.setContentDescription(action.label+" · "+app.label+" shortcut");
+                    button.setOnClickListener(v->open(new Entry(action,frozen)));
+                }else{
+                    button.setOnClickListener(null);button.setContentDescription(null);
+                    textIfChanged(button,"");
+                }
+            }
+            int visibleLines=two?(limit+1)/2:limit;
+            for(int i=0;i<shortcutLines.size();i++)
+                shortcutLines.get(i).setVisibility(i<visibleLines?View.VISIBLE:View.GONE);
+            if(ordered.size()>limit&&shortcutMore==null){
+                shortcutMore=PanelButtonSize.action(windowContext,"More shortcuts",false,colors);
+                shortcutMore.setTextSize(14+PanelButtonSize.selected(windowContext));shortcutMore.setMinHeight(dp(44));shortcutMore.setFocusable(false);
                 LayoutParams size=new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT);
-                size.topMargin=dp(7);shortcuts.addView(more,size);
+                size.topMargin=dp(7);shortcuts.addView(shortcutMore,size);
+            }
+            if(shortcutMore!=null){
+                shortcutMore.setVisibility(ordered.size()>limit?View.VISIBLE:View.GONE);
+                shortcutMore.setOnClickListener(ordered.size()>limit?v->showItemMenu(app):null);
             }
         }
 

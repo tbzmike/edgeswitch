@@ -20,8 +20,10 @@ def load_phases(v):
             assert all(x["rows"]>=100 and x["width"]>0 and x["height"]>0 and x["entrance_seen"]
                 and x["entrance_completed"] and x["callback_frames"]>=2 for x in q),q
             for stage in ("scroll_down","scroll_up"):
-                assert any((x["mode"],x["style"],x["direction"],x["stage"])==(mode,style,direction,stage) for x in p),(v,mode,style,direction,stage)
-        assert any(x["mode"]==mode and x["stage"]=="launch" for x in p),(v,mode,"launch")
+                q=[x for x in p if (x["mode"],x["style"],x["direction"],x["stage"])==(mode,style,direction,stage)]
+                assert len(q)==int(p[0].get("repeats",1)),(v,mode,style,direction,stage,len(q))
+        q=[x for x in p if x["mode"]==mode and x["stage"]=="launch"]
+        assert len(q)==int(p[0].get("repeats",1)),(v,mode,"launch",len(q))
         stages=("tab_swipe_to_recent",) if mode!=2 else ("simple_search","simple_clear")
         for stage in stages:
             assert any(x["mode"]==mode and x["stage"]==stage for x in p),(v,mode,stage)
@@ -68,8 +70,8 @@ def percentile(values,p):
     return values[max(0,math.ceil(p*len(values))-1)] if values else None
 def rounded(x):
     return None if x is None else round(x,2)
-def actual_for_phase(phase,rows):
-    start,end=phase["begin_ns"],phase["end_ns"]
+def actual_for_phase(phase,rows,fixed=False):
+    start,end=phase["begin_ns"],phase.get("fixed_end_ns",phase["end_ns"]) if fixed else phase["end_ns"]
     # Filter actual SurfaceFrames to app overlay layer. Fixture destination
     # presentation during launch is measured separately from EdgeSwitch UI.
     target="FixtureActivity" if phase["stage"]=="launch" else "EdgeSwitch panel"
@@ -96,6 +98,8 @@ for v in versions:
     for p in phases[v]:
         d=actual_for_phase(p,native[v])
         p["native"]=d
+        if "fixed_end_ns" in p:
+            p["fixed_native"]=actual_for_phase(p,native[v],True)
         print("PROFILE_PRESENT "+json.dumps({"version":v,"mode":p["mode"],"style":p["style"],"direction":p["direction"],"trial":p["trial"],"stage":p["stage"],**d},sort_keys=True))
     (base/f"profile-{v}-metrics.json").write_text(json.dumps(phases[v],indent=2))
 def grouping(ps):
@@ -121,6 +125,10 @@ for k in sorted(g["baseline"]):
            "native_jank_rows":sum(x["native"]["jank_rows"] for x in p),
            "native_dropped_rows":sum(x["native"]["dropped_rows"] for x in p),
            "native_present_gap_p50_ms":med([x["native"]["presentation_gap_p50_ms"] for x in p]),
-           "native_present_gap_p95_ms":med([x["native"]["presentation_gap_p95_ms"] for x in p])}
+           "native_present_gap_p95_ms":med([x["native"]["presentation_gap_p95_ms"] for x in p]),
+           "fixed_window_present_p95_ms":med([x.get("fixed_native",{}).get("presentation_gap_p95_ms") for x in p]),
+           "fixed_window_callback_p95_ms":med([x.get("fixed_callback",{}).get("p95_ms") for x in p]),
+           "fixed_window_draw_p95_ms":med([x.get("fixed_draw",{}).get("p95_ms") for x in p]),
+           "input_duration_p50_ms":med([(x["input_end_ns"]-x["begin_ns"])/1e6 for x in p if x.get("input_end_ns")])}
     print("PROFILE_COMPARISON "+json.dumps({"mode":k[0],"style":k[1],"direction":k[2],"stage":k[3],**result},sort_keys=True))
 print("PROFILE_PASS: identical complete real-input scenario coverage on both versions; actual compositor availability is explicitly reported. Timing comparisons are observations, not a physical-device jank or battery guarantee.")

@@ -9,7 +9,7 @@ import java.util.Map;
  * validate against Android, never use this presentation snapshot for access. */
 final class PanelPackageState {
     enum State { ENABLED, DISABLED, ABSENT, UNKNOWN }
-    static final int BATCH=24;
+    static final int BATCH=12;
     static final class Request {
         final String pkg;
         final Boolean hint;

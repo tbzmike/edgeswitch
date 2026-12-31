@@ -31,6 +31,8 @@ public final class DirectTest extends Instrumentation {
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
     private boolean profileFramesTest,openPackageStateTest,idleFrameProfileTest;
+    private int profileRepeats=1;
+    private boolean profileShortcutRows;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
     private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
@@ -49,6 +51,8 @@ public final class DirectTest extends Instrumentation {
         accessibilityRestartRevokedTest=args!=null&&"true".equals(args.getString("accessibilityRestartRevokedTest"));
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         profileFramesTest=args!=null&&"true".equals(args.getString("profileFramesTest"));
+        profileShortcutRows=args!=null&&"true".equals(args.getString("profileShortcutRows"));
+        if(args!=null){try{profileRepeats=Math.max(1,Math.min(3,Integer.parseInt(args.getString("profileRepeats","1"))));}catch(NumberFormatException ignored){}}
         openPackageStateTest=args!=null&&"true".equals(args.getString("openPackageStateTest"));
         idleFrameProfileTest=args!=null&&"true".equals(args.getString("idleFrameProfileTest"));
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
@@ -2130,7 +2134,7 @@ public final class DirectTest extends Instrumentation {
         boolean active,hardware,seenEntrance,finishedEntrance;
         int width,height,rows,first,drawN;
         float hz=60f,minProgress=1f,maxProgress=0f;
-        long begin,end;
+        long begin,end,beginMono,inputEnd;
         FrameProbe(int mode,int style,int direction,int trial,String stage){
             this.mode=mode;this.style=style;this.direction=direction;this.trial=trial;this.stage=stage;
         }
@@ -2160,7 +2164,7 @@ public final class DirectTest extends Instrumentation {
         }
         void start(){
             runOnMainSync(()->{
-                active=true;begin=SystemClock.elapsedRealtimeNanos();
+                active=true;begin=SystemClock.elapsedRealtimeNanos();beginMono=System.nanoTime();
                 observePanel();
                 android.view.Choreographer.getInstance().postFrameCallback(this);
             });
@@ -2201,6 +2205,15 @@ public final class DirectTest extends Instrumentation {
                 .put("max_progress",maxProgress).put("callback_frames",callbacks.size())
                 .put("draw_frames",drawN).put("callback",frameGaps(callbacks,budget))
                 .put("draw",frameGaps(draws,budget)).put("dispatch_lateness",frameValues(deadlines,budget));
+            j.put("repeats",profileRepeats);
+            if(stage.startsWith("scroll_")){
+                long cap=Math.min(end,begin+500_000_000L),monoCap=beginMono+cap-begin;
+                ArrayList<Long> fixedCallbacks=new ArrayList<>(),fixedDraws=new ArrayList<>();
+                for(long t:callbacks)if(t<=monoCap)fixedCallbacks.add(t);
+                for(long t:draws)if(t<=monoCap)fixedDraws.add(t);
+                j.put("fixed_end_ns",cap).put("input_end_ns",inputEnd)
+                    .put("fixed_callback",frameGaps(fixedCallbacks,budget)).put("fixed_draw",frameGaps(fixedDraws,budget));
+            }
             status("PROFILE_PHASE "+j.toString());
         }
     }
@@ -2326,6 +2339,7 @@ public final class DirectTest extends Instrumentation {
         FrameProbe p=new FrameProbe(mode,style,direction,trial,down?"scroll_down":"scroll_up");
         p.start();try{
             shell("input swipe "+x+" "+from+" "+x+" "+to+" 340");
+            p.inputEnd=SystemClock.elapsedRealtimeNanos();
             long until=SystemClock.elapsedRealtime()+2400;
             SystemClock.sleep(80);
             while(!profileScrollIdle()&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(50);
@@ -2364,13 +2378,14 @@ public final class DirectTest extends Instrumentation {
             profileAwaitPanel(100);
         }finally{p.stop();p.report();}
     }
-    private void profileLaunch(int mode,int style,int direction)throws Exception{
+    private void profileLaunch(int mode,int style,int direction,int trial)throws Exception{
+        if(profileRepeats>1)shell("am force-stop "+FIXTURE);
         setSearch("Edge Test App");settleSearchKeyboard();
         android.graphics.Rect row=new android.graphics.Rect();
         long until=SystemClock.elapsedRealtime()+15000L;
         while(row.isEmpty()&&SystemClock.elapsedRealtime()<until){row=profileResultBounds("Edge Test App");if(row.isEmpty())SystemClock.sleep(80);}
         require(!row.isEmpty(),"Actual fixture row was not shown for launch");
-        FrameProbe p=new FrameProbe(mode,style,direction,0,"launch");
+        FrameProbe p=new FrameProbe(mode,style,direction,trial,"launch");
         p.start();try{
             profileTap(row);
             long deadline=SystemClock.elapsedRealtime()+16000L;
@@ -2480,19 +2495,107 @@ public final class DirectTest extends Instrumentation {
                     if(trial<2)profileClose(mode,style,direction,trial);
                 }
                 // Start the scroll at top, then measure real input and fling.
-                runOnMainSync(()->{View root=actualPanelRoot();android.widget.ListView lv=root==null?null:panelList(root);require(lv!=null,"Scroll list unavailable");lv.setSelection(0);});
-                SystemClock.sleep(300);
-                profileScroll(mode,style,direction,0,true);
-                profileScroll(mode,style,direction,0,false);
+                for(int trial=0;trial<profileRepeats;trial++){
+                    runOnMainSync(()->{View root=actualPanelRoot();android.widget.ListView lv=root==null?null:panelList(root);require(lv!=null,"Scroll list unavailable");lv.setSelection(0);});
+                    SystemClock.sleep(300);
+                    profileScroll(mode,style,direction,trial,true);
+                    profileScroll(mode,style,direction,trial,false);
+                }
                 if(scenario==0){
                     profileTabTransition(mode,style,direction);
-                    profileLaunch(mode,style,direction);
+                    for(int trial=0;trial<profileRepeats;trial++){
+                        if(trial>0){profileTap(scannerHandle());awaitRadio("reopen for another actual launch",this::smartPanelVisible,8000);setSearch("");profileAwaitPanel(100);}
+                        profileLaunch(mode,style,direction,trial);
+                    }
                 }
                 if(smartPanelVisible())profileClose(mode,style,direction,2);
             }
         }
+        if(profileShortcutRows)verifyProfileShortcutRecycling();
         profileIdleResources();
         status("PASS: real animated floating panel, scroll, tab and launch frame profile across Full Compact Simple.");
+    }
+
+    private static final String PROFILE_PKG="za.co.edgeswitch.profilefixture.p";
+    private String profileOwnerAt(android.widget.ListView list,int pos)throws Exception{
+        ComponentName activity=(ComponentName)value(list.getItemAtPosition(pos),"name");
+        if(activity==null||!activity.getPackageName().startsWith(PROFILE_PKG))return null;
+        return activity.getPackageName().substring(PROFILE_PKG.length());
+    }
+    private String profileOwnerLabel(String n){return String.format(java.util.Locale.ROOT,"%02d",Integer.parseInt(n));}
+    private void verifyProfileShortcutRecycling()throws Exception{
+        for(int mode=0;mode<3;mode++){
+            prefs.edit().putBoolean("compact_panel",mode==1).putBoolean("simple_panel",mode==2)
+                .putBoolean("panel_show_app_shortcuts",true).putInt("tab",1).remove("panel_subtab").commit();
+            profileTap(scannerHandle());profileAwaitPanel(100);
+            // Verify actual static publisher route indexed by normal production
+            // discovery. Do not inject shortcut metadata or bypass launch code.
+            awaitRadio("profile publishers indexed",()->{
+                try{List<String> keys=publisherCatalogKeys();int n=0;
+                    for(String k:keys)if(k.startsWith("shortcut:"+PROFILE_PKG))n++;
+                    return n>=32;
+                }catch(Exception e){throw new AssertionError(e);}
+            },45000);
+            final int[] positions=new int[8];java.util.Arrays.fill(positions,-1);
+            runOnMainSync(()->{try{
+                android.widget.ListView list=panelList(actualPanelRoot());
+                for(int i=0;i<list.getCount();i++){
+                    String owner=profileOwnerAt(list,i);if(owner==null)continue;
+                    int index=Integer.parseInt(owner)-1;
+                    if(index>=0&&index<positions.length&&positions[index]<0)positions[index]=i;
+                }
+            }catch(Exception e){throw new AssertionError(e);}});
+            final java.util.IdentityHashMap<View,String> seen=new java.util.IdentityHashMap<>();
+            final java.util.IdentityHashMap<View,String> icons=new java.util.IdentityHashMap<>();
+            final String[] destination={null};final boolean[] reused={false};
+            int visited=0;
+            for(int target:positions){
+                if(target<0)continue;visited++;
+                runOnMainSync(()->panelList(actualPanelRoot()).setSelection(target));
+                // Only accept actual visible row whose text matches its owner.
+                awaitRadio("shortcut-heavy rendered row "+target,()->{
+                    AtomicBoolean ok=new AtomicBoolean(false);
+                    runOnMainSync(()->{try{
+                        android.widget.ListView list=panelList(actualPanelRoot());
+                        for(int i=0;i<list.getChildCount();i++){
+                            View row=list.getChildAt(i);int pos=list.getFirstVisiblePosition()+i;
+                            if(pos!=target)continue;String owner=profileOwnerAt(list,pos);
+                            if(owner==null)continue;
+                            String formatted=profileOwnerLabel(owner);
+                            View button=findText(row,"Profile shortcut "+formatted+"-1");
+                            if(button==null||!button.isShown())continue;
+                            for(int j=2;j<=4;j++)require(findText(row,"Profile shortcut "+formatted+"-"+j)!=null,"Missing visible shortcut label owner "+formatted);
+                            String old=seen.put(row,owner);
+                            Object entry=list.getItemAtPosition(pos);
+                            String label=(String)value(entry,"label");
+                            require(iconView(row,"App icon: "+label)!=null,"Recycled icon accessibility label belongs to another row: "+label);
+                            String oldIcon=icons.put(row,label);
+                            if(old!=null&&!old.equals(owner)){
+                                require(findText(row,"Profile shortcut "+profileOwnerLabel(old)+"-1")==null,"Recycled row retains old shortcut label");
+                                require(oldIcon==null||oldIcon.equals(label)||iconView(row,"App icon: "+oldIcon)==null,"Recycled icon retains old owner label");
+                                reused[0]=true;
+                                // Click the current, real shown child. A stale closure
+                                // will navigate to the old recipient and fail below.
+                                destination[0]=owner;
+                                require(button.performClick(),"Rendered shortcut button did not dispatch");
+                            }
+                            ok.set(true);return;
+                        }
+                    }catch(Exception e){throw new AssertionError(e);}});
+                    return ok.get();
+                },12000);
+                if(reused[0])break;
+            }
+            require(visited>=2&&reused[0]&&destination[0]!=null,"No actual shortcut-bearing row recycled across distinct owners in mode "+mode);
+            final String owner=destination[0];
+            awaitRadio("correct recycled shortcut destination",()->{
+                AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+                return root!=null&&(PROFILE_PKG+owner).contentEquals(root.getPackageName())
+                    &&containsHandoffText(root,"Profile recipient "+profileOwnerLabel(owner)+" action "+PROFILE_PKG+owner+".OPEN_1",0);
+            },20000);
+            status("PROFILE_SHORTCUT_RECYCLE_PASS mode="+mode+" owner="+owner+" actual static shortcut recipient and visible shortcut/icon labels matched");
+            shell("input keyevent KEYCODE_HOME");SystemClock.sleep(400);
+        }
     }
 
     /** Observe the actual bound image content description and disabled detail,
