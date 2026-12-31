@@ -111,7 +111,6 @@ def diag():
         except Exception:pass
 try:
     wait_check("Initial user-authorized Toolbox service not present",lambda:SERVICE in auth_names(),20)
-    open_panel();sh("input","keyevent","KEYCODE_HOME");time.sleep(2)
     # Public app shortcut launches an actual review. Only the test-selected
     # Toolbox may appear in this bulk selection; never shell-disable the app.
     sh("am","start","-W","-a",EDGE+".action.FREEZE_ALL","-n",EDGE+"/.FreezerShortcutEntryActivity")

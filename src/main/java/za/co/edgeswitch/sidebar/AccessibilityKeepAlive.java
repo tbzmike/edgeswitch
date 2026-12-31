@@ -22,7 +22,7 @@ final class AccessibilityKeepAlive {
     private static final Object LOCK=new Object();
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static final AtomicBoolean RUNNING=new AtomicBoolean(), DIRTY=new AtomicBoolean();
-    private static Context app; private static volatile ContentObserver observer; private static BroadcastReceiver packages;
+    private static Context app; private static volatile ContentObserver observer; private static volatile boolean observerReady; private static BroadcastReceiver packages;
     private static AccessibilityManager manager; private static Object servicesListener;
     private static AccessibilityManager.AccessibilityStateChangeListener stateListener;
     private static long generation;
@@ -368,7 +368,7 @@ final class AccessibilityKeepAlive {
                 .append(" · Bluetooth rules ").append(AutoFreeze.prefs(c).getBoolean(AutoFreeze.KEEP_BLUETOOTH,true)).append("\n");
         Map<String,Selection> active=selected(c);
         synchronized(LOCK){
-            text.append("Continuous observation registered: ").append(observer!=null).append("\n");
+            text.append("Continuous observation registered: ").append(observerReady).append("\n");
             ArrayList<String> components=new ArrayList<>(active.keySet());Collections.sort(components);
             for(String id:components){
                 Selection s=active.get(id);String pkg=AccessibilityKeepAlivePolicy.pkg(id);
@@ -410,10 +410,13 @@ final class AccessibilityKeepAlive {
     }
     static void start(Context c){
         Context context=c.getApplicationContext();
-        MAIN.post(()->{
+        MAIN.post(()->startOnMain(context));
+    }
+    private static void startOnMain(Context context){
             boolean active=enabled(context)&&hasArmed(context);
             if(!active){stopObserver();return;}
-            if(observer!=null)return;
+            if(observerReady&&observer!=null)return;
+            if(observer!=null)stopObserver();
             app=context;
             observer=new ContentObserver(MAIN){@Override public void onChange(boolean self){schedule(context);}};
             try{
@@ -434,11 +437,26 @@ final class AccessibilityKeepAlive {
                     stateListener=on->schedule(context);manager.addAccessibilityStateChangeListener(stateListener);
                     if(Build.VERSION.SDK_INT>=33)servicesListener=Api33.listen(manager,context);
                 }
+                observerReady=true; // published only after every native observation registration succeeded
                 schedule(context);
             }catch(RuntimeException unavailable){stopObserver();synchronized(LOCK){proofs.clear();freezing.clear();}}
-        });
+    }
+    /** A cold quick-freezer/receiver may run before MainActivity or the
+     * sidebar starts. Register the same optional observer before capturing
+     * this new actual freeze's current native authorization; never infer a
+     * prior freeze or authorize a missing service from preferences. */
+    private static boolean prepareObserverForFreeze(Context c,String pkg){
+        if(observerReady)return true;
+        if(!enabled(c)||selected(c).entrySet().stream().noneMatch(e->e.getValue().armed&&pkg.equals(AccessibilityKeepAlivePolicy.pkg(e.getKey()))))return false;
+        Context ctx=c.getApplicationContext();
+        if(Looper.myLooper()==MAIN.getLooper()){startOnMain(ctx);return observerReady;}
+        java.util.concurrent.CountDownLatch ready=new java.util.concurrent.CountDownLatch(1);
+        MAIN.post(()->{try{startOnMain(ctx);}finally{ready.countDown();}});
+        try{return ready.await(1500,java.util.concurrent.TimeUnit.MILLISECONDS)&&observerReady;}
+        catch(InterruptedException interrupted){Thread.currentThread().interrupt();return false;}
     }
     private static void stopObserver(){
+        observerReady=false;
         if(app!=null&&observer!=null)try{app.getContentResolver().unregisterContentObserver(observer);}catch(RuntimeException ignored){}
         if(app!=null&&packages!=null)try{app.unregisterReceiver(packages);}catch(RuntimeException ignored){}
         if(manager!=null&&stateListener!=null)try{manager.removeAccessibilityStateChangeListener(stateListener);}catch(RuntimeException ignored){}
@@ -502,7 +520,7 @@ final class AccessibilityKeepAlive {
     private static boolean scopedAllowed(Context c,ScopedProof token){
         synchronized(LOCK){
             Snapshot state=snapshot(c);
-            return enabled(c)&&observer!=null&&generation==token.freeze.generation&&scopedPending.get(token.id)==token
+            return enabled(c)&&observerReady&&generation==token.freeze.generation&&scopedPending.get(token.id)==token
                     &&token.freeze.verified&&token.freeze.observedFrozen&&SystemClock.elapsedRealtime()<token.freeze.deadline&&state!=null&&state.global==token.global&&token.raw.equals(state.raw)
                     &&!state.names.containsKey(token.id)&&AccessibilityDemand.scopeOnly(c,token.id)
                     &&token.freeze.signer.equals(signer(c,token.freeze.pkg));
@@ -538,6 +556,9 @@ final class AccessibilityKeepAlive {
     }
     private static Freeze beforeFreezeChecked(Context c,String pkg,boolean freeze){
         if(!freeze||!enabled(c)||!eligible(pkg,c))return null;
+        // Do not wait with LOCK held; registration and failure cleanup run
+        // on the main thread. Only a selected, armed target may start it.
+        prepareObserverForFreeze(c,pkg);
         synchronized(LOCK){
             Map<String,Selection> active=selected(c);
             if(active.keySet().stream().noneMatch(id->pkg.equals(AccessibilityKeepAlivePolicy.pkg(id))))return null;
@@ -545,7 +566,7 @@ final class AccessibilityKeepAlive {
             if(SearchAction.frozen(c,pkg)){noteObservation(c,pkg,"Already frozen; no new proof created.");return null;}
             // An exact before-state and continuously registered observer are
             // mandatory. A previously selected checkbox is not authorization.
-            if(observer==null){noteObservation(c,pkg,"Observer not registered before freeze; no proof.");return null;}
+            if(!observerReady){noteObservation(c,pkg,"Observer not registered before freeze; no proof.");return null;}
             Snapshot now=snapshot(c);
             if(now==null||!now.global){noteObservation(c,pkg,"Android accessibility state unavailable/off before freeze; no proof.");return null;}
             if(active.entrySet().stream().noneMatch(e->pkg.equals(AccessibilityKeepAlivePolicy.pkg(e.getKey()))
@@ -677,7 +698,7 @@ final class AccessibilityKeepAlive {
         },"EdgeSwitch verified freeze accessibility stop").start();
     }
     private static boolean suspendAllowed(Context c,Freeze f,Snapshot live){
-        return enabled(c)&&observer!=null&&freezing.get(f.pkg)==f&&f.generation==generation
+        return enabled(c)&&observerReady&&freezing.get(f.pkg)==f&&f.generation==generation
                 &&f.verified&&f.observedFrozen&&SystemClock.elapsedRealtime()<f.deadline
                 &&live!=null&&live.global&&SearchAction.frozen(c,f.pkg)
                 &&AccessibilityKeepAlivePolicy.accumulatedLoss(f.raw,f.lastRaw,live.raw,f.pkg,f.selected)!=null;
@@ -924,7 +945,7 @@ final class AccessibilityKeepAlive {
     private static boolean restartAllowed(Context c,Proof p,String id,String expected,boolean removal){
         synchronized(LOCK){
             Selection s=selected(c).get(id);Snapshot now=snapshot(c);
-            if(!enabled(c)||observer==null||p.generation!=generation||pendingRestart.get(p.pkg)!=p||s==null||!s.armed||!s.signer.equals(p.signer)
+            if(!enabled(c)||!observerReady||p.generation!=generation||pendingRestart.get(p.pkg)!=p||s==null||!s.armed||!s.signer.equals(p.signer)
                     ||!restartOptIn(c,id)||now==null||!now.global||!expected.equals(now.raw)
                     ||SearchAction.frozen(c,p.pkg)||!p.signer.equals(signer(c,p.pkg))||!declared(c,id)
                     ||freezing.containsKey(p.pkg)||proofs.containsKey(p.pkg))return false;

@@ -6330,7 +6330,16 @@ public final class DirectTest extends Instrumentation {
             require(!packageDisabled(A11Y)&&a11yContains(FIRST,SECOND,KEEPER),"Notification exception was overridden by revoke");
             require(!shell("am start -W -n "+A11Y+"/.FixtureActivity --es fixture_notification cancel").contains("Error:"),"Cancel fixture notification failed");
             awaitRadio("Notification cleared",()->{try{return !shell("cmd notification list").contains(A11Y);}catch(Exception e){return false;}},8000);
+            // Simulate monitor not initialized in the fresh freezer process.
+            // The actual screen-off receiver, exception logic and PM freeze are
+            // unchanged; no authorization or proof is injected by the fixture.
+            java.lang.reflect.Method stopObserver=keep.getDeclaredMethod("stopObserver");stopObserver.setAccessible(true);
+            java.lang.reflect.Field observerReady=keep.getDeclaredField("observerReady");observerReady.setAccessible(true);
+            runOnMainSync(()->{try{stopObserver.invoke(null);}catch(Exception e){throw new IllegalStateException(e);}});
+            require(!observerReady.getBoolean(null)&&a11yContains(FIRST,KEEPER),"Cold observation fixture must retain prior native grant without monitor");
             autoFreezeAccessibility(c,freezer,keep,"Auto Freeze confirmed that this app was frozen.",true);
+            require(observerReady.getBoolean(null),"Actual automatic freezer did not reinitialize selected-service observation");
+            status("PASS: actual Auto Freeze enters with monitor initially stopped, observes prior native authorization and starts it before selected freeze (simulated cold monitor state).");
             awaitRadio("Actually frozen and selected service revoked",()->packageDisabled(A11Y)&&!a11yContains(FIRST)&&a11yContains(KEEPER),16000);
             Set<String> afterFreeze=a11yAllowed();
             require(invokeKeepAlive(demand,"execute",new Class<?>[]{ctx,rule,java.util.function.BooleanSupplier.class},c,on,(java.util.function.BooleanSupplier)()->true)!=null&&packageDisabled(A11Y),"Demand start woke frozen package");
