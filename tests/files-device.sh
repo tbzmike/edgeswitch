@@ -358,5 +358,16 @@ reload=$(date +%s%3N)
 waitxy '31831 items' >/dev/null
 complete=$(( $(date +%s%3N)-reload ))
 waitxy '1 folder · 31830 files' >/dev/null
+tap 'Select all'
+waitxy '31831 selected*' >/dev/null
+file_row_xy 'Deselect Batch-00000.txt' >/dev/null
+tap 'Deselect Batch-00000.txt'
+waitxy '31830 selected*' >/dev/null
+tap 'Select all'
+waitxy '31831 selected*' >/dev/null
+tap 'Select all'
+# Disabled zero-count control remains visible in the actual UI; never execute a bulk action.
+waitxy '0 selected' >/dev/null
+echo 'PASS: 31,831 lazy live selections and single-item exclusion without storing a selected object for each row.'
 printf 'first_visible_ms=%s\nfirst_visible_to_exact_preview_ms=%s\nfull_directory_reload_ms=%s\n' "$first" "$opened" "$complete" | tee diagnostics/file-large-performance.txt
 echo 'PASS: 31,831-entry directory returns live results, opens an exact file, and completes with every item and correct counts.'

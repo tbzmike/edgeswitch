@@ -70,9 +70,11 @@ final class SharedFiles {
         String id=DocumentsContract.getTreeDocumentId(tree);
         return "primary".equals(id)?"Internal storage":"Storage "+id;
     }
-    static File document(Context c,Uri uri) {
+    static File document(Context c,Uri uri) {return document(volume(c,uri),uri);}
+    /** Reuse a mounted volume only within an explicitly scoped worker operation. The URI and
+     * canonical path checks are exactly the same as the context entry point. */
+    static File document(Volume volume,Uri uri) {
         try {
-            Volume volume=volume(c,uri);
             if(volume==null)return null;
             String id=DocumentsContract.getDocumentId(uri);
             if(!DocumentsContract.buildDocumentUriUsingTree(volume.tree(),id).equals(uri))return null;

@@ -94,6 +94,15 @@ final class FileFavorites {
         return true;
     }
 
+    static synchronized void relocate(Context context,Favorite before,Favorite after){
+        if(!inside(after.tree,after.uri))return;
+        List<Favorite> rows=list(context);
+        for(int i=0;i<rows.size();i++)if(rows.get(i).same(before)){
+            if(!before.same(after)&&contains(rows,after))rows.remove(i);else rows.set(i,after);
+            store(context,rows);return;
+        }
+    }
+
     static FilesCatalog.Entry resolve(Context context,Uri selected,Favorite favorite,CancellationSignal signal) {
         if(selected==null || !selected.equals(favorite.tree) || !inside(selected,favorite.uri)
                 || !FilesFolders.allowed(context,selected)) return null;

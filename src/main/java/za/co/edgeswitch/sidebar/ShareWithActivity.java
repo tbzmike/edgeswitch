@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** User-confirmed share routing; never posts or sends on the user's behalf. */
-public final class ShareWithActivity extends Activity {
+public class ShareWithActivity extends Activity {
     private static final int ENABLE=804;
     private Ui.Palette palette;
     private LinearLayout screen,rows;
@@ -74,9 +74,12 @@ public final class ShareWithActivity extends Activity {
         if(!enabling)load();
     }
 
+    protected boolean ownedSelection(){return false;}
+    protected String pickerTitle(){return "Share with EdgeSwitch";}
+
     private void load(){
         loader=new Thread(()->{
-            ShareRouting.Payload p=ShareRouting.inspect(this,getIntent());
+            ShareRouting.Payload p=ShareRouting.inspect(this,getIntent(),true,ownedSelection());
             List<ShareRouting.Choice> matches=p==null?null:ShareRouting.choices(this,p);
             int index=p==null||p.links.isEmpty()?0:Math.min(linkIndex,p.links.size()-1);
             List<WebLinkRouting.Choice> web=p==null||p.links.isEmpty()?java.util.Collections.emptyList()
@@ -100,7 +103,7 @@ public final class ShareWithActivity extends Activity {
         if(windows!=null)windows.clearRows();
         screen.removeAllViews();
         screen.requestFocus();
-        label("Share with EdgeSwitch",24,palette.text,screen);
+        label(pickerTitle(),24,palette.text,screen);
         TextView size=Ui.action(this,picker.fullscreen()?"Floating window":"Full screen",false,palette);
         size.setOnClickListener(v->{
             picker.toggle();
@@ -282,6 +285,7 @@ public final class ShareWithActivity extends Activity {
             if(live.disabled||!prepared&&EnableRules.configured(this,live.component.getPackageName())){
                 Intent keep=payload.intent().setClass(this,EnableActivity.class)
                         .putExtra(ShareRouting.PRIVATE_REQUEST,true)
+                        .putExtra(ShareRouting.INTERNAL_BATCH,payload.ownedSelection)
                         .putExtra(EnableActivity.TARGET,live.component.flattenToString())
                         .putExtra("keep_share_app",save);
                 if(mode!=ChooserWindows.NORMAL)keep.putExtra(EnableActivity.WINDOW_THAW,true);

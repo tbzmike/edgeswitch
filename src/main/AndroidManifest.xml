@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="226" android:versionName="1.0.112">
+    package="za.co.edgeswitch.sidebar" android:versionCode="227" android:versionName="1.0.113">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -288,6 +288,8 @@
                 <data android:scheme="mailto"/>
             </intent-filter>
         </activity-alias>
+        <activity android:name=".FileBatchShareActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/FilePickerTheme" />
         <activity android:name=".ShareWithActivity" android:enableOnBackInvokedCallback="false" android:exported="true"
             android:theme="@style/FilePickerTheme"
             android:label="EdgeSwitch" android:excludeFromRecents="true" android:taskAffinity="">

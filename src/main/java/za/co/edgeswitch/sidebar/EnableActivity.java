@@ -309,7 +309,7 @@ public final class EnableActivity extends Activity {
                     ||!compatibleWebLink()){finish();return;}
         } else if(getIntent().getBooleanExtra(ShareRouting.PRIVATE_REQUEST,false)) {
             if(target==null||saved!=null) {finish();return;}
-            chosenShare=ShareRouting.inspect(this,getIntent(),false);
+            chosenShare=ShareRouting.inspect(this,getIntent(),false,getIntent().getBooleanExtra(ShareRouting.INTERNAL_BATCH,false));
             if(chosenShare==null||ShareRouting.find(this,chosenShare,target)==null) {finish();return;}
         } else if(getIntent().getData()!=null) {
             if(target==null||saved!=null) {finish();return;}

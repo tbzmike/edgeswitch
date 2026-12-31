@@ -68,7 +68,12 @@ final class FilePanel extends LinearLayout {
     private FilesCatalog.Kind kind=FilesCatalog.Kind.ALL;
     private FilesCatalog.Order order=FilesCatalog.Order.NAME;
     private boolean ascending=true,favorites,recents,openedHistory,checkingSavedFolder,searchExpanded;
-    private final LinearLayout controls,queryRow,recentOptions;
+    private final LinearLayout controls,queryRow,recentOptions,selectionRow,transferRow;
+    private final CheckBox selectAll;
+    private final TextView selectionActions,pasteButton;
+    private final ScopedFileSelection<Uri,FileFavorites.Favorite> selection=new ScopedFileSelection<>();
+    private List<FileFavorites.Favorite> pendingTransfer=java.util.Collections.emptyList();
+    private boolean listReady,pendingMove;
     private final ListView list;
     private final UndoBanner favoriteUndo;
     private final ScrollView detail;
@@ -179,6 +184,17 @@ final class FilePanel extends LinearLayout {
         location.setPadding(dp(7),0,0,0);
         path.addView(location,new LayoutParams(0,-2,1));
         controls.addView(path);
+        selectionRow=row();
+        selectAll=new CheckBox(c);selectAll.setText("Select all");selectAll.setTextColor(colors.text);selectAll.setTextSize(12);
+        tintSelectionCheck(selectAll);selectAll.setContentDescription("Select all files in this list");selectAll.setOnClickListener(v->toggleAll());
+        selectionRow.addView(selectAll,new LayoutParams(0,dp(44),1));
+        selectionActions=action("0 selected",this::selectionMenu);selectionActions.setTextSize(13);
+        selectionRow.addView(selectionActions,new LayoutParams(0,dp(44),1));
+        controls.addView(selectionRow,new LayoutParams(-1,-2));selectionRow.setVisibility(GONE);
+        transferRow=row();pasteButton=action("Paste",this::pasteTransfer);pasteButton.setTextSize(12);
+        transferRow.addView(pasteButton,new LayoutParams(0,dp(44),2));
+        TextView discard=action("Clear paste",()->{pendingTransfer=java.util.Collections.emptyList();updatePendingTransfer();});discard.setTextSize(12);
+        transferRow.addView(discard,new LayoutParams(0,dp(44),1));controls.addView(transferRow,new LayoutParams(-1,-2));transferRow.setVisibility(GONE);
         status=Ui.label(c,"",12,colors.sub);
         status.setPadding(dp(4),dp(2),dp(4),dp(3));
         addView(status,new LayoutParams(-1,-2));
@@ -189,12 +205,14 @@ final class FilePanel extends LinearLayout {
         list.setVerticalScrollBarEnabled(true);
         list.setOnItemClickListener((parent,v,pos,id)->{
             Object row=parent.getItemAtPosition(pos);
+            if(selectionCount()>0){toggleSelection(selectionItem(row));return;}
             if(row instanceof FileRecents.Recent)openRecent((FileRecents.Recent)row,false);
             else if(row instanceof FileFavorites.Favorite)openFavorite((FileFavorites.Favorite)row,false);
             else if(row instanceof FilesCatalog.Entry)openEntry((FilesCatalog.Entry)row,false);
         });
         list.setOnItemLongClickListener((parent,v,pos,id)->{
             Object row=parent.getItemAtPosition(pos);
+            if(selectionCount()>0){toggleSelection(selectionItem(row));return true;}
             if(row instanceof FileRecents.Recent) {
                 recentActions((FileRecents.Recent)row);
             } else if(row instanceof FileFavorites.Favorite) {
@@ -303,6 +321,7 @@ final class FilePanel extends LinearLayout {
     void refresh(){cached=null;rowDetails.discard();browse();}
     boolean back() {
         if(view==PREVIEW || view==CHOOSER || view==MENU) { browse(); return true; }
+        if(selectionCount()>0){clearSelection();return true;}
         if(favorites||recents){favorites=false;recents=false;openedHistory=false;browse();return true;}
         if(!term.isEmpty()||searchExpanded){ term="";field.setText("");searchExpanded=false;hideIme();browse();return true; }
         if(folders.size()>1){navigateUp();return true;}
@@ -429,7 +448,7 @@ final class FilePanel extends LinearLayout {
         detail.setVisibility(GONE);
         detailContent.removeAllViews();
         list.setVisibility(VISIBLE);
-        list.setAdapter(null);
+        list.setAdapter(null);listReady=false;selection.clear();refreshSelection();
         countCaption.setText("");
         browseButton.setSelected(!favorites&&!recents);
         favoritesButton.setSelected(favorites);
@@ -443,10 +462,10 @@ final class FilePanel extends LinearLayout {
         if(recents){ browseRecents();return; }
         if(favorites){
             List<FileFavorites.Favorite> saved=FileFavorites.list(ctx);
-            list.setAdapter(new FavoriteRows(saved));
+            list.setAdapter(new FavoriteRows(saved));listReady=true;refreshSelection();
             int dirs=0;for(FileFavorites.Favorite item:saved)if(item.directory)dirs++;
             countCaption.setText(counts(dirs,saved.size()-dirs));
-            status.setText(saved.isEmpty()?"No favorites. Hold a file or folder to add one."
+            status.setText(saved.isEmpty()?"No favorites. Select or hold files and folders to add them."
                     :saved.size()+(saved.size()==1?" favorite":" favorites"));
             return;
         }
@@ -489,7 +508,7 @@ final class FilePanel extends LinearLayout {
                     checkingSavedFolder=false;
                     cached=value;cacheDir=dir;cacheTerm=q;
                     FilesViewMemory.save(ctx,tree,folders,names,kind,order,ascending);
-                    updateFileRows(shown);
+                    listReady=true;updateFileRows(shown);refreshSelection();
                     status.setText(shown.isEmpty()?"No matching files or folders"
                             :shown.size()+" "+(shown.size()==1?"item":"items"));
                     if(value.limited) status.append(" · Partial results");
@@ -517,13 +536,19 @@ final class FilePanel extends LinearLayout {
     private void updateFileRows(List<FilesCatalog.Entry> values){
         int dirs=0;for(FilesCatalog.Entry item:values)if(item.directory)dirs++;
         countCaption.setText(counts(dirs,values.size()-dirs));
-        if(!(list.getAdapter() instanceof FileRows)){list.setAdapter(new FileRows(values));return;}
+        if(!(list.getAdapter() instanceof FileRows)){list.setAdapter(new FileRows(values));refreshSelection();return;}
         FileRows adapter=(FileRows)list.getAdapter();
         int first=list.getFirstVisiblePosition();
         View topView=list.getChildAt(0);
         int offset=topView==null?0:topView.getTop();
         Uri anchor=first>0&&first<adapter.getCount()?adapter.getItem(first).uri:null;
         adapter.replace(values);
+        if(selection.explicit()){
+            java.util.HashSet<Uri> remaining=new java.util.HashSet<>();
+            for(FilesCatalog.Entry entry:values)if(selection.contains(entry.uri))remaining.add(entry.uri);
+            selection.retain(remaining);
+        }
+        refreshSelection();
         if(anchor!=null)for(int i=0;i<values.size();i++)if(anchor.equals(values.get(i).uri)){
             list.setSelectionFromTop(i,offset);break;
         }
@@ -569,7 +594,7 @@ final class FilePanel extends LinearLayout {
         for(SharedFiles.Volume volume:SharedFiles.volumes(ctx).values())
             option(volume.title,()->{switchStorage(volume.tree(),volume.title);browse();});
         if(android.os.Build.VERSION.SDK_INT>=30&&!SharedFiles.permitted()) {
-            TextView info=Ui.label(ctx,"Android’s All files access opens shared storage. EdgeSwitch only reads files and never browses private app folders.",14,colors.sub);
+            TextView info=Ui.label(ctx,"Android’s All files access opens shared storage. EdgeSwitch reads shared folders and changes only files you explicitly select. Private app folders remain inaccessible.",14,colors.sub);
             detailContent.addView(info,new LayoutParams(-1,-2));
             option("Allow storage access",host::storagePermission);
         }
@@ -577,6 +602,7 @@ final class FilePanel extends LinearLayout {
         if(selected!=null)option("Selected folder: "+FilesFolders.title(selected),()->{
             switchStorage(selected,FilesFolders.title(selected));browse();
         });
+        info("Choose a folder using Android’s picker. Write actions work only when the provider grants them; external apps receive read-only file access.");
         option("Choose folder",host::pickFolder);
         if(tree!=null)option(backLabel(),this::browse);
         else {
@@ -666,7 +692,7 @@ final class FilePanel extends LinearLayout {
                 List<FileRecents.Recent> recent=history?FileRecents.visible(ctx,signal):latest.rows;
                 post(()->{
                     if(closed||token!=revision)return;
-                    list.setAdapter(new RecentRows(recent));
+                    list.setAdapter(new RecentRows(recent));listReady=true;refreshSelection();
                     int dirs=0;for(FileRecents.Recent item:recent)if(item.document.directory)dirs++;
                     countCaption.setText(counts(dirs,recent.size()-dirs));
                     if(history)status.setText(recent.isEmpty()?"No opened files. Opened accessible files appear here."
@@ -682,6 +708,251 @@ final class FilePanel extends LinearLayout {
             catch(RuntimeException unavailable){post(()->{
                 if(!closed&&token==revision)status.setText("Couldn’t read recent files. Check Storage or tap Refresh.");
             });}
+        });
+    }
+    /** Selection is scoped to the current loaded list, never retained across navigation. */
+    private FileFavorites.Favorite selectionItem(Object row){
+        if(row instanceof FileRecents.Recent)return ((FileRecents.Recent)row).document;
+        if(row instanceof FileFavorites.Favorite)return (FileFavorites.Favorite)row;
+        if(row instanceof FilesCatalog.Entry&&tree!=null)return FileFavorites.from(tree,(FilesCatalog.Entry)row);
+        return null;
+    }
+    private void tintSelectionCheck(CheckBox checkbox){
+        checkbox.setButtonTintList(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{colors.accent,colors.sub}));
+    }
+    private int listingCount(){android.widget.ListAdapter adapter=list.getAdapter();return adapter==null?0:adapter.getCount();}
+    private int selectionCount(){return selection.count(listingCount());}
+    private void toggleSelection(FileFavorites.Favorite item){
+        if(closed||view!=BROWSER||item==null)return;
+        selection.toggle(item.uri,item,listingCount());refreshSelection();
+    }
+    private void clearSelection(){selection.clear();refreshSelection();}
+    private void toggleAll(){
+        if(!listReady||listingCount()==0)return;
+        selection.toggleAll(listingCount());refreshSelection();
+    }
+    private void refreshSelection(){
+        int total=listingCount(),n=selectionCount();
+        selectionRow.setVisibility(total>0?VISIBLE:GONE);
+        selectAll.setEnabled(listReady&&total>0);
+        selectAll.setChecked(total>0&&n==total);
+        selectAll.setContentDescription(n==total&&total>0?"Clear all selected files":"Select all files in this list");
+        selectionActions.setText(n+" selected"+(n>0?"  ▾":""));
+        selectionActions.setContentDescription("Selected file actions, "+n+" selected");
+        selectionActions.setEnabled(n>0);selectionActions.setAlpha(n>0?1f:.6f);
+        for(int i=0;i<list.getChildCount();i++)if(list.getChildAt(i) instanceof FileRow)((FileRow)list.getChildAt(i)).updateCheck();
+        updatePendingTransfer();
+    }
+    private void updatePendingTransfer(){
+        transferRow.setVisibility(pendingTransfer.isEmpty()?GONE:VISIBLE);
+        pasteButton.setText("Paste "+pendingTransfer.size()+(pendingMove?" (move)":" (copy)"));
+        pasteButton.setEnabled(!pendingTransfer.isEmpty()&&view==BROWSER&&!favorites&&!recents&&listReady&&SharedFiles.own(tree));
+        pasteButton.setAlpha(pasteButton.isEnabled()?1f:.6f);
+    }
+    private List<FileFavorites.Favorite> selectedFiles(){
+        // Explicit selections were pruned on progress updates; select-all is a lazy
+        // representation and only materializes after the user requests bounded actions.
+        if(!selection.all())return selection.explicitValues();
+        List<FileFavorites.Favorite> result=new ArrayList<>();android.widget.ListAdapter adapter=list.getAdapter();
+        if(adapter!=null)for(int i=0;i<adapter.getCount();i++){
+            FileFavorites.Favorite item=selectionItem(adapter.getItem(i));if(item!=null&&selection.contains(item.uri))result.add(item);
+        }
+        return result;
+    }
+    private void selectionMenu(){
+        int selected=selectionCount();if(selected==0)return;
+        if(selected>FileBatchOps.MAX_WORK){
+            showDetail(MENU,selected+" selected");info("To protect performance, operations are limited to "+FileBatchOps.MAX_WORK+" selected items at a time. Narrow the search or select fewer items.");option("Clear selection and return",this::browse);return;
+        }
+        List<FileFavorites.Favorite> items=selectedFiles();if(items.isEmpty())return;
+        showDetail(MENU,items.size()+" selected · Actions");
+        info(summary(items));
+        boolean onlyFiles=items.stream().noneMatch(item->item.directory),allShared=items.stream().allMatch(item->SharedFiles.own(item.tree));
+        if(onlyFiles&&items.size()<=FileBatchOps.MAX_SHARE){
+            option("Share",()->shareSelected(items,false));
+            option(items.size()==1?"Open with":"Open with · multiple files",()->{
+                if(items.size()==1){if(recents)openRecent(new FileRecents.Recent(items.get(0),0,openedHistory,"",null),true);else openFavorite(items.get(0),true);}else shareSelected(items,true);
+            });
+            if(items.size()>1)info("Multiple files use Android's multi-file attachment handlers, not single-document viewers.");
+        }else info("Share/Open with: select up to 32 files. To share folders or larger selections, create a ZIP first.");
+        option("Details",()->selectedDetails(items));
+        option("Add to favorites",()->batch(items,"Adding favorites",false,(item,signal)->{
+            FileFavorites.Save saved=FileFavorites.add(ctx,item.tree,item,signal);
+            if(saved!=FileFavorites.Save.ADDED)throw new java.io.IOException(saved==FileFavorites.Save.FULL?"Favorites is full (100 items)":"File or folder unavailable");
+        }));
+        if(favorites)option("Remove from favorites",()->batch(items,"Removing favorites",false,(item,signal)->FileFavorites.remove(ctx,item)));
+        if(recents&&openedHistory)option("Remove from opened history",()->batch(items,"Removing opened history",false,(item,signal)->FileRecents.remove(ctx,new FileRecents.Recent(item,0))));
+        if(currentDirectory()!=null)option("Create ZIP archive…",()->archiveSelected(items));
+        else info("Choose a storage folder before creating an archive.");
+        if(allShared){
+            option("Copy to another folder",()->stageTransfer(items,false));
+            option("Move to another folder",()->stageTransfer(items,true));
+        }else info("Copy and move are available for shared-storage selections; picked-folder providers may be read-only. Write authorization and supported operations are checked before changing any document.");
+        if(items.size()==1)option("Rename…",()->renameSelected(items.get(0)));
+        option("Copy names / locations",()->copySelectedNames(items));
+        option("Delete…",()->confirmDelete(items));
+        option("Clear selection and return",this::browse);
+    }
+    private String summary(List<FileFavorites.Favorite> items){
+        StringBuilder text=new StringBuilder();int folders=0;
+        for(FileFavorites.Favorite item:items)if(item.directory)folders++;
+        text.append(counts(folders,items.size()-folders));
+        for(int i=0;i<Math.min(6,items.size());i++)text.append("\n• ").append(items.get(i).name);
+        if(items.size()>6)text.append("\n…and ").append(items.size()-6).append(" more");
+        return text.toString();
+    }
+    private void info(CharSequence value){
+        TextView text=Ui.label(ctx,value,13,colors.text);text.setPadding(dp(5),dp(6),dp(5),dp(6));
+        detailContent.addView(text,new LayoutParams(-1,-2));
+    }
+    private Uri currentDirectory(){return tree==null||folders.isEmpty()?null:folders.get(folders.size()-1);}
+    private String destinationLabel(){return names.isEmpty()?"Storage":String.join(" / ",names);}
+    private void shareSelected(List<FileFavorites.Favorite> items,boolean open){
+        showDetail(MENU,open?"Finding apps for selected files…":"Preparing selected files…");
+        final long token=revision;CancellationSignal signal=new CancellationSignal();cancellation=signal;
+        option("Cancel",this::browse);
+        work=worker.submit(()->{
+            try{
+                Intent request=FileBatchOps.share(ctx,items,signal);
+                post(()->{
+                    if(closed||token!=revision)return;
+                    try{
+                        // Native EdgeSwitch share picker retains exact read-only URIs,
+                        // compatible/frozen targets and normal/floating/split actions.
+                        ctx.startActivity(request.setClass(ctx,FileBatchShareActivity.class).putExtra(FileBatchShareActivity.OPEN_MULTIPLE,open).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        host.externalOpened();
+                    }catch(RuntimeException unavailable){status.setText("Couldn’t open the file share chooser");}
+                });
+            }catch(android.os.OperationCanceledException canceled){}
+            catch(Exception failure){post(()->{if(!closed&&token==revision)status.setText(error(failure));});}
+        });
+    }
+    private void selectedDetails(List<FileFavorites.Favorite> items){
+        if(items.size()>FileBatchOps.MAX_WORK){status.setText("Select fewer than "+(FileBatchOps.MAX_WORK+1)+" items for detailed metadata.");return;}
+        showDetail(MENU,"Details · "+items.size()+" selected");
+        final long token=revision;CancellationSignal signal=new CancellationSignal();cancellation=signal;
+        option("Back to files",this::browse);
+        work=worker.submit(()->{
+            int files=0,dirs=0,missing=0,unknown=0;long bytes=0;StringBuilder lines=new StringBuilder();
+            try {
+                for(int i=0;i<items.size();i++){
+                    signal.throwIfCanceled();FileFavorites.Favorite item=items.get(i);
+                    if(item.directory)dirs++;else files++;
+                    try{
+                        FilesCatalog.Entry live=FileBatchOps.live(ctx,item,signal).entry;
+                        if(!live.directory){if(live.size<0)unknown++;else bytes=Long.MAX_VALUE-bytes<live.size?Long.MAX_VALUE:bytes+live.size;}
+                        if(i<50){lines.append("\n\n").append(live.name).append("\n").append(FilesFolders.title(item.tree));
+                            if(SharedFiles.own(item.tree))lines.append(" / ").append(android.provider.DocumentsContract.getDocumentId(item.uri));
+                            lines.append("\n").append(live.directory?"Folder":live.mime+(live.size<0?"":" · "+android.text.format.Formatter.formatFileSize(ctx,live.size)));
+                            if(live.modified>0)lines.append("\nModified: ").append(DateFormat.getDateTimeInstance().format(new Date(live.modified)));}
+                    }catch(android.os.OperationCanceledException canceled){throw canceled;}
+                    catch(Exception unavailable){missing++;if(i<50)lines.append("\n\n").append(item.name).append(" · Unavailable");}
+                }
+                final String report=counts(dirs,files)+"\nKnown selected file sizes: "+android.text.format.Formatter.formatFileSize(ctx,bytes)
+                        +(dirs>0?" (excludes folder contents)":"")+(unknown>0?"\nUnknown file sizes: "+unknown:"")+(missing>0?"\nUnavailable: "+missing:"")
+                        +lines+(items.size()>50?"\n\nShowing the first 50 item details.":"");
+                post(()->{if(!closed&&token==revision){detailContent.removeAllViews();info(report);option(backLabel(),this::browse);}});
+            }catch(android.os.OperationCanceledException canceled){}
+        });
+    }
+    private void copySelectedNames(List<FileFavorites.Favorite> items){
+        StringBuilder text=new StringBuilder();for(FileFavorites.Favorite item:items){
+            String line=SharedFiles.own(item.tree)?FilesFolders.title(item.tree)+" / "+android.provider.DocumentsContract.getDocumentId(item.uri):FilesFolders.title(item.tree)+" / "+item.name;
+            if(text.length()+line.length()>64000){status.setText("Selection too large to copy to clipboard; select fewer items.");return;}
+            if(text.length()>0)text.append('\n');text.append(line);
+        }
+        android.content.ClipboardManager clipboard=ctx.getSystemService(android.content.ClipboardManager.class);
+        if(clipboard!=null){clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Selected file locations",text));status.setText("Copied "+items.size()+" locations");}
+    }
+    private void confirmDelete(List<FileFavorites.Favorite> items){
+        showDetail(MENU,"Permanently delete "+items.size()+" selected items?");info(summary(items));
+        info("Files are permanently deleted. Selected folders include their contents. This cannot be undone. Storage permissions and protected paths are checked again before deletion.");
+        option("Delete permanently",()->{
+            // Children first for explicitly selected descendants. Never reach outside a chosen root.
+            List<FileFavorites.Favorite> ordered=new ArrayList<>(items);
+            ordered.sort((a,b)->Integer.compare(b.uri.toString().length(),a.uri.toString().length()));
+            batch(ordered,"Deleting",true,(item,signal)->{
+                FileBatchOps.delete(ctx,item,signal);
+                FileFavorites.remove(ctx,item);FileRecents.remove(ctx,new FileRecents.Recent(item,0));
+            });
+        });option("Cancel",this::browse);
+    }
+    private EditText nameEditor(String initial){
+        EditText name=new EditText(ctx);name.setSingleLine(true);name.setTextSize(15);name.setTextColor(colors.text);name.setText(initial);name.setContentDescription("File name");name.setSelectAllOnFocus(true);
+        detailContent.addView(name,new LayoutParams(-1,dp(48)));return name;
+    }
+    private void renameSelected(FileFavorites.Favorite item){
+        showDetail(MENU,"Rename · "+item.name);EditText name=nameEditor(item.name);
+        option("Rename",()->{
+            String value=name.getText().toString();if(!FileBatchOps.validName(value)){status.setText("Enter a valid non-empty file name");return;}
+            batch(java.util.Collections.singletonList(item),"Renaming",true,(doc,signal)->{
+                Uri renamed=FileBatchOps.rename(ctx,doc,value,signal);
+                FileFavorites.relocate(ctx,doc,new FileFavorites.Favorite(doc.tree,renamed,value,doc.directory));
+                FileRecents.relocate(ctx,doc,new FileFavorites.Favorite(doc.tree,renamed,value,doc.directory));
+            });
+        });option("Cancel",this::browse);
+    }
+    private void archiveSelected(List<FileFavorites.Favorite> items){
+        if(items.size()>FileBatchOps.MAX_WORK){status.setText("Select at most "+FileBatchOps.MAX_WORK+" items per archive.");return;}
+        Uri destTree=tree,dir=currentDirectory();String path=destinationLabel();
+        if(dir==null)return;
+        showDetail(MENU,"Create ZIP of "+items.size()+" selected items");info(summary(items));info("Destination: "+path+". Existing files are never overwritten.");
+        EditText name=nameEditor("Archive-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(new Date())+".zip");
+        option("Create ZIP",()->{
+            String value=name.getText().toString().trim();if(!value.toLowerCase(java.util.Locale.ROOT).endsWith(".zip"))value+=".zip";
+            if(!FileBatchOps.validName(value)){status.setText("Enter a valid ZIP name");return;}
+            final String zipName=value;cached=null;rowDetails.discard();
+            showDetail(MENU,"Creating ZIP…");CancellationSignal signal=new CancellationSignal();cancellation=signal;final long token=revision;
+            option("Cancel operation",()->{signal.cancel();status.setText("Canceling ZIP…");});
+            work=worker.submit(()->{
+                String result;try{result="ZIP created: "+FileBatchOps.archive(ctx,items,destTree,dir,zipName,signal,(documents,bytes)->post(()->{
+                    if(!closed&&token==revision&&!signal.isCanceled())status.setText("Creating ZIP · "+documents+" items · "+android.text.format.Formatter.formatShortFileSize(ctx,bytes));
+                }));}
+                catch(android.os.OperationCanceledException canceled){result="ZIP canceled; incomplete archive discarded.";}
+                catch(Exception failure){result="ZIP not created: "+error(failure);}
+                final String message=result;post(()->{if(!closed&&token==revision){detailContent.removeAllViews();status.setText(message);option(backLabel(),this::browse);}});
+            });
+        });option("Cancel",this::browse);
+    }
+    private void stageTransfer(List<FileFavorites.Favorite> items,boolean move){
+        if(items.size()>FileBatchOps.MAX_WORK){status.setText("Select at most "+FileBatchOps.MAX_WORK+" items per transfer.");return;}
+        pendingTransfer=new ArrayList<>(items);pendingMove=move;favorites=false;recents=false;openedHistory=false;browse();
+        Toast.makeText(ctx,"Navigate to a shared-storage destination folder, then tap Paste",Toast.LENGTH_LONG).show();
+    }
+    private void pasteTransfer(){
+        if(pendingTransfer.isEmpty()||!SharedFiles.own(tree)||favorites||recents||currentDirectory()==null)return;
+        List<FileFavorites.Favorite> items=new ArrayList<>(pendingTransfer);boolean move=pendingMove;Uri destTree=tree,dir=currentDirectory();
+        showDetail(MENU,(move?"Move":"Copy")+" "+items.size()+" selected items?");info(summary(items));info("Destination: "+destinationLabel()+". Existing items are never overwritten."+(move?" Move is supported within the same storage volume.":""));
+        option(move?"Move here":"Copy here",()->{
+            pendingTransfer=java.util.Collections.emptyList();
+            batch(items,move?"Moving":"Copying",true,(item,signal)->{
+                Uri result=FileBatchOps.transfer(ctx,item,destTree,dir,move,signal);
+                if(move){FileFavorites.Favorite relocated=new FileFavorites.Favorite(destTree,result,item.name,item.directory);FileFavorites.relocate(ctx,item,relocated);FileRecents.relocate(ctx,item,relocated);}
+            });
+        });option("Cancel",this::browse);
+    }
+    private static String error(Exception failure){
+        String msg=failure.getMessage();return msg==null||msg.trim().isEmpty()?"Storage or provider denied the operation":msg.length()>250?msg.substring(0,250):msg;
+    }
+    private interface Operation {void apply(FileFavorites.Favorite item,CancellationSignal signal)throws Exception;}
+    private void batch(List<FileFavorites.Favorite> items,String title,boolean changesFiles,Operation operation){
+        if(items.size()>FileBatchOps.MAX_WORK){status.setText("Select at most "+FileBatchOps.MAX_WORK+" items per operation.");return;}
+        if(changesFiles){cached=null;rowDetails.discard();}
+        showDetail(MENU,title+" 0 / "+items.size());final long token=revision;CancellationSignal signal=new CancellationSignal();cancellation=signal;
+        option("Cancel operation",()->{signal.cancel();status.setText("Canceling…");});
+        work=worker.submit(()->{
+            int done=0,failed=0,processed=0;boolean canceled=false;StringBuilder failures=new StringBuilder();
+            for(FileFavorites.Favorite item:items){
+                try{signal.throwIfCanceled();operation.apply(item,signal);done++;}
+                catch(android.os.OperationCanceledException stop){canceled=true;break;}
+                catch(Exception e){failed++;if(failed<=8)failures.append("\n• ").append(item.name).append(": ").append(error(e));}
+                processed++;if(processed%20==0||processed==items.size()){
+                    final int n=processed;post(()->{if(!closed&&token==revision&&!signal.isCanceled())status.setText(title+" "+n+" / "+items.size());});
+                }
+            }
+            final String report=title+" finished: "+done+" succeeded, "+failed+" failed"+(canceled?", canceled after "+processed+" items":"")
+                    +(canceled||failed>0&&changesFiles?". A failed or interrupted folder operation may be partial; refresh to check files.":".")+failures;
+            post(()->{if(!closed&&token==revision){detailContent.removeAllViews();status.setText(title+" results");info(report);option(backLabel(),this::browse);}});
         });
     }
     private void recentActions(FileRecents.Recent item){
@@ -1008,7 +1279,7 @@ final class FilePanel extends LinearLayout {
             else if(e.size>=0) line.append(android.text.format.Formatter.formatShortFileSize(ctx,e.size));
             if(e.modified>0) {if(line.length()>0)line.append(" · ");line.append(dates.format(new Date(e.modified)));}
             if(!term.isEmpty()&&!e.path.isEmpty()){if(line.length()>0)line.append(" · ");line.append(e.path);}
-            row.bind(tree,e,(e.directory?"▸  ":"")+e.name,line.toString(),null);
+            row.bind(tree,e,FileFavorites.from(tree,e),(e.directory?"▸  ":"")+e.name,line.toString(),null);
             return row;
         }
     }
@@ -1029,7 +1300,7 @@ final class FilePanel extends LinearLayout {
             String secondary=dates.format(new Date(item.opened))+" · "+FilesFolders.title(item.document.tree)
                     +(item.path.isEmpty()?"":" / "+item.path)+(item.document.directory?" · Folder":"");
             if(!item.document.directory&&entry.size>=0)secondary=android.text.format.Formatter.formatShortFileSize(ctx,entry.size)+" · "+secondary;
-            row.bind(item.document.tree,entry,(item.document.directory?"▸  ":"")+item.document.name,secondary,section);
+            row.bind(item.document.tree,entry,item.document,(item.document.directory?"▸  ":"")+item.document.name,secondary,section);
             return row;
         }
     }
@@ -1057,7 +1328,7 @@ final class FilePanel extends LinearLayout {
             FileFavorites.Favorite item=getItem(i);
             boolean selected=FilesFolders.allowed(ctx,item.tree);
             FilesCatalog.Entry entry=new FilesCatalog.Entry(item.uri,item.name,item.directory?android.provider.DocumentsContract.Document.MIME_TYPE_DIR:FilesCatalog.concreteMime(item.name,null),"",-1,-1,item.directory);
-            row.bind(selected?item.tree:null,entry,(item.directory?"▸  ":"")+item.name,
+            row.bind(selected?item.tree:null,entry,item,(item.directory?"▸  ":"")+item.name,
                     (item.directory?"Folder":"File")+" · "+FilesFolders.title(item.tree)+(selected?"":" · Storage unavailable"),null);
             return row;
         }
@@ -1065,6 +1336,8 @@ final class FilePanel extends LinearLayout {
     private final class FileRow extends LinearLayout {
         final TextView name,meta,group;
         final ImageView icon;
+        final CheckBox checkbox;
+        private FileFavorites.Favorite item;
         private CancellationSignal signal;
         private Future<?> job;
         private String key,base;
@@ -1074,6 +1347,8 @@ final class FilePanel extends LinearLayout {
             group.setPadding(dp(5),dp(9),0,dp(3));group.setVisibility(GONE);addView(group,new LayoutParams(-1,-2));
             LinearLayout line=new LinearLayout(ctx);line.setGravity(Gravity.CENTER_VERTICAL);
             line.setMinimumHeight(dp(56));line.setPadding(dp(7),dp(5),dp(7),dp(5));
+            checkbox=new CheckBox(ctx);checkbox.setFocusable(false);checkbox.setFocusableInTouchMode(false);checkbox.setPadding(0,0,0,0);
+            checkbox.setOnClickListener(v->toggleSelection(item));tintSelectionCheck(checkbox);line.addView(checkbox,new LayoutParams(dp(44),dp(48)));
             icon=new ImageView(ctx);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             LayoutParams image=new LayoutParams(dp(44),dp(44));image.setMarginEnd(dp(11));line.addView(icon,image);
             LinearLayout labels=new LinearLayout(ctx);labels.setOrientation(VERTICAL);labels.setGravity(Gravity.CENTER_VERTICAL);
@@ -1082,8 +1357,8 @@ final class FilePanel extends LinearLayout {
             labels.addView(name,new LayoutParams(-1,-2));labels.addView(meta,new LayoutParams(-1,-2));
             line.addView(labels,new LayoutParams(0,-2,1));addView(line,new LayoutParams(-1,-2));
         }
-        void bind(Uri rowTree,FilesCatalog.Entry entry,String title,String secondary,String section){
-            cancelDecoration();
+        void bind(Uri rowTree,FilesCatalog.Entry entry,FileFavorites.Favorite item,String title,String secondary,String section){
+            cancelDecoration();this.item=item;updateCheck();
             key=FileRowDetails.key(entry);base=secondary;
             group.setText(section);group.setVisibility(section==null?GONE:VISIBLE);
             name.setText(title);meta.setText(secondary);meta.setVisibility(secondary.isEmpty()?GONE:VISIBLE);
@@ -1106,6 +1381,10 @@ final class FilePanel extends LinearLayout {
                     });
                 });
             }catch(java.util.concurrent.RejectedExecutionException busy){rowSignals.remove(task);task.cancel();signal=null;}
+        }
+        void updateCheck(){
+            boolean checked=item!=null&&selection.contains(item.uri);checkbox.setChecked(checked);
+            checkbox.setContentDescription((checked?"Deselect ":"Select ")+(item==null?"file":item.name));
         }
         private void apply(FileRowDetails.Result result){
             if(result.icon!=null){icon.setImageBitmap(result.icon);icon.setContentDescription(name.getText()+" thumbnail");}

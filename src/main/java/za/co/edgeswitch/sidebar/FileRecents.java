@@ -156,6 +156,15 @@ final class FileRecents {
     static synchronized void remove(Context c,Recent item){
         List<Recent> rows=stored(c);rows.removeIf(r->r.document.same(item.document));store(c,rows);
     }
+    static synchronized void relocate(Context c,FileFavorites.Favorite before,FileFavorites.Favorite after){
+        if(after.directory||!after.tree.equals(tree(after.uri)))return;
+        List<Recent> rows=stored(c);
+        for(int i=0;i<rows.size();i++)if(rows.get(i).document.same(before)){
+            Recent entry=rows.get(i);boolean duplicate=rows.stream().anyMatch(r->!r.document.same(before)&&r.document.same(after));
+            if(duplicate)rows.remove(i);else rows.set(i,new Recent(after,entry.opened));
+            store(c,rows);return;
+        }
+    }
     static synchronized void clear(Context c){prefs(c).edit().remove(KEY).apply();}
     private static void store(Context c,List<Recent> rows){
         JSONArray array=new JSONArray();

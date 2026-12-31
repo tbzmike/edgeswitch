@@ -1,3 +1,10 @@
+## 1.0.113 (private device test)
+
+- Select individual files and folders with checkboxes, or Select all for the current loaded Browse, Favorites or Recents listing. Selections reset on scope changes; the lazy all-minus-exceptions model avoids allocating a row record for every file in huge folders.
+- The contextual actions include Share, single-file Open with, compatible multi-file Open with, aggregate details, add/remove favorites, remove opened history, ZIP archive creation, single-item rename, shared-storage copy and same-volume move, copy names/locations and confirmed permanent deletion.
+- ZIP generation shows honest item/byte progress; long operations run on an existing on-demand file worker. Cancellation and failures are reported. File writes stay inside canonical shared paths or provider-authorized SAF documents, refuse protected roots/symlinks and never broaden read-only URI handoff grants. ZIP and copy do not overwrite existing items; folder operations can partially complete if interrupted.
+- Retains private 1.0.111 performance evaluation and 1.0.112 gestures. Physical-device smoothness and OEM provider behavior remain to be validated; this is not a public release.
+
 ## 1.0.112 (private device test)
 
 - Horizontally swipe the body of a rendered card without a green running dot to switch to an adjacent visible tab in Full or Compact, even when Recents fills the entire panel. Left = next; right = previous. Empty-space gestures remain.

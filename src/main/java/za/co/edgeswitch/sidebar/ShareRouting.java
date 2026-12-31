@@ -19,6 +19,7 @@ import java.util.Map;
 
 final class ShareRouting {
     static final String PRIVATE_REQUEST = "edgeswitch_share_request";
+    static final String INTERNAL_BATCH = "edgeswitch_internal_file_batch";
     private static final int MAX_URIS=32, MAX_TEXT=65536, MAX_SUBJECT=1024;
     private ShareRouting(){}
 
@@ -26,8 +27,12 @@ final class ShareRouting {
         final String action,type,text,subject;
         final List<java.net.URI> links;
         private final ArrayList<Uri> streams;
+        final boolean ownedSelection;
         Payload(String action,String type,String text,String subject,ArrayList<Uri> streams){
-            this.action=action; this.type=type; this.text=text; this.subject=subject; this.streams=streams;
+            this(action,type,text,subject,streams,false);
+        }
+        Payload(String action,String type,String text,String subject,ArrayList<Uri> streams,boolean ownedSelection){
+            this.action=action; this.type=type; this.text=text; this.subject=subject; this.streams=streams;this.ownedSelection=ownedSelection;
             links=streams.isEmpty()?SharedWebLinks.extract(text):java.util.Collections.emptyList();
         }
         String description(){
@@ -52,15 +57,22 @@ final class ShareRouting {
             return next;
         }
         boolean canRead(Context c){
-            for(Uri uri:streams)if(c.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION)!=PackageManager.PERMISSION_GRANTED)return false;
+            for(Uri uri:streams){
+                if(ownedSelection&&SharedFiles.own(uri)){
+                    java.io.File file=SharedFiles.document(c,uri);
+                    if(file==null||!file.isFile()||!file.canRead())return false;
+                }else if(c.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION)!=PackageManager.PERMISSION_GRANTED)return false;
+            }
             return true;
         }
     }
 
     static Payload inspect(Context c,Intent in){return inspect(c,in,true);}
 
-    static Payload inspect(Context c,Intent in,boolean resolveType){
+    static Payload inspect(Context c,Intent in,boolean resolveType){return inspect(c,in,resolveType,false);}
+    // Only unexported FileBatchShareActivity / EnableActivity may allow the app's own storage URI.
+    static Payload inspect(Context c,Intent in,boolean resolveType,boolean ownedSelection){
         try {
             String action=in.getAction();
             boolean multiple=Intent.ACTION_SEND_MULTIPLE.equals(action);
@@ -97,7 +109,7 @@ final class ShareRouting {
             if(streams.isEmpty())type="text/plain";
             if(!streams.isEmpty()&&((in.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0
                     ||(in.getFlags()&Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)!=0))return null;
-            Payload payload=new Payload(action,type,message,subject,streams);
+            Payload payload=new Payload(action,type,message,subject,streams,ownedSelection);
             if(!payload.canRead(c))return null;
             if(resolveType&&!streams.isEmpty()){
                 List<String> types=attachmentTypes(c,streams);
@@ -105,7 +117,7 @@ final class ShareRouting {
                     String resolved=commonType(types);
                     // Prefer concrete provider evidence over the launching app's broad
                     // or incorrect label. An unknown/mixed batch is never advertised exact.
-                    payload=new Payload(action,resolved,message,subject,streams);
+                    payload=new Payload(action,resolved,message,subject,streams,ownedSelection);
                 }
             }
             return payload;

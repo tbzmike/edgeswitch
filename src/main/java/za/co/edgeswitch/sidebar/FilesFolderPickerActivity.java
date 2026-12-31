@@ -32,7 +32,7 @@ public final class FilesFolderPickerActivity extends Activity {
     }
     static Intent picker() {
         return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);

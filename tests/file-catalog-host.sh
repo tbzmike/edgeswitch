@@ -26,7 +26,8 @@ picker=(src/'FilesFolderPickerActivity.java').read_text()
 folders=(src/'FilesFolders.java').read_text()
 service=(src/'SidebarService.java').read_text()
 assert 'Intent.ACTION_OPEN_DOCUMENT_TREE' in picker
-assert 'FLAG_GRANT_WRITE_URI_PERMISSION' not in picker+folders
+assert 'FLAG_GRANT_WRITE_URI_PERMISSION' in picker and 'permission.isWritePermission()' in folders
+assert 'result.getFlags()&Intent.FLAG_GRANT_WRITE_URI_PERMISSION' in folders
 assert 'panel.addView(filesPanel,' in service and 'filesTab = tab(tabs,"Files",5)' in service
 provider=next(x for x in m.find('application').findall('provider') if x.get(ns+'name')=='.SharedFileProvider')
 assert provider.get(ns+'exported')=='false' and provider.get(ns+'grantUriPermissions')=='true'
