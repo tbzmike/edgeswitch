@@ -1,0 +1,44 @@
+name: Exact EdgeSwitch 1.0.120 Android12 and 12L cold accessibility UI fixture retry
+on:
+  push:
+    branches: [stage/edge120-cold-demand-legacy-fixture]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {api: [31,32]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 53056441680
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_DEMAND=1 TEST_COLD_DEMAND=1 bash tests/saved-enable-device.sh
+      - name: Summarize native preparation evidence
+        if: always()
+        run: |
+          for f in diagnostics/saved-enable.log diagnostics/logcat.txt; do
+            if [[ -f "$f" ]]; then grep -E -i 'PorterNativePrepare|native preparation refused|Prepared native manager|Native manager binder preparation|PorterServiceStarter|UserServiceManager|token is not live|no server binder' "$f" | tail -n 100 || true; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-cold-demand-legacy-${{ matrix.api }}
+          path: diagnostics
