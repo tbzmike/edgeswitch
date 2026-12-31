@@ -33,7 +33,7 @@ public final class DirectTest extends Instrumentation {
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
     private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
-    private boolean passiveRuleBudgetTest,browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
+    private boolean quickFreezerLockTest,passiveRuleBudgetTest,browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
@@ -78,6 +78,7 @@ public final class DirectTest extends Instrumentation {
         browserTest=args!=null&&"true".equals(args.getString("browserTest"));
         rulesTest=args!=null&&"true".equals(args.getString("rulesTest"));
         passiveRuleBudgetTest=args!=null&&"true".equals(args.getString("passiveRuleBudgetTest"));
+        quickFreezerLockTest=args!=null&&"true".equals(args.getString("quickFreezerLockTest"));
         ruleDiagnosticsTest=args!=null&&"true".equals(args.getString("ruleDiagnosticsTest"));
         bluetoothTest=args!=null&&"true".equals(args.getString("bluetoothTest"));
         bluetoothManyApps=args!=null&&"true".equals(args.getString("bluetoothManyApps"));
@@ -237,6 +238,7 @@ public final class DirectTest extends Instrumentation {
             if(useOnceTest)verifyUseOnce();
             if(rulesTest)verifyEnableRule();
             if(passiveRuleBudgetTest)verifyPassiveRulesAndIdle();
+            if(quickFreezerLockTest)verifyQuickFreezerLock();
             if(bluetoothTest)verifyBluetoothRules();
             if(appShortcutsTest)verifyAppShortcuts();
             if(sleepRadiosTest)verifySleepRadios();
@@ -1296,6 +1298,128 @@ public final class DirectTest extends Instrumentation {
             else shell("settings put secure enabled_accessibility_services "+prior);
             if("null".equals(global)||global.isEmpty())shell("settings delete secure accessibility_enabled");
             else shell("settings put secure accessibility_enabled "+global);
+        }
+    }
+
+    private boolean quickCredentialVisible(){
+        try{
+            String d=shell("dumpsys window");
+            for(String line:d.split("\n"))if(line.contains("mCurrentFocus=")&&
+                (line.contains("BiometricPrompt")||line.contains("ConfirmDeviceCredentialActivity")||
+                 line.contains("ConfirmLockPassword")||line.contains("ConfirmLockPattern")))return true;
+        }catch(Exception ignored){}
+        return false;
+    }
+    private void quickPanelAction(String label)throws Exception{
+        if(smartPanelVisible())leaveSmartPanel();
+        prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false).putInt("tab",1).commit();
+        shell("input keyevent KEYCODE_HOME");
+        openSmartPanel();
+        final int[] point=new int[2];
+        if("Freeze all".equals(label)){
+            awaitRadio("Full panel actual Freeze all control present",()->{
+                AtomicBoolean found=new AtomicBoolean(false);
+                runOnMainSync(()->{
+                    android.widget.EditText edit=searchField();if(edit==null)return;
+                    android.widget.ImageView image=iconView(edit.getRootView(),label);
+                    if(image==null||!image.isShown()||image.getWidth()==0||image.getHeight()==0)return;
+                    image.getLocationOnScreen(point);
+                    point[0]+=image.getWidth()/2;point[1]+=image.getHeight()/2;found.set(true);
+                });return found.get();
+            },12000);
+            shell("input tap "+point[0]+" "+point[1]);
+        }else{
+            setSearch(label);
+            require(tapText(label),"Full panel quick action not found: "+label);
+        }
+        awaitRadio("quick panel action dismissed original panel",()->!smartPanelVisible(),12000);
+    }
+    private void quickWaitNoSettings(){
+        try{
+            String focus=shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'");
+            require(!focus.contains(EDGE+"/.AutoFreezeActivity")&&!focus.contains(EDGE+"/.FreezeAppsActivity"),
+                "Quick Freezer unexpectedly opened Settings");
+        }catch(Exception e){throw new AssertionError(e);}
+    }
+    private void quickWaitBatchIdle()throws Exception{
+        Class<?> type=getTargetContext().getClassLoader().loadClass(EDGE+".FreezerQuickActivity");
+        java.lang.reflect.Field f=type.getDeclaredField("ACTIVE");f.setAccessible(true);
+        awaitRadio("quick Freezer batch gate released",()->{
+            try{return !((AtomicBoolean)f.get(null)).get();}catch(Exception e){return false;}
+        },35000);
+    }
+    private void verifyQuickFreezerLock()throws Exception{
+        final android.content.Context c=getTargetContext();
+        final android.app.KeyguardManager lock=c.getSystemService(android.app.KeyguardManager.class);
+        final String pin="4826", system="com.android.chrome";
+        final SharedPreferences freeze=c.getSharedPreferences("auto_freeze",0);
+        final SharedPreferences reports=c.getSharedPreferences("freeze_batch_undo",0);
+        boolean configuredPin=false;
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("svc power stayon true");shell("input keyevent KEYCODE_WAKEUP");shell("wm dismiss-keyguard");
+        require(lock!=null&&!lock.isDeviceSecure()&&!lock.isDeviceLocked(),"Fixture must initially be unlocked without credential");
+        require((c.getPackageManager().getApplicationInfo(system,0).flags&android.content.pm.ApplicationInfo.FLAG_SYSTEM)!=0,"Expected synthetic emulator system witness");
+        freeze.edit().putStringSet("apps",new java.util.HashSet<>(java.util.Collections.singletonList(FIXTURE)))
+                .putStringSet("manual_system_selection",new java.util.HashSet<>(java.util.Collections.singletonList(system)))
+                .putString("freeze_provider","SHIZUKU").putBoolean("freezer_root_fallback",false)
+                .putInt("delay",0).putBoolean("lock_freezer_entry",false).commit();
+        try{
+            shell("pm enable --user 0 "+FIXTURE);shell("pm enable --user 0 "+system);
+            quickPanelAction("Freeze all");
+            awaitRadio("unsecured OFF real user app frozen",()->packageDisabled(FIXTURE),35000);
+            quickWaitBatchIdle();
+            require(!packageDisabled(system),"Unsecured bulk changed protected system app");
+            require(reports.getString("report","").contains("Protected system app or phone authorization unavailable"),"Missing system skip report");
+            require(!quickCredentialVisible(),"Lock OFF unexpectedly prompted");
+            quickWaitNoSettings();
+            quickPanelAction("Defrost all");
+            awaitRadio("unsecured OFF real user app defrosted",()->!packageDisabled(FIXTURE),35000);
+            quickWaitBatchIdle();quickWaitNoSettings();
+            freeze.edit().putBoolean("lock_freezer_entry",true).putStringSet("manual_system_selection",new java.util.HashSet<>()).commit();
+            quickPanelAction("Freeze all");quickWaitBatchIdle();
+            require(!packageDisabled(FIXTURE),"Lock ON without credentials froze app unexpectedly");
+            quickWaitNoSettings();
+            shell("locksettings set-pin "+pin);configuredPin=true;
+            awaitRadio("native test PIN configured",lock::isDeviceSecure,10000);
+            require(!lock.isDeviceLocked(),"Test PIN unexpectedly locked screen");
+            freeze.edit().putBoolean("lock_freezer_entry",false).commit();
+            quickPanelAction("Freeze all");
+            awaitRadio("credential configured OFF real user app frozen",()->packageDisabled(FIXTURE),35000);
+            quickWaitBatchIdle();require(!quickCredentialVisible(),"Lock OFF prompted despite unlocked credentialed phone");quickWaitNoSettings();
+            quickPanelAction("Defrost all");
+            awaitRadio("credential configured OFF user app defrosted",()->!packageDisabled(FIXTURE),35000);
+            quickWaitBatchIdle();
+            freeze.edit().putBoolean("lock_freezer_entry",true).commit();
+            quickPanelAction("Freeze all");
+            awaitRadio("credential configured ON native challenge",this::quickCredentialVisible,12000);
+            require(!packageDisabled(FIXTURE),"App froze before challenge approval");
+            shell("input keyevent KEYCODE_BACK");SystemClock.sleep(650);
+            if(quickCredentialVisible())shell("input keyevent KEYCODE_BACK");
+            quickWaitBatchIdle();require(!packageDisabled(FIXTURE),"Canceled authentication froze app");
+            quickPanelAction("Freeze all");
+            awaitRadio("second native challenge",this::quickCredentialVisible,12000);
+            SystemClock.sleep(1900);
+            shell("input text "+pin);shell("input keyevent KEYCODE_ENTER");
+            awaitRadio("authenticated Lock ON actual user app frozen",()->packageDisabled(FIXTURE),35000);
+            quickWaitBatchIdle();
+            require(!quickCredentialVisible(),"Native challenge stuck after successful auth");
+            quickWaitNoSettings();
+            shell("pm enable --user 0 "+FIXTURE);
+            // With lock OFF and secure phone mixed system targets still require
+            // explicit native auth, unlike an ordinary user-app-only batch.
+            freeze.edit().putBoolean("lock_freezer_entry",false).putStringSet("manual_system_selection",
+                new java.util.HashSet<>(java.util.Collections.singletonList(system))).commit();
+            quickPanelAction("Freeze all");
+            awaitRadio("mixed protected system selection still authenticates",this::quickCredentialVisible,12000);
+            require(!packageDisabled(FIXTURE)&&!packageDisabled(system),"Mixed protected batch changed app before auth");
+            shell("input keyevent KEYCODE_BACK");SystemClock.sleep(650);
+            if(quickCredentialVisible())shell("input keyevent KEYCODE_BACK");
+            quickWaitBatchIdle();
+            status("PASS: actual Full-panel Freeze/Defrost controls respect Freezer Lock OFF with and without device credential, Lock ON rejects missing/canceled auth and accepts native PIN, protected system targets remain gated.");
+        }finally{
+            if(configuredPin)shell("locksettings clear --old "+pin);
+            shell("pm enable --user 0 "+FIXTURE);shell("pm enable --user 0 "+system);
+            freeze.edit().remove("lock_freezer_entry").remove("manual_system_selection").remove("apps").commit();
         }
     }
 

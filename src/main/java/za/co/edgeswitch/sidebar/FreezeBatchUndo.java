@@ -189,6 +189,14 @@ final class FreezeBatchUndo {
     static Result freeze(Context c,LinkedHashMap<String,String> targets,ShizukuRecents access,
                          BooleanSupplier authorized,boolean combined,
                          java.util.function.IntConsumer progress){
+        return freeze(c,targets,access,authorized,combined,true,progress);
+    }
+    /** The quick user-app shortcut may run without a device credential only
+     * when the owner turned entry locking off. Even in a mixed batch, system
+     * apps retain their separate authenticated boundary. */
+    static Result freeze(Context c,LinkedHashMap<String,String> targets,ShizukuRecents access,
+                         BooleanSupplier authorized,boolean combined,boolean systemAuthorized,
+                         java.util.function.IntConsumer progress){
         Result result=new Result();
         long deadline=SystemClock.elapsedRealtime()+AutoFreezePolicy.manualBudgetMs(targets.size());
         boolean started=false;
@@ -215,7 +223,7 @@ final class FreezeBatchUndo {
                         result.skipped++;reason="No longer checked.";
                     }else if(before.frozen())result.already++;
                     else if(EnableCommand.providerProtected(pkg)){result.skipped++;reason="Protected privilege provider.";}
-                    else if(before.system&&!FreezerSystemTargets.canChange(c,pkg,true)){
+                    else if(before.system&&(!systemAuthorized||!FreezerSystemTargets.canChange(c,pkg,true))){
                         result.skipped++;reason="Protected system app or phone authorization unavailable.";
                     }else{
                         boolean changed=AutoFreeze.freezeSelected(c,pkg,before.system,access,

@@ -48,6 +48,9 @@ public final class WhatsNewActivity extends Activity {
             heading("Fewer background helper checks",19);
             info("An uninstalled helper is marked not installed and skipped by automatic app-launch detection, with details in Enable rules instead of a repeated permission toast. The saved rule remains editable. Direct EdgeSwitch launches and manual tests still require every configured helper. Package changes re-enable immediate detection; duplicate window events and warnings are coalesced. Paused Keep Alive selections no longer run verification, and idle probes no longer bind Shizuku just to check an unused exception.");
             button("Enable rules",false,()->startActivity(new Intent(this,EnableRulesActivity.class)));
+            heading("Freezer quick controls",19);
+            info("The panel’s Freeze All and Defrost All now follow your Lock Freezer on entry option for user apps. If Off, no device credential is needed while the phone is unlocked; if On, Android authentication is still required. Independently protected system apps still require native authentication.");
+            button("Auto Freeze",false,()->startActivity(new Intent(this,AutoFreezeActivity.class)));
         }
         if("1.0.109".equals(version)||"1.0.110".equals(version)){
             heading("Optional one-time accessibility restart",19);

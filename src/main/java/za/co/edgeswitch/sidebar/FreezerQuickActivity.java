@@ -113,7 +113,7 @@ public final class FreezerQuickActivity extends Activity {
             message(this,"Set a phone screen lock before freezing a system app.");finish();return;
         }
         auth.start("Unlock to freeze "+a.loadLabel(getPackageManager()),ok->{
-            if(ok&&canProceed(this,lock))freezeOne(this,pkg,true,changed->{});
+            if(ok&&canProceed(this,lock,true))freezeOne(this,pkg,true,changed->{});
             finish();
         });
     }
@@ -136,21 +136,37 @@ public final class FreezerQuickActivity extends Activity {
             message(app,"Select apps in Freezer first.");finish();return;
         }
         KeyguardManager lock=getSystemService(KeyguardManager.class);
-        if(lock==null || !lock.isDeviceSecure()) {
-            message(app,"Set a phone screen lock before using this shortcut.");finish();return;
+        if(lock==null||lock.isDeviceLocked()||!ManualData.interactive(app)){
+            message(app,"Unlock your phone before using Freezer.");finish();return;
         }
-        auth.start(action.freeze?"Freeze selected apps":"Defrost selected apps",ok->{
-            if(ok && canProceed(app,lock)) {
-                try {
-                    new Thread(()->apply(app,lock,selected,action),"EdgeSwitch quick Freezer").start();
-                    // The worker owns the one-at-a-time gate after successful handoff.
-                    ownsAttempt=false;
-                } catch(RuntimeException unavailable) {
-                    message(app,"Could not start Freezer.");
-                }
+        boolean entryLocked=AutoFreezeActivity.entryLocked(app);
+        boolean hasSystemTargets=action.freeze&&!java.util.Collections.disjoint(selected,AutoFreeze.selected(app,true));
+        // A user's explicit Freezer entry setting governs the ordinary quick
+        // bulk action. Independently protected system mutations always require
+        // native credentials, even when ordinary entry locking is off.
+        if(entryLocked||hasSystemTargets&&lock.isDeviceSecure()){
+            if(!lock.isDeviceSecure()){
+                message(app,"Set a phone screen lock before using this shortcut.");finish();return;
             }
-            finish();
-        });
+            auth.start(action.freeze?"Freeze selected apps":"Defrost selected apps",ok->{
+                if(ok&&canProceed(app,lock,true))startBatch(app,lock,selected,action,true);
+                finish();
+            });
+            return;
+        }
+        // No credential prompt, settings Activity or permission request when
+        // entry lock is off. A mixed batch without a configured credential may
+        // freeze its selected user apps; system rows are reported skipped.
+        if(canProceed(app,lock,false))startBatch(app,lock,selected,action,false);
+        finish();
+    }
+
+    private void startBatch(Context app,KeyguardManager lock,Set<String> selected,
+                            FreezerBulkAction action,boolean authenticated){
+        try {
+            new Thread(()->apply(app,lock,selected,action,authenticated),"EdgeSwitch quick Freezer").start();
+            ownsAttempt=false; // The worker owns the one-at-a-time gate after handoff.
+        }catch(RuntimeException unavailable){message(app,"Could not start Freezer.");}
     }
 
     @Override protected void onActivityResult(int request,int result,Intent data) {
@@ -164,13 +180,16 @@ public final class FreezerQuickActivity extends Activity {
         super.onDestroy();
     }
 
-    private static boolean canProceed(Context app,KeyguardManager lock) {
+    private static boolean canProceed(Context app,KeyguardManager lock,boolean authenticated) {
+        // Recheck the setting for every target; enabling entry lock or
+        // turning off the screen must stop an unauthenticated in-flight batch.
         return !Thread.currentThread().isInterrupted() && ManualData.interactive(app)
-                && lock.isDeviceSecure() && !lock.isDeviceLocked();
+                && lock!=null && !lock.isDeviceLocked()
+                && (authenticated?lock.isDeviceSecure():!AutoFreezeActivity.entryLocked(app));
     }
 
     private static void apply(Context app,KeyguardManager lock,Set<String> selected,
-                              FreezerBulkAction action) {
+                              FreezerBulkAction action,boolean authenticated) {
         if(!FreezeBatchUndo.acquire()){
             ACTIVE.set(false);
             new Handler(Looper.getMainLooper()).post(()->message(app,"Another Freezer batch is running."));
@@ -181,7 +200,7 @@ public final class FreezerQuickActivity extends Activity {
             java.util.LinkedHashMap<String,String> targets=new java.util.LinkedHashMap<>();
             for(String pkg:selected)targets.put(pkg,pkg);
             try(ShizukuRecents access=ShizukuRecents.forFreezer(app,"bulk")){
-                report=FreezeBatchUndo.freeze(app,targets,access,()->canProceed(app,lock),true,checked->{});
+                report=FreezeBatchUndo.freeze(app,targets,access,()->canProceed(app,lock,authenticated),true,authenticated,checked->{});
             } catch(InterruptedException cancelled){
                 Thread.currentThread().interrupt();
                 report=new FreezeBatchUndo.Result();report.skipped=targets.size();
@@ -202,12 +221,12 @@ public final class FreezerQuickActivity extends Activity {
             if(!java.util.Collections.disjoint(selected,DhizukuFreezer.owned(app)))
                 available|=DhizukuFreezer.ready(app);
             if(available)for(String pkg:selected) {
-                if(!canProceed(app,lock)||SystemClock.elapsedRealtime()>=end)break;
+                if(!canProceed(app,lock,authenticated)||SystemClock.elapsedRealtime()>=end)break;
                 if(!AutoFreeze.isSelected(app,pkg)){
                     skipped++;
                     continue;
                 }
-                boolean changed=AutoFreeze.manual(app,pkg,false,false,access,()->canProceed(app,lock));
+                boolean changed=AutoFreeze.manual(app,pkg,false,false,access,()->canProceed(app,lock,authenticated));
                 if(changed)done++;else failed++;
             }
         }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
