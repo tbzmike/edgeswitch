@@ -2192,7 +2192,8 @@ public final class DirectTest extends Instrumentation {
             double budget=1000d/Math.max(1f,hz);
             org.json.JSONObject j=new org.json.JSONObject();
             j.put("mode",mode).put("style",style).put("direction",direction).put("speed",2)
-                .put("stage",stage).put("trial",trial).put("begin_ns",begin).put("end_ns",end)
+                .put("stage",stage).put("trial",trial).put("input",stage.equals("close")?"rendered_control_click":stage.startsWith("simple_")?"real_search_view":"shell_touch")
+                .put("begin_ns",begin).put("end_ns",end)
                 .put("elapsed_ms",Math.round((end-begin)/1e6)).put("hz",hz)
                 .put("hardware",hardware).put("width",width).put("height",height)
                 .put("rows",rows).put("first",first).put("entrance_seen",seenEntrance)
@@ -2256,12 +2257,25 @@ public final class DirectTest extends Instrumentation {
         });
         return first.get();
     }
-    private void profileTap(android.graphics.Rect target){
+    private void profileTap(android.graphics.Rect target)throws Exception{
         require(target!=null&&!target.isEmpty(),"Missing actual screen click target");
-        long down=SystemClock.uptimeMillis();
-        injectPanelMotion(down,MotionEvent.ACTION_DOWN,target.centerX(),target.centerY());
-        SystemClock.sleep(35);
-        injectPanelMotion(down,MotionEvent.ACTION_UP,target.centerX(),target.centerY());
+        // AOSP14/16 UiAutomation.injectInputEvent refused some overlay
+        // ACTION_DOWN events despite valid geometry, while real shell touch
+        // dispatch is the existing validated route. Use the same route for
+        // every profile version and still require visible state change.
+        String result=shell("input tap "+target.centerX()+" "+target.centerY());
+        require(result.trim().isEmpty(),"Shell touch dispatch failed: "+result);
+    }
+    private void profileClickVisibleClose(){
+        runOnMainSync(()->{
+            try {
+                View root=actualPanelRoot();require(root!=null,"Actual close control panel absent");
+                View close=(View)value(root,"dismissButton");
+                require(close!=null&&close.isAttachedToWindow()&&close.isShown()&&close.isEnabled()
+                    &&close.getWidth()>0&&close.getHeight()>0&&close.performClick(),
+                    "Actual rendered footer close control refused click dispatch");
+            }catch(Exception e){throw new AssertionError(e);}
+        });
     }
     /** Capture geometry outside the timed interval, then send actual touchscreen events. */
     private android.graphics.Rect profileTabBounds(String field,boolean compact)throws Exception{
@@ -2295,10 +2309,9 @@ public final class DirectTest extends Instrumentation {
         // Close via the panel's real footer button, not Home. Closing is
         // immediate by design; do not assert an absent exit animation. This
         // also avoids a delayed HOME broadcast racing the next handle tap.
-        android.graphics.Rect target=profileTabBounds("dismissButton",true);
         FrameProbe p=new FrameProbe(mode,style,direction,trial,"close");
         p.start();try{
-            profileTap(target);
+            profileClickVisibleClose();
             long end=SystemClock.elapsedRealtime()+8000L;
             while(smartPanelVisible()&&SystemClock.elapsedRealtime()<end)SystemClock.sleep(40);
             require(!smartPanelVisible(),"Actual panel did not close");
@@ -2312,14 +2325,7 @@ public final class DirectTest extends Instrumentation {
         int x=r.centerX(),from=r.top+r.height()*(down?4:1)/5,to=r.top+r.height()*(down?1:4)/5;
         FrameProbe p=new FrameProbe(mode,style,direction,trial,down?"scroll_down":"scroll_up");
         p.start();try{
-            long start=SystemClock.uptimeMillis();
-            injectPanelMotion(start,MotionEvent.ACTION_DOWN,x,from);
-            for(int i=1;i<=20;i++){
-                long target=start+i*17L;
-                long remaining=target-SystemClock.uptimeMillis();if(remaining>0)SystemClock.sleep(remaining);
-                injectPanelMotion(start,MotionEvent.ACTION_MOVE,x,from+(to-from)*i/20f);
-            }
-            injectPanelMotion(start,MotionEvent.ACTION_UP,x,to);
+            shell("input swipe "+x+" "+from+" "+x+" "+to+" 340");
             long until=SystemClock.elapsedRealtime()+2400;
             SystemClock.sleep(80);
             while(!profileScrollIdle()&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(50);
@@ -2350,14 +2356,8 @@ public final class DirectTest extends Instrumentation {
         int[] r=waitGestureBounds(false);
         FrameProbe p=new FrameProbe(mode,style,direction,0,"tab_swipe_to_recent");
         p.start();try{
-            long start=SystemClock.uptimeMillis();
             int from=mode==0?r[1]:r[0],to=mode==0?r[0]:r[1];
-            injectPanelMotion(start,MotionEvent.ACTION_DOWN,from,r[2]);
-            for(int i=1;i<=20;i++){
-                long next=start+i*17L,delay=next-SystemClock.uptimeMillis();if(delay>0)SystemClock.sleep(delay);
-                injectPanelMotion(start,MotionEvent.ACTION_MOVE,from+(to-from)*i/20f,r[2]);
-            }
-            injectPanelMotion(start,MotionEvent.ACTION_UP,to,r[2]);
+            shell("input swipe "+from+" "+r[2]+" "+to+" "+r[2]+" 340");
             long until=SystemClock.elapsedRealtime()+8000L;
             while(actualPanelTab()!=1&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(45);
             require(actualPanelTab()==1,"Actual blank-body tab swipe did not navigate to Recent");
@@ -2445,7 +2445,7 @@ public final class DirectTest extends Instrumentation {
                     .putInt("tab",1).putInt("panel_entrance",2).putInt("panel_entrance_speed",2)
                     .putString("appearance_v1","2:6:4:#3673AB").commit();
                 profileTap(scannerHandle());profileAwaitPanel(100);
-                profileTap(profileTabBounds("dismissButton",true));
+                profileClickVisibleClose();
                 awaitRadio("closed mode before idle reuse",()->!smartPanelVisible(),8000);
                 SystemClock.sleep(350);
             }

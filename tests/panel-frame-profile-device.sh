@@ -34,7 +34,6 @@ file_write_period_ms: 2000
 max_file_size_bytes: 100663296
 duration_ms: 900000
 CFG
-a push diagnostics/edge-profile.pbtx /data/local/tmp/edge-profile.pbtx
 # API 34/36 built-in native Perfetto frame timeline. If the source isn't
 # supported, don't fake presentation metrics: app draw/looper timing still
 # produces a useful explicitly labelled diagnostic.
@@ -64,7 +63,7 @@ for version in baseline candidate;do
     sleep 1
     remote="/data/misc/perfetto-traces/edge-profile-$version.pftrace"
     a shell rm -f "$remote" || true
-    trace_pid=$(a shell perfetto --background-wait --txt -c /data/local/tmp/edge-profile.pbtx -o "$remote" 2>"diagnostics/profile-trace-$version-start.log" | tr -d '\r' | tail -1 || true)
+    trace_pid=$(a shell perfetto --background-wait --txt -c - -o "$remote" < diagnostics/edge-profile.pbtx 2>"diagnostics/profile-trace-$version-start.log" | tr -d '\r' | tail -1 || true)
     if [[ "$trace_pid" =~ ^[0-9]+$ ]];then
         echo "PROFILE_NATIVE_SOURCE $version Perfetto FrameTimeline running"
     else
