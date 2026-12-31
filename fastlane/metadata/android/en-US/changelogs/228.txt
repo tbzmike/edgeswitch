@@ -1,0 +1,1 @@
+Explicitly consented per-service accessibility Enable/Disable, optional revoke on actual freeze, exact shortcut/activity rule scope and verified thaw-to-launch ordering. No global accessibility override. Includes private file selection and tab-swiping improvements. Physical-device confirmation required.

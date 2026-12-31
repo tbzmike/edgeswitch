@@ -8,10 +8,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Explicit one-way dependencies. No recursive rules, package changes, or background monitoring here. */
 final class EnableRules {
-    static final int MAX_HELPERS=8,MAX_RULES=64;
+    static final int MAX_HELPERS=8,MAX_RULES=64,MAX_ACCESS_ACTIONS=8;
     private static final String PREFS="launch_enable_rules", GAMES="@games";
     private EnableRules(){}
 
@@ -21,7 +22,7 @@ final class EnableRules {
         catch(IllegalArgumentException invalid){return false;}
     }
     static boolean configured(Context c,String pkg){
-        return valid(c,pkg)&&(!helpers(c,pkg).isEmpty()||allGames(c,pkg));
+        return valid(c,pkg)&&(!helpers(c,pkg).isEmpty()||allGames(c,pkg)||!accessibility(c,pkg).isEmpty());
     }
     static List<String> targets(Context c){
         List<String> keys=new ArrayList<>();
@@ -33,12 +34,24 @@ final class EnableRules {
         ArrayList<String> list=new ArrayList<>();
         if(!valid(c,owner))return list;
         String raw=prefs(c).getString(owner,"");
-        if(raw.length()>MAX_HELPERS*256+GAMES.length()+1)return list;
+        if(raw.length()>MAX_HELPERS*256+GAMES.length()+1+MAX_ACCESS_ACTIONS*7600)return list;
         for(String p:raw.split("\n")){
             if(list.size()==MAX_HELPERS)break;
             if(valid(c,p)&&!owner.equals(p)&&!list.contains(p))list.add(p);
         }
         return list;
+    }
+    static List<AccessibilityDemand.Rule> accessibility(Context c,String owner){
+        List<AccessibilityDemand.Rule> out=new ArrayList<>();
+        if(!valid(c,owner))return out;
+        String raw=prefs(c).getString(owner,"");
+        if(raw.length()>MAX_HELPERS*256+GAMES.length()+1+MAX_ACCESS_ACTIONS*7600)return out;
+        Set<String> seen=new LinkedHashSet<>();
+        for(String line:raw.split("\n")){
+            AccessibilityDemand.Rule action=AccessibilityDemand.Rule.parse(line);
+            if(action!=null&&seen.add(action.id)&&out.size()<MAX_ACCESS_ACTIONS)out.add(action);
+        }
+        return out;
     }
     static boolean allGames(Context c,String owner){
         if(!valid(c,owner))return false;
@@ -69,15 +82,26 @@ final class EnableRules {
         return save(c,owner,Collections.singletonList(helper),false);
     }
     static synchronized boolean save(Context c,String owner,List<String> selected,boolean includeGames){
-        if(!valid(c,owner))return false;
+        return save(c,owner,selected,includeGames,accessibility(c,owner));
+    }
+    static synchronized boolean save(Context c,String owner,List<String> selected,boolean includeGames,List<AccessibilityDemand.Rule> actions){
+        if(!valid(c,owner)||actions.size()>MAX_ACCESS_ACTIONS)return false;
+        Set<String> exact=new LinkedHashSet<>();List<String> actionLines=new ArrayList<>();
+        for(AccessibilityDemand.Rule action:actions){
+            if(action==null||!exact.add(action.id)||!AccessibilityDemand.managed(c,action.id,action.signer)
+                    ||action.enable&&AccessibilityDemand.scopeOnly(c,action.id)&&action.scope==null
+                    ||action.scope!=null&&(AccessibilityRuleScope.checked(action.scope)==null||action.scopeSigner==null||!action.scopeSigner.equals(AccessibilityKeepAlive.signer(c,owner))))return false;
+            actionLines.add(action.token());
+        }
         LinkedHashSet<String> packages=new LinkedHashSet<>();
         for(String p:selected)if(valid(c,p)&&!owner.equals(p))packages.add(p);
         if(packages.size()>MAX_HELPERS)return false;
         SharedPreferences prefs=prefs(c);
-        if(packages.isEmpty()&&!includeGames){prefs.edit().remove(owner).apply();EnableRuleReport.clear(c,owner);return true;}
+        if(packages.isEmpty()&&!includeGames&&actions.isEmpty()){prefs.edit().remove(owner).apply();EnableRuleReport.clear(c,owner);return true;}
         if(!prefs.contains(owner)&&prefs.getAll().size()>=MAX_RULES)return false;
         String joined=String.join("\n",packages);
         if(includeGames)joined=joined.isEmpty()?GAMES:GAMES+"\n"+joined;
+        if(!actionLines.isEmpty())joined+=(joined.isEmpty()?"":"\n")+String.join("\n",actionLines);
         if(!joined.equals(prefs.getString(owner,"")))EnableRuleReport.clear(c,owner);
         prefs.edit().putString(owner,joined).apply();
         return true;

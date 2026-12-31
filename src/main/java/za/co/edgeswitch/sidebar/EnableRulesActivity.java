@@ -26,8 +26,11 @@ import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
@@ -222,7 +225,8 @@ public final class EnableRulesActivity extends Activity {
         for(String owner:EnableRules.targets(this)){
             List<String> helpers=EnableRules.helpers(this,owner);
             boolean includeGames=EnableRules.allGames(this,owner);
-            if(helpers.isEmpty()&&!includeGames)continue;
+            List<AccessibilityDemand.Rule> accessActions=EnableRules.accessibility(this,owner);
+            if(helpers.isEmpty()&&!includeGames&&accessActions.isEmpty())continue;
             App trigger=app(owner);
             Ui.place(this,content,Ui.label(this,"When you open",13,colors.sub),12);
             Ui.place(this,content,appRow(trigger,false,false),2);
@@ -233,6 +237,7 @@ public final class EnableRulesActivity extends Activity {
                     Ui.place(this,content,Ui.label(this,"Not installed helpers are skipped by automatic app-launch detection. Edit this rule to remove them; explicit EdgeSwitch launches still require all configured helpers.",13,colors.sub),4);
             }
             if(includeGames)Ui.place(this,content,Ui.label(this,"Also enable every detected game",13,colors.text),4);
+            for(AccessibilityDemand.Rule action:accessActions)Ui.place(this,content,Ui.label(this,action.label()+(action.enable&&AccessibilityDemand.scopeOnly(this,action.id)&&action.scope==null?" · Paused; select exact scope":""),13,colors.text),4);
             TextView edit=Ui.action(this,"Edit rule",false,colors);
             edit.setContentDescription("Edit rule: "+trigger.label+" · "+owner);
             edit.setOnClickListener(v->pick(owner));
@@ -298,7 +303,7 @@ public final class EnableRulesActivity extends Activity {
 
     private void confirmTest(App trigger){
         dialog=new AlertDialog.Builder(this).setTitle("Test rule")
-                .setMessage("Run the rule for "+trigger.label+"? This can enable its helpers, but won’t open "+trigger.label+".")
+                .setMessage("Run the rule for "+trigger.label+"? This can enable its helpers and run app-wide accessibility controls, but won’t open "+trigger.label+".")
                 .setNegativeButton("Cancel",null)
                 .setPositiveButton("Run test",(d,w)->testRule(trigger.pkg)).create();
         dialog.show();
@@ -633,6 +638,7 @@ public final class EnableRulesActivity extends Activity {
         final boolean editing=owner!=null;
         LinkedHashSet<String> selected=new LinkedHashSet<>();
         if(editing)selected.addAll(EnableRules.helpers(this,owner));
+        List<AccessibilityDemand.Rule> accessActions=editing?new ArrayList<>(EnableRules.accessibility(this,owner)):new ArrayList<>();
         
         LinearLayout box=new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -651,6 +657,9 @@ public final class EnableRulesActivity extends Activity {
             box.addView(games);
             TextView detail=Ui.label(this,"Also enable apps Android marks as games. The game check runs only when you open this rule’s app.",13,colors.sub);
             box.addView(detail);
+            TextView actions=Ui.action(this,"Accessibility actions ("+accessActions.size()+")",false,colors);
+            actions.setOnClickListener(v->pickAccessActions(owner,accessActions,()->actions.setText("Accessibility actions ("+accessActions.size()+")")));
+            box.addView(actions);
         }
         TextView count=Ui.label(this,"",13,colors.sub);
         if(editing)box.addView(count);
@@ -690,7 +699,7 @@ public final class EnableRulesActivity extends Activity {
         AlertDialog.Builder build=new AlertDialog.Builder(this)
                 .setTitle(editing?"Helpers for "+app(owner).label:"Choose the app you open")
                 .setView(box).setNegativeButton("Cancel",null);
-        if(editing)build.setPositiveButton("Save rule",null).setNeutralButton("Remove rule",(d,w)->{EnableRules.save(this,owner,java.util.Collections.emptyList(),false);render();});
+        if(editing)build.setPositiveButton("Save rule",null).setNeutralButton("Remove rule",(d,w)->{EnableRules.save(this,owner,java.util.Collections.emptyList(),false,java.util.Collections.emptyList());render();});
         dialog=build.create();
         if(dialog.getWindow()!=null)
             dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -712,13 +721,78 @@ public final class EnableRulesActivity extends Activity {
             List<String> chosen=new ArrayList<>(selected);
             boolean allGames=games.isChecked();
             reviewConflicts(RuleConflicts.helpers(this,owner,chosen,allGames,pkg->app(pkg).label),()->{
-                if(!EnableRules.save(this,owner,chosen,allGames))
-                    Toast.makeText(this,"You can save up to 64 enable rules.",Toast.LENGTH_LONG).show();
+                if(!EnableRules.save(this,owner,chosen,allGames,accessActions))
+                    Toast.makeText(this,"Could not save rule: check exact service consent, trigger identity, and rule limit.",Toast.LENGTH_LONG).show();
                 else {editor.dismiss();render();}
             });
         });
     }
 
+    private void pickAccessActions(String owner,List<AccessibilityDemand.Rule> selected,Runnable changed){
+        AlertDialog parent=dialog;
+        Toast.makeText(this,"Finding exact app routes…",Toast.LENGTH_SHORT).show();
+        new Thread(()->{
+            List<AccessibilityDemand.RouteChoice> routes;
+            try{routes=AccessibilityDemand.routes(this,owner);}catch(RuntimeException unavailable){routes=Collections.emptyList();}
+            String ownerSigner=AccessibilityKeepAlive.signer(this,owner);
+            final List<AccessibilityDemand.RouteChoice> choices=routes;
+            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()&&parent!=null&&parent.isShowing())
+                showAccessActions(selected,changed,choices,ownerSigner);});
+        },"EdgeSwitch exact accessibility rule routes").start();
+    }
+    private void showAccessActions(List<AccessibilityDemand.Rule> selected,Runnable changed,List<AccessibilityDemand.RouteChoice> discovered,String ownerSigner){
+        List<AccessibilityDemand.Rule> services=AccessibilityDemand.available(this);
+        if(services.isEmpty()){
+            if(!selected.isEmpty()){
+                new AlertDialog.Builder(this).setTitle("On-demand consent removed")
+                    .setMessage("The saved accessibility actions are no longer authorized. Remove them from this rule, or return to Allow on-demand controls in Keep Alive.")
+                    .setNegativeButton("Back",null).setPositiveButton("Remove actions",(d,w)->{selected.clear();changed.run();}).show();
+                return;
+            }
+            new AlertDialog.Builder(this).setTitle("Choose authorized services first")
+                .setMessage("Open Accessibility Keep Alive. Authorize the exact service in Android Accessibility and Allow on-demand controls. Rules cannot grant first-time access.")
+                .setNegativeButton("Back",null).setPositiveButton("Open Keep Alive",(d,w)->startActivity(new Intent(this,AccessibilityKeepAliveActivity.class))).show();
+            return;
+        }
+        ScrollView sc=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        int pad=Ui.dp(this,14);body.setPadding(pad,pad,pad,pad);sc.addView(body);
+        Ui.place(this,body,Ui.label(this,"Actions run after helpers. Choose Any app launch, or select one exact published shortcut or accessible activity. Shortcut/activity scopes run only on a matching managed EdgeSwitch launch, never on a package-only observation or Test rule.",13,colors.sub),6);
+        List<AccessibilityDemand.RouteChoice> routes=new ArrayList<>();routes.add(new AccessibilityDemand.RouteChoice(null,"Any app launch"));
+        routes.addAll(discovered);
+        for(AccessibilityDemand.Rule saved:selected)if(saved.scope!=null&&saved.scopeSigner.equals(ownerSigner)
+                &&routes.stream().noneMatch(x->saved.scope.equals(x.route)))routes.add(new AccessibilityDemand.RouteChoice(saved.scope,"Saved exact route: "+saved.scope));
+        List<String> routeLabels=new ArrayList<>();for(AccessibilityDemand.RouteChoice choice:routes)routeLabels.add(choice.label);
+        ArrayAdapter<String> routeAdapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,routeLabels);
+        List<Spinner> spinners=new ArrayList<>(),scopePickers=new ArrayList<>();
+        for(AccessibilityDemand.Rule service:services){
+            Ui.place(this,body,Ui.label(this,service.id,13,colors.text),4);
+            Spinner picker=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"No action","Enable accessibility","Disable accessibility"});
+            picker.setAdapter(adapter);
+            Spinner scope=new Spinner(this);scope.setAdapter(routeAdapter);scope.setContentDescription("Trigger exact route for "+service.id);
+            for(AccessibilityDemand.Rule saved:selected)if(service.id.equals(saved.id)&&service.signer.equals(saved.signer)){
+                if(saved.scope==null)picker.setSelection(saved.enable?1:2);
+                else if(saved.scopeSigner.equals(ownerSigner))for(int i=1;i<routes.size();i++)if(saved.scope.equals(routes.get(i).route)){scope.setSelection(i);picker.setSelection(saved.enable?1:2);break;}
+                // Changed app signing identity: never silently broaden a
+                // previously scoped rule; leave unselected for fresh review.
+            }
+            body.addView(picker);spinners.add(picker);body.addView(scope);scopePickers.add(scope);
+        }
+        AlertDialog chooser=new AlertDialog.Builder(this).setTitle("Accessibility actions").setView(sc)
+                .setNegativeButton("Cancel",null).setPositiveButton("Done",null).show();
+        chooser.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            List<AccessibilityDemand.Rule> next=new ArrayList<>();
+            for(int i=0;i<services.size();i++){int mode=spinners.get(i).getSelectedItemPosition();AccessibilityDemand.Rule service=services.get(i);
+                if(mode>0){
+                    String scope=routes.get(scopePickers.get(i).getSelectedItemPosition()).route;
+                    if(mode==1&&AccessibilityDemand.scopeOnly(this,service.id)&&scope==null){
+                        Toast.makeText(this,"Choose an exact shortcut or activity for this service’s scoped-only recovery.",Toast.LENGTH_LONG).show();return;}
+                    if(scope!=null&&ownerSigner==null){Toast.makeText(this,"Cannot verify trigger app signing identity.",Toast.LENGTH_LONG).show();return;}
+                    next.add(new AccessibilityDemand.Rule(service.id,service.signer,mode==1,scope,scope==null?null:ownerSigner));
+                }}
+            if(next.size()>EnableRules.MAX_ACCESS_ACTIONS){Toast.makeText(this,"Choose up to 8 exact accessibility actions.",Toast.LENGTH_SHORT).show();return;}
+            selected.clear();selected.addAll(next);changed.run();chooser.dismiss();
+        });
+    }
     private void reviewConflicts(String warning,Runnable save){
         if(warning==null){save.run();return;}
         conflictDialog=new AlertDialog.Builder(this).setTitle("Possible rule conflict")

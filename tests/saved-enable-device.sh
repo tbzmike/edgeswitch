@@ -62,6 +62,7 @@ if [[ ${TEST_AUTO_ENROLL:-0} == 1 ]]; then
     instrument_args+=(-e autoEnrollTest true)
 fi
 if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
+    if [[ ${TEST_ACCESSIBILITY_DEMAND:-0} == 1 ]]; then instrument_args+=(-e accessibilityDemandTest true); fi
     if [[ ${TEST_ACCESSIBILITY_AUTO_FREEZE:-0} == 1 ]]; then instrument_args+=(-e accessibilityAutoFreezeTest true); fi
     if [[ ${TEST_ACCESSIBILITY_MANUAL_UI:-0} == 1 ]]; then instrument_args+=(-e accessibilityManualUiTest true); fi
     if [[ ${TEST_ACCESSIBILITY_STAGED_LOSS:-0} == 1 ]]; then instrument_args+=(-e accessibilityStagedLossTest true); fi
@@ -323,7 +324,9 @@ if [[ ${TEST_HANDLE_SWIPE:-0} == 1 ]]; then
 fi
 
 if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
-  if [[ ${TEST_ACCESSIBILITY_REBIND_DIAGNOSTIC:-0} == 1 ]]; then
+  if [[ ${TEST_ACCESSIBILITY_DEMAND:-0} == 1 ]]; then
+    grep -F 'PASS: selected accessibility action and confirmed-freeze safeguards.' diagnostics/saved-enable.txt
+  elif [[ ${TEST_ACCESSIBILITY_REBIND_DIAGNOSTIC:-0} == 1 ]]; then
     grep -F 'PASS: authorization lifecycle verified; leave restored services untouched for post-UiAutomation binding check.' diagnostics/saved-enable.txt
     # Instrumentation UiAutomation has disconnected. Do not start or toggle the target!
     sleep 15

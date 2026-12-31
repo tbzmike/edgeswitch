@@ -217,7 +217,7 @@ final class ChooserWindows implements AutoCloseable {
         };
         Runnable proceed=()->{
             if(closed||busy)return;
-            selectedThaw=EnableRuleRun.forLaunch(app,target.getPackageName(),failures->{
+            selectedThaw=EnableRuleRun.forLaunch(app,target.getPackageName(),AccessibilityDemand.route(target,null),failures->{
                 selectedThaw=null;busy=false;if(closed)return;refresh();
                 if(failures==0)launchSelected.run();else EnableRuleRun.showBlocked(owner);
             });

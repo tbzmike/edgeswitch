@@ -25,7 +25,7 @@ public final class AccessibilityKeepAliveActivity extends Activity {
         Switch master=new Switch(this);master.setText("Accessibility Keep Alive");master.setTextColor(colors.text);
         master.setChecked(AccessibilityKeepAlive.enabled(this));Ui.place(this,body,master,8);
         master.setOnCheckedChangeListener((v,on)->{AccessibilityKeepAlive.master(this,on);render();});
-        Ui.place(this,body,Ui.label(this,"Choose exact services you want EdgeSwitch to watch. Android must already have authorized them. Keep Alive does not exclude apps from Freezer. Existing independent Auto Freeze exceptions still apply; Copy diagnostics shows the last decision. A frozen app stays frozen. Only a verified loss caused by EdgeSwitch freezing may be restored; intentional or unclear disable, global accessibility off, or policy restrictions require you to resume in Android Settings.",14,colors.sub),8);
+        Ui.place(this,body,Ui.label(this,"Choose exact services you want EdgeSwitch to watch. Android must already have authorized them. Keep Alive does not exclude apps from Freezer. Existing independent Auto Freeze exceptions still apply; Copy diagnostics shows the last decision. A frozen app stays frozen. Opt-in on-demand controls can stop or start exact previously authorized services; no first-time grant. Only a verified loss caused by EdgeSwitch freezing may be restored automatically; intentional or unclear disable, global accessibility off, or policy restrictions require you to resume in Android Settings.",14,colors.sub),8);
         TextView androidSettings=Ui.action(this,"Open Android Accessibility settings",false,colors);
         androidSettings.setOnClickListener(v->openSettings());Ui.place(this,body,androidSettings,6);
         TextView verify=Ui.action(this,"Refresh services and verify now",false,colors);
@@ -66,7 +66,7 @@ public final class AccessibilityKeepAliveActivity extends Activity {
         },"EdgeSwitch accessibility catalog").start();
     }
     private void render(){
-        if(rows==null||loading)return;
+        if(rows==null||loading||actionRunning)return;
         rows.removeAllViews();
         Map<String,AccessibilityKeepAlive.Selection> chosen=AccessibilityKeepAlive.selected(this);
         long armed=chosen.values().stream().filter(item->item.armed).count();
@@ -98,6 +98,53 @@ public final class AccessibilityKeepAliveActivity extends Activity {
             Ui.place(this,rows,check,3);
             Ui.place(this,rows,Ui.label(this,item.component,12,colors.sub),2);
             Ui.place(this,rows,Ui.label(this,AccessibilityKeepAlive.status(this,item,snapshot,bound),13,colors.text),4);
+            if(item.usable){
+                boolean managed=AccessibilityDemand.managed(this,item.component,item.signer);
+                Ui.place(this,rows,Ui.label(this,AccessibilityDemand.status(this,item.component,item.signer,snapshot),12,colors.sub),4);
+                if(!managed){
+                    TextView allow=Ui.action(this,"Allow on-demand controls for "+item.label,false,colors);
+                    boolean authorized=snapshot!=null&&snapshot.global&&snapshot.names.containsKey(item.component)&&!item.frozen;
+                    allow.setEnabled(authorized);
+                    allow.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Allow exact service controls?")
+                        .setMessage(item.component+"\n\nEdgeSwitch can stop this already authorized service, and later enable it on demand or in a rule after a verified EdgeSwitch stop. No first-time authorization, unrelated service or global permission change. Android policy still applies.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Allow",(d,w)->runAction(()->AccessibilityDemand.enroll(this,item)?null:"Android authorization or identity not verified. Enable the service in Android Settings first.")).show());
+                    Ui.place(this,rows,allow,4);
+                }else{
+                    TextView enable=Ui.action(this,"Enable accessibility now: "+item.label,false,colors);
+                    enable.setEnabled(!item.frozen);
+                    enable.setOnClickListener(v->confirmDemand(item,true));Ui.place(this,rows,enable,4);
+                    TextView disable=Ui.action(this,"Disable accessibility now: "+item.label,false,colors);
+                    disable.setEnabled(true);
+                    disable.setOnClickListener(v->confirmDemand(item,false));Ui.place(this,rows,disable,4);
+                    TextView remove=Ui.action(this,"Remove on-demand consent: "+item.label,false,colors);
+                    remove.setOnClickListener(v->runAction(()->{AccessibilityDemand.forget(this,item.component);return null;}));
+                    Ui.place(this,rows,remove,4);
+                    if(chosen.containsKey(item.component)){
+                        CheckBox suspend=new CheckBox(this);suspend.setText("Revoke "+item.label+" when actually frozen");
+                        suspend.setTextColor(colors.text);suspend.setChecked(AccessibilityDemand.suspendConfigured(this,item.component));
+                        suspend.setEnabled(chosen.get(item.component).armed||suspend.isChecked());
+                        suspend.setOnClickListener(v->{
+                            boolean on=suspend.isChecked();
+                            if(!on){runAction(()->AccessibilityDemand.setSuspend(this,item,false)?null:"Could not save choice.");return;}
+                            suspend.setChecked(false);
+                            new AlertDialog.Builder(this).setTitle("Revoke on a confirmed freeze?")
+                                .setMessage("When this app really freezes, remove only this exact service’s previously authorized permission if Android did not remove it. Existing Freezer exceptions always take precedence. A failed or skipped freeze makes no change; verified thaw recovery can restore this authorization. No extra unfreezing.")
+                                .setNegativeButton("Cancel",null).setPositiveButton("Allow",(d,w)->runAction(()->AccessibilityDemand.setSuspend(this,item,true)?null:"Authorize and arm this exact service first.")).show();
+                        });Ui.place(this,rows,suspend,4);
+                        CheckBox scope=new CheckBox(this);scope.setText("Restore "+item.label+" only through matching exact rules");
+                        scope.setTextColor(colors.text);scope.setChecked(AccessibilityDemand.scopeOnly(this,item.component));
+                        scope.setEnabled(AccessibilityDemand.suspendConfigured(this,item.component));
+                        scope.setOnClickListener(v->{
+                            boolean on=scope.isChecked();
+                            if(!on){runAction(()->AccessibilityDemand.setScopeOnly(this,item,false)?null:"Could not save choice.");return;}
+                            scope.setChecked(false);
+                            new AlertDialog.Builder(this).setTitle("Restore only on the selected tool?")
+                                .setMessage("A verified freeze will revoke this exact service but ordinary thaws will not re-enable it. Configure an Enable accessibility action in Enable rules scoped to the exact publisher shortcut or launcher activity. Explicit Enable now still works if EdgeSwitch has a verified stop proof. Other utilities in the app remain without that service.")
+                                .setNegativeButton("Cancel",null).setPositiveButton("Allow",(d,w)->runAction(()->AccessibilityDemand.setScopeOnly(this,item,true)?null:"Enable the exact freeze-revoke option first.")).show();
+                        });Ui.place(this,rows,scope,4);
+                    }
+                }
+            }
             if(chosen.containsKey(item.component)&&!item.usable){
                 TextView forget=Ui.action(this,"Forget "+item.label,false,colors);
                 forget.setOnClickListener(v->{AccessibilityKeepAlive.forget(this,item.component);load();});
@@ -131,6 +178,29 @@ public final class AccessibilityKeepAliveActivity extends Activity {
             remove.setOnClickListener(v->{AccessibilityKeepAlive.forget(this,missing);load();});Ui.place(this,rows,remove,4);
         }
         if(found==0)Ui.place(this,rows,Ui.label(this,"No matching installed or Android-recognized accessibility services. Check Android Accessibility settings if a service is missing.",14,colors.sub),12);
+    }
+    private boolean actionRunning;
+    private void disableActionControls(android.view.View view){
+        if(view.isClickable()||view instanceof CompoundButton)view.setEnabled(false);
+        if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)disableActionControls(group.getChildAt(i));}
+    }
+    private void runAction(java.util.function.Supplier<String> operation){
+        if(actionRunning){Toast.makeText(this,"Wait for the selected service action.",Toast.LENGTH_SHORT).show();return;}
+        actionRunning=true;summary.setText("Checking exact selected service…");disableActionControls(rows);
+        new Thread(()->{
+            String result;try{result=operation.get();}catch(RuntimeException failure){result="Accessibility action unavailable.";}
+            final String detail=result;
+            runOnUiThread(()->{
+                actionRunning=false;if(isFinishing()||isDestroyed())return;
+                Toast.makeText(this,detail==null?"Selected action confirmed.":detail,Toast.LENGTH_LONG).show();load();
+            });
+        },"EdgeSwitch exact accessibility control").start();
+    }
+    private void confirmDemand(AccessibilityKeepAlive.Choice item,boolean on){
+        new AlertDialog.Builder(this).setTitle(on?"Enable this accessibility service?":"Disable this accessibility service?")
+            .setMessage(item.component+"\n\n"+(on?"Only a previously authorized service stopped by EdgeSwitch can be restored automatically; Android policy still applies.":"This will intentionally pause Keep Alive for this service until you explicitly enable it. Other services are not changed."))
+            .setNegativeButton("Cancel",null).setPositiveButton(on?"Enable":"Disable",(d,w)->runAction(()->AccessibilityDemand.execute(this,new AccessibilityDemand.Rule(item.component,item.signer,on),()->!isFinishing()&&!isDestroyed()))).show();
     }
     private void confirm(AccessibilityKeepAlive.Choice item,Runnable accepted){
         new AlertDialog.Builder(this).setTitle("Allow Keep Alive for "+item.label+"?")

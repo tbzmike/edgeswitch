@@ -53,6 +53,15 @@ final class AccessibilityKeepAlivePolicy {
         current.remove(target);
         return String.join(":",current.values());
     }
+    /** Explicit user-selected stop, or the exact prior authorization of a
+     * genuinely frozen package. No other raw entry or order is modified. */
+    static String removeExact(String expected,String pkg,Set<String> chosen){
+        Map<String,String> current=parse(expected);
+        if(current==null||chosen==null||chosen.isEmpty()||!current.keySet().containsAll(chosen))return null;
+        for(String id:chosen)if(!pkg.equals(pkg(id)))return null;
+        for(String id:chosen)current.remove(id);
+        return String.join(":",current.values());
+    }
     /** Append only the explicitly approved missing components; preserve all other raw entries. */
     static String append(String expected,String pkg,Set<String> chosen){
         Map<String,String> current=parse(expected);

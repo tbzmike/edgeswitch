@@ -1,0 +1,8 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+ <shortcut android:shortcutId="smart-select" android:enabled="true" android:shortcutShortLabel="@string/smart_select">
+  <intent android:action="android.intent.action.VIEW" android:targetPackage="za.co.edgeswitch.a11yfixture" android:targetClass="za.co.edgeswitch.a11yfixture.FixtureActivity"><extra android:name="tool" android:value="smart-select"/></intent>
+ </shortcut>
+ <shortcut android:shortcutId="ordinary-tool" android:enabled="true" android:shortcutShortLabel="@string/ordinary_tool">
+  <intent android:action="android.intent.action.VIEW" android:targetPackage="za.co.edgeswitch.a11yfixture" android:targetClass="za.co.edgeswitch.a11yfixture.FixtureActivity"><extra android:name="tool" android:value="ordinary"/></intent>
+ </shortcut>
+</shortcuts>

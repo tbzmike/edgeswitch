@@ -1,6 +1,13 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.114 (private device test)
+
+- Add explicit Enable and Disable actions for individually consented accessibility services, also available in existing app-launch rules. First authorize the exact service in Android Settings; no silent first grant. An explicit stop pauses Keep Alive until a proven, permitted restart.
+- Optionally revoke an individually selected service only after its app is actually frozen, respecting existing freezer rules and exceptions. A verified thaw can restore its prior authorization, or defer restoration to a selected exact shortcut/activity rule. This enables a dedicated Smart Select shortcut without restoring the service for unrelated utilities in the same app.
+- Scoped rules match the exact published shortcut ID or supported activity route from EdgeSwitch. Thaw the app normally, enable the selected service, verify Android's authorization and connection where supported, then launch. Root fallback and Shizuku require existing user authorization. No global accessibility toggle, automatic first grant, unrelated service changes or service-only app thaw. An uncertain grant, native revocation, Android policy or loss of proof may require manual Android authorization again. See docs/ACCESSIBILITY_ACTIONS.md.
+- Includes the private 1.0.113 file selection and 1.0.112 tab swipe changes. Physical device/ROM confirmation remains required; this is a private evaluation.
+
 ## New in 1.0.113 (private device test)
 
 - Files now supports individual checkboxes, a lazy Select all for the current listing, selection counts and contextual actions in the floating and full-screen layouts. Browse, Favorites, Recents and search scopes clear selections on navigation; normal single-file taps still open the file outside selection mode.

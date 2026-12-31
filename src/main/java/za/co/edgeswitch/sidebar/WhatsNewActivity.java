@@ -44,6 +44,15 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.114".equals(version)){
+            heading("Accessibility on demand",19);
+            info("After you authorize a service in Android Settings, select its exact entry in Accessibility Keep Alive and allow on-demand management. Enable or disable it directly, or add the exact service as an Enable rule action. Optionally revoke only after the app really freezes, then restore on verified thaw or through a selected exact shortcut/activity rule. Other services and freezer exceptions are not changed. Android policy or lost proof may require manual authorization again.");
+            button("Accessibility Keep Alive",false,()->startActivity(new Intent(this,AccessibilityKeepAliveActivity.class)));
+            button("Enable rules",false,()->startActivity(new Intent(this,EnableRulesActivity.class)));
+            heading("File selection and tab swipes",19);
+            info("Select files individually or all in the current listing to share, archive, rename, copy, move, inspect or delete as supported. Swipe across non-running cards to change tabs; green-dot cards retain their existing eligible close gesture.");
+            button("Open panel",false,()->panel(true));
+        }
         if("1.0.112".equals(version)){
             heading("Swipe on cards to switch tabs",19);
             info("In Full and Compact, swipe left or right across the body of any card without a visible green running dot, even in a full Recents list. Left goes to the next visible tab; right goes to the previous one. Empty-space swipes still work. A green-dot card never changes tabs: it can close an eligible background task only, subject to the existing Android protection checks. If closing is unsupported or unsafe it does nothing. Buttons and shortcuts keep their taps, long presses and vertical scrolling; Simple has no hidden tabs.");
