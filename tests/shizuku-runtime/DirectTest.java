@@ -30,7 +30,7 @@ public final class DirectTest extends Instrumentation {
     private SharedPreferences prefs;
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
-    private boolean profileFramesTest,openPackageStateTest;
+    private boolean profileFramesTest,openPackageStateTest,idleFrameProfileTest;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
     private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
@@ -50,6 +50,7 @@ public final class DirectTest extends Instrumentation {
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         profileFramesTest=args!=null&&"true".equals(args.getString("profileFramesTest"));
         openPackageStateTest=args!=null&&"true".equals(args.getString("openPackageStateTest"));
+        idleFrameProfileTest=args!=null&&"true".equals(args.getString("idleFrameProfileTest"));
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         panelTabSwipeTest=args!=null&&"true".equals(args.getString("panelTabSwipeTest"));
         iconSizingTest=args!=null&&"true".equals(args.getString("iconSizingTest"));
@@ -130,9 +131,15 @@ public final class DirectTest extends Instrumentation {
                 out.putString("stream","\nPASS: open package state updates, frozen filter, scroll continuity and authoritative native launch.\n");
                 finish(Activity.RESULT_OK,out);return;
             }
+            if(idleFrameProfileTest){
+                prefs=getTargetContext().getSharedPreferences("sidebar",0);
+                verifyPanelFrameProfile(true);
+                out.putString("stream","\nPASS: closed panel canceled active entrance callbacks and settled idle CPU/memory was measured.\n");
+                finish(Activity.RESULT_OK,out);return;
+            }
             if(profileFramesTest){
                 prefs=getTargetContext().getSharedPreferences("sidebar",0);
-                verifyPanelFrameProfile();
+                verifyPanelFrameProfile(false);
                 out.putString("stream","\nPASS: real animated floating panel, scroll, tab and launch frame profile across Full Compact Simple.\n");
                 finish(Activity.RESULT_OK,out);return;
             }
@@ -2379,7 +2386,7 @@ public final class DirectTest extends Instrumentation {
         shell("input keyevent KEYCODE_HOME");
         SystemClock.sleep(600);
     }
-    private void verifyPanelFrameProfile()throws Exception{
+    private void verifyPanelFrameProfile(boolean idleOnly)throws Exception{
         android.content.Context c=getTargetContext();
         require(android.animation.ValueAnimator.areAnimatorsEnabled(),
                 "System animator duration must be enabled for representative frame measurement");
@@ -2430,6 +2437,21 @@ public final class DirectTest extends Instrumentation {
         edit.commit();
         c.getSharedPreferences("edge_web_recents",0).edit().putString("rows",webs.toString()).commit();
         status("PROFILE_HISTORY real_launcher_keys="+identities.size()+" retained_launch=1000 retained_web=1000 visible_limit=100");
+        if(idleOnly){
+            // One normal representative animation with large retained history
+            // in each mode before measuring closed process resource state.
+            for(int mode=0;mode<3;mode++){
+                prefs.edit().putBoolean("compact_panel",mode==1).putBoolean("simple_panel",mode==2)
+                    .putInt("tab",1).putInt("panel_entrance",2).putInt("panel_entrance_speed",2)
+                    .putString("appearance_v1","2:6:4:#3673AB").commit();
+                profileTap(scannerHandle());profileAwaitPanel(100);
+                profileTap(profileTabBounds("dismissButton",true));
+                awaitRadio("closed mode before idle reuse",()->!smartPanelVisible(),8000);
+                SystemClock.sleep(350);
+            }
+            profileIdleResources();return;
+        }
+
         // Three styles in every panel mode: ordinary slide (left), ordinary
         // whole-panel surface fade, separate/floating cards bottom slide.
         int[] styles={0,0,4},directions={2,4,0};
@@ -2469,6 +2491,7 @@ public final class DirectTest extends Instrumentation {
                 if(smartPanelVisible())profileClose(mode,style,direction,2);
             }
         }
+        profileIdleResources();
         status("PASS: real animated floating panel, scroll, tab and launch frame profile across Full Compact Simple.");
     }
 
@@ -2623,6 +2646,77 @@ public final class DirectTest extends Instrumentation {
             for(String p:new String[]{target,helper,profilePkg})shell("pm enable --user 0 "+p);
             leaveSmartPanel();
         }
+    }
+
+    private void profileIdleResources()throws Exception{
+        if(smartPanelVisible())leaveSmartPanel();
+        prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false)
+            .putInt("tab",1).putInt("panel_entrance",2).putInt("panel_entrance_speed",1)
+            .putString("appearance_v1","2:6:4:#3673AB").putBoolean("reduce_motion",false).commit();
+        // Exercise close while an actual 0.5× entrance is still progressing.
+        // Use the real rendered close control's click dispatch because its
+        // surface/card coordinates are moving until motion completes.
+        android.graphics.Rect handle=scannerHandle();require(!handle.isEmpty(),"Missing idle fixture handle");
+        profileTap(handle);
+        java.util.concurrent.atomic.AtomicReference<Object> motion=new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<Object> service=new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<View> closedRoot=new java.util.concurrent.atomic.AtomicReference<>();
+        long wait=SystemClock.elapsedRealtime()+10000L;
+        while(motion.get()==null&&SystemClock.elapsedRealtime()<wait){
+            runOnMainSync(()->{
+                try{
+                    View panel=actualPanelRoot();if(panel==null)return;
+                    Object candidate=value(panel,"entrance");
+                    View dismiss=(View)value(panel,"dismissButton");
+                    if(candidate==null||dismiss==null||!dismiss.isAttachedToWindow()||dismiss.getWidth()==0)return;
+                    motion.set(candidate);service.set(value(panel,"this$0"));closedRoot.set(panel);
+                    require(dismiss.performClick(),"Actual close button refused dispatch during motion");
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+            if(motion.get()==null)SystemClock.sleep(25);
+        }
+        require(motion.get()!=null,"Did not close live entrance animation");
+        awaitRadio("panel removed after live animation close",()->!smartPanelVisible(),10000);
+        SystemClock.sleep(2500);
+        assertIdleMotionRemoved(service.get(),closedRoot.get(),motion.get());
+        // No instrumentation frame callbacks, shell probes, screenshots or
+        // UI polling during this ten-second process-CPU interval.
+        long t0=SystemClock.elapsedRealtime(),cpu0=android.os.Process.getElapsedCpuTime();
+        SystemClock.sleep(10000);
+        long cpu1=android.os.Process.getElapsedCpuTime(),t1=SystemClock.elapsedRealtime();
+        assertIdleMotionRemoved(service.get(),closedRoot.get(),motion.get());
+        android.os.Debug.MemoryInfo mem=new android.os.Debug.MemoryInfo();
+        android.os.Debug.getMemoryInfo(mem);
+        org.json.JSONObject j=new org.json.JSONObject()
+            .put("elapsed_ms",t1-t0).put("process_cpu_ms",cpu1-cpu0)
+            .put("pss_kib",mem.getTotalPss()).put("private_dirty_kib",mem.getTotalPrivateDirty())
+            .put("native_allocated_bytes",android.os.Debug.getNativeHeapAllocatedSize())
+            .put("java_used_bytes",Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())
+            .put("panel_closed",true).put("entrance_callback_queued",false);
+        status("PROFILE_IDLE "+j.toString());
+        // Dump the actual same process—not a service that may have restarted
+        // after am instrument returns—after settled dismissal.
+        String memory=shell("dumpsys meminfo "+android.os.Process.myPid());
+        status("PROFILE_MEMINFO_BEGIN\n"+memory+"\nPROFILE_MEMINFO_END");
+        status("PASS: closed panel canceled active entrance callbacks and settled idle CPU/memory was measured.");
+    }
+    private void assertIdleMotionRemoved(Object service,View root,Object motion){
+        require(service!=null&&root!=null&&motion!=null,"Missing actual entrance cancellation witnesses");
+        runOnMainSync(()->{
+            try{
+                require(actualPanelRoot()==null&&!root.isAttachedToWindow(),"Panel remained attached after close");
+                require(value(root,"entrance")==null,"Detached overlay retained entrance motion");
+                require(Boolean.TRUE.equals(value(motion,"cancelled")),"Live entrance was not canceled");
+                Runnable tick=(Runnable)value(motion,"tick");
+                android.os.Handler handler=(android.os.Handler)value(service,"main");
+                require(!handler.hasCallbacks(tick),"Closed panel's old Handler animation callback remains queued");
+                Object clock=value(service,"panelClock");
+                try{
+                    Map<?,?> queued=(Map<?,?>)value(clock,"queued");
+                    require(!queued.containsKey(tick)&&queued.isEmpty(),"Closed panel's Choreographer frame callback remains queued");
+                }catch(NoSuchFieldException baselineUsesHandler){ /* Prior version: Handler check above. */ }
+            }catch(Exception e){throw new AssertionError(e);}
+        });
     }
 
     private void verifyPanelPerformance()throws Exception{
