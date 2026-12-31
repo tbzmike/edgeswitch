@@ -8,6 +8,13 @@ Publish every new signed release build to GitHub so the in-app updater can detec
 
 F-Droid or other store submissions are separate from a GitHub release.
 
+## 1.0.113 (stable)
+- File manager: individual/all selection, batch details, verified shared-storage copy, same-volume move, rename, confirmed delete, ZIP archiving, multi-file Send/Open with and read-only URI grants. Existing previews, favorites, Recents, floating and full-screen behavior preserved.
+- Includes 1.0.112 dense-card horizontal visible-tab switching: ordinary cards navigate, rendered green-dot cards only dismiss eligible background tasks. Empty-space swipes and Simple's no-visible-tabs behavior preserved.
+- Includes 1.0.111 targeted row/icon reuse, deferred presentation reads and scroll workload reductions with original animations. Native frame pacing and launch timing remained mixed; no claim of verified universal physical smoothness.
+- All distinct production-native gates passed across Android 14/16 emulators, including exact file content, 31,831-entry lazy selection, actual gesture directions, freezer authentication, shortcuts and panel history. Writable arbitrary third-party/OEM SAF operations and physical OEM ROMs remain to be confirmed. Shared-storage move is same-volume only; multi-file handoff supports up to 32 files.
+- Original signer, exact matching source ZIP and SHA-256 checksums: [1.0.113 signed stable release](https://github.com/tbzmike/edgeswitch/releases/tag/v1.0.113).
+
 ## 1.0.110 (stable)
 - Missing/uninstalled automatic-enable helpers no longer produce repeated permission warnings; installed disabled helpers still thaw and saved rules are retained.
 - Reduced duplicate rule checks/reports; suspend unused accessibility observations and unnecessary idle provider binding without removing features or changing permissions.
