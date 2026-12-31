@@ -417,7 +417,7 @@
         <receiver android:name=".WatchdogRecoveryReceiver" android:exported="false">
             <intent-filter><action android:name="za.co.edgeswitch.sidebar.HONOR_WATCHDOG_RECOVERY" /></intent-filter>
         </receiver>
-        <service android:name=".SidebarService" android:exported="false"
+        <service android:name=".SidebarService" android:exported="false" android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="A user-started and user-stoppable visible overlay provides instant access to app switching while the service runs." />

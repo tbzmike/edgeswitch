@@ -21,6 +21,7 @@ final class HonorSidebarRecovery {
     private static final String PREFS = "honor_sidebar_runtime";
     private static final String WANTED = "wanted", STARTED = "last_start", RECOVERED = "last_recovered", MANUAL_STOP = "manual_stop";
     static final String LABEL = "HONOR background protection";
+    static final String SYSTEM_RECOVERY = "recover_sidebar_after_unexpected_close";
     private HonorSidebarRecovery() {}
     static boolean supported() {
         return SidebarRecoveryPolicy.isHonor(Build.MANUFACTURER, Build.BRAND);
@@ -37,9 +38,9 @@ final class HonorSidebarRecovery {
     // once the process and overlay are gone. Request system-managed service
     // restart as the primary path; the authorized helper remains a backup.
     static boolean systemRecoveryEnabled(Context c){
-        return supported() || (Build.VERSION.SDK_INT>=35 && watchdogEnabled(c));
+        return Ui.prefs(c).getBoolean(SYSTEM_RECOVERY,true);
     }
-    private static void refreshRestartPolicy(Context c){
+    static void refreshRestartPolicy(Context c){
         if(!SidebarService.running)return;
         try{c.startService(new Intent(c,SidebarService.class));}
         catch(RuntimeException unavailable){
@@ -68,7 +69,13 @@ final class HonorSidebarRecovery {
         return !recoveryEnabled(c) || !state(c).getBoolean(MANUAL_STOP,false);
     }
     static boolean canRecover(Context c) {
-        return SidebarRecoveryPolicy.recover(recoveryEnabled(c),wanted(c),Settings.canDrawOverlays(c));
+        return SidebarRecoveryPolicy.recover(systemRecoveryEnabled(c)||watchdogEnabled(c),wanted(c),Settings.canDrawOverlays(c));
+    }
+    static boolean canRecoverSystem(Context c){
+        return systemRecoveryEnabled(c)&&canRecover(c)&&PostUpdatePolicy.permits(c,lastStarted(c));
+    }
+    static boolean canResumeExplicitOpen(Context c){
+        return systemRecoveryEnabled(c)&&wanted(c)&&Settings.canDrawOverlays(c);
     }
     static void show(Activity a) {
         if(!supported())return;
@@ -76,7 +83,7 @@ final class HonorSidebarRecovery {
         long started=s.getLong(STARTED,0);
         PowerManager power=a.getSystemService(PowerManager.class);
         String exempt=power!=null&&power.isIgnoringBatteryOptimizations(a.getPackageName())?"Exempt":"Not exempt";
-        String info="Automatic sidebar recovery: enabled while the sidebar is running."
+        String info="Automatic sidebar recovery: "+(systemRecoveryEnabled(a)?"On":"Off")+" while the sidebar is running."
                 +"\nShizuku watchdog: "+HonorWatchdog.status(a)
                 +"\nAndroid battery optimization: "+exempt
                 +"\nLast sidebar start: "+(started==0?"Not recorded":date(started)+(s.getBoolean(RECOVERED,false)?" (system recovery)":" (normal start)"))
@@ -96,7 +103,7 @@ final class HonorSidebarRecovery {
         }
         boolean on=watchdogEnabled(a);
         String detail="Status: "+HonorWatchdog.status(a)+"\n\nOptional backup recovery using an authorized non-root Shizuku service. "
-                +"It waits for an unexpected process death, checks Android's exit reason and tries once if Android has not already recovered. On Android 15 and newer the system-managed sidebar restart is used first. "
+                +"It waits for an unexpected process death, checks Android's exit reason and tries once if Android has not already recovered. When enabled, the system-managed sidebar restart is the primary path. "
                 +"Manual stop, force-stop and ambiguous exit reasons are respected. No polling or wake locks. "
                 +"Keep Shizuku running. If permission is denied, authorize EdgeSwitch in Shizuku and reopen this setting. If Android kills both processes, recovery may not work.";
         new AlertDialog.Builder(a).setTitle("Shizuku watchdog").setMessage(detail)

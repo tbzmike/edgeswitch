@@ -64,6 +64,12 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        Intent initial=getIntent();
+        if(b==null&&initial!=null&&Intent.ACTION_MAIN.equals(initial.getAction())&&initial.hasCategory(Intent.CATEGORY_LAUNCHER)
+                &&!SidebarService.running&&HonorSidebarRecovery.canResumeExplicitOpen(this)){
+            try{startForegroundService(new Intent(this,SidebarService.class));}
+            catch(RuntimeException unavailable){android.util.Log.w("EdgeSwitch","Explicit reopen could not resume sidebar",unavailable);}
+        }
         AccessibilityKeepAlive.verify(this);
         KeepLocationService.startIfEnabled(this);
         AppLockConfig.syncNewApps(this);
@@ -387,6 +393,20 @@ public final class MainActivity extends Activity {
         Ui.place(this,staging,Ui.label(this,
                 "Show the sidebar handle after you unlock following a restart. Pixel Launcher search does not need this on.",
                 13,colors.sub),0);
+        Switch recoverSidebar=new Switch(this);
+        recoverSidebar.setText("Recover sidebar after unexpected close");
+        recoverSidebar.setTextColor(colors.text);
+        recoverSidebar.setMinHeight(Ui.dp(this,48));
+        recoverSidebar.setChecked(HonorSidebarRecovery.systemRecoveryEnabled(this));
+        recoverSidebar.setOnCheckedChangeListener((button,checked)->{
+            if(!Ui.prefs(this).edit().putBoolean(HonorSidebarRecovery.SYSTEM_RECOVERY,checked).commit()){
+                Toast.makeText(this,"Could not save sidebar recovery preference.",Toast.LENGTH_SHORT).show();
+                return;
+            }
+            HonorSidebarRecovery.refreshRestartPolicy(this);
+        });
+        Ui.place(this,staging,recoverSidebar,8);
+        Ui.place(this,staging,Ui.label(this,"Keep a previously enabled sidebar running when Recents is dismissed or Android unexpectedly kills the process. Android controls recovery. Force stop remains effective until you explicitly reopen the app. Optional authorized Shizuku watchdog is separate; manual Stop always turns the sidebar off.",13,colors.sub),0);
         Switch startAfterUpdate=new Switch(this);
         startAfterUpdate.setText("Resume sidebar after updates");
         startAfterUpdate.setTextColor(colors.text);
@@ -633,6 +653,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(panelBack,0); finder.add(panelBack,0,"Back returns to previous panel page","navigation gesture back close");
         sectionByView.put(pixelSwipe,0); finder.add(pixelSwipe,0,"Swipe up to search in EdgeSwitch","pixel launcher bridge app drawer");
         sectionByView.put(startAtBoot,0); finder.add(startAtBoot,0,"Start sidebar after restart","boot automatically reboot");
+        sectionByView.put(recoverSidebar,0); finder.add(recoverSidebar,0,"Recover sidebar after unexpected close","restore recents process kill start automatically");
         sectionByView.put(startAfterUpdate,0); finder.add(startAfterUpdate,0,"Resume sidebar after updates","automatically start running sidebar after upgrade APK update");
         sectionByView.put(contactSearch,2); finder.add(contactSearch,2,"Search contacts","phone contacts whatsapp people");
         sectionByView.put(manageTags,2); finder.add(manageTags,2,"Manage tags","add remove tags labels rename apps",target->manageTags.performClick());

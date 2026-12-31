@@ -37,7 +37,10 @@ def launch():
     while time.monotonic()<cutoff:
         root=ui()
         if any(x.get("class")=="android.widget.EditText" and ("Search EdgeSwitch settings" in x.get("text","") or "Search EdgeSwitch settings" in x.get("content-desc","")) for x in root.iter("node")):return
-        for label in ("Skip all tutorials","Skip setup for now","Continue without sidebar","Done"):
+        unchecked=[x for x in root.iter("node") if x.get("text")=="Skip all tutorials" and x.get("checked")=="false"]
+        if unchecked:
+            shell("input","tap",*bounds(unchecked[0]));time.sleep(.5);continue
+        for label in ("Continue without sidebar","Skip setup for now","Done"):
             visible=[x for x in root.iter("node") if x.get("text")==label or x.get("content-desc")==label]
             if visible:
                 shell("input","tap",*bounds(visible[0]));break

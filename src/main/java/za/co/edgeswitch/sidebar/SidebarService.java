@@ -559,7 +559,8 @@ public final class SidebarService extends Service {
         }
         boolean recovering = watchdogRecovery || intent == null;
         // The OS, not an independent watchdog, may recreate a previously started sidebar.
-        if(recovering && !HonorSidebarRecovery.canRecover(this)){
+        if((intent==null && !HonorSidebarRecovery.canRecoverSystem(this))
+                ||(watchdogRecovery && !HonorSidebarRecovery.canRecover(this))){
             stopSelf(startId);
             return START_NOT_STICKY;
         }

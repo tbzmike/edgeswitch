@@ -1,6 +1,8 @@
 
 ## 1.0.118
 
+- **Sidebar recovery:** The previously enabled sidebar now requests Android-managed sticky recovery on all supported manufacturers by default, with a setting to disable it. Dismissing Recents does not stop the foreground sidebar; optional authorized Shizuku watchdog remains separate. A true Force stop remains effective until explicitly reopening EdgeSwitch; manual Stop stays off. No additional monitor or polling.
+
 - Independent opt-in Keep GPS on and Keep mobile data on guards, default off. Both reuse one foreground monitor in the existing app process. Mobile-data restoration targets only the verified default active subscription, pauses on airplane mode, roaming or uncertain identity/restrictions, and uses authorized built-in Shizuku only. Idle-sleep mobile data disable is skipped only while the data guard is enabled. No location readings, polling, roaming/default SIM changes or unrelated radio writes.
 
 - Resume a previously enabled sidebar automatically after in-place package updates (default on, separate opt-out). No Settings Activity opened. Explicit stop, overlay permissions and existing separate boot/engine recovery settings remain respected; opted-in radios monitor resumes when Android permits.

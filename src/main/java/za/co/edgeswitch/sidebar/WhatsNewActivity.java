@@ -52,6 +52,8 @@ public final class WhatsNewActivity extends Activity {
                 heading("Keep mobile data on",19);
                 info("Independent default-off built-in Shizuku guard for the verified default active SIM. It may use mobile plan data; it never changes roaming, Wi-Fi, airplane mode or default SIM. Pauses when roaming, SIM identity or Android restrictions are uncertain. Idle sleep skips mobile data disable while this guard is enabled; other rules remain intact.");
                 button("Keep mobile data on",false,()->startActivity(new Intent(this,KeepLocationActivity.class).putExtra("show_mobile_data",true)));
+                heading("Recover sidebar after unexpected close",19);
+                info("A previously enabled sidebar stays active after Recents dismissal and requests Android-managed recovery after unexpected process death. Search Recover sidebar after unexpected close to opt out. Existing optional authorized Shizuku watchdog remains separate. Manual Stop stays off; true Android Force stop prevents self-restart until explicitly reopening the app.");
                 heading("Automatic sidebar recovery after app updates",19);
                 info("Previously enabled sidebar resumes after an app update by default, without opening Settings. Search Resume sidebar after updates to opt out. Restart/boot settings, manual Stop, Android permissions and the existing embedded-engine recovery settings remain separate.");
             }
