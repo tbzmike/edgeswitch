@@ -1,0 +1,58 @@
+name: Retry exact independent 1.0.115 Android 14 freezer credential after ADB loss
+on:
+  push:
+    branches: [stage/edge115-sd-only-quick-lock34-retry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  quick-freezer-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify immutable prior production commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/52988092959" --jq '.head_sha')" == bddbb139c4255c8efaaf54bec5d10e15edfef859 ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          github-token: ${{ github.token }}
+          run-id: 52988092959
+          path: stage-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 52988092959
+          path: build
+      - name: Verify exact tested APK payload
+        run: |
+          echo '17fa30fa3cae6f4815853f7fe4abd62606cca3d6cef382a1cba1a48d4e990b8c  stage-dist/EdgeSwitch-unsigned.apk' | sha256sum -c
+          python3 - <<'PY'
+          import zipfile
+          a=zipfile.ZipFile('stage-dist/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {n for n in z.namelist() if not n.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          print('PASS: exact independent 1.0.115 native payload')
+          PY
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_QUICK_FREEZER_LOCK=1 bash tests/saved-enable-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-quick-freezer-lock34-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
