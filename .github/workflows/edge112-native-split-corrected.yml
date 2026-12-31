@@ -1,0 +1,93 @@
+name: Verify exact EdgeSwitch 1.0.112 Android 16 mode-specific gestures with bounded original shell
+on:
+  push:
+    branches: [stage/edge112-native-split-corrected]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify production artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=52965679181
+          [[ "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.head_sha')" == 9f8bdc8edc8a2744182b2dfe55d1f9f9ac924146 ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          github-token: ${{ github.token }}
+          run-id: 52965679181
+          path: stage-dist
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build test-only fixtures for exact production payload
+        run: |
+          set -euo pipefail
+          echo 'c51b2699924783adbcd3976606e898de906de49cb81b50463860a875fc6828bf  stage-dist/EdgeSwitch-unsigned.apk' | sha256sum -c
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          cp stage-dist/LegacyClient-debug.apk build/LegacyClient-debug.apk
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 TEST_EDGE_FRAME_PROFILE=1 bash tests/build-test-apks.sh
+          python3 - <<'PYCODE'
+          import zipfile,hashlib
+          a=zipfile.ZipFile('stage-dist/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          print('Exact candidate unsigned SHA256:',hashlib.sha256(open('stage-dist/EdgeSwitch-unsigned.apk','rb').read()).hexdigest())
+          print('PASS: test-only fixtures consume unchanged exact production APK payload.')
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-112-mode-split-fixtures
+          path: |
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+            build/profile-fixtures/*.apk
+  runtime:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [dense-0-36,dense-1-36,dense-2-36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-112-mode-split-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'if [[ "$GROUP" == dense-* ]]; then
+            mode="${GROUP#dense-}"; DENSE_CARD_MODE="${mode%-36}" timeout 1200 bash tests/dense-card-tab-swipe-device.sh;
+            else TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_QUICK_FREEZER_LOCK=1 timeout 1200 bash tests/saved-enable-device.sh; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-112-mode-${{ matrix.group }}-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore

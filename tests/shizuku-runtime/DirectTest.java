@@ -7260,24 +7260,28 @@ public final class DirectTest extends Instrumentation {
         return null;
     }
     private String shell(String command) throws Exception {
-        String invocation=command;
-        if(denseCardTabSwipeTest){
-            invocation="timeout 40 sh -c '"+command.replace("'","'\"'\"'")+"'; printf '\n__DENSE_SHELL_STATUS__%s\n' $?";
+        if(!denseCardTabSwipeTest)return shellRaw(command);
+        // UiAutomation executes command arguments directly: preserve the
+        // original command syntax, bound the Java wait instead of embedding
+        // shell metacharacters, and report the exact blocked operation.
+        java.util.concurrent.FutureTask<String> work=new java.util.concurrent.FutureTask<>(()->shellRaw(command));
+        Thread worker=new Thread(work,"dense-shell-command");worker.setDaemon(true);worker.start();
+        try{return work.get(45,java.util.concurrent.TimeUnit.SECONDS);}
+        catch(java.util.concurrent.TimeoutException stalled){
+            work.cancel(true);
+            throw new AssertionError("Bounded dense shell timed out: "+command+" phase="+denseStep,stalled);
+        }catch(java.util.concurrent.ExecutionException failed){
+            Throwable cause=failed.getCause();if(cause instanceof Exception)throw (Exception)cause;
+            throw new AssertionError(cause);
         }
-        try (ParcelFileDescriptor fd=ui.executeShellCommand(invocation);
+    }
+    private String shellRaw(String command) throws Exception {
+        try (ParcelFileDescriptor fd=ui.executeShellCommand(command);
              java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd)) {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             byte[] b=new byte[4096];
             for(int n;(n=in.read(b))!=-1;) out.write(b,0,n);
-            String output=new String(out.toByteArray(), StandardCharsets.UTF_8);
-            if(denseCardTabSwipeTest){
-                int marker=output.lastIndexOf("\n__DENSE_SHELL_STATUS__");
-                require(marker>=0,"Missing bounded shell exit status for "+command);
-                String exit=output.substring(marker+"\n__DENSE_SHELL_STATUS__".length()).trim();
-                if("124".equals(exit)||"137".equals(exit)||"143".equals(exit))throw new AssertionError("Bounded dense shell timed out: "+command+" phase="+denseStep+" exit="+exit);
-                return output.substring(0,marker);
-            }
-            return output;
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         }
     }
     private void status(String s) { Bundle b=new Bundle(); b.putString("stream","\n"+s+"\n");sendStatus(1,b); }
