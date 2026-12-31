@@ -84,7 +84,13 @@ if phase.startswith("text-"):
                 r,g,b=pic.getpixel((xx,yy))
                 if 100<r<180 and g>195 and b>175:tint.append((xx,yy))
         assert tint,"Actual first-line selection highlight missing"
-        top=min(yy for xx,yy in tint);bottom=max(yy for xx,yy in tint)
+        # A few lightly anti-aliased handle pixels fall below the first
+        # line. Identify the dense horizontal fill rows, not that halo.
+        from collections import Counter
+        row_counts=Counter(yy for xx,yy in tint);peak=max(row_counts.values())
+        filled_rows=[yy for yy,n in row_counts.items() if n>peak*.60]
+        assert filled_rows,"Actual filled text highlight missing"
+        top=min(filled_rows);bottom=max(filled_rows)
         glyphs=[]
         for yy in range(top,bottom+1):
             for xx in range(x+max(2,round(5*d)),int(.94*w)):
