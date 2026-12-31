@@ -129,7 +129,16 @@ def toggle_value(label="Keep GPS on"):
 def toggle(desired,label="Keep GPS on"):
     if toggle_value(label)!=desired:tap(label,"android.widget.Switch")
     wait("Switch did not reflect selection "+label,lambda:toggle_value(label)==desired)
-def native_state():return shell("cmd","location","is-location-enabled","--user","0").strip()=="true"
+def native_state():
+    # Android 11 implements the setter but not the later shell query.
+    # Its authoritative user-scoped master Location setting is LOCATION_MODE.
+    if shell("getprop","ro.build.version.sdk")=="30":
+        mode=shell("settings","--user","0","get","secure","location_mode").strip()
+        assert mode in ("0","1","2","3"),"Android native location state unavailable: "+mode
+        return mode!="0"
+    result=shell("cmd","location","is-location-enabled","--user","0").strip()
+    assert result in ("true","false"),"Android native location state unavailable"
+    return result=="true"
 def set_user_restriction(key,on):
     # Android shell cannot impose user policy; use root only on the disposable
     # emulator to act as its administrator. Never grant app or engine root.
@@ -199,15 +208,22 @@ def denied():
     settings("Keep mobile data on")
     assert not toggle_value("Keep mobile data on")
     shell("cmd","phone","data","disable")
-    toggle(True,"Keep mobile data on")
-    wait("Mobile guard denied-provider status",lambda:label_contains("Waiting for authorized built-in Shizuku"))
+    legacy=int(shell("getprop","ro.build.version.sdk"))<33
+    if legacy:
+        switch=nodes("Keep mobile data on","android.widget.Switch")[0]
+        assert switch.get("enabled")=="false"
+        wait("Legacy safety status",lambda:label_contains("cannot safely confirm current cellular registration"))
+    else:
+        toggle(True,"Keep mobile data on")
+        wait("Mobile guard denied-provider status",lambda:label_contains("Waiting for authorized built-in Shizuku"))
     until=time.monotonic()+5
     while time.monotonic()<until:
         assert shell("settings","get","global","mobile_data").strip()=="0","Unapproved mobile data restoration"
+        if legacy:assert not service_active(),"Unsupported data-only guard became resident"
         time.sleep(.4)
-    toggle(False,"Keep mobile data on")
+    if not legacy:toggle(False,"Keep mobile data on")
     wait("Mobile guard stopped",lambda:not service_active())
-    print("PASS: mobile-data default-off and denied-provider opt-in caused no write.",flush=True)
+    print("PASS: mobile-data default-off and denied/unsupported provider caused no write.",flush=True)
     adb("uninstall",pkg)
 def authorized():
     settings()
