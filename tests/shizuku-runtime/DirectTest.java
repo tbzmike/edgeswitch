@@ -1425,22 +1425,46 @@ public final class DirectTest extends Instrumentation {
         prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false).putInt("tab",1).commit();
         shell("input keyevent KEYCODE_HOME");
         openSmartPanel();
-        final int[] point=new int[2];
         if("Freeze all".equals(label)){
+            final java.util.concurrent.atomic.AtomicReference<android.widget.ImageView> button=new java.util.concurrent.atomic.AtomicReference<>();
             awaitRadio("Full panel actual Freeze all control present",()->{
-                AtomicBoolean found=new AtomicBoolean(false);
                 runOnMainSync(()->{
                     android.widget.EditText edit=searchField();if(edit==null)return;
                     android.widget.ImageView image=iconView(edit.getRootView(),label);
-                    if(image==null||!image.isShown()||image.getWidth()==0||image.getHeight()==0)return;
-                    image.getLocationOnScreen(point);
-                    point[0]+=image.getWidth()/2;point[1]+=image.getHeight()/2;found.set(true);
-                });return found.get();
+                    if(image!=null&&image.isShown()&&image.isEnabled()&&image.getWidth()>0&&image.getHeight()>0)button.set(image);
+                });return button.get()!=null;
             },12000);
-            shell("input tap "+point[0]+" "+point[1]);
+            // Dispatch the actual visible native ImageView click. Coordinate
+            // taps sampled during overlay entrance can miss on API36.
+            AtomicBoolean clicked=new AtomicBoolean(false);
+            runOnMainSync(()->{android.widget.ImageView v=button.get();
+                if(v!=null&&v.isAttachedToWindow()&&v.isShown())clicked.set(v.performClick());});
+            require(clicked.get(),"Rendered Freeze all button did not accept actual click");
         }else{
             setSearch(label);
-            require(tapText(label),"Full panel quick action not found: "+label);
+            final java.util.concurrent.atomic.AtomicReference<android.widget.ListView> listRef=new java.util.concurrent.atomic.AtomicReference<>();
+            final java.util.concurrent.atomic.AtomicReference<View> rowRef=new java.util.concurrent.atomic.AtomicReference<>();
+            final int[] position={-1};
+            awaitRadio("rendered Full panel quick result "+label,()->{
+                runOnMainSync(()->{
+                    android.widget.EditText edit=searchField();if(edit==null)return;
+                    android.widget.ListView list=panelList(edit.getRootView());if(list==null)return;
+                    for(int i=0;i<list.getChildCount();i++){View row=list.getChildAt(i);
+                        if(row.isShown()&&findText(row,label)!=null){
+                            listRef.set(list);rowRef.set(row);position[0]=list.getFirstVisiblePosition()+i;break;
+                        }
+                    }
+                });return position[0]>=0;
+            },15000);
+            AtomicBoolean clicked=new AtomicBoolean(false);
+            runOnMainSync(()->{
+                android.widget.ListView list=listRef.get();View row=rowRef.get();
+                // Use Android's actual rendered item-click dispatch; never tap
+                // the search field, which has the same string as the result.
+                if(list!=null&&row!=null&&row.isAttachedToWindow()&&row.isShown()&&position[0]<list.getCount())
+                    clicked.set(list.performItemClick(row,position[0],list.getItemIdAtPosition(position[0])));
+            });
+            require(clicked.get(),"Rendered Defrost all row did not accept actual item click");
         }
         awaitRadio("quick panel action dismissed original panel",()->!smartPanelVisible(),12000);
     }
