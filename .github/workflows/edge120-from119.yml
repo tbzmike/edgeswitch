@@ -1,0 +1,86 @@
+name: Verify exact EdgeSwitch 1.0.119 to 1.0.120 upgrade and cold radio recovery
+on:
+  push:
+    branches: [stage/edge120-from119]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          github-token: ${{ github.token }}
+          run-id: 53049415880
+          path: stage-dist
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Verify exact candidate and published original-signed predecessor; create same-disposable-signer payloads
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          echo 'cff4688db2b5791e44495b8923d3ef7ee3ffb9c7c3b7f5efab50648966f86eb9  stage-dist/EdgeSwitch-unsigned.apk' | sha256sum -c
+          cp stage-dist/LegacyClient-debug.apk build/LegacyClient-debug.apk
+          curl -fL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.119/EdgeSwitch-1.0.119.apk -o build/previous.apk
+          echo '653b1b3848c1c6c78b88d06626ae6ee28c428fcaeb16bc429c8f8d4649126a79  build/previous.apk' | sha256sum -c
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_PERF_BASELINE=build/previous.apk TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 TEST_EDGE_FRAME_PROFILE=1 bash tests/build-test-apks.sh
+          python3 - <<'PYCODE'
+          import zipfile,hashlib
+          def payload(z):return {n for n in z.namelist() if not n.startswith('META-INF/')}
+          for a,b in [('stage-dist/EdgeSwitch-unsigned.apk','build/emulator-app.apk'),('build/previous.apk','build/emulator-perf-baseline.apk')]:
+              z,w=zipfile.ZipFile(a),zipfile.ZipFile(b)
+              assert payload(z)==payload(w) and all(z.read(n)==w.read(n) for n in payload(z))
+              print(a,hashlib.sha256(open(a,'rb').read()).hexdigest())
+          print('PASS: exact candidate and published .119 payloads preserved.')
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-120-with-119-upgrade-fixtures
+          path: |
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+  runtime:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 9
+      matrix: {group: [update-on-34,update-on-36,update-off-34,update-off-36,update-engine-34,update-engine-36,update-force-stop-34,update-force-stop-36,cold-radio-cold-33,cold-radio-force-34,cold-radio-disable-36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-120-with-119-upgrade-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group,'33') && '33' || endsWith(matrix.group,'34') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'if [[ "$GROUP" =~ ^cold-radio- ]]; then mode="${GROUP#cold-radio-}"; python3 tests/radio-cold-manager-device.py "${mode%-*}";
+            else mode="${GROUP#update-}"; python3 tests/keep-update-device.py "${mode%-*}"; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge120-from119-${{ matrix.group }}
+          path: diagnostics
