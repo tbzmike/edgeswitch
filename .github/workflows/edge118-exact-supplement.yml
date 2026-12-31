@@ -1,0 +1,69 @@
+name: Verify latest exact .118 Smart Select and native location alert handling
+on:
+  push:
+    branches: [stage/edge118-exact-supplement]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34,36]
+        mode: [lifecycle,direct,gps,extra,engine]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm immutable candidate provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/53030410569" --jq '.head_sha')" = 4fca5d89d1b2c44b4f8e068e08232cc57fb61f8f
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 53030410569
+          path: build
+      - name: Download exact previous Toolbox fixture
+        if: matrix.mode == 'lifecycle' || matrix.mode == 'direct'
+        uses: actions/download-artifact@v4
+        with:
+          name: exact-edge116-toolbox17-stable-payload
+          github-token: ${{ github.token }}
+          run-id: 52999302487
+          path: toolbox-previous
+      - name: Verify exact Toolbox production fixture
+        if: matrix.mode == 'lifecycle' || matrix.mode == 'direct'
+        run: |
+          sha256sum toolbox-previous/toolbox*.apk
+          echo '3ef2852a8089602a723527000b6ff631aa44aa7479a97023c32fd03a60092498  toolbox-previous/toolbox-test-exact.apk' | sha256sum -c
+          cp toolbox-previous/toolbox*.apk build/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Enable KVM and fixture image tools
+        run: sudo chmod 666 /dev/kvm; python3 -m pip install --quiet Pillow
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'case "${{ matrix.mode }}" in
+              gps) GPS_PHASE=authorized bash tests/keep-location-device.sh ;;
+              extra) python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; python3 tests/keep-location-extra-device.py ;;
+              engine) python3 tests/keep-update-device.py engine ;;
+              lifecycle) bash tests/toolbox-joint-lifecycle-device.sh ;;
+              direct) bash tests/toolbox-joint-directtext-device.sh ;;
+            esac'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge118-exact-supplement-${{ matrix.api }}-${{ matrix.mode }}
+          path: diagnostics/
+          if-no-files-found: ignore
