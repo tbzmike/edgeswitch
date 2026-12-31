@@ -1,7 +1,7 @@
 name: Stage exact EdgeSwitch 1.0.118 GPS, data and post-update recovery
 on:
   push:
-    branches: [stage/edge118-guards]
+    branches: [stage/edge118-guards-verified]
 permissions:
   contents: read
   actions: read

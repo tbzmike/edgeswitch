@@ -25,6 +25,6 @@ final class PostUpdatePolicy {
                 }
             }
             return true;
-        }catch(RuntimeException denied){return false;}
+        }catch(android.content.pm.PackageManager.NameNotFoundException|RuntimeException denied){return false;}
     }
 }
