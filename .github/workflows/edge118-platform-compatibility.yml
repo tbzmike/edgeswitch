@@ -1,0 +1,43 @@
+name: Verify published 1.0.118 native radio compatibility across Android 11-15
+on:
+  push:
+    branches: [stage/edge118-platform-compat]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30,31,32,33,35]
+        mode: [gps,denied,data]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the exact original-signed public release without credentials
+        run: |
+          mkdir -p build
+          curl -fsSL --retry 2 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.118/EdgeSwitch-1.0.118.apk -o build/emulator-app.apk
+          echo 'a5599a70d155081f45954edb3c9003a6b0a6d66fad2330acc4d37b91eaa1e708  build/emulator-app.apk' | sha256sum -c
+          test "$(wc -c < build/emulator-app.apk)" = 89500025
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'if [[ "${{ matrix.mode }}" == denied ]]; then python3 tests/keep-location-device.py denied;
+            elif [[ "${{ matrix.mode }}" == gps ]]; then python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; python3 tests/keep-location-device.py authorized;
+            else python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; python3 tests/keep-data-device.py; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge118-platform-radio-${{ matrix.api }}-${{ matrix.mode }}
+          path: diagnostics/
+          if-no-files-found: ignore
