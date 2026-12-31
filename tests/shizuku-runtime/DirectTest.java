@@ -6223,6 +6223,12 @@ public final class DirectTest extends Instrumentation {
         actualClick(a,"Revoke First test service when actually frozen");require(tapConsent(),"Missing exact freeze revoke consent");
         awaitRadio("Freeze revoke opt-in saved",()->dp.contains("suspend:"+FIRST),12000);
         awaitDemandUiIdle(a);
+        // Existing same-task Activity must finish before a fresh
+        // Instrumentation.startActivitySync; Android can otherwise return
+        // START_DELIVERED_TO_TOP and Instrumentation waits indefinitely.
+        runOnMainSync(a::finish);
+        awaitRadio("First Keep Alive settings instance finished",a::isFinishing,8000);
+        status("Demand fixture: exact revoke configured, first UI finished.");
         SharedPreferences fp=c.getSharedPreferences("auto_freeze",0);
         fp.edit().putString("freeze_provider","SHIZUKU").putBoolean("freezer_root_fallback",false)
                 .putStringSet("apps",Collections.singleton(A11Y)).putBoolean("skip_foreground_apps",false)
@@ -6253,6 +6259,7 @@ public final class DirectTest extends Instrumentation {
         // The accessibility fixture publishes two real tools with distinct
         // IDs that share the same app and Activity. Opt into demand-only
         // restoration and expect unrelated thaw to leave this service off.
+        status("Demand fixture: open a fresh scope-only settings instance.");
         Activity scopeUi=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".AccessibilityKeepAliveActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         java.lang.reflect.Field scopeSearch=scopeUi.getClass().getDeclaredField("search");scopeSearch.setAccessible(true);
         runOnMainSync(()->{try{((android.widget.EditText)scopeSearch.get(scopeUi)).setText("First test");}catch(Exception e){throw new AssertionError(e);}});
@@ -6266,6 +6273,7 @@ public final class DirectTest extends Instrumentation {
         require(!Boolean.TRUE.equals(invokeKeepAlive(rules,"save",new Class<?>[]{ctx,String.class,List.class,boolean.class,List.class},c,A11Y,Collections.emptyList(),false,Collections.singletonList(on))),"Unscoped enable saved despite scoped-only consent");
         require(Boolean.TRUE.equals(invokeKeepAlive(rules,"save",new Class<?>[]{ctx,String.class,List.class,boolean.class,List.class},c,A11Y,Collections.emptyList(),false,Collections.singletonList(exactRule))),"Exact shortcut rule save failed");
         runOnMainSync(scopeUi::finish);
+        status("Demand fixture: scope and exact route saved; starting actual frozen search tests.");
         Object scopedSession=ctor.newInstance(c,"scoped_accessibility_fixture");
         try{
             java.lang.reflect.Method live=sessionType.getDeclaredMethod("connected",long.class);live.setAccessible(true);
