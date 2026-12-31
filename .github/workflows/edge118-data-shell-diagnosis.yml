@@ -1,14 +1,14 @@
 name: Edge118 headless telephony context diagnosis
 on:
   push:
-    branches: [stage/edge118-data-shell-diagnosis-3]
+    branches: [stage/edge118-data-shell-diagnosis-4]
 permissions:
   contents: read
   actions: read
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

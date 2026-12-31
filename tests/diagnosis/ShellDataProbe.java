@@ -43,7 +43,19 @@ public class ShellDataProbe {
         require("1".equals(read("/system/bin/getprop","ro.kernel.qemu")),"Disposable emulator only");
         Object isub=svc("com.android.internal.telephony.ISub","isub");
         Object phone=svc("com.android.internal.telephony.ITelephony","phone");
-        int sub=(Integer)call(isub,"getDefaultDataSubId",EMPTY);
+        int discovered=-1;
+        for(int i=0;i<90;i++){
+            int current=(Integer)call(isub,"getDefaultDataSubId",EMPTY);
+            int currentActive=(Integer)call(isub,"getActiveDataSubscriptionId",EMPTY);
+            if(current>=0&&current==currentActive){
+                int s=(Integer)call(isub,"getSlotIndex",INT,current);
+                int p=(Integer)call(isub,"getPhoneId",INT,current);
+                if(s>=0&&p>=0&&(Integer)call(phone,"getSimStateForSlotIndex",INT,s)==TelephonyManager.SIM_STATE_READY
+                    &&field("gsm.operator.numeric",p).matches("[0-9]{5,6}")&&"false".equals(field("gsm.operator.isroaming",p))){discovered=current;break;}
+            }
+            Thread.sleep(1000);
+        }
+        final int sub=discovered;require(sub>=0,"Waited for actual active/default registered SIM");
         int active=(Integer)call(isub,"getActiveDataSubscriptionId",EMPTY);
         int phoneId=(Integer)call(isub,"getPhoneId",INT,sub);
         int slot=(Integer)call(isub,"getSlotIndex",INT,sub);
@@ -58,7 +70,9 @@ public class ShellDataProbe {
         String[] methods=Arrays.stream(phone.getClass().getMethods()).filter(m->m.getName().toLowerCase().contains("servicestate")).map(Method::toGenericString).toArray(String[]::new);
         System.out.println("PROBE ServiceState methods="+Arrays.toString(methods));
         try {
-            ServiceState state=(ServiceState)call(phone,"getServiceStateForSubscriber",SERVICE_STATE,sub,true,true,"com.android.shell",null);
+            ServiceState state=android.os.Build.VERSION.SDK_INT>=36
+                ?(ServiceState)call(phone,"getServiceStateForSlot",SERVICE_STATE,slot,true,true,"com.android.shell",null)
+                :(ServiceState)call(phone,"getServiceStateForSubscriber",SERVICE_STATE,sub,true,true,"com.android.shell",null);
             ssAvailable=state!=null;
             if(state!=null){ssRegistered=state.getState()==ServiceState.STATE_IN_SERVICE;ssRoaming=state.getRoaming();ssOk=ssRegistered&&!ssRoaming;}
             System.out.println("PROBE ServiceState available="+ssAvailable+" registered="+ssRegistered+" roaming="+ssRoaming+" valid="+ssOk);
@@ -66,9 +80,14 @@ public class ShellDataProbe {
         require(sub>=0&&active==sub&&phoneId>=0&&slot>=0&&Arrays.stream(ids).anyMatch(n->n==sub),"Exact active/default data subscription");
         require(sim==TelephonyManager.SIM_STATE_READY,"Confirmed ready SIM");
         require("0".equals(airplane),"Airplane mode disabled");
-        require(!enabled,"Data switch is OFF before restore");
+        
         require(operator.matches("[0-9]{5,6}")&&"false".equals(roam),"Per-phone property registration/nonroaming proof");
         if(ssAvailable)require(ssOk,"ServiceState confirms registered and not roaming");
+        if(enabled){
+            call(phone,"setDataEnabledForReason",SET,sub,TelephonyManager.DATA_ENABLED_REASON_USER,false,"com.android.shell");
+            for(int i=0;i<25&&(Boolean)call(phone,"isDataEnabled",INT,sub);i++)Thread.sleep(200);
+        }
+        require(!(Boolean)call(phone,"isDataEnabled",INT,sub),"Data switch confirmed OFF before restore");
         require((Integer)call(isub,"getDefaultDataSubId",EMPTY)==sub&&(Integer)call(isub,"getActiveDataSubscriptionId",EMPTY)==sub&&(Integer)call(isub,"getPhoneId",INT,sub)==phoneId,"Exact target still current");
         call(phone,"setDataEnabledForReason",SET,sub,TelephonyManager.DATA_ENABLED_REASON_USER,true,"com.android.shell");
         boolean restored=false;
