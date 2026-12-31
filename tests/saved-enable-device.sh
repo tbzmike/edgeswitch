@@ -123,6 +123,11 @@ if [[ ${TEST_FROZEN_SEARCH_BROWSER:-0} == 1 ]]; then
     a shell pm disable-user --user 0 za.co.edgeswitch.filehandler
     instrument_args=(-e browserTest true)
 fi
+if [[ ${TEST_PASSIVE_RULE_BUDGET:-0} == 1 ]]; then
+    a install --no-incremental -r build/emulator-file-handler.apk
+    a push build/emulator-file-handler.apk /data/local/tmp/edgeswitch-passive-helper.apk
+    instrument_args+=(-e passiveRuleBudgetTest true)
+fi
 if [[ ${TEST_ENABLE_RULES:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
     instrument_args+=(-e rulesTest true)
@@ -234,6 +239,10 @@ if [[ ${TEST_ENABLE_RULES:-0} == 1 ]]; then
     grep -F "PASS: an external app launch enabled its configured helper" diagnostics/saved-enable.txt
 fi
 
+if [[ ${TEST_PASSIVE_RULE_BUDGET:-0} == 1 ]]; then
+    grep -F "PASS: actual uninstall, skip, stored rule, repeat suppression, explicit gate, reinstall and genuine disabled warning verified." diagnostics/saved-enable.txt
+    grep -F "PASS: no app-launch event delivery with zero rules and lazy idle Shizuku session without binding." diagnostics/saved-enable.txt
+fi
 if [[ ${TEST_RULE_DIAGNOSTICS:-0} == 1 ]]; then grep -F "PASS: the Enable rules screen reports failure, retries successfully" diagnostics/saved-enable.txt; fi
 if [[ ${TEST_BLUETOOTH_RULES:-0} == 1 ]]; then grep -F "PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app" diagnostics/saved-enable.txt; fi
 

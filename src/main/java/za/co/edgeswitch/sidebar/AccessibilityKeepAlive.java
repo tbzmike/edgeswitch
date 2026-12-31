@@ -107,6 +107,10 @@ final class AccessibilityKeepAlive {
         }
         return out;
     }
+    private static boolean hasArmed(Context c){
+        for(Selection s:selected(c).values())if(s.armed)return true;
+        return false;
+    }
     static String signer(Context c,String pkg){
         try{return AccessibilityIdentity.signer(c.getPackageManager().getPackageInfo(pkg,PackageManager.GET_SIGNING_CERTIFICATES|PackageManager.MATCH_DISABLED_COMPONENTS));}
         catch(Exception missing){return null;}
@@ -397,7 +401,7 @@ final class AccessibilityKeepAlive {
     static void start(Context c){
         Context context=c.getApplicationContext();
         MAIN.post(()->{
-            boolean active=enabled(context)&&!selected(context).isEmpty();
+            boolean active=enabled(context)&&hasArmed(context);
             if(!active){stopObserver();return;}
             if(observer!=null)return;
             app=context;
@@ -455,12 +459,16 @@ final class AccessibilityKeepAlive {
     }
     static void verify(Context c){if(enabled(c)){start(c);schedule(c);}}
     static void schedule(Context c){
-        if(!enabled(c)||selected(c).isEmpty())return;
+        if(!enabled(c)||!hasArmed(c))return;
         Context context=c.getApplicationContext();DIRTY.set(true);
         if(!RUNNING.compareAndSet(false,true))return;
         new Thread(()->{
             try{while(DIRTY.getAndSet(false)){if(!enabled(context))break;verifyNow(context);}}
-            finally{RUNNING.set(false);if(DIRTY.get()&&enabled(context))schedule(context);}
+            finally{
+                RUNNING.set(false);
+                if(!enabled(context)||!hasArmed(context))start(context);
+                else if(DIRTY.get())schedule(context);
+            }
         },"EdgeSwitch accessibility verification").start();
     }
     static final class Freeze{

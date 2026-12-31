@@ -1,0 +1,1 @@
+Fix repeated helper warning after app uninstall; preserve explicit dependency checks. Coalesce repeated foreground observations, avoid redundant idle Shizuku service binds, and stop paused Keep Alive observation until resumed.

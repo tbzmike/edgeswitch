@@ -3,6 +3,8 @@ package za.co.edgeswitch.sidebar;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.ComponentName;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -21,8 +23,16 @@ public final class ForegroundEnableService extends AccessibilityService {
     private List<String> targets=java.util.Collections.emptyList();
     private java.util.Set<String> excluded=java.util.Collections.emptySet();
     private boolean hidden;
-    private boolean initialFilter=true;
-    private static ForegroundEnableService connected;
+    private boolean initialFilter=true, packageReceiverRegistered;
+    private final RuleEventBudget budget=new RuleEventBudget();
+    private final java.util.Map<String,java.util.Set<String>> helperOwners=new java.util.HashMap<>();
+    private final java.util.Set<String> gamesOwners=new java.util.HashSet<>();
+    private final BroadcastReceiver packageChanges=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent intent){
+            if(intent!=null&&intent.getData()!=null)invalidatePackage(intent.getData().getSchemeSpecificPart());
+        }
+    };
+    private static volatile ForegroundEnableService connected;
     private static Runnable visibilityChanged;
     private final SharedPreferences.OnSharedPreferenceChangeListener hiddenChanges=(prefs,key)->{
         if(key==null||HandleHiddenApps.KEY.equals(key))updatePackages();
@@ -78,7 +88,48 @@ public final class ForegroundEnableService extends AccessibilityService {
             return true;
         }catch(PackageManager.NameNotFoundException|SecurityException notAnActivity){return false;}
     }
-    private final SharedPreferences.OnSharedPreferenceChangeListener changes=(prefs,key)->updatePackages();
+    private final SharedPreferences.OnSharedPreferenceChangeListener changes=(prefs,key)->{
+        budget.reset();
+        rebuildDependencies();
+        updatePackages();
+    };
+    private void rebuildDependencies(){
+        helperOwners.clear();gamesOwners.clear();
+        for(String owner:EnableRules.targets(this)){
+            for(String helper:EnableRules.helpers(this,owner))
+                helperOwners.computeIfAbsent(helper,k->new java.util.HashSet<>()).add(owner);
+            if(EnableRules.allGames(this,owner))gamesOwners.add(owner);
+        }
+    }
+    private void invalidatePackage(String pkg){
+        if(pkg==null)return;
+        if(targets.contains(pkg))budget.invalidate(pkg);
+        java.util.Set<String> owners=helperOwners.get(pkg);
+        if(owners!=null)for(String owner:owners)budget.invalidate(owner);
+        for(String owner:gamesOwners)budget.invalidate(owner);
+    }
+    /** All verified freezer providers also notify here, including hidden Dhizuku packages. */
+    static void packageChanged(String pkg){
+        if(connected==null)return;
+        if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper()){
+            if(connected!=null)connected.invalidatePackage(pkg);
+        }else new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+            if(connected!=null)connected.invalidatePackage(pkg);
+        });
+    }
+    private void watchPackageChanges(boolean wanted){
+        if(packageReceiverRegistered==wanted)return;
+        if(wanted){
+            IntentFilter filter=new IntentFilter(Intent.ACTION_PACKAGE_CHANGED);
+            filter.addAction(Intent.ACTION_PACKAGE_ADDED);
+            filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+            filter.addAction(Intent.ACTION_PACKAGE_REPLACED);
+            filter.addDataScheme("package");
+            if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(packageChanges,filter,Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(packageChanges,filter);
+        }else unregisterReceiver(packageChanges);
+        packageReceiverRegistered=wanted;
+    }
 
     static boolean enabled(Context context) {
         AccessibilityManager manager=context.getSystemService(AccessibilityManager.class);
@@ -101,6 +152,7 @@ public final class ForegroundEnableService extends AccessibilityService {
         sidebar.registerOnSharedPreferenceChangeListener(hiddenChanges);
         connected=this;
         initialFilter=true;
+        rebuildDependencies();
         updatePackages();
     }
 
@@ -114,6 +166,7 @@ public final class ForegroundEnableService extends AccessibilityService {
         // Listen to other apps only while excluding at least one package, so
         // the handle can return on leaving an excluded app. Otherwise restore
         // the original tight package filter (empty means ALL to Android).
+        info.eventTypes=newTargets.isEmpty()&&newExcluded.isEmpty()?0:AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
         info.packageNames=!newExcluded.isEmpty()?null
                 :newTargets.isEmpty()?new String[]{getPackageName()}:newTargets.toArray(new String[0]);
         if(changed||!newTargets.equals(targets)||initialFilter) {
@@ -122,6 +175,8 @@ public final class ForegroundEnableService extends AccessibilityService {
         }
         targets=newTargets;
         excluded=newExcluded;
+        watchPackageChanges(!targets.isEmpty());
+        budget.retain(new java.util.HashSet<>(targets));
         if(changed)setHidden(false);
         pending.retainAll(targets);
         if(active!=null&&!targets.contains(active)){
@@ -142,6 +197,7 @@ public final class ForegroundEnableService extends AccessibilityService {
             if(shouldHide!=hidden&&isActivity(pkg,event.getClassName()))setHidden(shouldHide);
         }
         if(!targets.contains(pkg)||pkg.equals(active))return;
+        if(!budget.due(pkg,android.os.SystemClock.elapsedRealtime()))return;
         pending.add(pkg);
         next();
     }
@@ -151,23 +207,30 @@ public final class ForegroundEnableService extends AccessibilityService {
         while(!pending.isEmpty()){
             String pkg=pending.iterator().next();
             pending.remove(pkg);
-            if(!EnableRules.targets(this).contains(pkg))continue;
+            if(!targets.contains(pkg)||!budget.due(pkg,android.os.SystemClock.elapsedRealtime()))continue;
             active=pkg;
             run=EnableRuleRun.forRule(this,pkg,EnableRuleReport.DETECTION,failures->{
                 run=null;
                 active=null;
-                if(failures>0)android.widget.Toast.makeText(this,
-                        "EdgeSwitch: some helpers remain disabled. Check automatic enable access.",
-                        android.widget.Toast.LENGTH_LONG).show();
+                long now=android.os.SystemClock.elapsedRealtime();
+                budget.completed(pkg,now,failures>0);
+                if(failures>0&&budget.notice(pkg,now)){
+                    android.util.Log.i("EdgeSwitchRules","Passive helper warning shown");
+                    android.widget.Toast.makeText(this,
+                            "EdgeSwitch: a helper could not be verified enabled. Open Enable rules for details.",
+                            android.widget.Toast.LENGTH_LONG).show();
+                }
                 next();
             });
             if(run!=null){run.start();return;}
+            budget.completed(pkg,android.os.SystemClock.elapsedRealtime(),false);
             active=null;
         }
     }
     @Override public void onInterrupt(){stopRules();}
     @Override public boolean onUnbind(Intent intent){
         stopRules();
+        watchPackageChanges(false);
         releaseHandleState();
         return super.onUnbind(intent);
     }
@@ -181,9 +244,11 @@ public final class ForegroundEnableService extends AccessibilityService {
         if(run!=null){run.close();run=null;}
         active=null;
         pending.clear();
+        budget.reset();
     }
     @Override public void onDestroy(){
         stopRules();
+        watchPackageChanges(false);
         releaseHandleState();
         if(rules!=null){rules.unregisterOnSharedPreferenceChangeListener(changes);rules=null;}
         if(sidebar!=null){sidebar.unregisterOnSharedPreferenceChangeListener(hiddenChanges);sidebar=null;}

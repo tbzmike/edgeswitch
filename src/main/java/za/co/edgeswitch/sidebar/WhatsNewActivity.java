@@ -44,7 +44,12 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
-        if("1.0.109".equals(version)){
+        if("1.0.110".equals(version)){
+            heading("Fewer background helper checks",19);
+            info("An uninstalled helper is marked not installed and skipped by automatic app-launch detection, with details in Enable rules instead of a repeated permission toast. The saved rule remains editable. Direct EdgeSwitch launches and manual tests still require every configured helper. Package changes re-enable immediate detection; duplicate window events and warnings are coalesced. Paused Keep Alive selections no longer run verification, and idle probes no longer bind Shizuku just to check an unused exception.");
+            button("Enable rules",false,()->startActivity(new Intent(this,EnableRulesActivity.class)));
+        }
+        if("1.0.109".equals(version)||"1.0.110".equals(version)){
             heading("Optional one-time accessibility restart",19);
             info("For an armed selected service, you can explicitly allow one disable/re-enable if Android still reports it disconnected after a verified thaw. Another authorized service must already be connected; Android policy, consent and the exact authorization list must remain unchanged. Never restarts a frozen app, changes global accessibility or repeatedly retries. Copy Keep Alive diagnostics shows actual post-restart connection.");
             button("Accessibility Keep Alive",false,()->startActivity(new Intent(this,AccessibilityKeepAliveActivity.class)));

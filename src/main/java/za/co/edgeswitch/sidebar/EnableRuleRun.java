@@ -21,7 +21,7 @@ final class EnableRuleRun {
     private volatile boolean closed;
     private int index,failures;
     private EnableRuleReport report;
-    private boolean started,retryHandoffBind;
+    private boolean started,retryHandoffBind,observedRule;
     private final java.util.Set<String> shizukuAttempted=new java.util.HashSet<>();
     private ShizukuEnable shizuku;
     private Thread root,discovery;
@@ -46,14 +46,21 @@ final class EnableRuleRun {
         boolean games=EnableRules.allGames(c,pkg);
         if(configured.isEmpty()&&!games)return null;
         List<String> helpers=new ArrayList<>();
-        for(String helper:configured)if(!EnableRules.enabled(c,helper))helpers.add(helper);
         EnableRuleReport report=new EnableRuleReport(pkg,rule,source);
+        boolean observed=EnableRuleReport.DETECTION.equals(source);
+        for(String helper:configured){
+            EnableRules.HelperState state=EnableRules.state(c,helper);
+            if(state==EnableRules.HelperState.ENABLED)continue;
+            if(observed&&state==EnableRules.HelperState.ABSENT){report.skipped(helper);continue;}
+            helpers.add(helper);
+        }
         if(helpers.isEmpty()&&!games){
             report.save(c,false);
             return null;
         }
         EnableRuleRun run=new EnableRuleRun(c,helpers,games?pkg:null,result);
         run.report=report;
+        run.observedRule=observed;
         run.retryHandoffBind=EnableRuleReport.HANDOFF.equals(source);
         return run;
     }
@@ -174,7 +181,14 @@ final class EnableRuleRun {
             root.start();
             return;
         }
-        if(!EnableRules.installed(context,pkg)){resume(false,EnableRuleReport.NOT_FOUND);return;}
+        if(!EnableRules.installed(context,pkg)){
+            if(observedRule&&EnableRules.state(context,pkg)==EnableRules.HelperState.ABSENT){
+                report.skipped(pkg);
+                index++;
+                main.post(this::next);
+            }else resume(false,EnableRuleReport.NOT_FOUND);
+            return;
+        }
         tryRoot(pkg);
     }
     private void tryRoot(String pkg){

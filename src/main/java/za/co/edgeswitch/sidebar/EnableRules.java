@@ -82,14 +82,18 @@ final class EnableRules {
         prefs.edit().putString(owner,joined).apply();
         return true;
     }
-    static boolean enabled(Context c,String pkg){
-        if(DhizukuFreezer.owns(c,pkg))return false;
+    enum HelperState { ENABLED, DISABLED, ABSENT, UNKNOWN }
+    static HelperState state(Context c,String pkg){
+        if(DhizukuFreezer.owns(c,pkg))return HelperState.DISABLED;
         try {
             PackageManager pm=c.getPackageManager();
             ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
-            return !AppLaunch.isDisabled(pm,info);
-        } catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return false;}
+            if((info.flags&ApplicationInfo.FLAG_INSTALLED)==0)return HelperState.ABSENT;
+            return AppLaunch.isDisabled(pm,info)?HelperState.DISABLED:HelperState.ENABLED;
+        } catch(PackageManager.NameNotFoundException missing){return HelperState.ABSENT;}
+        catch(RuntimeException unavailable){return HelperState.UNKNOWN;}
     }
+    static boolean enabled(Context c,String pkg){return state(c,pkg)==HelperState.ENABLED;}
     static boolean installed(Context c,String pkg){
         if(DhizukuFreezer.owns(c,pkg))return true;
         try {

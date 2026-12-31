@@ -231,11 +231,11 @@ public final class AutoFreeze extends BroadcastReceiver {
     private static ExceptionSnapshot exceptions(Context c,Set<String> candidates,long foregroundAt,
             ShizukuRecents access,long deadline,java.util.function.BooleanSupplier current)
             throws InterruptedException {
-        return exceptions(c,candidates,foregroundAt,access,deadline,current,null);
+        return exceptions(c,candidates,foregroundAt,access,deadline,current,null,true);
     }
     private static ExceptionSnapshot exceptions(Context c,Set<String> candidates,long foregroundAt,
             ShizukuRecents access,long deadline,java.util.function.BooleanSupplier current,
-            Set<String> verifiedForeground) throws InterruptedException {
+            Set<String> verifiedForeground,boolean preconnect) throws InterruptedException {
         Decision unsafe=safetyBlock(c);
         if(unsafe!=null)return blocked(unsafe);
         if(candidates.isEmpty())return new ExceptionSnapshot(Collections.emptySet(),Collections.emptySet(),null);
@@ -256,7 +256,10 @@ public final class AutoFreeze extends BroadcastReceiver {
             }
         }
         if(!current.getAsBoolean())return blocked(Decision.NOT_CHECKED);
-        if(access!=null&&SystemClock.elapsedRealtime()<deadline)
+        // Actual freezer transactions may warm their mutation channel. An
+        // idle-only exception probe never needs that binding unless a read
+        // (Live Recents or notifications) itself requests it.
+        if(preconnect&&access!=null&&SystemClock.elapsedRealtime()<deadline)
             access.connected(Math.max(0,Math.min(2500,deadline-SystemClock.elapsedRealtime())));
         if(!current.getAsBoolean())return blocked(Decision.NOT_CHECKED);
         Set<String> notifications=Collections.emptySet();
@@ -277,7 +280,7 @@ public final class AutoFreeze extends BroadcastReceiver {
     static ExceptionSnapshot sessionExceptions(Context c,Set<String> candidates,Set<String> verifiedForeground,
             ShizukuRecents access,long deadline,java.util.function.BooleanSupplier current) throws InterruptedException {
         if(verifiedForeground==null)return blocked(Decision.FOREGROUND_UNKNOWN);
-        return exceptions(c,candidates,System.currentTimeMillis(),access,deadline,current,verifiedForeground);
+        return exceptions(c,candidates,System.currentTimeMillis(),access,deadline,current,verifiedForeground,true);
     }
     static String idleBlockReason(Context c,long foregroundAt){
         Decision unsafe=safetyBlock(c);
@@ -293,9 +296,9 @@ public final class AutoFreeze extends BroadcastReceiver {
             }catch(PackageManager.NameNotFoundException missing){return true;}
         });
         if(active.isEmpty())return null;
-        try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(c,"idle"):null){
+        try(ShizukuRecents access=ShizukuEnable.allowed()?new ShizukuRecents(c,"idle",false):null){
             ExceptionSnapshot checks=exceptions(c,active,foregroundAt,access,SystemClock.elapsedRealtime()+6000L,
-                    ()->!Thread.currentThread().isInterrupted());
+                    ()->!Thread.currentThread().isInterrupted(),null,false);
             if(checks.error!=null)return checks.reason==null?checks.error:checks.reason.text;
             if(!Collections.disjoint(active,checks.foreground))return "A selected app was protected as foreground or in Live Recents.";
             if(!Collections.disjoint(active,checks.notifications))return "A selected app had an active notification.";
@@ -412,6 +415,7 @@ public final class AutoFreeze extends BroadcastReceiver {
         catch(PackageManager.NameNotFoundException|RuntimeException ex){return manualResult(c,pkg,freeze,false,"Manual freeze package or provider state unavailable.");}
     }
     static void rememberChanged(Context c,String pkg) {
+        ForegroundEnableService.packageChanged(pkg);
         AccessibilityKeepAlive.packageChanged(c,pkg);
         FreezeBatchUndo.noteChanged(c,pkg);
         UseOnceSession.changedElsewhere(c,pkg);

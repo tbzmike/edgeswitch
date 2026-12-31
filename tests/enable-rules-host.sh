@@ -8,6 +8,7 @@ cat >"$tmp/android/content/Context.java" <<'JAVA'
 package android.content;
 public class Context {
  public Context getApplicationContext(){return this;}
+ public String getPackageName(){return "edge";}
 }
 JAVA
 cat >"$tmp/android/os/Looper.java" <<'JAVA'
@@ -33,7 +34,8 @@ import android.content.Context;
 import android.os.Handler;
 import java.util.*;
 
-final class AutoFreeze { static void rememberChanged(Context c,String pkg){} }
+final class AutoFreeze { static void rememberChanged(Context c,String pkg){} static boolean rootFallback(Context c){return false;} }
+final class RecentDismissPolicy { static boolean validPackage(String p){return p!=null;} }
 final class AppLaunch {
  static final String ROOT_OPT_IN="root";
  static final int MATCH_INACTIVE=1;
@@ -56,6 +58,8 @@ final class EnableRules {
  static List<String> helpers(Context c,String p){return Arrays.asList("already","first","second","missing","broken");}
  static boolean enabled(Context c,String p){return enabled.contains(p);}
  static boolean installed(Context c,String p){return installed.contains(p);}
+ enum HelperState { ENABLED, DISABLED, ABSENT, UNKNOWN }
+ static HelperState state(Context c,String p){return enabled(c,p)?HelperState.ENABLED:installed(c,p)?HelperState.DISABLED:HelperState.ABSENT;}
 }
 final class DhizukuFreezer {
  static boolean owns(Context c,String pkg){return false;}
@@ -84,18 +88,19 @@ final class ShizukuEnable {
  void close(){cancelled=true;}
 }
 final class EnableRuleReport {
- static final String LAUNCH="launch",TEST="test",HANDOFF="handoff",GAMES_FAILED="games",DHIZUKU_FAILED="dhizuku",
+ static final String LAUNCH="launch",TEST="test",HANDOFF="handoff",DETECTION="detect",GAMES_FAILED="games",DHIZUKU_FAILED="dhizuku",
      NO_ACCESS="off",SHIZUKU_FAILED="shizuku",UNAVAILABLE="offline",PERMISSION="permission",
      NOT_FOUND="missing",ROOT_FAILED="root",TIMEOUT="timeout";
- static int lastVerified;
+ static int lastVerified,lastSkipped;
  static String lastFailure;
  static boolean saved,cancelled;
- private int verified;
+ private int verified,skipped;
  private String failure;
  EnableRuleReport(String owner,String rule,String source){}
  void verified(){verified++;}
+ void skipped(String name){skipped++;}
  void failed(String name,String why,int count){failure=why;}
- void save(Context c,boolean cancelled){saved=true;EnableRuleReport.cancelled=cancelled;lastVerified=verified;lastFailure=failure;}
+ void save(Context c,boolean cancelled){saved=true;EnableRuleReport.cancelled=cancelled;lastVerified=verified;lastSkipped=skipped;lastFailure=failure;}
  static void clear(Context c,String owner){}
 }
 public final class Driver {
@@ -147,6 +152,18 @@ public final class Driver {
    Handler.run();
    if(seen[0]!=0||ShizukuEnable.binds!=priorBinds+2||!EnableRules.enabled.contains("first"))
        throw new AssertionError("handoff did not recover from the previous Shizuku bind disconnect");
+   EnableRules.enabled.remove("missing");
+   int beforeMissing=ShizukuEnable.binds;
+   if(EnableRuleRun.forRule(c,"test",EnableRuleReport.DETECTION,n->{throw new AssertionError("unneeded worker");})!=null||
+         EnableRuleReport.lastSkipped!=1||ShizukuEnable.binds!=beforeMissing)throw new AssertionError("missing passive helper must be skipped");
+   seen[0]=-1;
+   EnableRuleRun.forLaunch(c,"test",n->seen[0]=n).start();Handler.run();
+   if(seen[0]!=1||!EnableRuleReport.NOT_FOUND.equals(EnableRuleReport.lastFailure))throw new AssertionError("explicit dependency safety regressed");
+   EnableRules.enabled.remove("first");
+   seen[0]=-1;
+   EnableRuleRun.forRule(c,"test",EnableRuleReport.DETECTION,n->seen[0]=n).start();Handler.run();
+   if(seen[0]!=0||EnableRuleReport.lastVerified!=1||EnableRuleReport.lastSkipped!=1)throw new AssertionError("mixed missing and disabled helpers");
+   System.out.println("PASS: missing passive helper skipped without a provider; explicit dependency remains fail-closed; real disabled helper still enabled.");
    System.out.println("PASS: incoming handoff retries the authorized helper once after a Shizuku disconnect.");
    System.out.println("PASS: one-way user rule order, verified enabled state, missing helper, cancellation, and no implicit permission.");
  }

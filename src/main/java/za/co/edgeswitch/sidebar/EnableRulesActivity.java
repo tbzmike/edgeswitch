@@ -229,6 +229,8 @@ public final class EnableRulesActivity extends Activity {
             if(!helpers.isEmpty()){
                 Ui.place(this,content,Ui.label(this,"Enable first",13,colors.sub),4);
                 for(String helper:helpers)Ui.place(this,content,appRow(app(helper),false,false),2);
+                if(helpers.stream().anyMatch(h->EnableRules.state(this,h)==EnableRules.HelperState.ABSENT))
+                    Ui.place(this,content,Ui.label(this,"Not installed helpers are skipped by automatic app-launch detection. Edit this rule to remove them; explicit EdgeSwitch launches still require all configured helpers.",13,colors.sub),4);
             }
             if(includeGames)Ui.place(this,content,Ui.label(this,"Also enable every detected game",13,colors.text),4);
             TextView edit=Ui.action(this,"Edit rule",false,colors);

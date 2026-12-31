@@ -1,6 +1,13 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.110
+
+- Automatically detected app-launch rules now distinguish truly missing helpers from installed disabled helpers. Missing/uninstalled helpers stay in the saved rule and are marked skipped in the local report; they do not repeatedly generate a permission warning. Explicit EdgeSwitch launches and manual tests still fail closed if a configured dependency is missing. The settings editor lets you remove obsolete helpers.
+- Passive rule observation coalesces repeated window events (3 seconds after a normal completion, 10 seconds after a genuine failure) and rate-limits repeated identical helper warnings. Relevant package changes and verified freezer changes invalidate the check immediately; existing selected helpers continue to thaw when available. Identical passive diagnostic records are reused for five minutes rather than repeatedly written. Event delivery is disabled when neither app-launch rules nor handle exclusions need it.
+- Idle exception checks no longer pre-bind a privileged Shizuku UserService when no Live Recents or notification read is needed. Keep Alive unregisters passive observers when no selected service remains explicitly armed, then restores observation on explicit Resume. No new timer, poll, wake lock, or auto-enable permission is introduced; all existing freeze exceptions and security checks remain.
+- Battery runtime checks measure avoided work, not physical Redmi battery percentages; physical power use and Wispr-specific binding remain device-test matters.
+
 ## New in 1.0.109
 
 Optional, separately consented one-time accessibility restart for a previously authorized selected service after a verified EdgeSwitch thaw and restoration, only if Android still reports that service disconnected. Another authorized service must be connected; EdgeSwitch never writes the global switch or changes other service membership. Exact signer, declaration, authorization list, native policy, enabled package and active consent are checked before each phase. If interrupted or uncertain, the restart stops without a retry and Android Accessibility can be used to authorize and Resume manually. Android controls binding; the diagnostic reports real connection, not merely authorization.

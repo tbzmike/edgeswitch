@@ -22,7 +22,8 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
     private boolean bound;
     private final java.util.concurrent.atomic.AtomicBoolean bindingStarted=new java.util.concurrent.atomic.AtomicBoolean();
 
-    ShizukuRecents(Context c,String scope){
+    ShizukuRecents(Context c,String scope){this(c,scope,true);}
+    ShizukuRecents(Context c,String scope,boolean eagerExternal){
         context=c.getApplicationContext();
         // A previous service can die after unbind. Never give its server record
         // the same identity as the next request (including across process restarts).
@@ -33,7 +34,7 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
         // The built-in server can read a fixed, bounded task snapshot directly.
         // Only create its separate UserService if a caller needs other operations
         // or the direct snapshot is unavailable. External Shizuku stays unchanged.
-        if(!EmbeddedShizukuProvider.isEmbedded())ensureBinding();
+        if(eagerExternal&&!EmbeddedShizukuProvider.isEmbedded())ensureBinding();
     }
     // Wait only for an already-enabled engine to deliver its authorized binder.
     // No restart, pairing or permission request runs behind the user's back.

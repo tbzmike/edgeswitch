@@ -25,13 +25,17 @@ final class EnableRuleReport {
     private final String owner,rule,source;
     private final long started=System.currentTimeMillis();
     private final JSONArray details=new JSONArray();
-    private int failures,verified;
+    private int failures,verified,skipped;
 
     EnableRuleReport(String owner,String rule,String source){
         this.owner=owner;this.rule=rule;this.source=source;
     }
 
     void verified(){verified++;}
+    void skipped(String name){
+        skipped++;
+        if(details.length()<MAX_DETAILS)details.put(name+": Not installed. Skipped by app-launch detection; edit the rule to remove it.");
+    }
     void failed(String name,String why,int count){
         failures+=count;
         if(details.length()<MAX_DETAILS)details.put(name==null?why:name+": "+why);
@@ -41,11 +45,20 @@ final class EnableRuleReport {
         if(!rule.equals(EnableRules.prefs(c).getString(owner,"")))return;
         JSONObject previous=read(c,owner);
         if(previous!=null&&previous.optLong("started")>started)return;
+        // Foreground window callbacks can repeat while an IME or app is still open.
+        // Keep a fresh result when it changes; identical passive observations
+        // need not rewrite the local preferences hundreds of times a minute.
+        if(DETECTION.equals(source)&&!cancelled&&previous!=null
+                &&DETECTION.equals(previous.optString("source"))&&!previous.optBoolean("cancelled")
+                &&previous.optInt("verified")==verified&&previous.optInt("failures")==failures
+                &&previous.optInt("skipped")==skipped
+                &&details.toString().equals(previous.optString("details"))
+                &&started>=previous.optLong("time")&&started-previous.optLong("time")<300_000L)return;
         try{
             JSONObject data=new JSONObject();
             data.put("rule",rule).put("source",source).put("started",started)
                 .put("time",System.currentTimeMillis()).put("verified",verified)
-                .put("failures",failures).put("cancelled",cancelled).put("details",details);
+                .put("failures",failures).put("skipped",skipped).put("cancelled",cancelled).put("details",details);
             c.getSharedPreferences("enable_rule_last_run",0).edit().putString(owner,data.toString()).apply();
         }catch(JSONException ignored){ /* Reporting must not interrupt launches. */ }
     }
@@ -68,13 +81,15 @@ final class EnableRuleReport {
         if(data==null)return "Last run: Not run yet";
         int verified=data.optInt("verified");
         int failures=data.optInt("failures");
+        int skipped=data.optInt("skipped");
         boolean cancelled=data.optBoolean("cancelled");
-        StringBuilder out=new StringBuilder("Last run: ");
+        StringBuilder out=new StringBuilder("Last recorded run: ");
         out.append(DateUtils.formatDateTime(c,data.optLong("time"),DateUtils.FORMAT_SHOW_DATE
                 |DateUtils.FORMAT_SHOW_YEAR|DateUtils.FORMAT_SHOW_TIME))
                 .append(" · ").append(data.optString("source")).append('\n');
         if(cancelled)out.append(CANCELLED);
         else if(failures>0)out.append("Rule incomplete");
+        else if(skipped>0)out.append("Missing helpers skipped: ").append(skipped);
         else if(verified==0)out.append("No helpers needed enabling.");
         else out.append("Rule passed");
         if(verified>0)out.append(" · ").append(verified).append(" verified enabled");
