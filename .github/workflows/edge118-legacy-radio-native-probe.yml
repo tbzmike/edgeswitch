@@ -1,7 +1,7 @@
 name: Probe privacy-minimized native legacy radio state
 on:
   push:
-    branches: [stage/edge118-legacy-radio-native-probe]
+    branches: [stage/edge118-legacy-radio-probe-sdk-retry]
 permissions:
   contents: read
 jobs:
@@ -18,13 +18,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Compile isolated shell-state reader
         run: |
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          ANDROID_JAR=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1); test -f "$ANDROID_JAR"
+          D8=$(find "$ANDROID_HOME/build-tools" -name d8 | sort -V | tail -1); test -x "$D8"
           mkdir -p build/probe-classes
-          javac -source 8 -target 8 -cp "$ANDROID_HOME/platforms/android-35/android.jar" -d build/probe-classes tests/radio-legacy-state-probe.java
-          "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 30 --output build/legacy-radio-state.jar build/probe-classes/LegacyRadioStateProbe.class
+          javac -source 8 -target 8 -cp "$ANDROID_JAR" -d build/probe-classes tests/radio-legacy-state-probe.java
+          "$D8" --min-api 30 --output build/legacy-radio-state.jar build/probe-classes/LegacyRadioStateProbe.class
           sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
