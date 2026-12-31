@@ -49,7 +49,16 @@ def verify():
     mobile(False);data_toggle(True)
     g.wait("Airplane refusal status",lambda:g.label_contains("Paused · airplane mode"),25)
     stays_off();assert setting("airplane_mode_on")=="1"
+    # Hold registration briefly using only the emulator radio fixture.
+    # Neither the product nor the test changes roaming settings.
+    g.adb("emu","gsm","voice","unregistered")
+    g.adb("emu","gsm","data","unregistered")
     airplane(False);g.wait("User airplane off",lambda:setting("airplane_mode_on")=="0")
+    try:
+        stays_off(2)
+    finally:
+        g.adb("emu","gsm","voice","home")
+        g.adb("emu","gsm","data","home")
     g.wait("Authorized mobile-data recovery after airplane mode off",mobile_state,90)
     data_toggle(False);g.wait("Data monitor off",lambda:not g.service_active(),45)
     mobile(False)
@@ -86,8 +95,11 @@ def verify():
 if __name__=="__main__":
     try:verify()
     finally:
-        g.set_user_restriction("no_config_mobile_networks",False)
-        g.shell("cmd","connectivity","airplane-mode","disable",check=False)
-        Path("diagnostics/data-guard-log.txt").write_text(g.shell("logcat","-d",check=False))
+        # Preserve actual failed state before synthetic admin cleanup can
+        # restart adbd and make a live authorized engine look disconnected.
         try:Path("diagnostics/data-guard-last.xml").write_text(g.ET.tostring(g.ui(),encoding="unicode"))
         except Exception:pass
+        Path("diagnostics/data-guard-log.txt").write_text(g.shell("logcat","-d",check=False))
+        Path("diagnostics/data-guard-radio.txt").write_text(g.shell("dumpsys","telephony.registry",check=False))
+        if "no_config_mobile_networks" in g.shell("dumpsys","user",check=False):g.set_user_restriction("no_config_mobile_networks",False)
+        g.shell("cmd","connectivity","airplane-mode","disable",check=False)

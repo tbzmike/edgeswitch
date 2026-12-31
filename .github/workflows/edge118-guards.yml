@@ -1,7 +1,7 @@
 name: Stage exact EdgeSwitch 1.0.118 rapid-episode and recovery verification
 on:
   push:
-    branches: [stage/edge118-episode-final]
+    branches: [stage/edge118-registration-final]
 permissions:
   contents: read
   actions: read
@@ -183,7 +183,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 20
-      matrix: {group: [gps-authorized-34,gps-authorized-36,gps-denied-34,gps-denied-36,data-34,data-36,update-on-34,update-on-36,update-off-34,update-off-36,update-force-stop-36,update-engine-34,update-engine-36,data-sleep-34,data-sleep-36,gps-extra-34,gps-extra-36,demand-34,demand-36,root-demand-36,rule-keepalive-34,rule-keepalive-36,restart-rule-36,restart-revocation-36,idle-resource-34,idle-resource-36,dense-card-34,dense-0-36,dense-1-36,dense-2-36,panel-tab-swipe-34,panel-tab-swipe-36,panel-34,panel-36,package-state-34,package-state-36,quick-freezer-lock-34,quick-freezer-lock-36,passive-rule-34,passive-rule-36,auto-rule-keepalive-34,auto-rule-keepalive-36,toolbox-lifecycle-34,toolbox-lifecycle-36,toolbox-direct-34,toolbox-direct-36,sidebar-recents-34,sidebar-recents-36,sidebar-kill-34,sidebar-kill-36]}
+      matrix: {group: [gps-authorized-34,gps-authorized-36,data-34,data-36,data-sleep-34,data-sleep-36,update-engine-34,update-engine-36,gps-extra-34,gps-extra-36]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

@@ -26,7 +26,7 @@ final class KeepDataController {
                     &&(uri==null||uri.equals(Settings.Global.getUriFor("mobile_data"))
                     ||uri.equals(Settings.Global.getUriFor("mobile_data"+episodeSub)))){
                 Boolean actual=read(episodeSub);
-                if(Boolean.TRUE.equals(actual)){attempts=0;latched=false;}
+                if(Boolean.TRUE.equals(actual)){attempts=0;latched=false;clearNetworkWindow();}
                 else if(Boolean.FALSE.equals(actual))offEvents++;
             }
         }catch(RuntimeException unavailable){}
@@ -37,7 +37,9 @@ final class KeepDataController {
     };
     private volatile boolean active,disposed;
     private volatile long revision;
-    private boolean listening, verifying, latched;
+    private boolean listening, verifying, latched, sawAirplane;
+    private int networkChecks;
+    private long networkDeadline;
     private int attempts, subscribed=-2, episodeSub=-1;
     private long offEvents;
     private Binding binding;
@@ -47,14 +49,14 @@ final class KeepDataController {
     void sync(){
         if(disposed)return;
         if(!KeepLocationService.dataEnabled(host)||!KeepLocationService.canStart()){
-            active=false;revision++;verifying=false;main.removeCallbacks(observe);unlisten();
+            active=false;revision++;verifying=false;clearNetworkWindow();main.removeCallbacks(observe);unlisten();
             if(binding!=null)binding.close();
             if(worker!=null){worker.interrupt();status("Stopping… waiting for previous SIM operation.");}
             else status(KeepLocationService.DATA_OFF);
             return;
         }
         if(!active){
-            active=true;revision++;attempts=0;latched=false;episodeSub=-1;
+            active=true;revision++;attempts=0;latched=false;episodeSub=-1;sawAirplane=false;clearNetworkWindow();
             if(!listen()){active=false;status("Android did not allow mobile-data observation. Toggle off and on to retry.");return;}
         }
         schedule();
@@ -101,27 +103,42 @@ final class KeepDataController {
         try{TelephonyManager phone=host.getSystemService(TelephonyManager.class);return phone==null||sub<0?null:phone.createForSubscriptionId(sub).isDataEnabled();}
         catch(RuntimeException missing){return null;}
     }
+    private void clearNetworkWindow(){networkChecks=0;networkDeadline=0;}
+    private void noteAirplane(){sawAirplane=true;clearNetworkWindow();}
+    private void networkRetry(long token){
+        // Only a known airplane OFF transition gets three delayed registration
+        // checks. A missing SIM, actual roaming, lost authority or policy denial
+        // never arms this window, and an off switch cancels pending callbacks.
+        if(!current(token)||airplane()||restricted()||!host.authority()
+                ||networkChecks>=3||SystemClock.elapsedRealtime()>=networkDeadline){clearNetworkWindow();return;}
+        long delay=1500L<<networkChecks++;
+        main.removeCallbacks(observe);main.postDelayed(observe,delay);
+    }
     private void observe(){
         long token=revision;if(!current(token)||binding!=null||worker!=null||verifying)return;
         final int sub=SubscriptionManager.getDefaultDataSubscriptionId();
         try{observeSettings(sub);}catch(RuntimeException denied){status("Mobile data state observation unavailable.");return;}
-        if(sub!=episodeSub){episodeSub=sub;attempts=0;latched=false;}
-        if(airplane()){status("Paused · airplane mode. No setting changed.");return;}
-        if(restricted()){status("Paused · Android administrator restriction.");return;}
-        if(sub<0){status("Paused · no confirmed default data SIM.");return;}
-        if(!host.authority()){status("Waiting for authorized built-in Shizuku.");return;}
+        if(sub!=episodeSub){episodeSub=sub;attempts=0;latched=false;clearNetworkWindow();}
+        if(airplane()){noteAirplane();status("Paused · airplane mode. No setting changed.");return;}
+        if(sawAirplane){sawAirplane=false;networkChecks=0;networkDeadline=SystemClock.elapsedRealtime()+30000L;}
+        if(restricted()){clearNetworkWindow();status("Paused · Android administrator restriction.");return;}
+        if(sub<0){clearNetworkWindow();status("Paused · no confirmed default data SIM.");return;}
+        if(!host.authority()){clearNetworkWindow();status("Waiting for authorized built-in Shizuku.");return;}
         Boolean on=read(sub);
-        if(Boolean.TRUE.equals(on)){attempts=0;latched=false;status("Active · mobile data switch on.");return;}
+        if(Boolean.TRUE.equals(on)){attempts=0;latched=false;clearNetworkWindow();status("Active · mobile data switch on.");return;}
         try{
             int activeSub=SubscriptionManager.getActiveDataSubscriptionId();
-            if(activeSub>=0&&activeSub!=sub){status("Paused · active/default data SIM could not be verified.");return;}
+            if(activeSub>=0&&activeSub!=sub){clearNetworkWindow();status("Paused · active/default data SIM could not be verified.");return;}
             TelephonyManager base=host.getSystemService(TelephonyManager.class);
             if(base!=null){TelephonyManager phone=base.createForSubscriptionId(sub);
-                if(phone.isNetworkRoaming()||phone.getNetworkOperator().isEmpty()){
-                    status("Paused · roaming or network state unknown. No data setting changed.");return;
+                if(phone.isNetworkRoaming()){
+                    clearNetworkWindow();status("Paused · roaming. No data setting changed.");return;
+                }
+                if(phone.getNetworkOperator().isEmpty()){
+                    status("Paused · network registration pending. No data setting changed.");networkRetry(token);return;
                 }}
         }catch(RuntimeException unavailable){/* exact privileged helper must confirm state */}
-        if(latched||attempts>=2){status("Paused · Android refused mobile-data restoration. Toggle off and on to retry.");return;}
+        if(latched||attempts>=2){clearNetworkWindow();status("Paused · Android refused mobile-data restoration. Toggle off and on to retry.");return;}
         attempts++;verifying=true;status("Checking the selected data SIM…");
         binding=new Binding(token,sub);binding.start();
     }
@@ -173,20 +190,21 @@ final class KeepDataController {
     private void complete(long token,int sub,int result,long startOffEvents){
         if(!current(token))return;verifying=false;
         if(sub!=SubscriptionManager.getDefaultDataSubscriptionId()){schedule();return;}
-        if(airplane()){status("Paused · airplane mode. No setting changed.");return;}
-        if(restricted()||result==KeepDataBridge.RESTRICTED){status("Paused · Android administrator restriction.");return;}
-        if(!host.authority()){status("Waiting for authorized built-in Shizuku.");return;}
+        if(airplane()){noteAirplane();status("Paused · airplane mode. No setting changed.");return;}
+        if(restricted()||result==KeepDataBridge.RESTRICTED){clearNetworkWindow();status("Paused · Android administrator restriction.");return;}
+        if(!host.authority()){clearNetworkWindow();status("Waiting for authorized built-in Shizuku.");return;}
         Boolean actual=read(sub);
-        if(Boolean.TRUE.equals(actual)||actual==null&&result==KeepDataBridge.ON){attempts=0;latched=false;status("Active · mobile data switch on.");return;}
+        if(Boolean.TRUE.equals(actual)||actual==null&&result==KeepDataBridge.ON){attempts=0;latched=false;clearNetworkWindow();status("Active · mobile data switch on.");return;}
         if(result==KeepDataBridge.ON&&Boolean.FALSE.equals(actual)&&offEvents!=startOffEvents){
             // The exact privileged helper really observed ON, but a new OFF
             // arrived before post-operation confirmation. This is a new event.
             attempts=0;latched=false;schedule();return;
         }
-        if(result==KeepDataBridge.ROAMING){attempts=0;status("Paused · roaming or network state unknown. No data setting changed.");return;}
-        if(result==KeepDataBridge.UNSAFE_SIM){attempts=0;status("Paused · active/default data SIM could not be verified.");return;}
-        if(result==KeepDataBridge.AIRPLANE){status("Paused · airplane mode. No setting changed.");return;}
-        if(attempts>=2){latched=true;status("Paused · Android refused mobile-data restoration. Toggle off and on to retry.");return;}
+        if(result==KeepDataBridge.ROAMING){attempts=0;clearNetworkWindow();status("Paused · roaming. No data setting changed.");return;}
+        if(result==KeepDataBridge.NETWORK_UNREADY){attempts=0;status("Paused · network registration pending. No data setting changed.");networkRetry(token);return;}
+        if(result==KeepDataBridge.UNSAFE_SIM){attempts=0;clearNetworkWindow();status("Paused · active/default data SIM could not be verified.");return;}
+        if(result==KeepDataBridge.AIRPLANE){noteAirplane();status("Paused · airplane mode. No setting changed.");return;}
+        if(attempts>=2){latched=true;clearNetworkWindow();status("Paused · Android refused mobile-data restoration. Toggle off and on to retry.");return;}
         main.removeCallbacks(observe);main.postDelayed(observe,850);
     }
 }

@@ -12,7 +12,7 @@ import java.io.InputStream;
 public final class KeepDataBridge extends Binder {
     private static final String DESCRIPTOR="za.co.edgeswitch.sidebar.KeepDataBridge";
     private static final int ENABLE=IBinder.FIRST_CALL_TRANSACTION, DESTROY=16777115;
-    static final int FAILED=0, ON=1, SET=2, AIRPLANE=3, RESTRICTED=4, UNSAFE_SIM=5, ROAMING=6;
+    static final int FAILED=0, ON=1, SET=2, AIRPLANE=3, RESTRICTED=4, UNSAFE_SIM=5, ROAMING=6, NETWORK_UNREADY=7;
     private final Context app;
     private final int client;
     public KeepDataBridge(Context context){
@@ -57,7 +57,8 @@ public final class KeepDataBridge extends Binder {
             if(!simReady(subscriptions,phone,slot))return UNSAFE_SIM;
             if(phone.flag("isDataEnabled",new Class<?>[]{int.class},sub))return ON;
             stage="network state";
-            if(!registeredNonRoaming(phone,sub,slot,phoneId))return ROAMING;
+            int network=networkStatus(phone,sub,slot,phoneId);
+            if(network!=ON)return network;
             // Recheck all scopes before the single, exact-subscription USER write.
             stage="final airplane";
             if(airplane())return AIRPLANE;
@@ -67,7 +68,8 @@ public final class KeepDataBridge extends Binder {
                     ||subscriptions.number("getPhoneId",new Class<?>[]{int.class},sub)!=phoneId
                     ||!simReady(subscriptions,phone,slot))return UNSAFE_SIM;
             stage="final network";
-            if(!registeredNonRoaming(phone,sub,slot,phoneId))return ROAMING;
+            network=networkStatus(phone,sub,slot,phoneId);
+            if(network!=ON)return network;
             // The subscription is explicit; never run the unscoped "cmd phone
             // data enable" command, which can target a changing default SIM.
             stage="exact user data enable";
@@ -142,15 +144,16 @@ public final class KeepDataBridge extends Binder {
         if(!"0".equals(value)&&!"1".equals(value))throw new IllegalStateException("Airplane state unavailable");
         return "1".equals(value);
     }
-    private static boolean registeredNonRoaming(Endpoint phone,int sub,int slot,int phoneId)throws Exception{
+    private static int networkStatus(Endpoint phone,int sub,int slot,int phoneId)throws Exception{
         // Android TelephonyManager's network operator and roaming reads are
         // backed by these per-phone properties. Use the exact confirmed phone ID;
         // don't request subscriber IDs, GPS fixes or network scans.
         String[] operators=read(new String[]{"/system/bin/getprop","gsm.operator.numeric"}).split(",",-1);
         String[] roaming=read(new String[]{"/system/bin/getprop","gsm.operator.isroaming"}).split(",",-1);
-        boolean confirmed=phoneId>=0&&phoneId<operators.length&&phoneId<roaming.length
-                &&operators[phoneId].matches("[0-9]{5,6}")&&"false".equalsIgnoreCase(roaming[phoneId]);
-        if(!confirmed||Build.VERSION.SDK_INT<33)return confirmed;
+        if(phoneId<0||phoneId>=operators.length||phoneId>=roaming.length)return NETWORK_UNREADY;
+        if("true".equalsIgnoreCase(roaming[phoneId]))return ROAMING;
+        if(!operators[phoneId].matches("[0-9]{5,6}")||!"false".equalsIgnoreCase(roaming[phoneId]))return NETWORK_UNREADY;
+        if(Build.VERSION.SDK_INT<33)return ON;
         // On newer Android verify current registered service as well; explicitly
         // renounce coarse AND fine location in the native method. Only inspect
         // network registration and roaming booleans, no location data or history.
@@ -158,7 +161,8 @@ public final class KeepDataBridge extends Binder {
         ServiceState state;
         try{state=(ServiceState)phone.call("getServiceStateForSubscriber",signature,sub,true,true,"com.android.shell",null);}
         catch(NoSuchMethodException newerAndroid){state=(ServiceState)phone.call("getServiceStateForSlot",signature,slot,true,true,"com.android.shell",null);}
-        return state!=null&&state.getState()==ServiceState.STATE_IN_SERVICE&&!state.getRoaming();
+        if(state!=null&&state.getRoaming())return ROAMING;
+        return state!=null&&state.getState()==ServiceState.STATE_IN_SERVICE?ON:NETWORK_UNREADY;
     }
     private static String read(String[] command)throws Exception{
         java.lang.Process process=null;
