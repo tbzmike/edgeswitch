@@ -8,6 +8,13 @@ Publish every new signed release build to GitHub so the in-app updater can detec
 
 F-Droid or other store submissions are separate from a GitHub release.
 
+## 1.0.110 (stable)
+- Missing/uninstalled automatic-enable helpers no longer produce repeated permission warnings; installed disabled helpers still thaw and saved rules are retained.
+- Reduced duplicate rule checks/reports; suspend unused accessibility observations and unnecessary idle provider binding without removing features or changing permissions.
+- Corrected Full-panel Freeze All / Defrost All when Lock Freezer on entry is off; independent system-app authentication retained.
+- Verified 36 native Android 14–16 runtime regression groups and additional independent old/new idle tests. Original signer, matching source and checksums retained. Physical device and battery percentage remain unverified.
+- [Signed APK, matching source ZIP, and measured verification](https://github.com/tbzmike/edgeswitch/releases/tag/v1.0.110).
+
 ## 0.1.26 (private PixelOS test)
 - Native split-screen action on compatible Pixel Launcher 907 using Pixel Swipe Bridge 0.2.4.
 - Independent installed-app search for the second app; long press and normal tap outside the picker are unchanged.
