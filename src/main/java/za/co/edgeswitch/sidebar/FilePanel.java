@@ -41,6 +41,7 @@ import java.util.concurrent.Future;
 final class FilePanel extends LinearLayout {
     interface Host {
         void pickFolder();
+        default void pickFolder(String volume){pickFolder();}
         void storagePermission();
         void fullscreen(Bundle state);
         default void floating(Bundle state) {}
@@ -62,7 +63,8 @@ final class FilePanel extends LinearLayout {
     private ShizukuEnable fileEnable;
     private CancellationSignal cancellation;
     private long revision;
-    private boolean closed;
+    private boolean closed,storageMenu;
+    private android.content.BroadcastReceiver mediaChanges;
     private Uri tree;
     private String term="";
     private FilesCatalog.Kind kind=FilesCatalog.Kind.ALL;
@@ -100,7 +102,7 @@ final class FilePanel extends LinearLayout {
                 ?wanted:SharedFiles.main(c);
         if(tree==null)tree=selected;
         if(tree!=null) {
-            folders.add(rootOf(tree)); names.add(FilesFolders.title(tree));
+            folders.add(rootOf(tree)); names.add(storageTitle(tree));
         }
         restoreOptions(saved);
         restore(state==null?saved:state);
@@ -232,6 +234,7 @@ final class FilePanel extends LinearLayout {
         detail.addView(detailContent,new ScrollView.LayoutParams(-1,-2));
         addView(detail,new LayoutParams(-1,0,1));
         browse();
+        observeStorage();
         if(state!=null && tree!=null && tree.toString().equals(state.getString("tree"))) {
             boolean chooser=state.getBoolean("chooser");
             String uri=state.getString("preview");
@@ -320,6 +323,7 @@ final class FilePanel extends LinearLayout {
     EditText editor(){ return view==CHOOSER?chooserEditor:view==BROWSER&&!favorites&&!recents&&searchExpanded?field:null; }
     void refresh(){cached=null;rowDetails.discard();browse();}
     boolean back() {
+        if(storageMenu&&(tree==null||!FilesFolders.allowed(ctx,tree)))return false;
         if(view==PREVIEW || view==CHOOSER || view==MENU) { browse(); return true; }
         if(selectionCount()>0){clearSelection();return true;}
         if(favorites||recents){favorites=false;recents=false;openedHistory=false;browse();return true;}
@@ -327,8 +331,35 @@ final class FilePanel extends LinearLayout {
         if(folders.size()>1){navigateUp();return true;}
         return false;
     }
+    private void observeStorage(){
+        if(mediaChanges!=null||closed)return;
+        android.content.IntentFilter filter=new android.content.IntentFilter();
+        for(String event:new String[]{Intent.ACTION_MEDIA_MOUNTED,Intent.ACTION_MEDIA_UNMOUNTED,
+                Intent.ACTION_MEDIA_EJECT,Intent.ACTION_MEDIA_REMOVED,Intent.ACTION_MEDIA_BAD_REMOVAL,
+                Intent.ACTION_MEDIA_CHECKING,Intent.ACTION_MEDIA_UNMOUNTABLE,Intent.ACTION_MEDIA_NOFS})
+            filter.addAction(event);
+        filter.addDataScheme("file");
+        android.content.BroadcastReceiver receiver=new android.content.BroadcastReceiver(){
+            @Override public void onReceive(Context c,Intent event){
+                if(closed)return;
+                cached=null;cacheDir=null;rowDetails.discard();
+                // The alert is event driven and only while this file panel exists.
+                // A storage change invalidates hidden selections/results, but does
+                // not interrupt an unrelated visible confirmation or preview.
+                if(storageMenu){storage();return;}
+                if(view==BROWSER){browse();return;}
+                if(tree!=null&&SharedFiles.own(tree)&&!FilesFolders.allowed(ctx,tree))storage();
+            }
+        };
+        try{
+            if(android.os.Build.VERSION.SDK_INT>=33)ctx.registerReceiver(receiver,filter,Context.RECEIVER_EXPORTED);
+            else ctx.registerReceiver(receiver,filter);
+            mediaChanges=receiver;
+        }catch(RuntimeException unavailable){}
+    }
     void close() {
         closed=true;
+        if(mediaChanges!=null){try{ctx.unregisterReceiver(mediaChanges);}catch(RuntimeException ignored){}mediaChanges=null;}
         if(fileWindows!=null){fileWindows.close();fileWindows=null;}
         cached=null;
         cancel();
@@ -414,7 +445,7 @@ final class FilePanel extends LinearLayout {
     }
     private void storageHome(){
         hideIme();
-        switchStorage(tree,FilesFolders.title(tree));
+        switchStorage(tree,storageTitle(tree));
         browse();
     }
     private void navigateUp(){
@@ -442,7 +473,7 @@ final class FilePanel extends LinearLayout {
         if(closed)return;
         cancel();
         if(chooserEditor!=null)hideIme();
-        view=BROWSER;openFile=null;chooserRemember=null;chooserEditor=null;
+        storageMenu=false;view=BROWSER;openFile=null;chooserRemember=null;chooserEditor=null;
         favoriteUndo.setAvailable(true);
         controls.setVisibility(VISIBLE);
         detail.setVisibility(GONE);
@@ -471,9 +502,7 @@ final class FilePanel extends LinearLayout {
         }
         if(tree==null || folders.isEmpty() || !FilesFolders.allowed(ctx,tree)) {
             status.setText("Browse shared storage or grant access to a single folder.");
-            showDetail(MENU,"Files");
-            view=BROWSER;
-            storageOptions();
+            storage();
             return;
         }
         final long token=revision;
@@ -563,7 +592,7 @@ final class FilePanel extends LinearLayout {
 
     private void showDetail(int next,String caption) {
         cancel();hideIme();
-        view=next;
+        storageMenu=false;view=next;
         chooserEditor=null;
         chooserRemember=null;
         favoriteUndo.setAvailable(false);
@@ -584,31 +613,56 @@ final class FilePanel extends LinearLayout {
         for(FilesCatalog.Order o:FilesCatalog.Order.values()) option(orderLabel(o),()->{order=o;browse();});
         option(backLabel(),this::browse);
     }
+    private String storageTitle(Uri selected){
+        return SharedFiles.own(selected)?SharedFiles.title(ctx,selected):FilesFolders.title(selected);
+    }
     private void storage() {
         showDetail(MENU,"Storage");
+        storageMenu=true;
         storageOptions();
     }
 
     private void storageOptions() {
-        if(tree!=null)option("Storage home",this::storageHome);
-        for(SharedFiles.Volume volume:SharedFiles.volumes(ctx).values())
-            option(volume.title,()->{switchStorage(volume.tree(),volume.title);browse();});
-        if(android.os.Build.VERSION.SDK_INT>=30&&!SharedFiles.permitted()) {
-            TextView info=Ui.label(ctx,"Android’s All files access opens shared storage. EdgeSwitch reads shared folders and changes only files you explicitly select. Private app folders remain inaccessible.",14,colors.sub);
-            detailContent.addView(info,new LayoutParams(-1,-2));
-            option("Allow storage access",host::storagePermission);
-        }
-        Uri selected=FilesFolders.current(ctx);
-        if(selected!=null)option("Selected folder: "+FilesFolders.title(selected),()->{
-            switchStorage(selected,FilesFolders.title(selected));browse();
+        info("Finding device storage…");
+        final long token=revision;
+        work=worker.submit(()->{
+            List<SharedFiles.Location> devices=SharedFiles.locations(ctx);
+            post(()->{
+                if(closed||token!=revision||!storageMenu)return;
+                detailContent.removeAllViews();
+                if(tree!=null&&FilesFolders.allowed(ctx,tree))option("Storage home",this::storageHome);
+                for(SharedFiles.Location device:devices){
+                    if(device.removable&&device.id!=null)info("Removable storage · "+device.id);
+                    if(device.direct!=null){
+                        option(device.title,()->{
+                            switchStorage(device.direct.tree(),device.title);browse();
+                        });
+                        if(device.readOnly())info(device.title+" · Mounted read-only");
+                    }else if(device.mounted()){
+                        info(device.title+" · Connected, direct access unavailable");
+                        option("Choose folder on "+device.title,()->host.pickFolder(device.id));
+                    }else{
+                        info(device.title+" · Not mounted ("+device.state+")");
+                    }
+                }
+                if(android.os.Build.VERSION.SDK_INT>=30&&!SharedFiles.permitted()) {
+                    info("Android’s All files access opens shared storage. EdgeSwitch reads shared folders and changes only files you explicitly select. Private app folders remain inaccessible.");
+                    option("Allow storage access",host::storagePermission);
+                }
+                Uri selected=FilesFolders.current(ctx);
+                if(selected!=null&&!SharedFiles.own(selected))option("Selected folder: "+FilesFolders.title(selected),()->{
+                    switchStorage(selected,FilesFolders.title(selected));browse();
+                });
+                info("Choose a folder using Android’s picker. If Android restricts selecting a memory card root, choose a folder on that card. Write actions work only when granted; external apps receive read-only file access.");
+                option("Choose folder",host::pickFolder);
+                option("Refresh storage",this::storage);
+                if(tree!=null&&FilesFolders.allowed(ctx,tree))option(backLabel(),this::browse);
+                else {
+                    option("Recents",()->{recents=true;openedHistory=false;favorites=false;browse();});
+                    if(!FileFavorites.list(ctx).isEmpty())option("Favorites",()->{favorites=true;recents=false;browse();});
+                }
+            });
         });
-        info("Choose a folder using Android’s picker. Write actions work only when the provider grants them; external apps receive read-only file access.");
-        option("Choose folder",host::pickFolder);
-        if(tree!=null)option(backLabel(),this::browse);
-        else {
-            option("Recents",()->{recents=true;openedHistory=false;favorites=false;browse();});
-            if(!FileFavorites.list(ctx).isEmpty())option("Favorites",()->{favorites=true;recents=false;browse();});
-        }
     }
 
     private void switchStorage(Uri newTree,String title) {

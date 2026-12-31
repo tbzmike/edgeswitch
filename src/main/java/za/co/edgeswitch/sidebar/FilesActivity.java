@@ -58,8 +58,9 @@ public final class FilesActivity extends Activity {
         windowActions.addView(floating,floatSize);
         Ui.place(this,root,windowActions,5);
         browser=new FilePanel(this,colors,new FilePanel.Host(){
-            @Override public void pickFolder(){
-                try {startActivityForResult(FilesFolderPickerActivity.picker(),TREE);}
+            @Override public void pickFolder(){pickFolder(null);}
+            @Override public void pickFolder(String volume){
+                try {startActivityForResult(FilesFolderPickerActivity.picker(FilesActivity.this,volume),TREE);}
                 catch(RuntimeException unavailable){Toast.makeText(FilesActivity.this,"Android’s folder picker is unavailable.",Toast.LENGTH_SHORT).show();}
             }
             @Override public void storagePermission(){

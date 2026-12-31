@@ -19,7 +19,7 @@ final class FilesFolders {
     }
     static boolean writable(Context context,Uri tree){
         if(tree==null)return false;
-        if(SharedFiles.own(tree))return allowed(context,tree);
+        if(SharedFiles.own(tree)){SharedFiles.Volume volume=SharedFiles.volume(context,tree);return volume!=null&&!volume.readOnly;}
         try{for(UriPermission permission:context.getContentResolver().getPersistedUriPermissions())
             if(tree.equals(permission.getUri())&&permission.isReadPermission()&&permission.isWritePermission())return true;
         }catch(RuntimeException unavailable){}
