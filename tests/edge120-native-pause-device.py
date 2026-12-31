@@ -100,8 +100,12 @@ def mobile_state():
 try:
     sp.run(["python3","embedded-engine/smoke.py",manager,"unused","unused","--own-only","--release"],check=True,timeout=250)
     print(adb("install","--no-incremental",probe),flush=True)
-    open_compat()
-    poll("Actual third-party compatibility switch is paused",lambda:ui_has("Off · EdgeSwitch itself keeps working*"))
+    # The actual running manager dashboard visibly reports the policy even
+    # before an external compatibility companion is installed. No toggle/permission
+    # is changed; the engine is already explicitly paused for third-party access.
+    poll("Actual engine dashboard shows external app access paused",lambda:ui_has("App access is paused"))
+    poll("Actual zero approved external apps",lambda:ui_has("Authorized: 0*"))
+    print("PASS: actual manager confirms external app access paused with zero approved external apps.",flush=True)
     for attempt in range(3):
         launch_probe();expect("MODE daemon=false peek=false")
         try:

@@ -78,8 +78,11 @@ if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     for f in emulator-a11y-fixture emulator-a11y-keeper; do a install --no-incremental -r "build/$f.apk"; done
     # Synthetic app-only setup on disposable AOSP emulator. Owner authorization is
     # represented by the exact Android settings and restricted-appop allowance.
-    a shell appops set za.co.edgeswitch.a11yfixture ACCESS_RESTRICTED_SETTINGS allow
-    a shell appops set za.co.edgeswitch.a11ykeeper ACCESS_RESTRICTED_SETTINGS allow
+    # Synthetic test setup only: this app-op did not exist before Android 13.
+    if [[ "$(a shell getprop ro.build.version.sdk | tr -d '\r')" -ge 33 ]]; then
+      a shell appops set za.co.edgeswitch.a11yfixture ACCESS_RESTRICTED_SETTINGS allow
+      a shell appops set za.co.edgeswitch.a11ykeeper ACCESS_RESTRICTED_SETTINGS allow
+    fi
     # Package-added processing and service binding are asynchronous. Give the
     # disposable fixtures time to be indexed; require real callbacks and the
     # exact initial authorizations before launching instrumentation. This setup
@@ -89,7 +92,9 @@ if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     if [[ ${TEST_ACCESSIBILITY_RULE:-0} == 1 ]]; then
       # The fixture will authorize the EdgeSwitch foreground service after
       # instrumentation starts, before Keep Alive records any consent.
-      a shell appops set za.co.edgeswitch.sidebar ACCESS_RESTRICTED_SETTINGS allow
+      if [[ "$(a shell getprop ro.build.version.sdk | tr -d '\r')" -ge 33 ]]; then
+        a shell appops set za.co.edgeswitch.sidebar ACCESS_RESTRICTED_SETTINGS allow
+      fi
       instrument_args+=(-e accessibilityRuleTest true)
     fi
     ready=false
