@@ -1,0 +1,62 @@
+name: Exact EdgeSwitch 1.0.119 external Shizuku actual freezer verification
+on:
+  push:
+    branches: [stage/edge119-external-freezer]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: {group: [external-freeze-34,external-freeze-36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          path: stage-dist
+          github-token: ${{ github.token }}
+          run-id: 53044220746
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          path: build
+          github-token: ${{ github.token }}
+          run-id: 53044220746
+      - name: Verify exact original release payload without rebuilding
+        run: |
+          echo '84bb6612c3ca45fc375ac8384bf78acc10dc2c099dbf9417933cb9d3f356365f  stage-dist/EdgeSwitch-unsigned.apk' | sha256sum -c
+          python3 - <<'PY'
+          import zipfile
+          a=zipfile.ZipFile('stage-dist/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          print('PASS: exact original candidate payload verified byte-for-byte; no production rebuild.')
+          PY
+      - name: Download pinned existing external Shizuku release
+        run: |
+          curl -fsSL --retry 3 https://github.com/rushiranpise/Shizuku-Next/releases/download/v14.0.43-next/shizuku-next.apk -o build/shizuku-next.apk
+          echo '9b4745bfebc16714c14a30b2aac6639a87948a9eb8c6ac03d3afa777b512520b  build/shizuku-next.apk' | sha256sum -c
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group,'34') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            TEST_EMBEDDED_ENGINE=0 TEST_FREEZE_RELIABILITY=1 bash tests/saved-enable-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-native-retry-${{ matrix.group }}
+          path: diagnostics
