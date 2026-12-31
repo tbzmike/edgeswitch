@@ -1,8 +1,6 @@
 package za.co.edgeswitch.sidebar;
 
 import android.content.Context;
-import android.content.pm.PackageManager;
-import android.os.SystemClock;
 import moe.shizuku.server.IRemoteProcess;
 import moe.shizuku.server.IShizukuService;
 import rikka.shizuku.Shizuku;
@@ -18,36 +16,37 @@ final class EmbeddedPackageAccess {
         return EmbeddedShizukuProvider.isEmbedded() && ShizukuEnable.allowed();
     }
     static boolean change(Context context,String pkg,boolean freeze) throws InterruptedException {
-        if(!ready()||Thread.currentThread().isInterrupted()||"android".equals(pkg)
-                ||context.getPackageName().equals(pkg))return false;
+        return changeDetailed(context,pkg,freeze,()->true).confirmed();
+    }
+    static PackageChangePolicy.Result changeDetailed(Context context,String pkg,boolean freeze,
+            java.util.function.BooleanSupplier allowed) throws InterruptedException {
+        long start=android.os.SystemClock.elapsedRealtime();
+        PackageChangePolicy.Result result=PackageMutation.perform(context,pkg,freeze,allowed,()->dispatch(context,pkg,freeze));
+        if(result.confirmed())android.util.Log.i("EdgeRecents","Built-in package change verified in "+
+                (android.os.SystemClock.elapsedRealtime()-start)+" ms");
+        return result;
+    }
+    private static PackageChangePolicy.Dispatch dispatch(Context context,String pkg,boolean freeze) throws InterruptedException {
+        if(!ready()||"android".equals(pkg)||context.getPackageName().equals(pkg))
+            return PackageChangePolicy.Dispatch.NOT_DISPATCHED;
         IRemoteProcess process=null;
+        boolean attempted=false;
         try {
             final int uid=android.os.Process.myUid();
             final String[] command=freeze?EnableCommand.freezeForShell(pkg,uid):EnableCommand.forShell(pkg,uid);
             IShizukuService backend=IShizukuService.Stub.asInterface(Shizuku.getBinder());
-            if(backend==null||!ready())return false;
-            long start=SystemClock.elapsedRealtime();
+            if(backend==null||!ready())return PackageChangePolicy.Dispatch.NOT_DISPATCHED;
+            attempted=true;
             process=backend.newProcess(command,null,null);
-            if(process==null)return false;
+            if(process==null)return PackageChangePolicy.Dispatch.UNCERTAIN;
             boolean exited=process.waitForTimeout(3000,"MILLISECONDS");
             if(Thread.currentThread().isInterrupted())throw new InterruptedException();
-            if(!exited||process.exitValue()!=0)return false;
-            // A successful command alone isn't sufficient. Re-read the package state
-            // through Android, allowing a short bounded propagation interval.
-            long until=SystemClock.elapsedRealtime()+300;
-            do {
-                PackageManager pm=context.getPackageManager();
-                if(AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE))==freeze) {
-                    android.util.Log.i("EdgeRecents","Built-in package change verified in "+(SystemClock.elapsedRealtime()-start)+" ms");
-                    return true;
-                }
-                if(SystemClock.elapsedRealtime()>=until)return false;
-                Thread.sleep(30);
-            }while(true);
+            if(!exited)return PackageChangePolicy.Dispatch.UNCERTAIN;
+            return process.exitValue()==0?PackageChangePolicy.Dispatch.ACCEPTED:PackageChangePolicy.Dispatch.REJECTED;
         }catch(InterruptedException cancelled){throw cancelled;}
         catch(Exception unavailable){
             android.util.Log.w("EdgeRecents","Built-in package command failed: "+unavailable.getClass().getSimpleName());
-            return false;
+            return attempted?PackageChangePolicy.Dispatch.UNCERTAIN:PackageChangePolicy.Dispatch.NOT_DISPATCHED;
         }finally{if(process!=null)try{process.destroy();}catch(Exception ignored){}}
     }
 }

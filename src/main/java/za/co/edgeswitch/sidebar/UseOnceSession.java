@@ -439,12 +439,17 @@ final class UseOnceSession {
         if(!current.getAsBoolean()||freeze&&EnableCommand.providerProtected(pkg))return false;
         if(hidden)return DhizukuFreezer.change(c,pkg,pkg,freeze,current);
         boolean root=AutoFreeze.rootFallback(c)||Ui.prefs(c).getBoolean(AppLaunch.ROOT_OPT_IN,false);
-        if(AutoFreeze.provider(c)!=AutoFreeze.Provider.ROOT&&access!=null
-                &&access.setFrozen(pkg,freeze,0))return true;
-        if(root&&current.getAsBoolean()&&AutoFreeze.runCommand(freeze
-                ?EnableCommand.freezePackage(pkg,android.os.Process.myUid())
-                :EnableCommand.forPackage(pkg,android.os.Process.myUid()),false))return true;
+        if(AutoFreeze.provider(c)!=AutoFreeze.Provider.ROOT&&access!=null){
+            PackageChangePolicy.Result first=access.setFrozenDetailed(pkg,freeze,0,current);
+            if(!first.permitsFallback())return first.confirmed();
+        }
+        if(root&&current.getAsBoolean()){
+            PackageChangePolicy.Result local=PackageMutation.perform(c,pkg,freeze,current,()->PackageMutation.run(freeze
+                    ?EnableCommand.freezePackage(pkg,android.os.Process.myUid())
+                    :EnableCommand.forPackage(pkg,android.os.Process.myUid()),2000));
+            if(!local.permitsFallback())return local.confirmed();
+        }
         return AutoFreeze.provider(c)==AutoFreeze.Provider.ROOT&&access!=null&&current.getAsBoolean()
-                &&access.setFrozen(pkg,freeze,0);
+                &&access.setFrozenDetailed(pkg,freeze,0,current).confirmed();
     }
 }

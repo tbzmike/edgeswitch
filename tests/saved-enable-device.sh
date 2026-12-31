@@ -113,6 +113,9 @@ if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     instrument_args+=(-e accessibilityKeepAliveTest true)
     if [[ ${TEST_ACCESSIBILITY_REBIND_DIAGNOSTIC:-0} == 1 ]]; then instrument_args+=(-e accessibilityRebindDiagnostic true);fi
 fi
+if [[ ${TEST_SYSTEM_AUTO_FREEZE:-0} == 1 ]]; then
+    instrument_args+=(-e systemAutoFreezeTest true)
+fi
 if [[ ${TEST_FREEZE_RELIABILITY:-0} == 1 ]]; then
     a install --no-incremental -r build/emulator-file-handler.apk
     instrument_args+=(-e freezeReliabilityTest true)
@@ -188,6 +191,9 @@ if [[ ${TEST_AUTO_ENROLL:-0} == 1 ]]; then
         a shell am instrument -w -r -e independentEnrollTest true za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/auto-enroll-independent.txt
         grep -F 'PASS: independent auto-lock and auto-freezer switches observed real new installations with neither, either or both features enabled.' diagnostics/auto-enroll-independent.txt
     fi
+fi
+if [[ ${TEST_SYSTEM_AUTO_FREEZE:-0} == 1 ]]; then
+    grep -F 'PASS: actual one-minute system Auto Freeze alarm, essential phone roles unchanged, scheduled verified freeze and authenticated thaw.' diagnostics/saved-enable.txt
 fi
 if [[ ${TEST_FREEZER_MANY_APPS:-0} == 1 ]]; then
     grep -F "PASS: 132 actual installed apps selected, frozen, defrosted, and auto-frozen across continuations." diagnostics/saved-enable.txt

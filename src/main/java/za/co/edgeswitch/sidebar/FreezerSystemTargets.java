@@ -11,6 +11,8 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Build;
 import android.provider.Settings;
+import android.provider.Telephony;
+import android.telecom.TelecomManager;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -35,7 +37,27 @@ final class FreezerSystemTargets {
         DevicePolicyManager manager=c.getSystemService(DevicePolicyManager.class);
         List<ComponentName> admins=manager==null?null:manager.getActiveAdmins();
         if(admins!=null) for(ComponentName admin:admins) protectedApps.add(admin.getPackageName());
+        // Resolve live roles, not vendor-specific package names. Even an ordinary-app UID
+        // may be the default phone app; the preloaded dialer handles emergency calls.
+        TelecomManager telecom=c.getSystemService(TelecomManager.class);
+        if(telecom!=null){
+            addRole(protectedApps,telecom.getDefaultDialerPackage());
+            if(Build.VERSION.SDK_INT>=29)addRole(protectedApps,telecom.getSystemDialerPackage());
+        }else if(pm.hasSystemFeature(PackageManager.FEATURE_TELECOM)||pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)){
+            throw new IllegalStateException("Phone role unavailable");
+        }
+        addRole(protectedApps,Telephony.Sms.getDefaultSmsPackage(c));
+        // OEMs can expose an independent emergency dialer, in addition to the
+        // preloaded/default phone role. Only inspect system intent handlers.
+        for(ResolveInfo emergency:pm.queryIntentActivities(
+                new Intent("android.intent.action.DIAL_EMERGENCY"),
+                AppLaunch.MATCH_INACTIVE|PackageManager.MATCH_SYSTEM_ONLY))
+            if(emergency.activityInfo!=null)addRole(protectedApps,emergency.activityInfo.packageName);
         return protectedApps;
+    }
+
+    private static void addRole(Set<String> target,String pkg){
+        if(pkg!=null&&!pkg.isEmpty())target.add(pkg);
     }
 
     static boolean protectedPackage(ApplicationInfo app,boolean apex,Set<String> active) {
@@ -46,15 +68,22 @@ final class FreezerSystemTargets {
 
     static boolean apex(PackageInfo info) { return Build.VERSION.SDK_INT>=29 && info.isApex; }
 
-    static boolean canAutoFreeze(Context c,String pkg) {
+    enum AutoBlock { NONE, SCREEN_LOCK, PROTECTED, NOT_ELIGIBLE, STATE_UNKNOWN }
+    static AutoBlock autoBlock(Context c,String pkg) {
         try {
             KeyguardManager lock=c.getSystemService(KeyguardManager.class);
-            if(lock==null||!lock.isDeviceSecure())return false;
+            if(lock==null)return AutoBlock.STATE_UNKNOWN;
+            if(!lock.isDeviceSecure())return AutoBlock.SCREEN_LOCK;
             PackageInfo p=c.getPackageManager().getPackageInfo(pkg,AppLaunch.MATCH_INACTIVE);
-            return p.applicationInfo!=null&&AutoFreeze.system(p.applicationInfo)
-                    &&AutoFreeze.manageable(c,p.applicationInfo)
-                    &&!protectedPackage(p.applicationInfo,apex(p),active(c));
-        } catch(PackageManager.NameNotFoundException|RuntimeException unavailable) { return false; }
+            if(p.applicationInfo==null||!AutoFreeze.system(p.applicationInfo)
+                    ||!AutoFreeze.manageable(c,p.applicationInfo))return AutoBlock.NOT_ELIGIBLE;
+            return protectedPackage(p.applicationInfo,apex(p),active(c))
+                    ?AutoBlock.PROTECTED:AutoBlock.NONE;
+        } catch(PackageManager.NameNotFoundException missing) { return AutoBlock.NOT_ELIGIBLE; }
+        catch(RuntimeException unavailable) { return AutoBlock.STATE_UNKNOWN; }
+    }
+    static boolean canAutoFreeze(Context c,String pkg) {
+        return autoBlock(c,pkg)==AutoBlock.NONE;
     }
 
     static boolean canChange(Context c,String pkg,boolean freeze) {

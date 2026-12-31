@@ -4,7 +4,7 @@ import java.util.Set;
 
 final class FreezerSystemPolicyTest {
     public static void main(String[] args) {
-        Set<String> live=Set.of("com.example.home","com.example.keyboard","com.example.admin");
+        Set<String> live=Set.of("com.example.home","com.example.keyboard","com.example.admin","vendor.phone.default","vendor.phone.system","vendor.messages.default","vendor.emergency.dialer");
         check(false,"com.google.android.gm",10104,false,live);
         check(false,"com.google.android.gm",1010104,false,live);
         check(false,"com.android.deskclock",10213,false,live);
@@ -16,6 +16,8 @@ final class FreezerSystemPolicyTest {
         check(true,"com.example.home",10245,false,live);
         check(true,"com.example.keyboard",10246,false,live);
         check(true,"com.example.admin",10247,false,live);
+        for(String role:Set.of("vendor.phone.default","vendor.phone.system","vendor.messages.default","vendor.emergency.dialer"))
+            check(true,role,10249,false,live);
         check(true,"com.vendor.os.module",10400,true,live);
         check(true,"com.vendor.platformprocess",101000,false,live);
         check(true,"com.vendor.unknown", -1,false,live);
