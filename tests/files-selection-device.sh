@@ -125,8 +125,8 @@ for _ in {1..3};do
 [[ "$ready_fixture" == 1 ]]
 selected 0
 phase=${FILE_SELECTION_PHASE:-all}
-case "$phase" in all|scope|share|archive|mutate|floating) ;; *) echo "Invalid selection test phase" >&2; exit 1;; esac
-if [[ "$phase" == all || "$phase" == scope ]];then
+case "$phase" in all|scope|scope-basic|recents|share|archive|mutate|floating) ;; *) echo "Invalid selection test phase" >&2; exit 1;; esac
+if [[ "$phase" == all || "$phase" == scope || "$phase" == scope-basic ]];then
 mark_file BatchAlpha.txt
 selected 1
 # UI checkbox state, not merely an internal selection count.
@@ -187,14 +187,41 @@ waitxy '1 favorite' >/dev/null
 a shell test -f "$qadir/BatchAlpha.txt"
 tap Browse
 waitxy '29 items' >/dev/null
-# Recents also has selectable exact entries, and scope changes clear the choices.
+echo 'PASS_SELECTION_SCOPE_BASIC: individual and select all, recycled checkbox state, filtered scope, tab changes, details, normal open, and favorites.'
+fi
+if [[ "$phase" == all || "$phase" == scope || "$phase" == recents ]];then
+# A latest list is time-ordered; a particular file name may legitimately be
+# offscreen when many synthetic files have the same timestamp. Select an actual
+# visible synthetic row. Opened history then verifies the exact previously opened document.
+if [[ "$phase" == recents ]];then
+    file_row_tap BatchAlpha.txt;waitxy alpha-selection-contents >/dev/null;back_list
+fi
 tap Recents
+visible_synthetic(){
+ dump | python3 -c 'import re,sys,xml.etree.ElementTree as E
+for n in E.parse(sys.stdin).iter("node"):
+ d=n.get("content-desc", "")
+ if n.get("class")=="android.widget.CheckBox" and re.fullmatch(r"Select (BatchAlpha\.txt|BatchBeta\.txt|Keep\.txt|Nested\.txt|Filler-\d+\.txt)",d):
+  l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+  if r>l and b-t>=50:print(d);break
+else:sys.exit(1)' 2>/dev/null
+}
+chosen=''
+for _ in {1..16};do
+    if chosen=$(visible_synthetic);then break;fi
+    file_scroll forward||true;sleep .35
+done
+[[ -n "$chosen" ]]
+tap "$chosen";selected 1;waitxy "Deselect ${chosen#Select }" >/dev/null
+# Switching to the other Recents scope clears selection and presents exact opened Alpha.
+tap 'Opened history'
 file_row_xy 'Select BatchAlpha.txt' >/dev/null
-mark_file BatchAlpha.txt;selected 1
+selected 0
+mark_file BatchAlpha.txt;selected 1;waitxy 'Deselect BatchAlpha.txt' >/dev/null
 tap Browse
 waitxy '29 items' >/dev/null
 selected 0
-echo 'PASS_SELECTION_SCOPE: individual and select all, recycled checkbox state, filtered scope, tab changes, details, normal open, favorites and recents.'
+echo 'PASS_SELECTION_RECENTS: real latest visible item, exact opened-history file, and scope changes clear choices.'
 fi
 if [[ "$phase" == all || "$phase" == share ]];then
 # Native multi-file chooser sends both exact readable URIs and no write grants.
