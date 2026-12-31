@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Actual native live Toolbox overlay with original synthetic Source only.
+No instrumentation or UiAutomation is connected until selection completes."""
+import os,subprocess,time,re,sys,xml.etree.ElementTree as ET,io
+from pathlib import Path
+from PIL import Image
+ADB=os.getenv("ADB","adb"); EV=os.getenv("EV","emulator-5554")
+phase=sys.argv[1];assert phase in ("search","text","recents")
+D=Path("diagnostics");D.mkdir(exist_ok=True)
+def adb(*a,check=True):return subprocess.run([ADB,"-s",EV,*a],check=check,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=60).stdout
+def sh(*a):return adb("shell",*a).decode(errors="replace")
+assert sh("getprop","ro.kernel.qemu").strip()=="1" or sh("getprop","ro.boot.qemu").strip()=="1"
+def tree():
+    sh("uiautomator","dump","/sdcard/live-joint.xml")
+    raw=adb("exec-out","cat","/sdcard/live-joint.xml");D.joinpath("toolbox-live-"+phase+"-ui.xml").write_bytes(raw)
+    try:return ET.fromstring(raw)
+    except ET.ParseError:return ET.Element("empty")
+def find(word,timeout=30,exact=False):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        root=tree()
+        for n in root.iter("node"):
+            text=n.get("text","").strip().lower();combined=text+" "+n.get("content-desc","").lower()
+            if text==word.lower() if exact else word.lower() in combined:return n
+        time.sleep(.3)
+    raise AssertionError(word+" missing: "+ET.tostring(root,encoding="unicode")[:5000])
+def click(word,exact=False):
+    n=find(word,exact=exact);x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds")));sh("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+def screen():return Image.open(io.BytesIO(adb("exec-out","screencap","-p"))).convert("RGB")
+assert "Smart Select live screen" in sh("dumpsys","window","windows")
+assert re.search(r"(topResumedActivity|ResumedActivity|Resumed:).*za.co.tebza.smartfixture",sh("dumpsys","activity","activities"))
+colors=set()
+for _ in range(7):
+    frame=screen();w,h=frame.size
+    for y in [.08,.12,.16,.20]:
+        pixel=frame.getpixel((int(w*.08),int(h*y)))
+        if pixel in ((227,24,65),(120,55,225)):colors.add(pixel)
+    if len(colors)>=2:break
+    time.sleep(.31)
+assert colors=={(227,24,65),(120,55,225)},("Live original source did not reveal both actual animated phases",colors)
+print("PASS: actual "+phase+" live original Source continues rendering beneath overlay, no capture before selection",flush=True)
+def display():
+    size=sh("wm","size");w,h=map(int,re.findall(r"(\d+)x(\d+)",size)[-1]);d=int(re.findall(r"(\d+)",sh("wm","density"))[-1])/160
+    return w,h,d
+def rawtap(x,y):sh("input","tap",str(round(x)),str(round(y)))
+w,h,d=display();oval=phase=="recents"
+rawtap(w/2 if oval else w/2-64*d,76*d);time.sleep(.4)
+box=(.02*w,.23*h,.98*w,.79*h) if phase=="text" else (.15*w,.54*h,.85*w,.85*h)
+sh("input","swipe",*[str(round(x)) for x in box],"500");time.sleep(.3)
+rawtap(w/2-42*d if phase=="text" else w/2+8*d,114*d);time.sleep(6)
+assert "Smart Select live screen" not in sh("dumpsys","window","windows"),"Temporary live overlay did not close after deliberate capture"
+if phase=="text":
+    find("Text selected from the live app");find("TEBZA TEST");click("Copy text",True);find("Selected live text copied")
+    print("PASS: actual EdgeSwitch exact search selected live source text and copied it",flush=True)
+else:
+    find("Captured selected region only")
+    def files():return {f for f in adb("shell","find","/storage/emulated/0","-maxdepth","4","-name","'SmartSelect-*.png'",check=False).decode().splitlines() if f.startswith("/storage/emulated/0/") and f.endswith(".png")}
+    before=files();click("Save PNG",True);click("Save",True);find("Saved selected image")
+    new=files()-before;assert len(new)==1,new;path=next(iter(new));raw=adb("exec-out","cat",path)
+    D.joinpath("toolbox-live-"+phase+"-selected.png").write_bytes(raw)
+    im=Image.open(io.BytesIO(raw)).convert("RGBA")
+    assert im.width>20 and im.height>20,im.size
+    rgb=im.convert("RGB");green=sum(1 for px in rgb.getdata() if px==(22,161,104))
+    assert green>400,(green,im.size)
+    if oval:assert im.getpixel((0,0))[3]==0 and im.getpixel((im.width//2,im.height//2))[3]>240,im.size
+    else:assert im.getpixel((2,2))[3]==255,im.size
+    print("PASS: actual EdgeSwitch "+phase+" selected "+("oval" if oval else "rectangle")+" from original source via live capture; saved PNG green pixels="+str(green),flush=True)
+click("Close",True);time.sleep(2)

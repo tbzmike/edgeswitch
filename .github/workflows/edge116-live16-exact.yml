@@ -1,0 +1,100 @@
+name: Verify unchanged exact EdgeSwitch 1.0.116 and Toolbox 0.2.16 live screen, durable rules and lifecycle
+on:
+  push:
+    branches: [stage/edge116-live16-exact]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  payloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Confirm immutable exact production provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/52993549494" --jq '.head_sha')" == 94b7745e4fdc65fe4da375bcd4235672af61800e ]]
+          [[ "$(gh api "/repos/tbzmike/TebzaToolbox/actions/runs/52993236711" --jq '.head_sha')" == d0f2b040ddf26b53e0996be17be26409413cfb8a ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          github-token: ${{ github.token }}
+          run-id: 52993549494
+          path: edge-stage
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 52993549494
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: smart-select-exact-payload
+          repository: tbzmike/TebzaToolbox
+          github-token: ${{ github.token }}
+          run-id: 52993236711
+          path: toolbox-stage
+      - name: Verify exact application payloads, unchanged production code/resources
+        run: |
+          set -euo pipefail
+          echo '78d0d66cc5037dd4cc4f50b8057393478412e8310c53f50111c29e0b2a169b55  edge-stage/EdgeSwitch-unsigned.apk' | sha256sum -c
+          echo '2a9fa5c27e2d4a6d921d7ec439887dc884d7ba017d249c5f8023fd2aed07b21c  toolbox-stage/out/ready.apk' | sha256sum -c
+          echo '15f2d58666fb92443dea7a6ce31c707aab20e7da37a3e1df2ae419e45d15192e  toolbox-stage/out/TebzaToolbox.apk' | sha256sum -c
+          python3 - <<'PY'
+          import zipfile,hashlib
+          def same(a,b):
+              z=zipfile.ZipFile(a);w=zipfile.ZipFile(b)
+              payload=lambda v:{n for n in v.namelist() if not n.startswith('META-INF/')}
+              assert payload(z)==payload(w) and all(z.read(n)==w.read(n) for n in payload(z))
+              print(a,'PASS: exact production payload equals test APK,',len(payload(z)),'entries.')
+          same('edge-stage/EdgeSwitch-unsigned.apk','build/emulator-app.apk')
+          same('toolbox-stage/out/ready.apk','toolbox-stage/out/TebzaToolbox.apk')
+          PY
+          cp toolbox-stage/out/TebzaToolbox.apk build/toolbox-test-exact.apk
+          cp toolbox-stage/fixture/smart-fixture.apk build/toolbox-smart-fixture.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-edge116-toolbox16-test-payload
+          path: |
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+            build/profile-fixtures/*.apk
+            build/toolbox-*.apk
+  native:
+    needs: payloads
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34,36]
+        mode: [live,persistence]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-edge116-toolbox16-test-payload
+          path: build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enable KVM and image verification dependency
+        run: sudo chmod 666 /dev/kvm; python3 -m pip install --quiet Pillow
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: |
+            if [ "${{ matrix.mode }}" = "live" ]; then bash tests/toolbox-joint-live-device.sh; else bash tests/toolbox-rule-persistence-only.sh; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-toolbox16-${{ matrix.api }}-${{ matrix.mode }}-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
