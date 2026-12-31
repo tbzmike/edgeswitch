@@ -1,103 +1,84 @@
-import android.app.Application;
-import android.app.Instrumentation;
-import android.content.Context;
-import android.os.Looper;
-import android.os.UserHandle;
-import android.os.UserManager;
 import android.os.IBinder;
-import android.provider.Settings;
-import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
+import android.telephony.ServiceState;
 import java.lang.reflect.*;
+import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
+import java.io.*;
 
 public class ShellDataProbe {
-    interface Operation { Object run() throws Throwable; }
-    static Object step(String label, Operation op) {
-        try { Object value=op.run(); System.out.println("PROBE PASS "+label+" = "+value); return value; }
-        catch(Throwable e) { if(e instanceof InvocationTargetException) e=((InvocationTargetException)e).getCause(); System.out.println("PROBE FAIL "+label+" = "+e); e.printStackTrace(System.out); return null; }
+    static Object call(Object o,String name,Class<?>[] args,Object...vals)throws Throwable {
+        Method m=o.getClass().getMethod(name,args);
+        try{return m.invoke(o,vals);}
+        catch(InvocationTargetException e){throw e.getCause();}
     }
-    static Object reflect(Object o,String name,Class<?>[] types,Object...args)throws Throwable {return o.getClass().getMethod(name,types).invoke(o,args);}
     static Object svc(String descriptor,String name)throws Throwable {
         Class<?> sm=Class.forName("android.os.ServiceManager");
         IBinder b=(IBinder)sm.getMethod("getService",String.class).invoke(null,name);
+        if(b==null||!b.pingBinder())throw new IllegalStateException("Unavailable service "+name);
         return Class.forName(descriptor+"$Stub").getMethod("asInterface",IBinder.class).invoke(null,b);
     }
-    static void inspect(String tag, Context ctx,int sub) {
-        if(ctx==null)return;
-        step(tag+".uid",()->ctx.getApplicationInfo().uid);
-        step(tag+".pkg",()->ctx.getPackageName());
-        step(tag+".opPkg",()->ctx.getOpPackageName());
-        step(tag+".attribution",()->ctx.getAttributionSource());
-        UserManager um=(UserManager)step(tag+".UserManager",()->ctx.getSystemService(UserManager.class));
-        if(um!=null) {
-            step(tag+".managed",()->um.isManagedProfile());
-            step(tag+".restricted",()->um.hasUserRestriction(UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS));
-        }
-        step(tag+".airplaneMode",()->Settings.Global.getInt(ctx.getContentResolver(),Settings.Global.AIRPLANE_MODE_ON,0));
-        SubscriptionManager sm=(SubscriptionManager)step(tag+".Subscriptions",()->ctx.getSystemService(SubscriptionManager.class));
-        TelephonyManager tm=(TelephonyManager)step(tag+".Telephony",()->ctx.getSystemService(TelephonyManager.class));
-        if(sm!=null) {
-            step(tag+".activeSub",()->sm.isActiveSubscriptionId(sub));
-            step(tag+".activeCount",()->sm.getActiveSubscriptionInfoCount());
-        }
-        if(tm!=null) {
-            step(tag+".modemCount",()->tm.getActiveModemCount());
-            step(tag+".simState",()->tm.getSimState(SubscriptionManager.getSlotIndex(sub)));
-            TelephonyManager phone=tm.createForSubscriptionId(sub);
-            step(tag+".networkRoaming",()->phone.isNetworkRoaming());
-            step(tag+".networkRegistered",()->!phone.getNetworkOperator().isEmpty());
-            step(tag+".switch",()->phone.isDataEnabled());
-        }
+    static String read(String...argv)throws Exception{
+        java.lang.Process p=new ProcessBuilder(argv).redirectErrorStream(true).start();
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try {
+            if(!p.waitFor(3,TimeUnit.SECONDS)||p.exitValue()!=0)throw new IOException("Read unavailable");
+            byte[] b=new byte[256];int n;while((n=p.getInputStream().read(b))!=-1){out.write(b,0,n);if(out.size()>1024)throw new IOException("Read too long");}
+            return new String(out.toByteArray(),"UTF-8").trim();
+        }finally{p.destroy();}
+    }
+    static void require(boolean x,String label){if(!x)throw new AssertionError(label);}
+    static Class<?>[] EMPTY=new Class<?>[]{};
+    static Class<?>[] INT=new Class<?>[]{int.class};
+    static Class<?>[] BOOL=new Class<?>[]{boolean.class};
+    static Class<?>[] SERVICE_STATE=new Class<?>[]{int.class,boolean.class,boolean.class,String.class,String.class};
+    static Class<?>[] SET=new Class<?>[]{int.class,int.class,boolean.class,String.class};
+    static String field(String prop,int phone)throws Exception{
+        String[] list=read("/system/bin/getprop",prop).split(",",-1);
+        if(phone<0||phone>=list.length)return "";
+        return list[phone].trim();
     }
     public static void main(String[] args)throws Throwable {
-        System.out.println("PROBE UID "+android.os.Process.myUid());
-        if(android.os.Process.myUid()!=2000)throw new SecurityException("Expected disposable shell UID");
-        if(Looper.getMainLooper()==null)Looper.prepareMainLooper();
-        Class<?> at=Class.forName("android.app.ActivityThread");
-        Object thread=at.getMethod("systemMain").invoke(null);
-        Context sys=(Context)at.getMethod("getSystemContext").invoke(thread);
-        UserHandle user=(UserHandle)UserHandle.class.getMethod("of",int.class).invoke(null,0);
-        Method create=Context.class.getMethod("createPackageContextAsUser",String.class,int.class,UserHandle.class);
-        Context app=(Context)create.invoke(sys,"za.co.edgeswitch.sidebar",Context.CONTEXT_INCLUDE_CODE|Context.CONTEXT_IGNORE_SECURITY,user);
-        Context originalApp=app;
-        Context madeApp=(Context)step("makeApplication",()->{
-            Field info=originalApp.getClass().getDeclaredField("mPackageInfo");info.setAccessible(true);
-            Object loaded=info.get(originalApp);
-            Method make=loaded.getClass().getDeclaredMethod("makeApplication",boolean.class,Instrumentation.class);make.setAccessible(true);
-            Application instance=(Application)make.invoke(loaded,true,null);
-            Field initial=at.getDeclaredField("mInitialApplication");initial.setAccessible(true);initial.set(thread,instance);
-            return instance;
-        });
-        if(madeApp!=null)app=madeApp;
-        final Context actual=app;
-        Object subv=step("defaultData",()->SubscriptionManager.getDefaultDataSubscriptionId());
-        int sub=subv instanceof Integer?(Integer)subv:-1;
-        step("activeData",()->SubscriptionManager.getActiveDataSubscriptionId());
-        step("slot",()->SubscriptionManager.getSlotIndex(sub));
-        Context shell=(Context)step("app.createShell",()->actual.createPackageContext("com.android.shell",0));
-        Context direct=(Context)step("sys.createShell",()->create.invoke(sys,"com.android.shell",0,user));
-        inspect("app",actual,sub);
-        inspect("shell",shell,sub);
-        inspect("direct",direct,sub);
-        Object subBinder=step("ISub",()->svc("com.android.internal.telephony.ISub","isub"));
-        Object telBinder=step("ITelephony",()->svc("com.android.internal.telephony.ITelephony","phone"));
-        if(subBinder!=null) {
-            step("ISub.methods",()->java.util.Arrays.toString(java.util.Arrays.stream(subBinder.getClass().getMethods()).filter(m->m.getName().matches("getDefaultDataSubId|getActiveDataSubscriptionId|isActiveSubId|getActiveSubInfoCount|getActiveSubIdList|getSlotIndex")).map(Method::toGenericString).toArray()));
-            step("ISub.default",()->reflect(subBinder,"getDefaultDataSubId",new Class<?>[]{}));
-            step("ISub.active",()->reflect(subBinder,"getActiveDataSubscriptionId",new Class<?>[]{}));
-            step("ISub.activeSub",()->reflect(subBinder,"isActiveSubId",new Class<?>[]{int.class,String.class,String.class},sub,"com.android.shell",null));
+        require(android.os.Process.myUid()==2000,"Synthetic shell UID");
+        require("1".equals(read("/system/bin/getprop","ro.kernel.qemu")),"Disposable emulator only");
+        Object isub=svc("com.android.internal.telephony.ISub","isub");
+        Object phone=svc("com.android.internal.telephony.ITelephony","phone");
+        int sub=(Integer)call(isub,"getDefaultDataSubId",EMPTY);
+        int active=(Integer)call(isub,"getActiveDataSubscriptionId",EMPTY);
+        int phoneId=(Integer)call(isub,"getPhoneId",INT,sub);
+        int slot=(Integer)call(isub,"getSlotIndex",INT,sub);
+        int[] ids=(int[])call(isub,"getActiveSubIdList",BOOL,false);
+        boolean enabled=(Boolean)call(phone,"isDataEnabled",INT,sub);
+        int sim=(Integer)call(phone,"getSimStateForSlotIndex",INT,slot);
+        String airplane=read("/system/bin/settings","get","global","airplane_mode_on");
+        String operator=field("gsm.operator.numeric",phoneId);
+        String roam=field("gsm.operator.isroaming",phoneId);
+        System.out.println("PROBE identity default="+sub+" active="+active+" phoneId="+phoneId+" slot="+slot+" activeIDs="+Arrays.toString(ids)+" simReady="+(sim==TelephonyManager.SIM_STATE_READY)+" dataEnabled="+enabled+" airplane="+airplane+" operatorRegistered="+operator.matches("[0-9]{5,6}")+" roaming="+roam);
+        boolean ssOk=false; boolean ssAvailable=false; boolean ssRegistered=false; boolean ssRoaming=true;
+        String[] methods=Arrays.stream(phone.getClass().getMethods()).filter(m->m.getName().toLowerCase().contains("servicestate")).map(Method::toGenericString).toArray(String[]::new);
+        System.out.println("PROBE ServiceState methods="+Arrays.toString(methods));
+        try {
+            ServiceState state=(ServiceState)call(phone,"getServiceStateForSubscriber",SERVICE_STATE,sub,true,true,"com.android.shell",null);
+            ssAvailable=state!=null;
+            if(state!=null){ssRegistered=state.getState()==ServiceState.STATE_IN_SERVICE;ssRoaming=state.getRoaming();ssOk=ssRegistered&&!ssRoaming;}
+            System.out.println("PROBE ServiceState available="+ssAvailable+" registered="+ssRegistered+" roaming="+ssRoaming+" valid="+ssOk);
+        }catch(Throwable e){System.out.println("PROBE ServiceState unavailable: "+e);}
+        require(sub>=0&&active==sub&&phoneId>=0&&slot>=0&&Arrays.stream(ids).anyMatch(n->n==sub),"Exact active/default data subscription");
+        require(sim==TelephonyManager.SIM_STATE_READY,"Confirmed ready SIM");
+        require("0".equals(airplane),"Airplane mode disabled");
+        require(!enabled,"Data switch is OFF before restore");
+        require(operator.matches("[0-9]{5,6}")&&"false".equals(roam),"Per-phone property registration/nonroaming proof");
+        if(ssAvailable)require(ssOk,"ServiceState confirms registered and not roaming");
+        require((Integer)call(isub,"getDefaultDataSubId",EMPTY)==sub&&(Integer)call(isub,"getActiveDataSubscriptionId",EMPTY)==sub&&(Integer)call(isub,"getPhoneId",INT,sub)==phoneId,"Exact target still current");
+        call(phone,"setDataEnabledForReason",SET,sub,TelephonyManager.DATA_ENABLED_REASON_USER,true,"com.android.shell");
+        boolean restored=false;
+        for(int i=0;i<25;i++){
+            if((Boolean)call(phone,"isDataEnabled",INT,sub)){restored=true;break;}
+            Thread.sleep(200);
         }
-        if(telBinder!=null)step("ITelephony.methods",()->java.util.Arrays.toString(java.util.Arrays.stream(telBinder.getClass().getMethods()).filter(m->m.getName().matches("setDataEnabledForReason|isDataEnabled|getDataEnabled|getSimStateForSlotIndex|getNetworkRoaming|getDataEnabledForReason")).map(Method::toGenericString).toArray()));
-        // DISPOSABLE synthetic emulator only: restore its confirmed default SIM
-        // after the test shell switched it off. No real handset/subscriber data.
-        if(sub>=0&&SubscriptionManager.getDefaultDataSubscriptionId()==sub&&SubscriptionManager.getActiveDataSubscriptionId()==sub) {
-            if(shell!=null)step("shell.setDataEnabledForReason",()->{
-                TelephonyManager phone=shell.getSystemService(TelephonyManager.class).createForSubscriptionId(sub);
-                if(phone.getNetworkOperator().isEmpty()||phone.isNetworkRoaming())throw new IllegalStateException("Unexpected emulator state");
-                phone.setDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER,true);return phone.isDataEnabled();
-            });
-            if(telBinder!=null)step("ITelephony.setDataEnabledForReason",()->reflect(telBinder,"setDataEnabledForReason",new Class<?>[]{int.class,int.class,boolean.class,String.class},sub,TelephonyManager.DATA_ENABLED_REASON_USER,true,"com.android.shell"));
-        }
+        require(restored,"Actual exact Binder switch restoration");
+        require((Integer)call(isub,"getDefaultDataSubId",EMPTY)==sub,"Default subscription unchanged");
+        System.out.println("EXACT DATA RESTORE VERIFIED: exact Binder/user reason, per-phone registered/nonroaming, switch OFF->ON.");
         System.exit(0);
     }
 }
