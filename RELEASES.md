@@ -1,3 +1,9 @@
+## 1.0.108
+
+- Swipe horizontally on blank space in the app list, outside any app card, to switch to the previous/next visible tab. Running appears only when supported and nonempty; hidden tabs are skipped, and first/last tabs do not wrap.
+- Full mode uses its existing tab order. Compact supports its visible Recent/Running pair. Simple has no tab strip and remains unchanged. Card swipes retain existing background-task close behavior where authorized; swipes beginning on any card do not change tabs. Vertical-first/mixed movements, canceled gestures, keyboard/search, subpages and resize grips preserve their existing behavior.
+- Keep 1.0.107 Accessibility Keep Alive independent freezer behavior and explicit rearm diagnostics, plus prior chooser/window controls and history. No new background work.
+
 ## 1.0.107
 
 - Keep Alive never changes Freezer selection, excludes a selected application, or unfreezes an app just for accessibility. Optional before/after freeze observation errors cannot veto an actual authorized freezer operation. Existing separate notification/foreground/Bluetooth/pause/system/safety rules are preserved.

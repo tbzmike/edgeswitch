@@ -1720,6 +1720,8 @@ public final class SidebarService extends Service {
         list = new RecentSwipeList(windowContext,new RecentSwipeList.Dismiss(){
             @Override public String candidate(int position){return backgroundSwipeKey(position);}
             @Override public void close(String key){dismissBackgroundRecent(key);}
+            @Override public int blankTab(){return blankSwipeOrigin(frame);}
+            @Override public void switchTab(int origin,boolean next){switchBlankTab(frame,origin,next);}
         });
         list.setDivider(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
         list.setDividerHeight(dp(3));
@@ -1949,6 +1951,30 @@ public final class SidebarService extends Service {
         restoreRunning=saved==RUNNING_TAB;
         selected=frame.simple||frame.compact||restoreRunning?1:AppOrder.safeTab(saved);
         if(frame.simple)restoreRunning=false;
+    }
+
+    private int blankSwipeOrigin(Panel owner){
+        if(owner!=panel||owner.results!=list||owner.simple||hasPanelSubpage()
+                ||!searchKey.isEmpty()||owner.keyboardVisible())return PanelTabSwipePolicy.NONE;
+        if(owner.compact)return owner.compactTabs.isShown()?selected:PanelTabSwipePolicy.NONE;
+        return owner.tabs.isShown()?selected:PanelTabSwipePolicy.NONE;
+    }
+    private void switchBlankTab(Panel owner,int origin,boolean next){
+        // Running may disappear while the finger is down, or the panel may
+        // have changed mode/search state. Never navigate a different page.
+        if(blankSwipeOrigin(owner)!=origin)return;
+        int[] ids=owner.compact?new int[]{1,RUNNING_TAB}:new int[]{0,1,RUNNING_TAB,2,3,4,5,6};
+        TextView[] buttons=owner.compact?new TextView[]{owner.compactRecent,owner.compactRunning}:
+                new TextView[]{pinnedTab,recentTab,runningTab,allTab,disabledTab,settingsTab,filesTab,pairsTab};
+        boolean[] visible=new boolean[buttons.length];
+        for(int i=0;i<buttons.length;i++)visible[i]=buttons[i]!=null&&buttons[i].isShown()&&buttons[i].isEnabled();
+        int target=PanelTabSwipePolicy.adjacent(origin,next,ids,visible);
+        if(target==PanelTabSwipePolicy.NONE)return;
+        for(int i=0;i<ids.length;i++)if(ids[i]==target){
+            // Same preference, on-click routing and visual highlighting as a
+            // normal tab press. Never invoke a hidden or unrelated tab.
+            buttons[i].performClick();return;
+        }
     }
 
     private TextView tab(SidebarTabStrip tabs,String label,int id) {

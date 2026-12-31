@@ -44,7 +44,12 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
-        if("1.0.107".equals(version)){
+        if("1.0.108".equals(version)){
+            heading("Swipe between visible tabs",19);
+            info("Swipe left or right in empty list space outside app cards. Full changes to the next or previous visible tab; Compact uses its Recent and Running buttons when shown. Simple has no hidden tab navigation. Swipe on a closable background app card still closes the app rather than changing tabs. No gesture wraps around.");
+            button("Open Recents",false,()->panel(true));
+        }
+        if("1.0.107".equals(version)||"1.0.108".equals(version)){
             heading("Accessibility Keep Alive and Freezer",19);
             info("Selecting a service does not exempt its application from freezing. Existing notification, foreground, Bluetooth and other rules still apply. Copy Keep Alive diagnostics now shows the last selected-app automatic/manual freeze decision and whether a prior authorization was captured. If consent is not armed, authorize the exact service in Android Accessibility and return to tap Resume before freezing. Android still controls actual service connection; uncertain permission changes are never silently reversed.");
             button("Accessibility Keep Alive",false,()->startActivity(new Intent(this,AccessibilityKeepAliveActivity.class)));

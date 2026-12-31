@@ -6,15 +6,18 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.ListView;
 
-/** A horizontal gesture only. Taps, long presses, and vertical scrolling remain ListView's. */
+/** Horizontal card dismissal or a blank-body tab swipe. Taps, long presses and vertical scrolling remain ListView's. */
 final class RecentSwipeList extends ListView {
     interface Dismiss {
         String candidate(int position);
         void close(String key);
+        int blankTab();
+        void switchTab(int origin,boolean next);
     }
     private final Dismiss listener;
     private final float slop,minimum;
     private String key;
+    private int blankTab=PanelTabSwipePolicy.NONE;
     private View row;
     private float x,y;
     private boolean horizontal,vertical,touching,scrolling;
@@ -122,8 +125,15 @@ final class RecentSwipeList extends ListView {
     void discardDeferred(){deferred.clear();removeCallbacks(drain);}
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         int action=event.getActionMasked();
-        if(action==MotionEvent.ACTION_DOWN)touching=true;
+        if(action==MotionEvent.ACTION_DOWN){
+            touching=true;
+            begin(event);
+        }
         boolean handled=super.dispatchTouchEvent(event);
+        // A completely empty ListView may not consume DOWN itself. Preserve
+        // only an eligible blank-origin stream so later MOVE/UP can be routed.
+        if(action==MotionEvent.ACTION_DOWN&&blankTab!=PanelTabSwipePolicy.NONE)handled=true;
+        if(action==MotionEvent.ACTION_DOWN&&!handled){touching=false;reset();scheduleDrain();}
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
             touching=false;scheduleDrain();checkViewport();
         }
@@ -155,17 +165,21 @@ final class RecentSwipeList extends ListView {
         return more;
     }
 
+    private void begin(MotionEvent e){
+        reset();
+        x=e.getX();y=e.getY();
+        int pos=pointToPosition((int)x,(int)y);
+        if(pos!=INVALID_POSITION){
+            // ALL card hits belong to the card/list path, including cards
+            // which cannot be closed. A swipe on those may never change tabs.
+            key=listener.candidate(pos);
+            if(key!=null)row=getChildAt(pos-getFirstVisiblePosition());
+        }else if(x>=0&&x<getWidth()&&y>=0&&y<getHeight()&&e.getPointerCount()==1){
+            blankTab=listener.blankTab();
+        }
+    }
     @Override public boolean onInterceptTouchEvent(MotionEvent e){
         switch(e.getActionMasked()){
-            case MotionEvent.ACTION_DOWN:
-                reset();
-                x=e.getX();y=e.getY();
-                int pos=pointToPosition((int)x,(int)y);
-                if(pos!=INVALID_POSITION){
-                    key=listener.candidate(pos);
-                    if(key!=null)row=getChildAt(pos-getFirstVisiblePosition());
-                }
-                break;
             case MotionEvent.ACTION_MOVE:
                 if(activate(e))return true;
                 break;
@@ -177,7 +191,7 @@ final class RecentSwipeList extends ListView {
         return super.onInterceptTouchEvent(e);
     }
     private boolean activate(MotionEvent e){
-        if(key==null||row==null||vertical||e.getPointerCount()!=1)return false;
+        if(((key==null||row==null)&&blankTab==PanelTabSwipePolicy.NONE)||vertical||e.getPointerCount()!=1)return false;
         if(horizontal)return true;
         int axis=RecentDismissPolicy.axis(e.getX()-x,e.getY()-y,slop);
         if(axis==RecentDismissPolicy.VERTICAL){vertical=true;return false;}
@@ -192,15 +206,20 @@ final class RecentSwipeList extends ListView {
     @Override public boolean onTouchEvent(MotionEvent e){
         int action=e.getActionMasked();
         if(action==MotionEvent.ACTION_MOVE&&activate(e)){
-            row.setTranslationX(Math.max(-getWidth()/2f,Math.min(getWidth()/2f,e.getX()-x)));
+            if(row!=null)row.setTranslationX(Math.max(-getWidth()/2f,Math.min(getWidth()/2f,e.getX()-x)));
             return true;
         }
         if(horizontal&&(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN)){
             String selected=key;
-            boolean remove=action==MotionEvent.ACTION_UP&&e.getPointerCount()==1
-                    &&RecentDismissPolicy.completed(e.getX()-x,e.getY()-y,Math.max(minimum,getWidth()*.17f));
+            int origin=blankTab;
+            float dx=e.getX()-x;
+            boolean completed=action==MotionEvent.ACTION_UP&&e.getPointerCount()==1
+                    &&RecentDismissPolicy.completed(dx,e.getY()-y,Math.max(minimum,getWidth()*.17f));
             reset();
-            if(remove)listener.close(selected);
+            if(completed){
+                if(origin!=PanelTabSwipePolicy.NONE)listener.switchTab(origin,dx<0);
+                else if(selected!=null)listener.close(selected);
+            }
             return true;
         }
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN)reset();
@@ -208,7 +227,7 @@ final class RecentSwipeList extends ListView {
     }
     private void reset(){
         if(row!=null)row.setTranslationX(0);
-        row=null;key=null;horizontal=false;vertical=false;
+        row=null;key=null;blankTab=PanelTabSwipePolicy.NONE;horizontal=false;vertical=false;
     }
     @Override protected void onDetachedFromWindow(){
         discardDeferred();removeCallbacks(repairViewport);removeCallbacks(checkAfterLayout);repairPending=false;repairedFrame=null;

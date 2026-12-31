@@ -74,7 +74,11 @@ fi
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell am start -W -f 0x04000000 -n "$pkg/.MainActivity" >/dev/null
 if [[ "${WINDOW_NATIVE:-0}" != 1 ]];then
- tap 'Skip all tutorials';tap 'Skip setup for now'
+ if ! pos=$(waitxy 'Skip all tutorials');then
+  a shell am start -W -f 0x04000000 -n "$pkg/.MainActivity" >/dev/null
+  pos=$(waitxy 'Skip all tutorials')
+ fi
+ a shell input tap $pos;tap 'Skip setup for now'
  if pos=$(xy 'Continue without sidebar');then a shell input tap $pos;fi
 fi
 if [[ "${WINDOW_CASE:-all}" == ordinary-panel-split || "${WINDOW_CASE:-all}" == ordinary-existing-split ]];then
