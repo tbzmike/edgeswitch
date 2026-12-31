@@ -134,13 +134,27 @@ def set_user_restriction(key,on):
     # Android shell cannot impose user policy; use root only on the disposable
     # emulator to act as its administrator. Never grant app or engine root.
     assert shell("getprop","ro.kernel.qemu")=="1"
+    previous_engine=shell("pidof","edgeswitch_engine_server",check=False)
     adb("root");adb("wait-for-device")
     try:
-        assert shell("id","-u")=="0"
+        wait("Disposable emulator root administrator",lambda:shell("id","-u",check=False)=="0",20)
         shell("pm","set-user-restriction","--user","0",key,"1" if on else "0")
+        Path("diagnostics/admin-"+key+"-"+str(on)+".txt").write_text(shell("dumpsys","user",check=False))
     finally:
         adb("unroot");adb("wait-for-device")
-        assert shell("id","-u")=="2000"
+        wait("Restore ordinary shell UID",lambda:shell("id","-u",check=False)=="2000",20)
+    # Changing adbd's process UID restarts its process group. If that
+    # synthetic administrator operation killed the pre-existing shell
+    # server, reconnect the existing authorized built-in engine exactly
+    # as for the real reboot fixture; do not grant app root or new consent.
+    current_engine=shell("pidof","edgeswitch_engine_server",check=False)
+    print("Synthetic admin setup "+key+"="+str(on)+" built-in server before="+repr(previous_engine)+" after="+repr(current_engine),flush=True)
+    if previous_engine and not current_engine:
+        apk=shell("pm","path",pkg).splitlines()[0].removeprefix("package:")
+        abi=shell("getprop","ro.product.cpu.abi")
+        shell(str(Path(apk).parent/"lib"/abi/"libporter.so"))
+        wait("Previous authorized shell server restored after fixture adbd restart",lambda:shell("pidof","edgeswitch_engine_server",check=False),35)
+        print("Reconnected prior authorized built-in server after emulator adbd restart.",flush=True)
 def set_location(on):
     shell("cmd","location","set-location-enabled","true" if on else "false","--user","0")
 def service_active():

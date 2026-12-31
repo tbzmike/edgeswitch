@@ -1,23 +1,33 @@
 #!/usr/bin/env python3
-import importlib.util, re, time
+import importlib.util, re, time, sys
 from pathlib import Path
 spec=importlib.util.spec_from_file_location("location_guard","tests/keep-location-device.py")
 g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)
 g.prepare()
 pkg=g.pkg
+mode=sys.argv[1] if len(sys.argv)>1 else "all"
+policy=False
 try:
     g.settings();assert not g.toggle_value()
     g.set_location(False)
-    # Actual Android restriction through the AOSP package-manager shell on a
-    # disposable emulator, established before opt-in, never an app policy bypass.
-    g.set_user_restriction("no_config_location",True)
-    g.toggle(True)
-    g.wait("Actual administrator policy refusal",lambda:g.label_contains("Android administrator restrictions"))
-    g.stays_off()
-    g.toggle(False);g.wait("Stopped after admin denial",lambda:not g.service_active())
-    g.set_user_restriction("no_config_location",False)
-    g.toggle(True);g.wait("After explicit opt-in and cleared admin policy",g.native_state,25)
-    g.wait("Native verified active status",lambda:g.label_contains("Active · Location on"))
+    if mode in ("admin","all"):
+        # Actual Android restriction established before opt-in, never bypassed.
+        policy=True
+        g.set_user_restriction("no_config_location",True)
+        g.toggle(True)
+        g.wait("Actual administrator policy refusal",lambda:g.label_contains("Android administrator restrictions"))
+        g.stays_off()
+        g.toggle(False);g.wait("Stopped after admin denial",lambda:not g.service_active())
+        g.set_user_restriction("no_config_location",False);policy=False
+        g.toggle(True);g.wait("After explicit opt-in and cleared admin policy",g.native_state,40)
+        g.wait("Native verified active status",lambda:g.label_contains("Active · Location on"))
+        print("PASS: Android administrator restriction prevented GPS restoration; explicit opt-in after clearing policy resumes.",flush=True)
+        if mode=="admin":
+            g.toggle(False);g.wait("Guard off",lambda:not g.service_active())
+            sys.exit(0)
+    else:
+        g.toggle(True);g.wait("Native active guard before notification tests",g.native_state,40)
+        g.wait("Native verified active status",lambda:g.label_contains("Active · Location on"))
     # Idle guard is a service in the existing app process, not an independent
     # process or location-sensor user.
     pid=g.shell("pidof",pkg)
@@ -61,7 +71,9 @@ try:
     g.set_location(False);g.stays_off()
     g.shell("cmd","statusbar","collapse")
     g.settings();assert not g.toggle_value(),"Notification stop did not persist disabled preference"
-    print("PASS: administrator restriction prevented restore, same-process idle monitor had no restore thread/location request, notification Turn off persisted OFF and stopped.",flush=True)
+    print("PASS: same-process idle monitor had no restore thread/location request, notification Turn off persisted OFF and stopped.",flush=True)
 finally:
-    g.set_user_restriction("no_config_location",False)
+    if policy:g.set_user_restriction("no_config_location",False)
+    try:Path("diagnostics/location-guard-extra-last.xml").write_text(g.ET.tostring(g.ui(),encoding="unicode"))
+    except Exception:pass
     Path("diagnostics/location-guard-extra-log.txt").write_text(g.shell("logcat","-d",check=False))
