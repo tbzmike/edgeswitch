@@ -163,7 +163,22 @@ for _ in {1..10};do
  a shell input swipe 540 400 540 1800 350
 done
 a shell input text Web%sand%semail%slink%srouting
-tap 'Web and email link routing'
+open_route_dialog(){
+ for _ in {1..4};do
+  if xy 'Offer EdgeSwitch for web links' >/dev/null;then return;fi
+  # The IME can intercept the first result tap. Dismiss only when
+  # Android itself reports the keyboard shown, then use the actual
+  # visible title; verify the real Switch before continuing.
+  if a shell dumpsys input_method | grep -Eq 'mInputShown=true|inputShown=true';then
+   a shell input keyevent KEYCODE_BACK;sleep .3
+  fi
+  if pos=$(xy 'Web and email link routing');then a shell input tap $pos;fi
+  sleep 1
+  if xy 'Offer EdgeSwitch for web links' >/dev/null;then return;fi
+ done
+ echo 'Actual link routing dialog did not become visible' >&2;return 1
+}
+open_route_dialog
 route_enabled(){
  dump | python3 -c 'import sys,xml.etree.ElementTree as E
 items=[n for n in E.parse(sys.stdin).iter("node") if n.get("text","").casefold()=="offer edgeswitch for web links"]
@@ -173,10 +188,10 @@ assert len(items)==1 and items[0].get("checked")=="true",items'
 # its dialog. Reopen the actual route dialog and verify the checked state,
 # never blindly toggle an already-enabled route back off.
 for _ in {1..3};do
- if ! xy 'Offer EdgeSwitch for web links' >/dev/null;then tap 'Web and email link routing';fi
+ open_route_dialog
  if route_enabled;then break;fi
  tap 'Offer EdgeSwitch for web links';sleep 1
- if ! xy 'Offer EdgeSwitch for web links' >/dev/null;then tap 'Web and email link routing';fi
+ open_route_dialog
  if route_enabled;then break;fi
 done
 route_enabled

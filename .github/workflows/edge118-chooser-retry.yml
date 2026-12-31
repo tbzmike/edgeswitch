@@ -1,0 +1,40 @@
+name: Verify exact .118 ordinary native chooser route
+on:
+  push:
+    branches: [stage/edge118-chooser-retry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  normal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm exact candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/53035102793" --jq '.head_sha')" = 29a5b181246a841e47a847b3d062c0c5d45ac823
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 53035102793
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: WINDOW_NATIVE=0 bash tests/chooser-windows/device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge118-exact-normal34
+          path: diagnostics/
+          if-no-files-found: ignore
