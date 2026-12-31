@@ -31,6 +31,9 @@ public final class DirectTest extends Instrumentation {
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
     private boolean profileFramesTest,openPackageStateTest,idleFrameProfileTest,denseCardTabSwipeTest;
+    private int denseCardMode=-1;
+    private final java.util.concurrent.atomic.AtomicLong denseStepAt=new java.util.concurrent.atomic.AtomicLong();
+    private volatile String denseStep="setup";
     private int profileRepeats=1;
     private boolean profileShortcutRows;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
@@ -58,6 +61,10 @@ public final class DirectTest extends Instrumentation {
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         panelTabSwipeTest=args!=null&&"true".equals(args.getString("panelTabSwipeTest"));
         denseCardTabSwipeTest=args!=null&&"true".equals(args.getString("denseCardTabSwipeTest"));
+        if(denseCardTabSwipeTest&&args.getString("denseCardMode")!=null){
+            denseCardMode=Integer.parseInt(args.getString("denseCardMode"));
+            if(denseCardMode < -1||denseCardMode>2)throw new IllegalArgumentException("denseCardMode");
+        }
         iconSizingTest=args!=null&&"true".equals(args.getString("iconSizingTest"));
         strictIconSizing=args!=null&&"true".equals(args.getString("strictIconSizing"));
         keyboardLaunchTest=args!=null&&"true".equals(args.getString("keyboardLaunchTest"));
@@ -1453,6 +1460,25 @@ public final class DirectTest extends Instrumentation {
         }catch(Exception ignored){}
         return false;
     }
+    private boolean quickNativePinEditor(){
+        try{
+            if(!quickCredentialVisible())return false;
+            String[] lines=shell("dumpsys input_method").split("\n");
+            for(int i=0;i<lines.length;i++){
+                String line=lines[i].trim();
+                if(!(line.startsWith("mCurAttribute")||line.startsWith("mCurEditorInfo")||line.startsWith("mCurrentEditorInfo")))continue;
+                StringBuilder active=new StringBuilder(line);
+                for(int j=i+1;j<Math.min(lines.length,i+14);j++){
+                    String next=lines[j].trim();
+                    if(next.startsWith("mCur")||next.startsWith("mServed"))break;
+                    active.append(' ').append(next);
+                }
+                String editor=active.toString();
+                if(editor.contains("packageName=com.android.systemui")&&java.util.regex.Pattern.compile("\\binputType=(?:0x12|18)(?=\\s|,|\\}|$)").matcher(editor).find())return true;
+            }
+        }catch(Exception unavailable){}
+        return false;
+    }
     private void quickPanelAction(String label)throws Exception{
         if(smartPanelVisible())leaveSmartPanel();
         prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false).putInt("tab",1).commit();
@@ -1596,9 +1622,24 @@ public final class DirectTest extends Instrumentation {
             awaitRadio("credential configured ON native challenge",this::quickCredentialVisible,12000);
             require(!packageDisabled(FIXTURE),"App froze before challenge approval");
             quickCancelCredential();require(!packageDisabled(FIXTURE),"Canceled authentication froze app");
+            if(android.os.Build.VERSION.SDK_INT>=36){
+                awaitRadio("native prompt fully absent",()->!quickCredentialVisible(),12000);
+                // Android SystemUI can still be finishing the previous native
+                // credential dialog transition after the application gate is idle.
+                SystemClock.sleep(3500);
+            }
             quickPanelAction("Freeze all");
             awaitRadio("second native challenge",this::quickCredentialVisible,12000);
-            SystemClock.sleep(1900);
+            if(android.os.Build.VERSION.SDK_INT>=36){
+                final long[] stable={0};
+                awaitRadio("focused native numeric PIN editor stable",()->{
+                    long now=SystemClock.elapsedRealtime();
+                    if(!quickNativePinEditor()){stable[0]=0;return false;}
+                    if(stable[0]==0)stable[0]=now;
+                    return now-stable[0]>=1600;
+                },20000);
+                status("Native SystemUI numeric PIN editor stayed ready before input");
+            }else SystemClock.sleep(1900);
             shell("input text "+pin);shell("input keyevent KEYCODE_ENTER");
             awaitRadio("authenticated Lock ON actual user app frozen",()->packageDisabled(FIXTURE),35000);
             quickWaitBatchIdle();
@@ -2302,14 +2343,34 @@ public final class DirectTest extends Instrumentation {
         shell("am force-stop "+p.pkg);shell("input keyevent KEYCODE_HOME");
         status("PASS: child-origin horizontal drag does not navigate/launch; child tap opens exact action mode="+mode);
     }
+    private void denseMark(String phase){denseStep=phase;denseStepAt.set(SystemClock.elapsedRealtime());status("DENSE_PHASE "+phase);}
     private void verifyDenseCardTabSwipes()throws Exception{
+        denseMark("initial setup mode="+denseCardMode);
+        final java.util.concurrent.atomic.AtomicBoolean done=new java.util.concurrent.atomic.AtomicBoolean();
+        Thread watchdog=new Thread(()->{
+            long reported=-1;
+            while(!done.get()){
+                SystemClock.sleep(5000);long mark=denseStepAt.get();
+                if(!done.get()&&mark!=reported&&SystemClock.elapsedRealtime()-mark>70000){
+                    reported=mark;android.util.Log.e("DenseGestureWatchdog","Stalled phase: "+denseStep);
+                    for(java.util.Map.Entry<Thread,StackTraceElement[]> e:Thread.getAllStackTraces().entrySet()){
+                        StringBuilder stack=new StringBuilder(e.getKey().getName()).append(" ").append(e.getKey().getState());
+                        for(StackTraceElement frame:e.getValue())stack.append("\n  ").append(frame);
+                        android.util.Log.e("DenseGestureWatchdog",stack.toString());
+                    }
+                }
+            }
+        },"dense-test-watchdog");watchdog.setDaemon(true);watchdog.start();
+        try{verifyDenseCardTabSwipesBody();}finally{done.set(true);watchdog.interrupt();}
+    }
+    private void verifyDenseCardTabSwipesBody()throws Exception{
         shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
         prefs.edit().putBoolean("sidebar_handle_lock",false).putInt("sidebar_handle_open",0)
             .putInt("sidebar_handle_x",950).putInt("sidebar_handle_y",500).putBoolean("keyboard_on_launch",false)
             .putBoolean("reduce_motion",true).putInt("panel_entrance",5).putBoolean("live_recents_enabled",true)
             .putBoolean("live_recents_shizuku",true).putBoolean("live_recents_root",false).putBoolean("web_search_recents",false)
             .putBoolean("panel_show_app_shortcuts",true).putInt("recent_limit",100).putString("pins","").putInt("tab",1).commit();
-        startPersistentScannerHandle();tapNormalHandle();
+        denseMark("persistent handle and real publisher catalog");startPersistentScannerHandle();tapNormalHandle();
         final java.util.ArrayList<String> realKeys=new java.util.ArrayList<>();
         awaitRadio("at least 100 genuine launcher routes from eight installed profile publishers",()->{
             runOnMainSync(()->{try{
@@ -2326,6 +2387,8 @@ public final class DirectTest extends Instrumentation {
         for(int i=0;i<realKeys.size();i++)edit.putString("recent_time:"+realKeys.get(i),Long.toString(now-2000L*i));edit.commit();
         status("DENSE_HISTORY genuine_launchers="+genuine+" retained=1000 visible=100");
         for(int mode=0;mode<3;mode++){
+            if(denseCardMode>=0&&denseCardMode!=mode)continue;
+            denseMark("mode="+mode+" dense Recents non-green navigation");
             reopenDenseRecent(mode);denseSelectVisibleOwner(false);
             DenseGesture p=waitDensePoint(false,true);boolean before=nativeDenseTaskPresent(p.pkg);denseSwipe(p);
             if(mode==2)denseNoNavigation(1,p,before,"Simple non-green left swipe has no hidden navigation");
@@ -2334,7 +2397,7 @@ public final class DirectTest extends Instrumentation {
             if(mode==0){expectTab(0,"Dense Full non-green right swipe Recent to Pinned");require(nativeDenseTaskPresent(p.pkg)==before,"Non-green right swipe affected task");}
             else denseNoNavigation(1,p,before,"Compact boundary/Simple reverse card swipe remains on Recent");
             if(mode==0){
-                panelTabClick("allTab",false);expectTab(2,"Full actual All apps selected");
+                denseMark("Full All apps actual plain-card directions");panelTabClick("allTab",false);expectTab(2,"Full actual All apps selected");
                 profileAwaitPanel(100);denseSelectVisibleOwner(false);p=waitDensePoint(false,false);before=nativeDenseTaskPresent(p.pkg);
                 denseSwipe(p);expectTab(7,"Full All apps non-green card right swipe moves to visible Running");
                 require(nativeDenseTaskPresent(p.pkg)==before,"All apps right swipe affected native task");
@@ -2345,6 +2408,7 @@ public final class DirectTest extends Instrumentation {
                 status("PASS: Full All apps actual non-green card swipes reach Running and Disabled.");
             }
             denseRecentTab(mode);p=waitDensePoint(false,true);before=nativeDenseTaskPresent(p.pkg);
+            denseMark("mode="+mode+" cancellation, threshold, vertical");
             // Cancellation and below-threshold drags are not navigation, taps or close.
             long down=SystemClock.uptimeMillis();injectPanelMotion(down,MotionEvent.ACTION_DOWN,p.x,p.y);
             SystemClock.sleep(50);injectPanelMotion(down,MotionEvent.ACTION_MOVE,p.endX,p.y);
@@ -2364,6 +2428,7 @@ public final class DirectTest extends Instrumentation {
             // Green dot path must remain reserved in both directions, including
             // platforms that cannot close that task and Simple without tabs.
             for(boolean left:new boolean[]{true,false}){
+                denseMark("mode="+mode+" actual green close left="+left);
                 reopenDenseRecent(mode);denseSelectVisibleOwner(true);p=waitDensePoint(true,left);
                 require(nativeDenseTaskPresent(FIXTURE)&&nativeFixtureBackground(),"Green dot isn't a real native background task");
                 denseSwipe(p);
@@ -2373,8 +2438,8 @@ public final class DirectTest extends Instrumentation {
                 }else denseNoNavigation(1,p,true,"API34 genuine green task swipe reserved no-op");
                 status("PASS: actual green card swipe mode="+mode+" left="+left+" api="+android.os.Build.VERSION.SDK_INT);
             }
-            reopenDenseRecent(mode);denseMenuAndTap(mode);
-            reopenDenseRecent(mode);denseChildControl(mode);
+            denseMark("mode="+mode+" actual long press and ordinary launch");reopenDenseRecent(mode);denseMenuAndTap(mode);
+            denseMark("mode="+mode+" child-control horizontal and exact shortcut tap");reopenDenseRecent(mode);denseChildControl(mode);
             require(prefs.getString("recent","").split("\n").length>=1000,"Dense history truncated by gesture/launch");
         }
         if(smartPanelVisible())leaveSmartPanel();
@@ -7195,6 +7260,22 @@ public final class DirectTest extends Instrumentation {
         return null;
     }
     private String shell(String command) throws Exception {
+        if(!denseCardTabSwipeTest)return shellRaw(command);
+        // UiAutomation executes command arguments directly: preserve the
+        // original command syntax, bound the Java wait instead of embedding
+        // shell metacharacters, and report the exact blocked operation.
+        java.util.concurrent.FutureTask<String> work=new java.util.concurrent.FutureTask<>(()->shellRaw(command));
+        Thread worker=new Thread(work,"dense-shell-command");worker.setDaemon(true);worker.start();
+        try{return work.get(45,java.util.concurrent.TimeUnit.SECONDS);}
+        catch(java.util.concurrent.TimeoutException stalled){
+            work.cancel(true);
+            throw new AssertionError("Bounded dense shell timed out: "+command+" phase="+denseStep,stalled);
+        }catch(java.util.concurrent.ExecutionException failed){
+            Throwable cause=failed.getCause();if(cause instanceof Exception)throw (Exception)cause;
+            throw new AssertionError(cause);
+        }
+    }
+    private String shellRaw(String command) throws Exception {
         try (ParcelFileDescriptor fd=ui.executeShellCommand(command);
              java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd)) {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
