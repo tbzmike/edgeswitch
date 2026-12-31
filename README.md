@@ -1,6 +1,12 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.118
+
+- Independent opt-in Keep GPS on and Keep mobile data on guards, default off. Both reuse one foreground monitor in the existing app process. Mobile-data restoration targets only the verified default active subscription, pauses on airplane mode, roaming or uncertain identity/restrictions, and uses authorized built-in Shizuku only. Idle-sleep mobile data disable is skipped only while the data guard is enabled. No location readings, polling, roaming/default SIM changes or unrelated radio writes.
+
+- Resume a previously enabled sidebar automatically after in-place package updates (default on, separate opt-out). No Settings Activity opened. Explicit stop, overlay permissions and existing separate boot/engine recovery settings remain respected; opted-in radios monitor resumes when Android permits.
+
 ## New in 1.0.117
 
 Optional default-off Keep GPS on restores the master Android Location switch through an already-authorized built-in Shizuku. No location readings, polling or new permissions. The notification and settings switch offer immediate opt-out. Android/OEM restrictions may prevent restoration.

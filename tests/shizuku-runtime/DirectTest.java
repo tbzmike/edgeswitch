@@ -41,7 +41,7 @@ public final class DirectTest extends Instrumentation {
     private boolean accessibilityDemandTest,accessibilityToolboxTest;
     private String accessibilityToolboxPhase;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
-    private boolean idleAuditTest,quickFreezerLockTest,passiveRuleBudgetTest,browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
+    private boolean idleAuditTest,quickFreezerLockTest,passiveRuleBudgetTest,browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,keepDataSleepTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
@@ -106,6 +106,7 @@ public final class DirectTest extends Instrumentation {
         bluetoothManyApps=args!=null&&"true".equals(args.getString("bluetoothManyApps"));
         appShortcutsTest=args!=null&&"true".equals(args.getString("appShortcutsTest"));
         sleepRadiosTest=args!=null&&"true".equals(args.getString("sleepRadiosTest"));
+        keepDataSleepTest=args!=null&&"true".equals(args.getString("keepDataSleepTest"));
         searchPriorityTest=args!=null&&"true".equals(args.getString("searchPriorityTest"));
         shortcutPhase=args==null?null:args.getString("shortcutPhase");
         start();
@@ -326,7 +327,7 @@ public final class DirectTest extends Instrumentation {
             if(quickFreezerLockTest)verifyQuickFreezerLock();
             if(bluetoothTest)verifyBluetoothRules();
             if(appShortcutsTest)verifyAppShortcuts();
-            if(sleepRadiosTest)verifySleepRadios();
+            if(keepDataSleepTest)verifyKeepDataSleep();else if(sleepRadiosTest)verifySleepRadios();
             String result="PASS: "+(rootEngineTest?"root engine":"non-root Shizuku")+" enabled and opened the exact disabled app on first use and on the next tap.";
             status(result);
             out.putString("stream","\n"+result+"\n");
@@ -518,6 +519,42 @@ public final class DirectTest extends Instrumentation {
         return labels;
     }
 
+    private void verifyKeepDataSleep()throws Exception{
+        android.content.Context c=getTargetContext();
+        android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
+        android.bluetooth.BluetoothAdapter bt=c.getSystemService(android.bluetooth.BluetoothManager.class).getAdapter();
+        int sub=android.telephony.SubscriptionManager.getDefaultDataSubscriptionId();
+        require(sub>=0,"Fixture default SIM unavailable");
+        android.telephony.TelephonyManager phone=c.getSystemService(android.telephony.TelephonyManager.class).createForSubscriptionId(sub);
+        shell("cmd battery unplug");shell("cmd phone data enable");shell("cmd bluetooth_manager enable");
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        awaitRadio("Initial data and Bluetooth",()->phone.isDataEnabled()&&bt.isEnabled(),15000);
+        Activity guard=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".KeepLocationActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        java.lang.reflect.Field field=guard.getClass().getDeclaredField("dataToggle");field.setAccessible(true);
+        android.widget.Switch data=(android.widget.Switch)field.get(guard);
+        runOnMainSync(()->{require(!data.isChecked()&&data.performClick(),"Actual data switch missing");});
+        SharedPreferences keep=c.getSharedPreferences("keep_location_guard",0);
+        awaitRadio("Actual data setting saved",()->keep.getBoolean("data_enabled",false),5000);
+        runOnMainSync(()->{prefs.edit().putInt("sidebar_idle_sleep",1).putInt("idle_sleep_radios",5).commit();
+            c.startForegroundService(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SidebarService")));});
+        SharedPreferences recovery=c.getSharedPreferences("sleep_radio_recovery",0);
+        try{
+            awaitRadio("One-minute real idle sleep",()->{try{return shell("logcat -d -s EdgeSwitch:I").contains("Sidebar entered idle sleep");}catch(Exception e){return false;}},85000);
+            shell("input keyevent KEYCODE_SLEEP");
+            awaitRadio("Bluetooth sleep, guard preserves mobile data",()->!power.isInteractive()&&phone.isDataEnabled()&&bt.getState()==android.bluetooth.BluetoothAdapter.STATE_OFF,35000);
+            require((recovery.getInt("pending",0)&1)==0,"Guard left a data disable recovery journal");
+            shell("input keyevent KEYCODE_WAKEUP");shell("wm dismiss-keyguard");
+            awaitRadio("Bluetooth restored without changing mobile data",()->power.isInteractive()&&phone.isDataEnabled()&&bt.isEnabled(),35000);
+            runOnMainSync(()->{require(data.isChecked()&&data.performClick(),"Actual data switch OFF missing");});
+            awaitRadio("Data opt-out saved",()->!keep.getBoolean("data_enabled",true),5000);
+            // Next normal sleep transition uses the unchanged existing data rule.
+            shell("input keyevent KEYCODE_SLEEP");
+            awaitRadio("Existing sleep data and Bluetooth disabled after opting out",()->!power.isInteractive()&&!phone.isDataEnabled()&&bt.getState()==android.bluetooth.BluetoothAdapter.STATE_OFF,35000);
+            shell("input keyevent KEYCODE_WAKEUP");
+            awaitRadio("Ordinary sleep restoration after guard opt-out",()->power.isInteractive()&&phone.isDataEnabled()&&bt.isEnabled(),35000);
+            status("PASS: actual keep-data switch overrides only idle-sleep mobile data; existing Bluetooth and normal data sleep/wake after opt-out preserved.");
+        }finally{shell("input keyevent KEYCODE_WAKEUP");shell("cmd battery reset");shell("cmd phone data enable");shell("cmd bluetooth_manager enable");}
+    }
     private void verifySleepRadios() throws Exception{
         android.content.Context c=getTargetContext();
         android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);

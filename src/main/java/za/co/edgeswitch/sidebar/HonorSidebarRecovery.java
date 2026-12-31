@@ -28,6 +28,7 @@ final class HonorSidebarRecovery {
     private static SharedPreferences state(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
+    static long lastStarted(Context c){return state(c).getLong(STARTED,0);}
     static boolean wanted(Context c) {
         return state(c).getBoolean(WANTED,false);
     }
@@ -52,17 +53,16 @@ final class HonorSidebarRecovery {
     }
     static void watchdogRecovered(Context c){state(c).edit().putLong(WATCHDOG_LAST,System.currentTimeMillis()).commit();}
     static void ready(Context c, boolean recovered) {
-        if(!supported()&&!HonorWatchdog.supported())return;
         SharedPreferences.Editor editor=state(c).edit();
         if(!recovered)editor.remove(WATCHDOG_LAST);
         editor.putBoolean(WANTED,true).putLong(STARTED,System.currentTimeMillis())
                 .putBoolean(RECOVERED,recovered).putBoolean(MANUAL_STOP,false).commit();
     }
     static void stopped(Context c) {
-        if((supported() || HonorWatchdog.supported()) && wanted(c))state(c).edit().putBoolean(WANTED,false).commit();
+        if(wanted(c))state(c).edit().putBoolean(WANTED,false).commit();
     }
     static void manualStop(Context c) {
-        if(supported() || HonorWatchdog.supported()){state(c).edit().putBoolean(WANTED,false).putBoolean(MANUAL_STOP,true).commit();HonorWatchdog.stop(c);}
+        state(c).edit().putBoolean(WANTED,false).putBoolean(MANUAL_STOP,true).commit();HonorWatchdog.stop(c);
     }
     static boolean permitsBoot(Context c) {
         return !recoveryEnabled(c) || !state(c).getBoolean(MANUAL_STOP,false);

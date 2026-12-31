@@ -310,6 +310,9 @@ public final class MainActivity extends Activity {
         TextView gpsGuard=Ui.action(this,"Keep GPS on",false,colors);
         gpsGuard.setOnClickListener(v->startActivity(new Intent(this,KeepLocationActivity.class)));
         Ui.place(this,staging,gpsGuard,8);
+        TextView dataGuard=Ui.action(this,"Keep mobile data on",false,colors);
+        dataGuard.setOnClickListener(v->startActivity(new Intent(this,KeepLocationActivity.class).putExtra("show_mobile_data",true)));
+        Ui.place(this,staging,dataGuard,8);
         TextView appLock=Ui.action(this,"App Lock",false,colors);
         appLock.setOnClickListener(v->startActivity(new Intent(this,AppLockSettingsActivity.class)));
         Ui.place(this,staging,appLock,8);
@@ -384,6 +387,14 @@ public final class MainActivity extends Activity {
         Ui.place(this,staging,Ui.label(this,
                 "Show the sidebar handle after you unlock following a restart. Pixel Launcher search does not need this on.",
                 13,colors.sub),0);
+        Switch startAfterUpdate=new Switch(this);
+        startAfterUpdate.setText("Resume sidebar after updates");
+        startAfterUpdate.setTextColor(colors.text);
+        startAfterUpdate.setMinHeight(Ui.dp(this,48));
+        startAfterUpdate.setChecked(Ui.prefs(this).getBoolean(SidebarStartupReceiver.UPDATE_OPT_IN,true));
+        startAfterUpdate.setOnCheckedChangeListener((button,checked)->Ui.prefs(this).edit().putBoolean(SidebarStartupReceiver.UPDATE_OPT_IN,checked).apply());
+        Ui.place(this,staging,startAfterUpdate,8);
+        Ui.place(this,staging,Ui.label(this,"After an app update, restore the previously enabled sidebar without opening Settings. Manual Stop, revoked overlay permission and Android restrictions remain respected. This does not change restart/boot choices or enable the privileged engine.",13,colors.sub),0);
         contactSearch = new Switch(this);
         contactSearch.setText("Search contacts");
         contactSearch.setTextColor(colors.text);
@@ -608,6 +619,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(enableRules,3); finder.add(enableRules,3,"Enable rules","helper apps games automatically enable",target->enableRules.performClick());
         sectionByView.put(keepAlive,3); finder.add(keepAlive,3,"Accessibility Keep Alive","restore authorized accessibility services after freezer thaw app enable",target->keepAlive.performClick());
         sectionByView.put(gpsGuard,3); finder.add(gpsGuard,3,"Keep GPS on","location settings quick settings keep location enabled guard GPS",target->gpsGuard.performClick());
+        sectionByView.put(dataGuard,3); finder.add(dataGuard,3,"Keep mobile data on","force enable mobile data internet cellular SIM quick settings guard",target->dataGuard.performClick());
         sectionByView.put(autoFreeze,3); finder.add(autoFreeze,3,"Auto Freeze","defrost freezer frozen exclude screen off",target->autoFreeze.performClick());
         sectionByView.put(appLock,3); finder.add(appLock,3,"App Lock","security biometrics face fingerprint pin password pattern standard advanced activity browser protected app feature",target->appLock.performClick());
         sectionByView.put(batteryOptimization,3); finder.add(batteryOptimization,3,"Battery optimization",
@@ -621,6 +633,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(panelBack,0); finder.add(panelBack,0,"Back returns to previous panel page","navigation gesture back close");
         sectionByView.put(pixelSwipe,0); finder.add(pixelSwipe,0,"Swipe up to search in EdgeSwitch","pixel launcher bridge app drawer");
         sectionByView.put(startAtBoot,0); finder.add(startAtBoot,0,"Start sidebar after restart","boot automatically reboot");
+        sectionByView.put(startAfterUpdate,0); finder.add(startAfterUpdate,0,"Resume sidebar after updates","automatically start running sidebar after upgrade APK update");
         sectionByView.put(contactSearch,2); finder.add(contactSearch,2,"Search contacts","phone contacts whatsapp people");
         sectionByView.put(manageTags,2); finder.add(manageTags,2,"Manage tags","add remove tags labels rename apps",target->manageTags.performClick());
         sectionByView.put(savedShortcuts,2); finder.add(savedShortcuts,2,"Add or manage saved shortcuts","capture pin launcher home shortcuts",target->savedShortcuts.performClick());
@@ -1107,6 +1120,7 @@ public final class MainActivity extends Activity {
                 +"use Quick Settings to reconnect.";
         if(!SleepRadios.eligible())explanation="Only the primary device user can change these connections.";
         else if(!ShizukuEnable.allowed())explanation+=" Shizuku isn't ready. Open Device setup to connect it.";
+        if(KeepLocationService.dataEnabled(this))explanation+=" Keep mobile data on is enabled, so mobile data is skipped by idle sleep until you turn that guard off.";
         if(SleepRadios.get(this).pending())explanation+=" A previous change still needs to be restored.";
         android.widget.LinearLayout contents=new android.widget.LinearLayout(this);
         contents.setOrientation(android.widget.LinearLayout.VERTICAL);

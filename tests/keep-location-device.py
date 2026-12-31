@@ -31,22 +31,66 @@ def tap(label,cls=None):
 def label_contains(q):return any(q in x.get("text","") for x in ui().iter("node"))
 def launch():
     shell("am","start","-W","-f","0x10008000","-n",pkg+"/.MainActivity")
-    for label in ("Skip all tutorials","Skip setup for now","Continue without sidebar","Done"):
-        if nodes(label):
-            tap(label)
-            time.sleep(.3)
-    wait("EdgeSwitch settings",lambda:label_contains("Search EdgeSwitch settings"))
-def settings():
+    # First-run onboarding and optional What's New are real asynchronous
+    # activities; do not assume the next button appears in the same frame.
+    cutoff=time.monotonic()+70
+    while time.monotonic()<cutoff:
+        root=ui()
+        if any(x.get("class")=="android.widget.EditText" and ("Search EdgeSwitch settings" in x.get("text","") or "Search EdgeSwitch settings" in x.get("content-desc","")) for x in root.iter("node")):return
+        for label in ("Skip all tutorials","Skip setup for now","Continue without sidebar","Done"):
+            visible=[x for x in root.iter("node") if x.get("text")==label or x.get("content-desc")==label]
+            if visible:
+                shell("input","tap",*bounds(visible[0]));break
+        time.sleep(.5)
+    Path("diagnostics/gps-launch-failure.xml").write_text(ET.tostring(ui(),encoding="unicode"))
+    raise AssertionError("EdgeSwitch settings")
+def select_setting(label):
+    # Use the real searchable settings result. Clicking a label's clickable
+    # ancestor avoids touching a hidden title or the IME over that result.
     launch()
     search=wait("Real settings search",lambda:nodes("Search EdgeSwitch settings","android.widget.EditText"))
     shell("input","tap",*bounds(search[0]))
-    shell("input","text","Keep%sGPS%son")
-    tap("Keep GPS on")
-    wait("Actual GPS switch",lambda:nodes("Keep GPS on","android.widget.Switch"))
-def toggle_value():return wait("GPS switch",lambda:nodes("Keep GPS on","android.widget.Switch"))[0].get("checked")=="true"
-def toggle(desired):
-    if toggle_value()!=desired:tap("Keep GPS on","android.widget.Switch")
-    wait("Switch did not reflect selection",lambda:toggle_value()==desired)
+    shell("input","text",label.replace(" ","%s"))
+    wait("Real settings result "+label,lambda:nodes(label))
+    def click_result():
+        r=ui();parents={child:parent for parent in r.iter() for child in parent}
+        candidates=[n for n in r.iter("node") if n.get("text")==label or n.get("content-desc")==label]
+        for n in candidates:
+            while n is not None and n.get("clickable")!="true":n=parents.get(n)
+            if n is not None:
+                shell("input","tap",*bounds(n));return True
+        return False
+    # IME may intercept the first tap on a result. Hide it while explicitly
+    # confirming the query still exists, then click the actual result.
+    shell("input","keyevent","KEYCODE_BACK")
+    if not nodes(label):
+        search=wait("Settings search after keyboard close",lambda:nodes("Search EdgeSwitch settings","android.widget.EditText"))
+        shell("input","tap",*bounds(search[0]));shell("input","text",label.replace(" ","%s"))
+        wait("Settings result after retry",lambda:nodes(label))
+    if not click_result():tap(label)
+    time.sleep(.8)
+def settings(label="Keep GPS on"):
+    select_setting(label)
+    try:return wait("Actual guard switch "+label,lambda:nodes(label,"android.widget.Switch"),8)
+    except AssertionError:
+        # Fall back to the genuine visible settings group, not direct start
+        # of a nonexported Activity. This verifies both supported UI routes.
+        launch()
+        for _ in range(16):
+            n=nodes("Apps & links, collapsed")
+            if n:shell("input","tap",*bounds(n[0]))
+            candidate=nodes(label)
+            if candidate:
+                shell("input","tap",*bounds(candidate[0]))
+                try:return wait("Actual guard switch by settings group",lambda:nodes(label,"android.widget.Switch"),7)
+                except AssertionError:pass
+            shell("input","swipe","500","1550","500","450","400")
+        Path("diagnostics/guard-settings-failure.xml").write_text(ET.tostring(ui(),encoding="unicode"))
+        raise AssertionError("Guard setting route did not open: "+label)
+def toggle_value(label="Keep GPS on"):return wait("Guard switch "+label,lambda:nodes(label,"android.widget.Switch"))[0].get("checked")=="true"
+def toggle(desired,label="Keep GPS on"):
+    if toggle_value(label)!=desired:tap(label,"android.widget.Switch")
+    wait("Switch did not reflect selection "+label,lambda:toggle_value(label)==desired)
 def native_state():return shell("cmd","location","is-location-enabled","--user","0").strip()=="true"
 def set_location(on):
     shell("cmd","location","set-location-enabled","true" if on else "false","--user","0")
@@ -88,6 +132,19 @@ def denied():
     wait("Service stopped",lambda:not service_active())
     assert not native_state()
     print("PASS: default off, actual user settings toggle, denied built-in provider leaves Location off, no sensor reading, stopped service.",flush=True)
+    # Separate default-off and denied-provider behavior for mobile data.
+    settings("Keep mobile data on")
+    assert not toggle_value("Keep mobile data on")
+    shell("cmd","phone","data","disable")
+    toggle(True,"Keep mobile data on")
+    wait("Mobile guard denied-provider status",lambda:label_contains("Waiting for authorized built-in Shizuku"))
+    until=time.monotonic()+5
+    while time.monotonic()<until:
+        assert shell("settings","get","global","mobile_data").strip()=="0","Unapproved mobile data restoration"
+        time.sleep(.4)
+    toggle(False,"Keep mobile data on")
+    wait("Mobile guard stopped",lambda:not service_active())
+    print("PASS: mobile-data default-off and denied-provider opt-in caused no write.",flush=True)
     adb("uninstall",pkg)
 def authorized():
     settings()
@@ -149,5 +206,7 @@ if __name__=="__main__":
     try:
         (denied if sys.argv[1]=="denied" else authorized)()
     finally:
+        try:Path("diagnostics/location-guard-last.xml").write_text(ET.tostring(ui(),encoding="unicode"))
+        except Exception:pass
         Path("diagnostics/location-guard-log.txt").write_text(shell("logcat","-d",check=False))
         Path("diagnostics/location-guard-service.txt").write_text(shell("dumpsys","activity","services",pkg,check=False))

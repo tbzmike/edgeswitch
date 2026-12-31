@@ -119,6 +119,10 @@ if [[ ${TEST_FREEZE_RELIABILITY:-0} == 1 ]]; then
 fi
 if [[ ${TEST_SMART_FEATURES:-0} == 1 ]]; then instrument_args+=(-e smartFeaturesTest true); fi
 if [[ ${TEST_BATTERY_OPTIMIZATION:-0} == 1 ]]; then instrument_args+=(-e batteryOptimizationTest true); fi
+if [[ ${TEST_KEEP_DATA_SLEEP:-0} == 1 ]]; then
+    a shell pm grant za.co.edgeswitch.sidebar android.permission.BLUETOOTH_CONNECT
+    instrument_args+=(-e keepDataSleepTest true)
+fi
 if [[ ${TEST_SLEEP_RADIOS:-0} == 1 ]]; then
     a shell pm grant za.co.edgeswitch.sidebar android.permission.BLUETOOTH_CONNECT
     instrument_args+=(-e sleepRadiosTest true)
@@ -277,6 +281,9 @@ if [[ ${TEST_APP_SHORTCUTS:-0} == 1 ]]; then
     grep -F "PASS: restored Home replay " diagnostics/shortcut-replay.txt
 fi
 
+if [[ ${TEST_KEEP_DATA_SLEEP:-0} == 1 ]]; then
+    grep -F "PASS: actual keep-data switch overrides only idle-sleep mobile data" diagnostics/saved-enable.txt
+fi
 if [[ ${TEST_SLEEP_RADIOS:-0} == 1 ]]; then
     grep -F 'PASS: Wi-Fi wake switch works independently of sleep and leaves Wi-Fi off when unchecked.' diagnostics/saved-enable.txt
     grep -F 'PASS: non-root Shizuku switched off selected radios only during screen-off idle sleep and restored mobile data on screen-on.' diagnostics/saved-enable.txt

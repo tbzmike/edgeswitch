@@ -49,6 +49,7 @@ final class SleepRadios {
         int choices=Ui.prefs(app).getInt(CONFIG,0)&7;
         boolean screenOn=ManualData.interactive(app);
         disableMask=sleeping&&!screenOn?choices:0;
+        if(KeepLocationService.dataEnabled(app))disableMask&=~DATA;
         if(EmbeddedShizukuProvider.isEmbedded()&&ShizukuEnable.shellMode())disableMask&=~WIFI;
         if(!screenOn)wifiWakeRequested=false;
         runIfNeeded();
@@ -153,6 +154,7 @@ final class SleepRadios {
         // An ADB-shell engine may depend on Wi-Fi for its saved pairing and recovery.
         // Never disable that connection as a side effect of EdgeSwitch idle sleep.
         return (disableMask&bit)!=0&&!ManualData.interactive(app)&&!airplaneMode()
+                &&(bit!=DATA||!KeepLocationService.dataEnabled(app))
                 &&(bit!=WIFI||!EmbeddedShizukuProvider.isEmbedded()||!ShizukuEnable.shellMode());
     }
     private void apply(IBinder binder) throws Exception{
