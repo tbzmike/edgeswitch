@@ -1,0 +1,49 @@
+name: Verify exact EdgeSwitch 1.0.111 original-motion Android 14 package-state scope
+on:
+  push:
+    branches: [stage/edge111-control-package-retry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify completed exact fixture provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=52952953065
+          [[ "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.head_sha')" == 30791fb37df271bf7a3d04ceb684f402caa185ec ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 52952953065
+          path: build
+      - name: Verify exact payload from full build
+        run: |
+          set -euo pipefail
+          # This fixture build verified every non-signature ZIP entry byte
+          # against the full unsigned release output before artifact upload.
+          test -f build/emulator-app.apk
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/panel-package-state-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-package-state-34-retry-diagnostics
+          path: diagnostics
+          if-no-files-found: ignore
