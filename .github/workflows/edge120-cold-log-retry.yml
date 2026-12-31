@@ -1,0 +1,44 @@
+name: Exact EdgeSwitch 1.0.120 cold binder post-mortem diagnostics
+on:
+  push:
+    branches: [stage/edge120-cold-log-retry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: {api: [31,32,34]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 53049415880
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release;
+            adb install --no-incremental -r build/emulator-saved-enable.apk;
+            adb logcat -c;
+            trap "adb logcat -d >diagnostics/cold-manager-post.log; adb shell dumpsys activity processes >diagnostics/cold-manager-processes.txt; grep -E -i \"PorterServiceStarter|prepared native manager|preparation unavailable|UserServiceManager|PorterServer|launch token|token is not live|EdgeKeepData|GET_BINDER|FATAL EXCEPTION\" diagnostics/cold-manager-post.log | tail -n 100 || true" EXIT;
+            adb shell am instrument -w -r -e coldManagerBinderTest true za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/cold-manager.txt;
+            grep -F "PASS: actual cold authorized manager" diagnostics/cold-manager.txt'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-cold-post-diagnostic-${{ matrix.api }}
+          path: diagnostics
