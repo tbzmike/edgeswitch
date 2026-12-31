@@ -2512,6 +2512,31 @@ public final class DirectTest extends Instrumentation {
             }
         });return matches.get();
     }
+    /** Dispatch the actual rendered ListView ItemClick for the exact fixture
+     * component after the native mutation. Do not wait for a display-state
+     * refresh: on Android16 an earlier coordinate can become stale while a
+     * real package broadcast is replacing the row layout. */
+    private void clickVisibleExactFixture(String witness){
+        AtomicBoolean clicked=new AtomicBoolean();
+        runOnMainSync(()->{
+            try{
+                View root=actualPanelRoot();require(root!=null,"No actual panel at "+witness);
+                android.widget.ListView list=panelList(root);require(list!=null&&list.isShown(),"No actual displayed list");
+                int first=list.getFirstVisiblePosition();
+                ComponentName want=new ComponentName(FIXTURE,FIXTURE+".FixtureActivity");
+                for(int i=0;i<list.getChildCount();i++){
+                    int pos=first+i;View row=list.getChildAt(i);Object item=list.getItemAtPosition(pos);
+                    if(item==null||!want.equals(value(item,"name")))continue;
+                    require(row.isAttachedToWindow()&&row.isShown()&&row.getHeight()>0&&
+                            findText(row,"Edge Test App")!=null,"Exact fixture row not actually rendered");
+                    status("PROFILE_PACKAGE_DISPATCH "+witness+" position="+pos+" bound_cached_disabled="+value(item,"disabled"));
+                    clicked.set(list.performItemClick(row,pos,list.getAdapter().getItemId(pos)));
+                    break;
+                }
+            }catch(Exception e){throw new AssertionError(e);}
+        });
+        require(clicked.get(),"Actual visible exact fixture ListView ItemClick was not dispatched: "+witness);
+    }
     private void verifyOpenPackageState()throws Exception{
         android.content.Context c=getTargetContext();
         final String target=FIXTURE, helper=BROWSER, profilePkg="za.co.edgeswitch.profilefixture.p2";
@@ -2622,22 +2647,20 @@ public final class DirectTest extends Instrumentation {
             rules.edit().putString(target,helper).commit();
             tapNormalHandle();setSearch(label);settleSearchKeyboard();
             awaitRadio("visible owner launch row",()->!profileResultBounds(label).isEmpty(),15000);
-            android.graphics.Rect row=profileResultBounds(label);
             require(shell("pm disable-user --user 0 "+helper).contains("disabled-user"),"Native helper could not be disabled");
             require(packageDisabled(helper),"Actual helper not disabled before owner tap");
-            profileTap(row);
+            clickVisibleExactFixture("immediate native helper disabled");
             assertOpened("fresh package state owner launch");
-            awaitRadio("actual disabled helper thawed by real owner launch",()->!packageDisabled(helper),35000);
+            require(!packageDisabled(helper),"Owner appeared before actual disabled helper thawed");
             require(!packageDisabled(target),"Owner remained disabled");
             status("PASS: actual row launch rechecked native disabled helper and thawed it before the owner opened");
             rules.edit().remove(target).commit();
             shell("input keyevent KEYCODE_HOME");SystemClock.sleep(750);
             shell("pm enable --user 0 "+target);tapNormalHandle();setSearch(label);settleSearchKeyboard();
             awaitRadio("fresh enabled owner row",()->displayedPackageState(label,false),15000);
-            android.graphics.Rect enabledRow=profileResultBounds(label);
             require(shell("pm disable-user --user 0 "+target).contains("disabled-user"),"Native owner disable failed");
             require(packageDisabled(target),"Actual owner not disabled before tap");
-            profileTap(enabledRow);
+            clickVisibleExactFixture("immediate native owner disabled");
             assertOpened("fresh disabled owner launch");
             require(!packageDisabled(target),"Actual disabled target didn't thaw first");
             status("PASS: actual row tap checked current native package status, thawed then launched previously-disabled owner");
