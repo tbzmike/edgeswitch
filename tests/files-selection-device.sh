@@ -41,7 +41,14 @@ else:sys.exit(1)' 2>/dev/null) || break
 }
 mark_file(){ file_row_tap "Select $1"; }
 selected(){ waitxy "$1 selected*" >/dev/null; }
-back_list(){ tap_detail 'Back to files|Back to favorites|Back to recents'; }
+back_list(){
+    # The actual sidebar always shows its fixed Back footer. A long Details report
+    # can span dozens of pages; do not scroll all the way to its redundant Back button.
+    local pos
+    if pos=$(xy 'Back');then a shell input tap $pos
+    else a shell input keyevent KEYCODE_BACK;fi
+    waitxy 'Select all|No favorites*|No opened files*' >/dev/null
+}
 panel(){ a shell dumpsys window windows | grep -F 'EdgeSwitch panel}' >/dev/null; }
 open_panel(){ open_files_panel; }
 setup(){
@@ -102,11 +109,24 @@ fi
 a shell rm -rf "$qadir"
 a shell mkdir -p "$qadir/Dest" "$qadir/Subfolder"
 a shell "printf alpha-selection-contents > '$qadir/BatchAlpha.txt';printf beta-selection-contents > '$qadir/BatchBeta.txt';printf preserve-unselected > '$qadir/Keep.txt';printf nested-contents > '$qadir/Subfolder/Nested.txt'; for i in \$(seq 0 23);do printf filler > '$qadir/Filler-'\$(printf %02d \$i).txt;done"
-open_panel
-file_row_tap '▸  Download'
-file_row_tap '▸  EdgeSwitchSelectionQA'
-waitxy '29 items' >/dev/null
+# A launcher transition can remove a newly opened overlay before the first
+# filesystem listing. Retry only this fixture setup, never a file operation.
+ready_fixture=0
+for _ in {1..3};do
+    a shell input keyevent KEYCODE_HOME; sleep 1
+    if ! open_panel||! panel;then continue;fi
+    if ! tap 'Storage home';then continue;fi
+    if ! panel||! file_row_xy '▸  Download' >/dev/null||! panel;then continue;fi
+    if ! file_row_tap '▸  Download'||! panel;then continue;fi
+    if ! file_row_xy '▸  EdgeSwitchSelectionQA' >/dev/null||! panel;then continue;fi
+    if ! file_row_tap '▸  EdgeSwitchSelectionQA'||! panel;then continue;fi
+    if waitxy '29 items' >/dev/null&&panel;then ready_fixture=1;break;fi
+ done
+[[ "$ready_fixture" == 1 ]]
 selected 0
+phase=${FILE_SELECTION_PHASE:-all}
+case "$phase" in all|scope|share|archive|mutate|floating) ;; *) echo "Invalid selection test phase" >&2; exit 1;; esac
+if [[ "$phase" == all || "$phase" == scope ]];then
 mark_file BatchAlpha.txt
 selected 1
 # UI checkbox state, not merely an internal selection count.
@@ -175,6 +195,8 @@ tap Browse
 waitxy '29 items' >/dev/null
 selected 0
 echo 'PASS_SELECTION_SCOPE: individual and select all, recycled checkbox state, filtered scope, tab changes, details, normal open, favorites and recents.'
+fi
+if [[ "$phase" == all || "$phase" == share ]];then
 # Native multi-file chooser sends both exact readable URIs and no write grants.
 mark_file BatchAlpha.txt;mark_file BatchBeta.txt;tap 'Selected file actions, 2 selected';tap_detail Share
 waitxy 'Share with EdgeSwitch' >/dev/null
@@ -195,6 +217,9 @@ a shell pm enable --user 0 "$handler"
 a shell input keyevent KEYCODE_HOME
 open_panel
 waitxy '29 items' >/dev/null
+echo 'PASS_SELECTION_SHARE: exact multiple read-only URI attachments and frozen compatible multi-file chooser.'
+fi
+if [[ "$phase" == all || "$phase" == archive ]];then
 # ZIP contains selected files and nested folder only, without changing originals.
 mark_file BatchAlpha.txt;mark_file BatchBeta.txt;mark_file Subfolder;tap 'Selected file actions, 3 selected';tap_detail 'Create ZIP archive…'
 waitxy 'Create ZIP of 3 selected items' >/dev/null
@@ -223,6 +248,9 @@ waitxy 'ZIP not created:*' >/dev/null
 back_list
 a pull "$archive" diagnostics/selection-existing-after.zip >/dev/null
 cmp diagnostics/selection-created.zip diagnostics/selection-existing-after.zip
+echo 'PASS_SELECTION_ARCHIVE: exact nested ZIP and existing archive preserved on filename collision.'
+fi
+if [[ "$phase" == all || "$phase" == mutate ]];then
 # Batch copy into named destination, reject overwriting existing files.
 mark_file BatchAlpha.txt;mark_file BatchBeta.txt;tap 'Selected file actions, 2 selected';tap_detail 'Copy to another folder'
 file_row_tap '▸  Dest'
@@ -258,8 +286,11 @@ a shell test -f "$qadir/BatchAlpha.txt";a shell test -f "$qadir/Subfolder/Nested
 mark_file BatchAlpha.txt;mark_file Subfolder;tap 'Selected file actions, 2 selected';tap_detail 'Delete…';tap_detail 'Delete permanently'
 waitxy 'Deleting finished: 2 succeeded, 0 failed*' >/dev/null
 back_list
-a shell "test ! -e '$qadir/BatchAlpha.txt';test ! -e '$qadir/Subfolder';test -f '$qadir/BatchBeta.txt';test -f '$qadir/Dest/BatchAlpha.txt';test -f '$archive'"
-echo 'PASS_SELECTION_OPERATIONS: exact multi-share read grants, compatible frozen target listed, valid nested ZIP, real copy/move/rename, no overwrite, canceled delete and precise deletion.'
+a shell "test ! -e '$qadir/BatchAlpha.txt';test ! -e '$qadir/Subfolder';test -f '$qadir/BatchBeta.txt';test -f '$qadir/Dest/BatchAlpha.txt'"
+if [[ "$phase" == all ]];then a shell test -f "$archive";fi
+echo 'PASS_SELECTION_OPERATIONS: real copy/move/rename, no overwrite, canceled delete and precise deletion.'
+fi
+if [[ "$phase" == all || "$phase" == floating ]];then
 # Independent floating Files overlay still renders checkboxes at minimum width.
 tap 'Files options';tap 'Floating window';waitxy 'Close floating Files' >/dev/null
 read -r x y <<< "$(waitxy 'Resize floating Files window')"
@@ -270,3 +301,4 @@ waitxy 'Details · 1 selected' >/dev/null
 back_list;selected 0
 tap 'Close floating Files'
 echo 'PASS_SELECTION_FLOATING: independent resized floating window selection and contextual actions.'
+fi

@@ -1,0 +1,86 @@
+name: Verify exact EdgeSwitch 1.0.114 file selection in independent native phases
+on:
+  push:
+    branches: [stage/edge114-file-native-phases]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact prior production build reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/52972509666" --jq '.head_sha')" == 96f01846497a4b5244cb102a06cba32f7492e66e ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          github-token: ${{ github.token }}
+          run-id: 52972509666
+          path: stage-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 52972509666
+          path: build
+      - name: Verify actual file fixture uses immutable production APK payload
+        run: |
+          set -euo pipefail
+          echo '88754c739828ab7a4ff48cf3fb4d5489fa2dfddd6bcc26600000de49103eb228  stage-dist/EdgeSwitch-unsigned.apk' | sha256sum -c
+          python3 - <<'PYCODE'
+          import zipfile
+          a=zipfile.ZipFile('stage-dist/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          print('PASS: immutable 1.0.114 production APK payload verified.')
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-114-file-native-phase-fixtures
+          path: |
+            build/emulator-app.apk
+            build/emulator-file-handler.apk
+            build/emulator-fixture.apk
+  native:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        api: [34,36]
+        phase: [scope,share,archive,mutate,floating,normal]
+        exclude: [{api: 36, phase: normal}]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-114-file-native-phase-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          FILE_SELECTION_PHASE: ${{ matrix.phase }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'if [[ "$FILE_SELECTION_PHASE" == normal ]]; then WINDOW_NATIVE=0 timeout 1500 bash tests/chooser-windows/device.sh; else timeout 1500 bash tests/files-selection-device.sh; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-file-${{ matrix.phase }}-${{ matrix.api }}-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore

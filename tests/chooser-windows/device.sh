@@ -164,8 +164,23 @@ for _ in {1..10};do
 done
 a shell input text Web%sand%semail%slink%srouting
 tap 'Web and email link routing'
-tap 'Offer EdgeSwitch for web links'
-tap Done
+route_enabled(){
+ dump | python3 -c 'import sys,xml.etree.ElementTree as E
+items=[n for n in E.parse(sys.stdin).iter("node") if n.get("text","").casefold()=="offer edgeswitch for web links"]
+assert len(items)==1 and items[0].get("checked")=="true",items'
+}
+# Enabling an Android component can refresh the settings window and dismiss
+# its dialog. Reopen the actual route dialog and verify the checked state,
+# never blindly toggle an already-enabled route back off.
+for _ in {1..3};do
+ if ! xy 'Offer EdgeSwitch for web links' >/dev/null;then tap 'Web and email link routing';fi
+ if route_enabled;then break;fi
+ tap 'Offer EdgeSwitch for web links';sleep 1
+ if ! xy 'Offer EdgeSwitch for web links' >/dev/null;then tap 'Web and email link routing';fi
+ if route_enabled;then break;fi
+done
+route_enabled
+if pos=$(xy Done);then a shell input tap $pos;fi
 # Normal exact link remains unchanged, no optional geometry.
 id=$(begin ordinary)
 tap 'Open exact link'
