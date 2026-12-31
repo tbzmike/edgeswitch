@@ -1,0 +1,55 @@
+name: Retry exact system freezer audit emulator fixture
+on:
+  push:
+    branches: [stage/system-freezer-emulator-retry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: {api: [36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          path: build
+          repository: tbzmike/edgeswitch
+          run-id: 53036454658
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          path: stage-dist
+          repository: tbzmike/edgeswitch
+          run-id: 53036454658
+          github-token: ${{ github.token }}
+      - name: Verify exact previously built native APK payload
+        run: |
+          echo '586a3d7bbee915d9503ed5c2b61b09a0fabada1036bcc84d00f5b9c1c47f65cf  stage-dist/EdgeSwitch-unsigned.apk' | sha256sum -c
+          python3 - <<'PY'
+          import zipfile
+          a=zipfile.ZipFile('stage-dist/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z): return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          print('Exact original candidate payload verified.')
+          PY
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -writable-system -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: timeout 1700 bash tests/system-freezer-native-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnostics-system-retry-${{ matrix.api }}
+          path: diagnostics
