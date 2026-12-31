@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="230" android:versionName="1.0.116">
+    package="za.co.edgeswitch.sidebar" android:versionCode="231" android:versionName="1.0.117">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -403,6 +403,14 @@
         <activity android:name=".FreezeAppsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
         <activity android:name=".FreezerShortcutActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:excludeFromRecents="true" android:theme="@style/ShortcutLaunchTheme" />
+        <activity android:name=".KeepLocationActivity" android:exported="false" />
+        <service android:name=".KeepLocationService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Explicitly enabled user-visible master Location setting monitor with immediate stop control; does not access location readings." />
+        </service>
+        <receiver android:name=".KeepLocationReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
         <receiver android:name=".SidebarStartupReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>

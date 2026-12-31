@@ -1,6 +1,11 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.117
+
+Optional default-off Keep GPS on restores the master Android Location switch through an already-authorized built-in Shizuku. No location readings, polling or new permissions. The notification and settings switch offer immediate opt-out. Android/OEM restrictions may prevent restoration.
+
+
 ## New in 1.0.116
 
 - Add explicit Enable and Disable actions for individually consented accessibility services, also available in existing app-launch rules. First authorize the exact service in Android Settings; no silent first grant. An explicit stop pauses Keep Alive until a proven, permitted restart. Consent-bearing rule edits/removals are confirmed only after a checked background disk commit.

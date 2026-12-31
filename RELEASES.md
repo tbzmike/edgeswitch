@@ -1,3 +1,8 @@
+
+## 1.0.117
+
+- Add opt-in Keep GPS on; event-driven master Location restoration using authorized built-in Shizuku only, with bounded retries and status. No GPS fix requests, unrelated setting writes, separate root/external Shizuku fallback or administrator restriction bypass.
+
 ## 1.0.116
 
 - Add explicit Enable and Disable actions for individually consented accessibility services, also available in existing app-launch rules. First authorize the exact service in Android Settings; no silent first grant. An explicit stop pauses Keep Alive until a proven, permitted restart. Consent-bearing rule edits/removals are confirmed only after a checked background disk commit.

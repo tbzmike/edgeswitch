@@ -65,6 +65,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         AccessibilityKeepAlive.verify(this);
+        KeepLocationService.startIfEnabled(this);
         AppLockConfig.syncNewApps(this);
         Shizuku.addRequestPermissionResultListener(recentPermission);
         BackupActivity.recoverInterruptedRestore(this);
@@ -306,6 +307,9 @@ public final class MainActivity extends Activity {
         TextView keepAlive=Ui.action(this,"Accessibility Keep Alive",false,colors);
         keepAlive.setOnClickListener(v->startActivity(new Intent(this,AccessibilityKeepAliveActivity.class)));
         Ui.place(this,staging,keepAlive,8);
+        TextView gpsGuard=Ui.action(this,"Keep GPS on",false,colors);
+        gpsGuard.setOnClickListener(v->startActivity(new Intent(this,KeepLocationActivity.class)));
+        Ui.place(this,staging,gpsGuard,8);
         TextView appLock=Ui.action(this,"App Lock",false,colors);
         appLock.setOnClickListener(v->startActivity(new Intent(this,AppLockSettingsActivity.class)));
         Ui.place(this,staging,appLock,8);
@@ -603,6 +607,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(screenAi,2); finder.add(screenAi,2,"Screen AI","read current screen accessibility offline speech text extract manual paste selected text private saved library read later",target->screenAi.performClick());
         sectionByView.put(enableRules,3); finder.add(enableRules,3,"Enable rules","helper apps games automatically enable",target->enableRules.performClick());
         sectionByView.put(keepAlive,3); finder.add(keepAlive,3,"Accessibility Keep Alive","restore authorized accessibility services after freezer thaw app enable",target->keepAlive.performClick());
+        sectionByView.put(gpsGuard,3); finder.add(gpsGuard,3,"Keep GPS on","location settings quick settings keep location enabled guard GPS",target->gpsGuard.performClick());
         sectionByView.put(autoFreeze,3); finder.add(autoFreeze,3,"Auto Freeze","defrost freezer frozen exclude screen off",target->autoFreeze.performClick());
         sectionByView.put(appLock,3); finder.add(appLock,3,"App Lock","security biometrics face fingerprint pin password pattern standard advanced activity browser protected app feature",target->appLock.performClick());
         sectionByView.put(batteryOptimization,3); finder.add(batteryOptimization,3,"Battery optimization",

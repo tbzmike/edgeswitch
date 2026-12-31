@@ -44,7 +44,12 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
-        if("1.0.116".equals(version)){
+        if("1.0.117".equals(version)){
+            heading("Keep GPS on",19);
+            info("The optional default-off Keep GPS on switch uses already-authorized built-in Shizuku to restore Android’s master Location setting after you turn it off. No actual location readings or polling. Turn the guard off in Settings or its notification before intentionally keeping Location off. Android/OEM restrictions can prevent restoration.");
+            button("Keep GPS on",false,()->startActivity(new Intent(this,KeepLocationActivity.class)));
+        }
+        if("1.0.116".equals(version)||"1.0.117".equals(version)){
             heading("Accessibility on demand",19);
             info("After you authorize a service in Android Settings, select its exact entry in Accessibility Keep Alive and allow on-demand management. Enable or disable it directly, or add the exact service as an Enable rule action. Optionally revoke only after the app really freezes, then restore on verified thaw or through a selected exact shortcut/activity rule. Other services and freezer exceptions are not changed. Cold Freezer entries register selected-service observation before capturing the actual freeze. If Android reports a restored scoped service disconnected, explicitly allow the optional one-time verified-thaw restart. Android policy or lost proof may require manual authorization again.");
             button("Accessibility Keep Alive",false,()->startActivity(new Intent(this,AccessibilityKeepAliveActivity.class)));

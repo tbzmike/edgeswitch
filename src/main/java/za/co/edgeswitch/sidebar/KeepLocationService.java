@@ -1,0 +1,234 @@
+package za.co.edgeswitch.sidebar;
+
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import android.database.ContentObserver;
+import android.location.LocationManager;
+import android.provider.Settings;
+import moe.shizuku.server.IRemoteProcess;
+import moe.shizuku.server.IShizukuService;
+import rikka.shizuku.Shizuku;
+
+/**
+ * Opt-in master Location setting guard. No location readings, sensor requests,
+ * external/root fallback, wakelocks, alarms, or repeating work.
+ */
+public final class KeepLocationService extends Service {
+    static final String PREFS="keep_location_guard", ENABLED="enabled", STATUS="status";
+    private static final String CHANNEL="keep_location_guard", STOP="za.co.edgeswitch.sidebar.STOP_KEEP_LOCATION";
+    private static final int NOTIFICATION=73117, MAX_ATTEMPTS=2;
+    private static final String OFF="Off. Android Location is under your control.";
+    private static volatile KeepLocationService instance;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final Runnable observe=this::observe;
+    private volatile boolean watching;
+    private volatile long revision;
+    private int attempts;
+    private boolean listening, latched, verifying;
+    private volatile boolean disposed;
+    private Thread worker;
+    private String publishedStatus;
+    private SharedPreferences prefs;
+    private final Shizuku.OnBinderReceivedListener binderReceived=()->main.post(this::schedule);
+    private final Shizuku.OnBinderDeadListener binderDead=()->main.post(this::schedule);
+    private final Shizuku.OnRequestPermissionResultListener permission=(id,result)->main.post(this::schedule);
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefsChanged=(p,key)->{
+        if(ENABLED.equals(key))main.post(this::sync);
+    };
+    private final BroadcastReceiver locationChanged=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent i){if(LocationManager.MODE_CHANGED_ACTION.equals(i.getAction()))schedule();}
+    };
+    private final ContentObserver secureMode=new ContentObserver(main){
+        @Override public void onChange(boolean self){schedule();}
+    };
+    static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREFS,MODE_PRIVATE);}
+    static boolean enabled(Context c){return prefs(c).getBoolean(ENABLED,false);}
+    static String status(Context c){
+        KeepLocationService active=instance;
+        if(!enabled(c))return active!=null&&active.worker!=null?"Stopping… waiting for previous setting command.":OFF;
+        return active==null?"Monitoring not running yet. Open this setting to resume.":prefs(c).getString(STATUS,"Waiting for authorized built-in Shizuku.");
+    }
+    static boolean changing(Context c){KeepLocationService active=instance;return !enabled(c)&&active!=null&&active.worker!=null;}
+    static boolean canStart(){
+        return Build.VERSION.SDK_INT>=30&&android.os.Process.myUid()/100000==0;
+    }
+    static boolean setEnabled(Context c,boolean on){
+        if(on&&!canStart())return false;
+        // A confirmed OFF is persisted before the observer or pending command
+        // can act. The worker checks both preference and the active revision.
+        if(!prefs(c).edit().putBoolean(ENABLED,on).commit())return false;
+        if(on){
+            if(instance!=null){instance.sync();return true;}
+            return startIfEnabled(c);
+        }
+        if(instance!=null)instance.sync();
+        else prefs(c).edit().putString(STATUS,OFF).apply();
+        return true;
+    }
+    static boolean startIfEnabled(Context c){
+        if(!enabled(c)||!canStart())return false;
+        if(instance!=null)return true;
+        try{c.startForegroundService(new Intent(c,KeepLocationService.class));return true;}
+        catch(RuntimeException denied){
+            prefs(c).edit().putString(STATUS,"Monitoring not running. Open this setting to resume.").apply();
+            return false;
+        }
+    }
+    @Override public void onCreate(){
+        super.onCreate();prefs=prefs(this);instance=this;
+        prefs.registerOnSharedPreferenceChangeListener(prefsChanged);
+    }
+    @Override public int onStartCommand(Intent intent,int flags,int startId){
+        startForeground(NOTIFICATION,notification(status(this)));
+        if(intent!=null&&STOP.equals(intent.getAction())){
+            if(!setEnabled(this,false))update("Could not save Off. Use the settings switch.");
+        }
+        sync();return enabled(this)?START_STICKY:START_NOT_STICKY;
+    }
+    private void sync(){
+        if(disposed)return;
+        if(!enabled(this)||!canStart()){
+            watching=false;revision++;verifying=false;main.removeCallbacks(observe);unlisten();
+            if(worker!=null){worker.interrupt();update("Stopping… waiting for previous setting command.");}
+            else finishOff();
+            return;
+        }
+        if(!watching){
+            watching=true;revision++;attempts=0;latched=false;
+            if(!listen()){watching=false;update("Android did not allow Location monitoring. Turn the switch off and on to retry.");return;}
+        }
+        schedule();
+    }
+    private boolean listen(){
+        if(listening)return true;
+        try{
+            IntentFilter f=new IntentFilter(LocationManager.MODE_CHANGED_ACTION);
+            // The system broadcasts the protected master Location setting
+            // change; on receipt we always re-read actual, current user state.
+            if(Build.VERSION.SDK_INT>=33)registerReceiver(locationChanged,f,Context.RECEIVER_EXPORTED);
+            else registerReceiver(locationChanged,f);
+            getContentResolver().registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.LOCATION_MODE),false,secureMode);
+            Shizuku.addBinderReceivedListener(binderReceived);
+            Shizuku.addBinderDeadListener(binderDead);
+            Shizuku.addRequestPermissionResultListener(permission);
+            listening=true;
+            return true;
+        }catch(RuntimeException denied){unlisten();return false;}
+    }
+    private void unlisten(){
+        try{unregisterReceiver(locationChanged);}catch(RuntimeException ignored){}
+        try{getContentResolver().unregisterContentObserver(secureMode);}catch(RuntimeException ignored){}
+        Shizuku.removeBinderReceivedListener(binderReceived);
+        Shizuku.removeBinderDeadListener(binderDead);
+        Shizuku.removeRequestPermissionResultListener(permission);
+        listening=false;
+    }
+    private void schedule(){
+        if(!watching||disposed||!enabled(this))return;
+        main.removeCallbacks(observe);
+        // Broadcast and secure-setting observer are two views of the same
+        // change. Coalesce them in one bounded, non-repeating callback.
+        main.postDelayed(observe,250);
+    }
+    private boolean current(long token){
+        return watching&&!disposed&&revision==token&&enabled(this)&&!Thread.currentThread().isInterrupted();
+    }
+    private boolean authority(){
+        try{return EmbeddedEngineEntry.enabled(this)&&EmbeddedShizukuProvider.isEmbedded()
+                &&ShizukuEnable.allowed()&&ShizukuEnable.windowTaskAccess();}
+        catch(RuntimeException unavailable){return false;}
+    }
+    private boolean restricted(){
+        try{
+            UserManager u=getSystemService(UserManager.class);
+            return u==null||u.isManagedProfile()||u.hasUserRestriction(UserManager.DISALLOW_CONFIG_LOCATION)
+                    ||u.hasUserRestriction(UserManager.DISALLOW_SHARE_LOCATION);
+        }catch(RuntimeException blocked){return true;}
+    }
+    private Boolean location(){
+        try{LocationManager m=getSystemService(LocationManager.class);return m==null?null:m.isLocationEnabled();}
+        catch(RuntimeException denied){return null;}
+    }
+    private void observe(){
+        long token=revision;
+        if(!current(token))return;
+        Boolean location=location();
+        if(location==null){update("Android Location state unavailable. No setting changed.");return;}
+        if(location){attempts=0;latched=false;}
+        if(restricted()){update("Android administrator restrictions prevent Location control.");return;}
+        if(!authority()){update("Waiting for authorized built-in Shizuku. No setting changed.");return;}
+        if(location){update("Active · Location on.");return;}
+        if(worker!=null||verifying)return;
+        if(latched||attempts>=MAX_ATTEMPTS){update("Android refused to restore Location. Turn the switch off and on to retry.");return;}
+        attempts++;
+        verifying=true;
+        update("Restoring Location…");
+        worker=new Thread(()->{
+            boolean accepted=restore(token);
+            main.post(()->{
+                worker=null;
+                if(disposed)return;
+                if(!watching||!enabled(this)){finishOff();return;}
+                if(revision!=token){verifying=false;schedule();return;}
+                // One bounded propagation observation. No repeated polling.
+                main.postDelayed(()->complete(token,accepted),300);
+            });
+        },"EdgeSwitch Location restore");
+        worker.start();
+    }
+    private boolean restore(long token){
+        IRemoteProcess proc=null;
+        try{
+            if(!current(token)||!authority()||restricted()||!Boolean.FALSE.equals(location()))return false;
+            final android.os.IBinder binder=Shizuku.getBinder();
+            IShizukuService backend=IShizukuService.Stub.asInterface(binder);
+            // Fixed command, own primary user only. No ad hoc shell, no global
+            // settings writes, no direct su/other Shizuku fallback.
+            if(backend==null||!current(token)||!authority()||binder!=Shizuku.getBinder()||restricted())return false;
+            proc=backend.newProcess(new String[]{"/system/bin/cmd","location","set-location-enabled","true","--user","0"},null,null);
+            if(proc==null||!current(token))return false;
+            return proc.waitForTimeout(3000,"MILLISECONDS")&&proc.exitValue()==0&&current(token);
+        }catch(Exception unavailable){return false;}
+        finally{if(proc!=null)try{proc.destroy();}catch(Exception ignored){}}
+    }
+    private void complete(long token,boolean accepted){
+        if(!current(token))return;
+        verifying=false;
+        if(Boolean.TRUE.equals(location())){attempts=0;latched=false;update("Active · Location on.");return;}
+        if(!authority()){update("Waiting for authorized built-in Shizuku. No setting changed.");return;}
+        if(restricted()){update("Android administrator restrictions prevent Location control.");return;}
+        if(attempts>=MAX_ATTEMPTS){latched=true;update("Android refused to restore Location. Turn the switch off and on to retry.");return;}
+        // One optional bounded retry after a failed command, not a timer loop.
+        main.removeCallbacks(observe);main.postDelayed(observe,800);
+    }
+    private Notification notification(String text){
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL,"Keep GPS on",NotificationManager.IMPORTANCE_LOW));
+        int flags=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
+        PendingIntent open=PendingIntent.getActivity(this,NOTIFICATION,new Intent(this,KeepLocationActivity.class),flags);
+        PendingIntent off=PendingIntent.getService(this,NOTIFICATION,new Intent(this,KeepLocationService.class).setAction(STOP),flags);
+        return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_edge_glyph).setContentTitle("Keep GPS on")
+                .setContentText(text).setOnlyAlertOnce(true).setOngoing(true).setContentIntent(open)
+                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this,R.drawable.ic_edge_glyph),"Turn off",off).build()).build();
+    }
+    private void update(String text){
+        if(text.equals(publishedStatus))return;
+        publishedStatus=text;
+        if(!text.equals(prefs.getString(STATUS,"")))prefs.edit().putString(STATUS,text).apply();
+        try{getSystemService(NotificationManager.class).notify(NOTIFICATION,notification(text));}catch(RuntimeException ignored){}
+    }
+    private void finishOff(){
+        if(enabled(this)){schedule();return;}
+        prefs.edit().putString(STATUS,OFF).apply();
+        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+    }
+    @Override public void onDestroy(){
+        disposed=true;watching=false;revision++;main.removeCallbacksAndMessages(null);unlisten();
+        if(worker!=null)worker.interrupt();
+        if(prefs!=null)prefs.unregisterOnSharedPreferenceChangeListener(prefsChanged);
+        if(instance==this)instance=null;
+        super.onDestroy();
+    }
+    @Override public IBinder onBind(Intent intent){return null;}
+}
