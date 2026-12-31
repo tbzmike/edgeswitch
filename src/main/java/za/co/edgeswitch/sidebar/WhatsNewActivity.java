@@ -46,7 +46,7 @@ public final class WhatsNewActivity extends Activity {
         // Other installed versions can still display their matching notes below without stale claims.
         if("1.0.111".equals(version)){
             heading("Smoother floating panel",19);
-            info("Opening motion now follows actual display frames instead of a fixed 16 ms timer. The panel uses Android’s hardware renderer with the same selected animation direction, speed, card style and icon sizes. Frozen/running badges use bounded background package-state reads; explicit actions still verify Android state. Advisory background package checks wait until the entrance and active scrolling finish. Recycled rows retain their controls and normal icon artwork when unchanged, avoiding repeated allocations. Scrolling no longer performs viewport repair while a finger or fling is active. Existing history, settings and controls remain.");
+            info("The established entrance rendering, direction, speed, card style and icon sizes remain unchanged. Performance work is confined to reducing repeated row binding, layout and package-state reads around animation and scrolling. Frozen/running badges use bounded background package-state reads; explicit actions still verify Android state. Advisory background package checks wait until the entrance and active scrolling finish. Recycled rows retain their controls and normal icon artwork when unchanged, avoiding repeated allocations. Scrolling no longer performs viewport repair while a finger or fling is active. Existing history, settings and controls remain.");
             button("Open panel",false,()->panel(true));
         }
         if("1.0.110".equals(version)){

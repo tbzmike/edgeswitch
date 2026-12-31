@@ -227,17 +227,8 @@ public final class SidebarService extends Service {
     private final Handler main = new Handler(android.os.Looper.getMainLooper());
     private final PanelMotion.Clock panelClock=new PanelMotion.Clock() {
         @Override public long now(){return SystemClock.uptimeMillis();}
-        private final Map<Runnable,android.view.Choreographer.FrameCallback> queued=new HashMap<>();
-        @Override public void postFrame(Runnable task){
-            if(queued.containsKey(task))return;
-            android.view.Choreographer.FrameCallback callback=time->{queued.remove(task);task.run();};
-            queued.put(task,callback);
-            android.view.Choreographer.getInstance().postFrameCallback(callback);
-        }
-        @Override public void remove(Runnable task){
-            android.view.Choreographer.FrameCallback callback=queued.remove(task);
-            if(callback!=null)android.view.Choreographer.getInstance().removeFrameCallback(callback);
-        }
+        @Override public void postAt(Runnable task,long uptimeMs){main.postAtTime(task,uptimeMs);}
+        @Override public void remove(Runnable task){main.removeCallbacks(task);}
     };
     private Tags tags;
     private EditText tagEditor;
@@ -755,11 +746,7 @@ public final class SidebarService extends Service {
 
     private WindowManager.LayoutParams params(int width,int height,boolean isPanel) {
         int flags=WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
-        if (isPanel) flags|=WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                |WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
-        // Direct WindowManager overlays are not Activity windows. Explicitly
-        // enable the platform renderer for the full panel; leave the tiny
-        // persistent handle unchanged and never force GPU layers while idle.
+        if (isPanel) flags|=WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
         else flags|=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(width,height,
@@ -5786,7 +5773,7 @@ public final class SidebarService extends Service {
             if(entrance==null)return;
             entranceTravelX=PanelEntrance.travel(layout.width);
             entranceTravelY=PanelEntrance.travel(layout.height);
-            if(enteringCards==null&&entryDirection==PanelEntrance.FADE)setAlpha(entranceOpacity());
+            if(enteringCards==null&&entryDirection==PanelEntrance.FADE)layout.alpha=entranceOpacity();
         }
 
         private float entranceOpacity() {
@@ -5814,9 +5801,10 @@ public final class SidebarService extends Service {
         }
 
         private void setEntranceOpacity(float alpha) {
-            // The panel window remains docked. Render opacity on the GPU's
-            // display list instead of sending a WindowManager IPC per frame.
-            if(getAlpha()!=alpha)setAlpha(alpha);
+            WindowManager.LayoutParams layout=(WindowManager.LayoutParams)getLayoutParams();
+            if(layout.alpha==alpha)return;
+            layout.alpha=alpha;
+            wm.updateViewLayout(this,layout);
         }
 
         private void drawEntranceFrame(float progress) {
@@ -5826,7 +5814,7 @@ public final class SidebarService extends Service {
             if(enteringCards!=null){
                 enteringCards.cardEntrance(entryDirection,progress);
             } else if(entryDirection==PanelEntrance.FADE) {
-                // Apply opacity through the platform render property without relayout.
+                // Apply our opacity directly to the surface without repainting the panel content.
                 setEntranceOpacity(entranceOpacity());
             } else invalidate();
         }

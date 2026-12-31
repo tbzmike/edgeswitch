@@ -1,16 +1,17 @@
 package za.co.edgeswitch.sidebar;
 public final class PanelAppearanceTest {
     private static final class Clock implements PanelMotion.Clock {
-        long now;
+        long now, due;
         Runnable queued;
         public long now(){return now;}
-        public void postFrame(Runnable task){
+        public void postAt(Runnable task,long time){
             check(queued==null);
             queued=task;
+            due=time;
         }
         public void remove(Runnable task){if(queued==task)queued=null;}
         void deliverAt(long time){
-            check(queued!=null&&time>=now);
+            check(queued!=null&&time>=due);
             now=time;
             Runnable task=queued;
             queued=null;
@@ -24,18 +25,12 @@ public final class PanelAppearanceTest {
         PanelMotion motion=new PanelMotion(clock,PanelEntrance.durationMs(1),frames::add);
         motion.start();
         motion.start();
-        check(clock.queued!=null);
+        check(clock.due==16);
         clock.deliverAt(160);
         check(frames.size()==1&&Math.abs(frames.get(0)-160f/720f)<.0001f);
-        check(clock.queued!=null);
+        check(clock.due==176);
         clock.deliverAt(720);
         check(frames.size()==2&&frames.get(1)==1f&&clock.queued==null);
-        // A 120 Hz display's intermediate vsyncs must not be quantized to 16ms.
-        Clock fast=new Clock();java.util.ArrayList<Float> fastFrames=new java.util.ArrayList<>();
-        PanelMotion smooth=new PanelMotion(fast,360,fastFrames::add);smooth.start();
-        fast.deliverAt(8);fast.deliverAt(17);fast.deliverAt(25);fast.deliverAt(42);
-        check(fastFrames.size()==4&&fastFrames.get(0)>0&&fastFrames.get(1)>fastFrames.get(0));
-        smooth.cancel();check(fast.queued==null);
 
         PanelMotion cancelled=new PanelMotion(clock,PanelEntrance.durationMs(6),frames::add);
         cancelled.start();
