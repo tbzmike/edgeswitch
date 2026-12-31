@@ -43,7 +43,7 @@ final class RecentSwipeList extends ListView {
     }
     private final Runnable repairViewport=()->{
         repairPending=false;
-        if(touching)return;
+        if(touching||scrolling)return;
         String frame=incompleteFrame();
         if(frame==null){repairedFrame=null;return;}
         if(frame.equals(repairedFrame))return;
@@ -57,7 +57,6 @@ final class RecentSwipeList extends ListView {
         // only in that exceptional state, preserving the visible anchor.
         repairingViewport=true;
         try{
-            if(scrolling)smoothScrollBy(0,0);
             if(frame.startsWith("detached:")||frame.startsWith("empty:")){
                 android.widget.ListAdapter adapter=getAdapter();
                 if(adapter!=null)setAdapter(adapter);
@@ -67,7 +66,7 @@ final class RecentSwipeList extends ListView {
         }finally{repairingViewport=false;}
     };
     private void checkViewport(){
-        if(touching||repairPending||repairingViewport)return;
+        if(touching||scrolling||repairPending||repairingViewport)return;
         String frame=incompleteFrame();
         if(frame==null){if(!isLayoutRequested())repairedFrame=null;return;}
         if(frame.equals(repairedFrame))return;

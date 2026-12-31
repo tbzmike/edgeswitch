@@ -30,6 +30,7 @@ public final class DirectTest extends Instrumentation {
     private SharedPreferences prefs;
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
+    private boolean profileFramesTest;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
     private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
@@ -47,6 +48,7 @@ public final class DirectTest extends Instrumentation {
         accessibilityRestartTest=args!=null&&"true".equals(args.getString("accessibilityRestartTest"));
         accessibilityRestartRevokedTest=args!=null&&"true".equals(args.getString("accessibilityRestartRevokedTest"));
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
+        profileFramesTest=args!=null&&"true".equals(args.getString("profileFramesTest"));
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         panelTabSwipeTest=args!=null&&"true".equals(args.getString("panelTabSwipeTest"));
         iconSizingTest=args!=null&&"true".equals(args.getString("iconSizingTest"));
@@ -119,6 +121,12 @@ public final class DirectTest extends Instrumentation {
                 prefs=getTargetContext().getSharedPreferences("sidebar",0);
                 verifyPanelTabSwipes();
                 out.putString("stream","\nPASS: real sparse floating panel blank-body tab swipes, card and scroll isolation.\n");
+                finish(Activity.RESULT_OK,out);return;
+            }
+            if(profileFramesTest){
+                prefs=getTargetContext().getSharedPreferences("sidebar",0);
+                verifyPanelFrameProfile();
+                out.putString("stream","\nPASS: real animated floating panel, scroll, tab and launch frame profile across Full Compact Simple.\n");
                 finish(Activity.RESULT_OK,out);return;
             }
             if(panelPerformanceTest){
@@ -2092,6 +2100,369 @@ public final class DirectTest extends Instrumentation {
         sparseActualPanel();
         swipePanel(true,false);expectTab(2,"Swipe skips hidden Running tab");
         leaveSmartPanel();
+    }
+
+    // A Choreographer callback observes actual main-looper vsync availability; it
+    // is not a presented GPU/compositor frame. Native FrameTimeline is parsed
+    // independently on the host. No screenshots or dumpsys calls during a phase.
+    private final class FrameProbe implements android.view.Choreographer.FrameCallback,
+            android.view.ViewTreeObserver.OnDrawListener {
+        final ArrayList<Long> callbacks=new ArrayList<>(),draws=new ArrayList<>(),deadlines=new ArrayList<>();
+        final int mode,style,direction,trial;
+        final String stage;
+        View root;
+        android.widget.ListView measuredList;
+        java.lang.reflect.Field entranceField,progressField;
+        boolean active,hardware,seenEntrance,finishedEntrance;
+        int width,height,rows,first,drawN;
+        float hz=60f,minProgress=1f,maxProgress=0f;
+        long begin,end;
+        FrameProbe(int mode,int style,int direction,int trial,String stage){
+            this.mode=mode;this.style=style;this.direction=direction;this.trial=trial;this.stage=stage;
+        }
+        void observePanel(){
+            if(root==null){
+                View candidate=actualPanelRoot();if(candidate==null)return;
+                root=candidate;measuredList=panelList(root);
+                hardware=root.isHardwareAccelerated();
+                if(root.getDisplay()!=null)hz=root.getDisplay().getRefreshRate();
+                try {
+                    entranceField=root.getClass().getDeclaredField("entrance");entranceField.setAccessible(true);
+                    progressField=root.getClass().getDeclaredField("entranceProgress");progressField.setAccessible(true);
+                }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+                root.getViewTreeObserver().addOnDrawListener(this);
+            }
+            if(!root.isAttachedToWindow())return;
+            hardware=root.isHardwareAccelerated();
+            width=Math.max(width,root.getWidth());height=Math.max(height,root.getHeight());
+            if(measuredList==null)measuredList=panelList(root);
+            if(measuredList!=null){rows=Math.max(rows,measuredList.getCount());first=measuredList.getFirstVisiblePosition();}
+            try{
+                if(entranceField.get(root)!=null){
+                    seenEntrance=true;float p=progressField.getFloat(root);
+                    minProgress=Math.min(minProgress,p);maxProgress=Math.max(maxProgress,p);
+                }else if(seenEntrance)finishedEntrance=true;
+            }catch(IllegalAccessException e){throw new AssertionError(e);}
+        }
+        void start(){
+            runOnMainSync(()->{
+                active=true;begin=SystemClock.elapsedRealtimeNanos();
+                observePanel();
+                android.view.Choreographer.getInstance().postFrameCallback(this);
+            });
+        }
+        @Override public void doFrame(long frameTimeNanos){
+            if(!active)return;
+            long now=System.nanoTime();
+            callbacks.add(now);
+            // FrameTimeNanos uses MONOTONIC; wall elapsed marker uses BOOTTIME
+            // for Perfetto. Callback lateness uses MONOTONIC only.
+            deadlines.add(Math.max(0L,now-frameTimeNanos));
+            observePanel();
+            android.view.Choreographer.getInstance().postFrameCallback(this);
+        }
+        @Override public void onDraw(){
+            if(active){draws.add(System.nanoTime());drawN++;}
+        }
+        void stop(){
+            runOnMainSync(()->{
+                observePanel();end=SystemClock.elapsedRealtimeNanos();active=false;
+                android.view.Choreographer.getInstance().removeFrameCallback(this);
+                if(root!=null){
+                    android.view.ViewTreeObserver observer=root.getViewTreeObserver();
+                    if(observer.isAlive())observer.removeOnDrawListener(this);
+                }
+            });
+        }
+        void report()throws Exception{
+            double budget=1000d/Math.max(1f,hz);
+            org.json.JSONObject j=new org.json.JSONObject();
+            j.put("mode",mode).put("style",style).put("direction",direction).put("speed",2)
+                .put("stage",stage).put("trial",trial).put("begin_ns",begin).put("end_ns",end)
+                .put("elapsed_ms",Math.round((end-begin)/1e6)).put("hz",hz)
+                .put("hardware",hardware).put("width",width).put("height",height)
+                .put("rows",rows).put("first",first).put("entrance_seen",seenEntrance)
+                .put("entrance_completed",finishedEntrance).put("min_progress",minProgress)
+                .put("max_progress",maxProgress).put("callback_frames",callbacks.size())
+                .put("draw_frames",drawN).put("callback",frameGaps(callbacks,budget))
+                .put("draw",frameGaps(draws,budget)).put("dispatch_lateness",frameValues(deadlines,budget));
+            status("PROFILE_PHASE "+j.toString());
+        }
+    }
+    private org.json.JSONObject frameValues(List<Long> values,double budget)throws Exception{
+        org.json.JSONObject j=new org.json.JSONObject();j.put("samples",values.size());
+        if(values.isEmpty())return j;
+        List<Long> sorted=new ArrayList<>(values);java.util.Collections.sort(sorted);
+        long threshold=(long)(1.5*budget*1e6);int slow=0;
+        for(long gap:values)if(gap>threshold)slow++;
+        j.put("p50_ms",sorted.get((int)Math.ceil(.5*sorted.size())-1)/1e6)
+            .put("p95_ms",sorted.get((int)Math.ceil(.95*sorted.size())-1)/1e6)
+            .put("max_ms",sorted.get(sorted.size()-1)/1e6)
+            .put("over_1_5_refresh",slow).put("budget_ms",budget);
+        return j;
+    }
+    private org.json.JSONObject frameGaps(List<Long> points,double budget)throws Exception{
+        List<Long> gaps=new ArrayList<>();
+        for(int i=1;i<points.size();i++)if(points.get(i)>points.get(i-1))gaps.add(points.get(i)-points.get(i-1));
+        return frameValues(gaps,budget);
+    }
+    private boolean profilePanelReady(int expectedRows,boolean requireEntranceFinished){
+        AtomicBoolean ready=new AtomicBoolean();
+        runOnMainSync(()->{
+            View root=actualPanelRoot();if(root==null||root.getWidth()<1||root.getHeight()<1)return;
+            android.widget.ListView list=panelList(root);
+            if(list==null||list.getCount()<expectedRows||list.getChildCount()<1||list.getChildAt(0).getHeight()<1)return;
+            try{if(requireEntranceFinished&&value(root,"entrance")!=null)return;}catch(Exception e){throw new AssertionError(e);}
+            ready.set(true);
+        });
+        return ready.get();
+    }
+    private void profileAwaitPanel(int expectedRows)throws Exception{
+        long until=SystemClock.elapsedRealtime()+16000L;
+        while(SystemClock.elapsedRealtime()<until){
+            if(profilePanelReady(expectedRows,true))return;
+            SystemClock.sleep(45);
+        }
+        throw new AssertionError("Actual animated overlay did not settle with "+expectedRows+" rows");
+    }
+    private boolean profileScrollIdle(){
+        AtomicBoolean idle=new AtomicBoolean();
+        runOnMainSync(()->{
+            View root=actualPanelRoot();if(root==null)return;
+            View list=panelList(root);if(list==null)return;
+            try{idle.set(!Boolean.TRUE.equals(value(list,"scrolling"))&&!Boolean.TRUE.equals(value(list,"touching")));}
+            catch(Exception e){throw new AssertionError(e);}
+        });return idle.get();
+    }
+    private int profileFirst(){
+        java.util.concurrent.atomic.AtomicInteger first=new java.util.concurrent.atomic.AtomicInteger(-1);
+        runOnMainSync(()->{
+            View root=actualPanelRoot();if(root==null)return;
+            android.widget.ListView list=panelList(root);if(list!=null)first.set(list.getFirstVisiblePosition());
+        });
+        return first.get();
+    }
+    private void profileTap(android.graphics.Rect target){
+        require(target!=null&&!target.isEmpty(),"Missing actual screen click target");
+        long down=SystemClock.uptimeMillis();
+        injectPanelMotion(down,MotionEvent.ACTION_DOWN,target.centerX(),target.centerY());
+        SystemClock.sleep(35);
+        injectPanelMotion(down,MotionEvent.ACTION_UP,target.centerX(),target.centerY());
+    }
+    /** Capture geometry outside the timed interval, then send actual touchscreen events. */
+    private android.graphics.Rect profileTabBounds(String field,boolean compact)throws Exception{
+        final android.graphics.Rect r=new android.graphics.Rect();
+        runOnMainSync(()->{
+            try{
+                View root=actualPanelRoot();if(root==null)return;
+                View tab=(View)value(compact?root:value(root,"this$0"),field);
+                if(tab!=null&&tab.isShown()&&tab.isEnabled()&&tab.getLocalVisibleRect(r)){
+                    int[] xy=new int[2];tab.getLocationOnScreen(xy);r.offset(xy[0],xy[1]);
+                }
+            }catch(Exception e){throw new AssertionError(e);}
+        });
+        require(!r.isEmpty(),"Actual visible tab bounds missing "+field);
+        return r;
+    }
+    private android.graphics.Rect profileResultBounds(String label){
+        final android.graphics.Rect r=new android.graphics.Rect();
+        runOnMainSync(()->{
+            View root=actualPanelRoot();if(root==null)return;
+            android.widget.ListView lv=panelList(root);if(lv==null)return;
+            for(int i=0;i<lv.getChildCount();i++){
+                View child=lv.getChildAt(i);View match=findText(child,label);
+                if(match!=null&&match.isShown()&&match.getLocalVisibleRect(r)){
+                    int[] xy=new int[2];match.getLocationOnScreen(xy);r.offset(xy[0],xy[1]);break;
+                }
+            }
+        });return r;
+    }
+    private void profileClose(int mode,int style,int direction,int trial)throws Exception{
+        // Close via the panel's real footer button, not Home. Closing is
+        // immediate by design; do not assert an absent exit animation. This
+        // also avoids a delayed HOME broadcast racing the next handle tap.
+        android.graphics.Rect target=profileTabBounds("dismissButton",true);
+        FrameProbe p=new FrameProbe(mode,style,direction,trial,"close");
+        p.start();try{
+            profileTap(target);
+            long end=SystemClock.elapsedRealtime()+8000L;
+            while(smartPanelVisible()&&SystemClock.elapsedRealtime()<end)SystemClock.sleep(40);
+            require(!smartPanelVisible(),"Actual panel did not close");
+        }finally{p.stop();p.report();}
+        SystemClock.sleep(350);
+    }
+    private void profileScroll(int mode,int style,int direction,int trial,boolean down)throws Exception{
+        android.graphics.Rect r=scrollViewport();
+        require(!r.isEmpty()&&r.height()>simpleDp(100),"Actual view too small for swipe "+r);
+        int first=profileFirst();String before=currentScrollFrame();
+        int x=r.centerX(),from=r.top+r.height()*(down?4:1)/5,to=r.top+r.height()*(down?1:4)/5;
+        FrameProbe p=new FrameProbe(mode,style,direction,trial,down?"scroll_down":"scroll_up");
+        p.start();try{
+            long start=SystemClock.uptimeMillis();
+            injectPanelMotion(start,MotionEvent.ACTION_DOWN,x,from);
+            for(int i=1;i<=20;i++){
+                long target=start+i*17L;
+                long remaining=target-SystemClock.uptimeMillis();if(remaining>0)SystemClock.sleep(remaining);
+                injectPanelMotion(start,MotionEvent.ACTION_MOVE,x,from+(to-from)*i/20f);
+            }
+            injectPanelMotion(start,MotionEvent.ACTION_UP,x,to);
+            long until=SystemClock.elapsedRealtime()+2400;
+            SystemClock.sleep(80);
+            while(!profileScrollIdle()&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(50);
+            require(!java.util.Objects.equals(before,currentScrollFrame())||first!=profileFirst(),"Actual scrolling did not move rows");
+        }finally{p.stop();p.report();}
+    }
+    private void profileTabTransition(int mode,int style,int direction)throws Exception{
+        if(mode==2){
+            // Simple intentionally has no tab strip. Exercise its real search/
+            // clear transition instead and label it accurately.
+            FrameProbe search=new FrameProbe(mode,style,direction,0,"simple_search");
+            search.start();try{
+                setSearch("Edge Test App");
+                awaitRadio("Simple search results",()->resultNames().contains("Edge Test App"),12000);
+            }finally{search.stop();search.report();}
+            FrameProbe clear=new FrameProbe(mode,style,direction,0,"simple_clear");
+            clear.start();try{setSearch("");profileAwaitPanel(100);}
+            finally{clear.stop();clear.report();}
+            return;
+        }
+        if(mode==0){
+            panelTabClick("pinnedTab",false);
+            expectTab(0,"Full Pinned");
+        }else{
+            awaitRadio("Compact actual native running state",this::nativeFixtureBackground,30000);
+            panelTabClick("compactRunning",true);expectTab(7,"Compact Running");
+        }
+        int[] r=waitGestureBounds(false);
+        FrameProbe p=new FrameProbe(mode,style,direction,0,"tab_swipe_to_recent");
+        p.start();try{
+            long start=SystemClock.uptimeMillis();
+            int from=mode==0?r[1]:r[0],to=mode==0?r[0]:r[1];
+            injectPanelMotion(start,MotionEvent.ACTION_DOWN,from,r[2]);
+            for(int i=1;i<=20;i++){
+                long next=start+i*17L,delay=next-SystemClock.uptimeMillis();if(delay>0)SystemClock.sleep(delay);
+                injectPanelMotion(start,MotionEvent.ACTION_MOVE,from+(to-from)*i/20f,r[2]);
+            }
+            injectPanelMotion(start,MotionEvent.ACTION_UP,to,r[2]);
+            long until=SystemClock.elapsedRealtime()+8000L;
+            while(actualPanelTab()!=1&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(45);
+            require(actualPanelTab()==1,"Actual blank-body tab swipe did not navigate to Recent");
+            profileAwaitPanel(100);
+        }finally{p.stop();p.report();}
+    }
+    private void profileLaunch(int mode,int style,int direction)throws Exception{
+        setSearch("Edge Test App");settleSearchKeyboard();
+        android.graphics.Rect row=new android.graphics.Rect();
+        long until=SystemClock.elapsedRealtime()+15000L;
+        while(row.isEmpty()&&SystemClock.elapsedRealtime()<until){row=profileResultBounds("Edge Test App");if(row.isEmpty())SystemClock.sleep(80);}
+        require(!row.isEmpty(),"Actual fixture row was not shown for launch");
+        FrameProbe p=new FrameProbe(mode,style,direction,0,"launch");
+        p.start();try{
+            profileTap(row);
+            long deadline=SystemClock.elapsedRealtime()+16000L;
+            boolean opened=false;
+            while(SystemClock.elapsedRealtime()<deadline){
+                AccessibilityNodeInfo active=ui.getRootInActiveWindow();
+                if(active!=null&&FIXTURE.contentEquals(active.getPackageName())&&containsHandoffText(active,FIXTURE_ACTION,0)){opened=true;break;}
+                SystemClock.sleep(65);
+            }
+            require(opened,"Actual row tap did not launch foreground test app");
+        }finally{p.stop();p.report();}
+        require(!smartPanelVisible(),"Panel stayed visible on app launch");
+        shell("input keyevent KEYCODE_HOME");
+        SystemClock.sleep(600);
+    }
+    private void verifyPanelFrameProfile()throws Exception{
+        android.content.Context c=getTargetContext();
+        require(android.animation.ValueAnimator.areAnimatorsEnabled(),
+                "System animator duration must be enabled for representative frame measurement");
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        prefs.edit().putBoolean("sidebar_handle_lock",false).putInt("sidebar_handle_open",0)
+            .putInt("sidebar_handle_x",950).putInt("sidebar_handle_y",500)
+            .putBoolean("keyboard_on_launch",false).putInt("tab",1)
+            .putBoolean("reduce_motion",false).putInt("panel_entrance",2).putInt("panel_entrance_speed",2)
+            .putInt("recent_limit",100).putBoolean("web_search_recents",true)
+            .putBoolean("compact_panel",false).putBoolean("simple_panel",false)
+            .putBoolean("live_recents_enabled",true).putBoolean("live_recents_shizuku",true)
+            .putBoolean("live_recents_root",false).putString("pins","")
+            .remove("panel_subtab").commit();
+        startPersistentScannerHandle();
+        // Create real foreground-then-background fixture state; do not fake
+        // Running or force production private fields. The embedded engine was
+        // started with its existing real consent/setup fixture.
+        shell("am start -W -n "+FIXTURE+"/.FixtureActivity");shell("input keyevent KEYCODE_HOME");
+        SystemClock.sleep(600);leaveSmartPanel();tapNormalHandle();
+        Class<?> manual=c.getClassLoader().loadClass(EDGE+".ManualData");
+        java.lang.reflect.Field current=manual.getDeclaredField("current");current.setAccessible(true);
+        List<String> identities=new ArrayList<>();
+        long until=SystemClock.elapsedRealtime()+45000L;
+        while(SystemClock.elapsedRealtime()<until){
+            Object snap=current.get(null);Object catalog=value(snap,"catalog");
+            if(catalog!=null){
+                List<String> real=new ArrayList<>();
+                for(Object item:(List<?>)value(catalog,"items")){
+                    String id=(String)value(item,"key");
+                    if(value(item,"name")!=null&&id!=null&&!real.contains(id))real.add(id);
+                }
+                if(real.size()>=100){identities.addAll(real);break;}
+            }
+            SystemClock.sleep(100);
+        }
+        require(identities.size()>=100,"Need at least 100 real indexed launcher identities; got "+identities.size());
+        String fixtureKey=new ComponentName(FIXTURE,FIXTURE+".FixtureActivity").flattenToString();
+        identities.remove(fixtureKey);identities.add(0,fixtureKey);
+        leaveSmartPanel();long now=System.currentTimeMillis();
+        List<String> retained=new ArrayList<>(identities.subList(0,Math.min(1000,identities.size())));
+        while(retained.size()<1000)retained.add("stale.profile."+retained.size()+"/.PreviouslyInstalled");
+        org.json.JSONArray webs=new org.json.JSONArray();
+        SharedPreferences.Editor edit=prefs.edit().putString("recent",String.join("\n",retained));
+        for(int i=0;i<1000;i++){
+            edit.putString("recent_time:"+retained.get(i),Long.toString(now-2000L*i));
+            webs.put(new org.json.JSONObject().put("q","Profile web article "+i).put("engine","google").put("at",now-2000L*i-1000L));
+        }
+        edit.commit();
+        c.getSharedPreferences("edge_web_recents",0).edit().putString("rows",webs.toString()).commit();
+        status("PROFILE_HISTORY real_launcher_keys="+identities.size()+" retained_launch=1000 retained_web=1000 visible_limit=100");
+        // Three styles in every panel mode: ordinary slide (left), ordinary
+        // whole-panel surface fade, separate/floating cards bottom slide.
+        int[] styles={0,0,4},directions={2,4,0};
+        for(int mode=0;mode<3;mode++){
+            for(int scenario=0;scenario<styles.length;scenario++){
+                int style=styles[scenario],direction=directions[scenario];
+                prefs.edit().putBoolean("compact_panel",mode==1).putBoolean("simple_panel",mode==2)
+                    .putInt("tab",1).putInt("panel_entrance",direction)
+                    .putBoolean("reduce_motion",false).putInt("panel_entrance_speed",2)
+                    .putString("appearance_v1","2:6:"+style+":#3673AB").remove("panel_subtab").commit();
+                for(int trial=0;trial<3;trial++){
+                    if(smartPanelVisible())leaveSmartPanel();
+                    android.graphics.Rect handle=scannerHandle();
+                    require(!handle.isEmpty(),"Actual persistent handle missing");
+                    FrameProbe p=new FrameProbe(mode,style,direction,trial,"open");
+                    p.start();try{profileTap(handle);profileAwaitPanel(100);}
+                    finally{p.stop();p.report();}
+                    require(p.seenEntrance&&p.finishedEntrance,"Selected 1× entrance did not actually animate and finish");
+                    require(p.width>0&&p.height>0&&p.rows>=100,"Actual overlay extent/rows unavailable");
+                    require(p.callbacks.size()>=2,"No meaningful callback sample for opening");
+                    require(prefs.getString("recent","").split("\n").length==1000,"Launch history truncated by panel display");
+                    require(new org.json.JSONArray(c.getSharedPreferences("edge_web_recents",0).getString("rows","[]")).length()==1000,"Web history truncated");
+                    // Save one settled screenshot outside measurement. Native
+                    // present/draw data are independently measured above.
+                    if(trial==0)shell("screencap -p /sdcard/edge-profile-"+mode+"-"+style+"-"+direction+".png");
+                    if(trial<2)profileClose(mode,style,direction,trial);
+                }
+                // Start the scroll at top, then measure real input and fling.
+                runOnMainSync(()->{View root=actualPanelRoot();android.widget.ListView lv=root==null?null:panelList(root);require(lv!=null,"Scroll list unavailable");lv.setSelection(0);});
+                SystemClock.sleep(300);
+                profileScroll(mode,style,direction,0,true);
+                profileScroll(mode,style,direction,0,false);
+                if(scenario==0){
+                    profileTabTransition(mode,style,direction);
+                    profileLaunch(mode,style,direction);
+                }
+                if(smartPanelVisible())profileClose(mode,style,direction,2);
+            }
+        }
+        status("PASS: real animated floating panel, scroll, tab and launch frame profile across Full Compact Simple.");
     }
 
     private void verifyPanelPerformance()throws Exception{

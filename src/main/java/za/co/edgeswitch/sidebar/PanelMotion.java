@@ -4,7 +4,7 @@ package za.co.edgeswitch.sidebar;
 final class PanelMotion {
     interface Clock {
         long now();
-        void postAt(Runnable task,long uptimeMs);
+        void postFrame(Runnable task);
         void remove(Runnable task);
     }
 
@@ -12,7 +12,6 @@ final class PanelMotion {
         void draw(float progress);
     }
 
-    private static final long FRAME_INTERVAL_MS=16;
     private final Clock clock;
     private final long durationMs;
     private final Frame frame;
@@ -29,7 +28,7 @@ final class PanelMotion {
     void start() {
         if(startMs>=0||cancelled)return;
         startMs=clock.now();
-        schedule(0);
+        clock.postFrame(tick);
     }
 
     void cancel() {
@@ -45,12 +44,7 @@ final class PanelMotion {
             return;
         }
         frame.draw((float)elapsed/durationMs);
-        if(!cancelled)schedule(elapsed);
+        if(!cancelled)clock.postFrame(tick);
     }
 
-    private void schedule(long elapsed) {
-        // Missed frames are skipped rather than replayed in a burst.
-        long next=(elapsed/FRAME_INTERVAL_MS+1)*FRAME_INTERVAL_MS;
-        clock.postAt(tick,startMs+Math.min(next,durationMs));
-    }
 }

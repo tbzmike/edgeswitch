@@ -80,6 +80,7 @@ public final class SidebarService extends Service {
     private static final String STOP = "za.co.edgeswitch.sidebar.STOP";
     private static final String CHANNEL = "sidebar";
     static volatile boolean running;
+    private static volatile java.lang.ref.WeakReference<SidebarService> presentationService=new java.lang.ref.WeakReference<>(null);
     private Context windowContext;
     private SharedPreferences prefs;
     private WindowManager wm;
@@ -226,8 +227,17 @@ public final class SidebarService extends Service {
     private final Handler main = new Handler(android.os.Looper.getMainLooper());
     private final PanelMotion.Clock panelClock=new PanelMotion.Clock() {
         @Override public long now(){return SystemClock.uptimeMillis();}
-        @Override public void postAt(Runnable task,long uptimeMs){main.postAtTime(task,uptimeMs);}
-        @Override public void remove(Runnable task){main.removeCallbacks(task);}
+        private final Map<Runnable,android.view.Choreographer.FrameCallback> queued=new HashMap<>();
+        @Override public void postFrame(Runnable task){
+            if(queued.containsKey(task))return;
+            android.view.Choreographer.FrameCallback callback=time->{queued.remove(task);task.run();};
+            queued.put(task,callback);
+            android.view.Choreographer.getInstance().postFrameCallback(callback);
+        }
+        @Override public void remove(Runnable task){
+            android.view.Choreographer.FrameCallback callback=queued.remove(task);
+            if(callback!=null)android.view.Choreographer.getInstance().removeFrameCallback(callback);
+        }
     };
     private Tags tags;
     private EditText tagEditor;
@@ -367,10 +377,15 @@ public final class SidebarService extends Service {
                 Context app=getApplicationContext();
                 FreezeBatchUndo.observePackageChange(app,pkg);
                 UseOnceSession.observePackageChange(app,pkg);
+                invalidatePackagePresentation(pkg);
             }
-            cancelPanelIcons(true);
+            // Do not throw away every other app's decoded ConstantState when
+            // a helper is enabled/frozen or a publisher package changes.
+            cancelPanelIcons(false);
+            if(i!=null&&i.getData()!=null)invalidatePackageIcons(i.getData().getSchemeSpecificPart());
+            else nativeIconStates.evictAll();
             clearQuickGroups();
-            if(!destroyed&&panel!=null&&!inSplitPicker()&&catalog!=null)queueHistoryRowsRefresh();
+            if(!destroyed&&panel!=null&&!inSplitPicker()&&catalog!=null)queuePackageRowsRefresh();
         }
     };
     private final BroadcastReceiver screenReceiver=new BroadcastReceiver() {
@@ -424,6 +439,7 @@ public final class SidebarService extends Service {
         AppLockController.observe(this,appLockChanged);
         listenForArchivePower();
         watchPackages(true);
+        presentationService=new java.lang.ref.WeakReference<>(this);
     }
 
     private void watchPackages(boolean watch) {
@@ -739,7 +755,11 @@ public final class SidebarService extends Service {
 
     private WindowManager.LayoutParams params(int width,int height,boolean isPanel) {
         int flags=WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
-        if (isPanel) flags|=WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
+        if (isPanel) flags|=WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                |WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
+        // Direct WindowManager overlays are not Activity windows. Explicitly
+        // enable the platform renderer for the full panel; leave the tiny
+        // persistent handle unchanged and never force GPU layers while idle.
         else flags|=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(width,height,
@@ -1227,6 +1247,7 @@ public final class SidebarService extends Service {
         }
         // Leave the service, launcher session, active queries and floating app windows alone.
         cancelPanelIcons(true);
+        clearPackagePresentation();
         PanelCopy keep=new PanelCopy(current,list,search);
         // A mode switch replaces the window, so an in-flight refresh bound to
         // the old window cannot finish there. Cancel and resume in the new one.
@@ -2022,41 +2043,113 @@ public final class SidebarService extends Service {
         catalog=snapshot.catalog==null?null:snapshot.catalog.items;
         if(indexedCatalog!=catalog){indexedCatalog=null;catalogByKey=java.util.Collections.emptyMap();}
         iconPack=IconPacks.selected(this).equals(snapshot.iconKey)?snapshot.icons:null;
-        if(catalog==null||!checkFrozen)return;
-        List<Entry> updated=reconcileFrozen(catalog);
-        if(updated!=null)catalog=updated;
+        // A verified/newer presentation result can arrive after an older
+        // background snapshot was captured. Keep only UI metadata consistent.
+        applyPresentationToCatalog(packagePresentation.snapshot());
+        if(checkFrozen&&panel!=null)reconcileOpenFrozen(panel);
     }
 
+    private final PanelPackageState packagePresentation=new PanelPackageState();
+    private final Set<String> changedPresentationPackages=new java.util.LinkedHashSet<>();
+    private ExecutorService presentationWorker;
+    private Future<?> presentationWork;
+    private final Runnable drainPackageReads=this::readPackagePresentation;
+    private final Object PACKAGE_PRESENTATION_ROWS=new Object();
+    private final Runnable packageRowsRefresh=()->{
+        if(panel==null||list==null||destroyed||inSplitPicker()||filesPanel!=null||hasViewer())return;
+        RecentSwipeList owner=list;
+        owner.whenSettled(PACKAGE_PRESENTATION_ROWS,()->{
+            if(list==owner&&panel!=null&&!inSplitPicker()&&filesPanel==null&&!hasViewer()){
+                updateContactSearch();renderList();
+            }
+        });
+    };
+    private void queuePackageRowsRefresh(){
+        main.removeCallbacks(packageRowsRefresh);main.postDelayed(packageRowsRefresh,100);
+    }
+    // Called after an already-confirmed freeze/thaw, including Dhizuku which
+    // need not emit a normal package enabled-state broadcast.
+    static void packagePresentationChanged(String pkg){
+        SidebarService active=presentationService.get();
+        if(active==null||pkg==null)return;
+        active.main.post(()->{
+            if(presentationService.get()==active&&!active.destroyed)active.invalidatePackagePresentation(pkg);
+        });
+    }
+    private void invalidatePackagePresentation(String pkg){
+        if(pkg==null||pkg.isEmpty())return;
+        packagePresentation.invalidate(pkg);
+        changedPresentationPackages.add(pkg);
+        if(panel!=null)requestPackagePresentation(pkg,null);
+    }
     private void reconcileOpenFrozen(Panel owner){
-        final List<Entry> base=catalog;
-        if(base==null||AutoFreeze.recheck().isEmpty())return;
-        foregroundWorker().submit(()->{
-            List<Entry> updated=reconcileFrozen(base);
-            if(updated==null)return;
+        if(panel!=owner||catalog==null)return;
+        Set<String> dirty=new HashSet<>(AutoFreeze.recheck());dirty.addAll(changedPresentationPackages);
+        for(String pkg:dirty){
+            // An invalidation during an in-flight request already queued the
+            // replacement. On each newly opened panel, no cache survives.
+            requestPackagePresentation(pkg,null);
+        }
+        changedPresentationPackages.clear();
+    }
+    private void requestPackagePresentation(String pkg,Boolean hint){
+        if(panel==null||destroyed||pkg==null||pkg.isEmpty())return;
+        if(packagePresentation.request(pkg,hint)&&presentationWork==null){
+            main.removeCallbacks(drainPackageReads);main.post(drainPackageReads);
+        }
+    }
+    private void readPackagePresentation(){
+        final Panel owner=panel;
+        if(owner==null||destroyed||presentationWork!=null)return;
+        final List<PanelPackageState.Request> batch=packagePresentation.take();
+        if(batch.isEmpty())return;
+        if(presentationWorker==null)presentationWorker=Executors.newSingleThreadExecutor(r->new Thread(r,"EdgeSwitch visible package states"));
+        presentationWork=presentationWorker.submit(()->{
+            Map<PanelPackageState.Request,PanelPackageState.State> read=new java.util.LinkedHashMap<>();
+            for(PanelPackageState.Request r:batch){
+                if(Thread.currentThread().isInterrupted())return;
+                PanelPackageState.State result;
+                try{result=PanelPackageState.State.valueOf(EnableRules.state(this,r.pkg).name());}
+                catch(RuntimeException denied){result=PanelPackageState.State.UNKNOWN;}
+                read.put(r,result);
+            }
             main.post(()->{
-                if(panel!=owner||catalog!=base||destroyed||!ManualData.interactive(this))return;
-                catalog=updated;renderList();
+                if(destroyed||panel!=owner)return;
+                presentationWork=null;
+                Map<String,PanelPackageState.State> changed=new HashMap<>();
+                for(Map.Entry<PanelPackageState.Request,PanelPackageState.State> item:read.entrySet()){
+                    PanelPackageState.Request r=item.getKey();PanelPackageState.State state=item.getValue();
+                    if(!packagePresentation.deliver(r,state))continue;
+                    if(PanelPackageState.changed(r,state))changed.put(r.pkg,state);
+                }
+                if(!changed.isEmpty()){
+                    applyPresentationToCatalog(changed);queuePackageRowsRefresh();
+                }
+                // Yield between bounded batches; no periodic polling.
+                main.post(drainPackageReads);
             });
         });
     }
-
-    /** Reconcile only packages whose freeze state might have changed. */
-    private List<Entry> reconcileFrozen(List<Entry> base){
-        java.util.Set<String> changed=AutoFreeze.recheck();
-        if(changed.isEmpty())return null;
-        Map<String,Boolean> disabled=new HashMap<>();
-        List<Entry> updated=new ArrayList<>(base.size());
-        boolean any=false;
-        for(Entry entry:base){
-            if(Thread.currentThread().isInterrupted())return null;
-            String pkg=entry.name!=null?entry.name.getPackageName()
-                    :entry.action!=null?entry.action.packageName:null;
-            if(!changed.contains(pkg)){updated.add(entry);continue;}
-            boolean frozen=disabled.computeIfAbsent(pkg,p->SearchAction.frozen(this,p));
-            if(entry.disabled==frozen)updated.add(entry);
-            else {any=true;updated.add(entry.name!=null?new Entry(entry.name,entry.label,frozen):new Entry(entry.action,frozen));}
+    private void applyPresentationToCatalog(Map<String,PanelPackageState.State> states){
+        if(catalog==null||states.isEmpty())return;
+        List<Entry> updated=null;
+        for(int i=0;i<catalog.size();i++){
+            Entry entry=catalog.get(i);
+            String pkg=presentationPackage(entry);
+            PanelPackageState.State state=states.get(pkg);
+            if(state!=PanelPackageState.State.ENABLED&&state!=PanelPackageState.State.DISABLED)continue;
+            boolean frozen=state==PanelPackageState.State.DISABLED;
+            if(entry.disabled==frozen)continue;
+            if(updated==null)updated=new ArrayList<>(catalog);
+            updated.set(i,entry.name!=null?new Entry(entry.name,entry.label,frozen):new Entry(entry.action,frozen));
         }
-        return any?updated:null;
+        if(updated!=null)catalog=updated;
+    }
+    private void clearPackagePresentation(){
+        main.removeCallbacks(drainPackageReads);main.removeCallbacks(packageRowsRefresh);
+        if(presentationWork!=null){presentationWork.cancel(true);presentationWork=null;}
+        if(presentationWorker!=null){presentationWorker.shutdownNow();presentationWorker=null;}
+        packagePresentation.clear();
     }
 
     private void applySelectedIconPack() {
@@ -2524,15 +2617,13 @@ public final class SidebarService extends Service {
         if(eligible&&recentSnapshotKnown&&catalog!=null&&!recentTasks.isEmpty()){
             found=new ArrayList<>();
             Set<String> added=new HashSet<>();
-            PackageManager pm=getPackageManager();
             for(Entry entry:catalog){
                 if(entry.name==null)continue;
                 String pkg=entry.name.getPackageName();
                 if(!HandleSwipe.listBackground(recentTasks.getOrDefault(pkg,RecentTaskState.NOT_RUNNING))
-                        ||!added.add(pkg)||DhizukuFreezer.owns(this,pkg))continue;
-                try{
-                    if(!AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE)))found.add(entry);
-                }catch(PackageManager.NameNotFoundException|RuntimeException absent){/* No longer installed. */}
+                        ||!added.add(pkg))continue;
+                PanelPackageState.State state=presentationState(entry);
+                if(state!=PanelPackageState.State.ABSENT&&!PanelPackageState.disabled(state,entry.disabled))found.add(entry);
             }
         }
         runningEntries=found;
@@ -3359,8 +3450,7 @@ public final class SidebarService extends Service {
                 java.util.EnumMap<SettingsSearch.AppPage,SearchRank.Query> appQueries=new java.util.EnumMap<>(SettingsSearch.AppPage.class);
                 for(SettingsSearch.AppPage appPage:SettingsSearch.AppPage.values())
                     appQueries.put(appPage,SearchRank.query(SettingsSearch.appTarget(needle,appPage)));
-                Map<String,Boolean> scopedDisabled=smartSearch.mode==SmartSearchScope.Mode.FROZEN||smartSearch.running()
-                        ?new HashMap<>():null;
+                boolean scopedDisabled=smartSearch.mode==SmartSearchScope.Mode.FROZEN||smartSearch.running();
                 boolean runningReady=runningSearchRequested&&!watchingRecentTasks&&recentSnapshotKnown&&runningSearchVisible();
                 boolean showUndo=FreezeControls.undoEnabled(this);
                 if(catalog!=null) for (Entry app : catalog) {
@@ -3368,7 +3458,7 @@ public final class SidebarService extends Service {
                     if(!showUndo&&app.action!=null&&app.action.bulkAction()==FreezerBulkAction.UNDO)continue;
                     boolean settings=app.isSetting(!needle.isEmpty());
                     if(smartSearch.mode==SmartSearchScope.Mode.SETTINGS&&!settings)continue;
-                    if(scopedDisabled!=null&&app.name==null)continue;
+                    if(scopedDisabled&&app.name==null)continue;
                     boolean running=runningReady&&app.name!=null&&recentTasks.getOrDefault(app.name.getPackageName(),
                             RecentTaskState.NOT_RUNNING)!=RecentTaskState.NOT_RUNNING;
                     if(smartSearch.running()&&!running)continue;
@@ -3382,7 +3472,7 @@ public final class SidebarService extends Service {
                             tagSnapshot.getOrDefault(app.key,java.util.Collections.emptyList())));
                     if (rank != SearchRank.NO_MATCH){
                         // Revalidate only actual matching candidates, not all packages on each key.
-                        if(scopedDisabled==null||smartSearch.accepts(true,currentlyDisabled(app,scopedDisabled),running,false))
+                        if(!scopedDisabled||smartSearch.accepts(true,currentlyDisabled(app),running,false))
                             ranked.get(rank).add(app);
                     }
                     else if(terms!=null&&app.name!=null){
@@ -3459,7 +3549,7 @@ public final class SidebarService extends Service {
             } else if (selected == 2) {
                 for (Entry app : catalog) if (app.name != null) visible.add(app);
             } else if (selected == 3) {
-                for (Entry app : catalog) if (app.disabled) visible.add(app);
+                for (Entry app : catalog) if (currentlyDisabled(app)) visible.add(app);
             } else if (selected == 4) {
                 for (Entry app : catalog) if (app.isSetting(false)) visible.add(app);
             } else if(selected==1){
@@ -5251,6 +5341,7 @@ public final class SidebarService extends Service {
 
     private void closePanelWithoutStopping() {
         main.removeCallbacks(historyRowsRefresh);
+        clearPackagePresentation();
         cancelPanelIcons(false);
         if(ScreenAiPrefs.enabled(this))ScreenAiController.cancel();
         PanelNotifications.forget(onPanelNotificationsChanged);
@@ -5441,6 +5532,7 @@ public final class SidebarService extends Service {
     }
     @Override public void onDestroy() {
         destroyed = true;
+        if(presentationService.get()==this)presentationService=new java.lang.ref.WeakReference<>(null);
         HonorWatchdog.stop(this);
         main.removeCallbacks(retryHandle);
         if(running)ForegroundEnableService.observeHandle(null);
@@ -5677,7 +5769,7 @@ public final class SidebarService extends Service {
             if(entrance==null)return;
             entranceTravelX=PanelEntrance.travel(layout.width);
             entranceTravelY=PanelEntrance.travel(layout.height);
-            if(enteringCards==null&&entryDirection==PanelEntrance.FADE)layout.alpha=entranceOpacity();
+            if(enteringCards==null&&entryDirection==PanelEntrance.FADE)setAlpha(entranceOpacity());
         }
 
         private float entranceOpacity() {
@@ -5705,10 +5797,9 @@ public final class SidebarService extends Service {
         }
 
         private void setEntranceOpacity(float alpha) {
-            WindowManager.LayoutParams layout=(WindowManager.LayoutParams)getLayoutParams();
-            if(layout.alpha==alpha)return;
-            layout.alpha=alpha;
-            wm.updateViewLayout(this,layout);
+            // The panel window remains docked. Render opacity on the GPU's
+            // display list instead of sending a WindowManager IPC per frame.
+            if(getAlpha()!=alpha)setAlpha(alpha);
         }
 
         private void drawEntranceFrame(float progress) {
@@ -5718,7 +5809,7 @@ public final class SidebarService extends Service {
             if(enteringCards!=null){
                 enteringCards.cardEntrance(entryDirection,progress);
             } else if(entryDirection==PanelEntrance.FADE) {
-                // Apply our opacity directly to the surface without repainting the panel content.
+                // Apply opacity through the platform render property without relayout.
                 setEntranceOpacity(entranceOpacity());
             } else invalidate();
         }
@@ -6251,15 +6342,18 @@ public final class SidebarService extends Service {
             return query.score(searchLabel,searchPackage);
         }
     }
-    private boolean currentlyDisabled(Entry item,Map<String,Boolean> cache){
-        String pkg=item.name!=null?item.name.getPackageName():item.action!=null?item.action.packageName:null;
-        if(pkg==null||pkg.isEmpty())return item.disabled;
-        return cache.computeIfAbsent(pkg,p->{
-            if(DhizukuFreezer.owns(this,p))return true;
-            PackageManager pm=getPackageManager();
-            try{return AppLaunch.isDisabled(pm,pm.getApplicationInfo(p,AppLaunch.MATCH_INACTIVE));}
-            catch(PackageManager.NameNotFoundException|RuntimeException absent){return item.disabled;}
-        });
+    private static String presentationPackage(Entry item){
+        return item.name!=null?item.name.getPackageName():item.action!=null?item.action.packageName:null;
+    }
+    private PanelPackageState.State presentationState(Entry item){
+        String pkg=presentationPackage(item);
+        if(pkg==null||pkg.isEmpty())return null;
+        PanelPackageState.State state=packagePresentation.get(pkg);
+        if(state==null)requestPackagePresentation(pkg,item.disabled);
+        return state;
+    }
+    private boolean currentlyDisabled(Entry item){
+        return PanelPackageState.disabled(presentationState(item),item.disabled);
     }
     private final class Rows extends BaseAdapter {
         private List<Entry> timeline;
@@ -6327,7 +6421,6 @@ public final class SidebarService extends Service {
         }
         private void rebuildRecentOrder(){
             entries=timeline;
-            shownPackages.clear();
             runningRows.clear();
             if(pickingSplit||(!recentTaskListVisible()&&!runningSearchVisible())||recentTasks.isEmpty())return;
             java.util.Set<String> marked=new java.util.HashSet<>();
@@ -6390,8 +6483,7 @@ public final class SidebarService extends Service {
                     +(count==1?" active notification":" active notifications")+". View notifications.":null);
             row.notificationBadge.setText(count>99?"99+":String.valueOf(count));
         }
-        private final java.util.Map<String,Boolean> shownPackages=new HashMap<>();
-        private boolean currentlyDisabled(Entry item){return SidebarService.this.currentlyDisabled(item,shownPackages);}
+        private boolean currentlyDisabled(Entry item){return SidebarService.this.currentlyDisabled(item);}
         @Override public View getView(int index,View recycled,ViewGroup parent) {
             boolean quick=quickRow(index);
             int iconStep=AppIconSize.step(windowContext);
@@ -6588,7 +6680,7 @@ public final class SidebarService extends Service {
                 final Drawable result=image;
                 main.post(()->{
                     if(panel!=owner||panelIconEpoch!=epoch||iconPack!=pack||result==null)return;
-                    if(result.getConstantState()!=null)nativeIconStates.put(key,result.getConstantState());
+                    rememberNativeIcon(key,entry,result);
                     // Recycled rows must never receive a different app's icon.
                     if(row.iconToken==token){row.iconWork=null;paintPanelIcon(row,entry,result);}
                 });
@@ -6600,8 +6692,26 @@ public final class SidebarService extends Service {
             },80);
         }
     }
+    private final Map<String,String> nativeIconOwners=new HashMap<>();
     private final android.util.LruCache<String,Drawable.ConstantState> nativeIconStates=
-            new android.util.LruCache<>(64);
+            new android.util.LruCache<String,Drawable.ConstantState>(64){
+                @Override protected void entryRemoved(boolean evicted,String key,Drawable.ConstantState old,Drawable.ConstantState replacement){
+                    if(replacement==null)nativeIconOwners.remove(key);
+                }
+            };
+    private void rememberNativeIcon(String key,Entry entry,Drawable image){
+        Drawable.ConstantState state=image.getConstantState();if(state==null)return;
+        String pkg=presentationPackage(entry);
+        if(pkg==null)pkg=entry.infoPackage;
+        nativeIconOwners.put(key,pkg);
+        nativeIconStates.put(key,state);
+    }
+    private void invalidatePackageIcons(String pkg){
+        if(pkg==null){nativeIconStates.evictAll();return;}
+        // Cache holds at most 64 entries, including icon-pack variants.
+        for(String key:new ArrayList<>(nativeIconOwners.keySet()))
+            if(pkg.equals(nativeIconOwners.get(key)))nativeIconStates.remove(key);
+    }
     private String nativeIconKey(Entry entry) {
         return entry.name!=null?"app:"+entry.key+":"+entry.disabled
                 :entry.page!=null||entry.action!=null&&entry.action.appFeature?"route:"+entry.key
@@ -6614,7 +6724,7 @@ public final class SidebarService extends Service {
         Drawable cached=cachedIcon(key);
         if(cached!=null)return cached;
         Drawable fresh=loadNativeIcon(entry);
-        if(fresh!=null&&fresh.getConstantState()!=null)nativeIconStates.put(key,fresh.getConstantState());
+        if(fresh!=null)rememberNativeIcon(key,entry,fresh);
         return fresh;
     }
     private Drawable loadNativeIcon(Entry entry) {

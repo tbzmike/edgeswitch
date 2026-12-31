@@ -416,6 +416,7 @@ public final class AutoFreeze extends BroadcastReceiver {
     }
     static void rememberChanged(Context c,String pkg) {
         ForegroundEnableService.packageChanged(pkg);
+        SidebarService.packagePresentationChanged(pkg);
         AccessibilityKeepAlive.packageChanged(c,pkg);
         FreezeBatchUndo.noteChanged(c,pkg);
         UseOnceSession.changedElsewhere(c,pkg);

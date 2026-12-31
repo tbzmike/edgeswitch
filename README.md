@@ -1,6 +1,13 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.111 (private device test)
+
+- Synchronize entrance motion to display vsync while preserving configured direction, speed, duration and card style. Explicitly enable Android hardware rendering for the panel; opacity uses a view render property rather than per-frame window relayout. Persistent handle unchanged.
+- Move package-enabled state reads for visible rows, Running and Frozen scopes to bounded asynchronous presentation snapshots with package-event and verified freezer invalidation; launch, shortcuts, App Lock and freezer authorization continue to validate live state independently. Avoid throwing away unrelated native icon cache entries on an app change.
+- Coalesce state refreshes until scrolling settles and defer exceptional viewport repair until the fling ends. Keep exact launcher routes, 1,000-entry history, view limit, motion settings, and all 1.0.110 security/recovery fixes.
+- Prior 1.0.109/1.0.110 renderer source was identical. Physical user-reported animation regression is not claimed reproduced by source review alone. Native before/after default-motion profiling tests are included; physical phone confirmation is still required.
+
 ## New in 1.0.110
 
 - Full panel and quick Freeze All / Defrost All use the existing Lock Freezer on entry setting for ordinary selected user apps, even without a configured device credential. With lock On, native authentication remains mandatory. System app changes retain their independent credential requirement; a mixed unsecured batch skips protected system targets rather than blocking ordinary user apps. No changes to automatic freeze exceptions or selection.

@@ -113,6 +113,30 @@ EOF
         sign "$temp/enroll-aligned.apk" "build/auto-enroll-fixtures/$name.apk"
     done
 fi
+if [[ "${TEST_EDGE_FRAME_PROFILE:-0}" == 1 ]]; then
+    mkdir -p build/profile-fixtures
+    # Eight harmless emulator-only packages, 14 genuine exported launcher
+    # aliases each. This retains >100 actual app routes with heterogeneous
+    # framework icons and labels instead of testing only 100 identical rows.
+    for n in $(seq 1 8); do
+        python3 - "$n" >"$temp/profile-manifest.xml" <<'PYPROFILE'
+import sys
+n=int(sys.argv[1])
+icons=['ic_menu_camera','ic_menu_call','ic_menu_compass','ic_menu_day','ic_menu_directions',
+       'ic_menu_gallery','ic_menu_help','ic_menu_info_details','ic_menu_manage',
+       'ic_menu_mapmode','ic_menu_mylocation','ic_menu_search','ic_menu_send','ic_menu_view']
+p=f'za.co.edgeswitch.profilefixture.p{n}'
+print(f'<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{p}"><uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/><application android:label="Profile sample {n}" android:hasCode="false"><activity android:name="android.app.Activity" android:exported="false"/>')
+for i,icon in enumerate(icons,1):
+    print(f'<activity-alias android:name=".Launcher{i}" android:label="Profile application {n:02d}-{i:02d}" android:targetActivity="android.app.Activity" android:icon="@android:drawable/{icon}" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>')
+print('</application></manifest>')
+PYPROFILE
+        "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$temp/profile-manifest.xml" -o "$temp/profile.apk"
+        "$BUILD_TOOLS/zipalign" -f 4 "$temp/profile.apk" "$temp/profile-aligned.apk"
+        sign "$temp/profile-aligned.apk" "build/profile-fixtures/profile$n.apk"
+    done
+fi
+
 if [[ "${TEST_ACCESSIBILITY_KEEPALIVE:-0}" == 1 ]]; then
     TEST_D8_MIN_API=28 build_test tests/accessibility-keep-alive/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-a11y-fixture.apk tests/accessibility-keep-alive/fixture/*.java
     TEST_D8_MIN_API=28 build_test tests/accessibility-keep-alive/keeper/AndroidManifest.xml "$ANDROID_JAR" build/emulator-a11y-keeper.apk tests/accessibility-keep-alive/fixture/First.java

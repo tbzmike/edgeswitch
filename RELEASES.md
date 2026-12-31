@@ -1,3 +1,9 @@
+## 1.0.111 (private device test)
+
+- Display-vsync entrance animation scheduling, hardware-accelerated overlay panel and render-property fade preserve motion speed, direction, card styles and existing controls.
+- Move UI package state reads off the render thread using bounded, stale-response-safe event-driven snapshots. Actual launches and freezer/authentication checks remain authoritative. Invalidate only changed-package native icon entries, coalesce row refreshes, and repair underfilled viewports only after scrolling settles.
+- Actual native animation, scroll, tab, and launch frame pacing comparison with exact 1.0.110 baseline, 1,000+1,000 histories. No physical battery or phone-smoothness claims from emulator measurements.
+
 ## 1.0.110
 
 - Full panel and quick Freeze All / Defrost All use the existing Lock Freezer on entry setting for ordinary selected user apps, even without a configured device credential. With lock On, native authentication remains mandatory. System app changes retain their independent credential requirement; a mixed unsecured batch skips protected system targets rather than blocking ordinary user apps. No changes to automatic freeze exceptions or selection.
