@@ -1,0 +1,1 @@
+Files: expose mounted removable memory cards and show inaccessible/read-only status. Native per-card folder picker, event-driven mount/eject refresh, all existing scoped multi-file actions.

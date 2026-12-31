@@ -44,6 +44,11 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.115".equals(version)){
+            heading("Memory cards in Files",19);
+            info("Open Files, then the Storage menu (three horizontal lines). Android-reported removable storage is listed separately from internal storage. A mounted readable card opens directly. If Android restricts direct access, choose a folder on that card through Android's native picker. Removed or read-only media are handled without broadening access. Adopted private storage may appear as internal storage.");
+            button("Open panel",false,()->panel(true));
+        }
         if("1.0.114".equals(version)){
             heading("Accessibility on demand",19);
             info("After you authorize a service in Android Settings, select its exact entry in Accessibility Keep Alive and allow on-demand management. Enable or disable it directly, or add the exact service as an Enable rule action. Optionally revoke only after the app really freezes, then restore on verified thaw or through a selected exact shortcut/activity rule. Other services and freezer exceptions are not changed. If Android reports a restored scoped service disconnected, explicitly allow the optional one-time verified-thaw restart. Android policy or lost proof may require manual authorization again.");

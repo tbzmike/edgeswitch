@@ -56,7 +56,7 @@ final class FileBatchOps {
         }
         void mounted()throws IOException{
             SharedFiles.Volume current=SharedFiles.volume(context,tree);
-            if(current==null||!volume.root.equals(current.root))throw new IOException("Storage authorization or mount changed");sinceCheck=0;
+            if(current==null||volume.readOnly!=current.readOnly||!volume.root.equals(current.root))throw new IOException("Storage authorization or mount changed");sinceCheck=0;
         }
         File file(Uri uri,boolean mutation)throws IOException{
             if((++sinceCheck&127)==0)mounted();
@@ -73,7 +73,9 @@ final class FileBatchOps {
             if(!live.equals(path))throw new IOException("Storage path changed");return uri;
         }
         void path(File path,boolean mutation)throws IOException{file(uri(path),mutation);}
+        void requireWritable()throws IOException{if(volume.readOnly)throw new IOException("Storage mounted read-only");}
         File writableDir(Uri dir)throws IOException{
+            requireWritable();
             File f=file(dir,false);String id=DocumentsContract.getDocumentId(dir);
             if(!FileBatchPolicy.writableId(id,true)||!f.isDirectory()||!f.canWrite())throw new IOException("Folder is not writable");return f;
         }
@@ -95,7 +97,7 @@ final class FileBatchOps {
     static void delete(Context c,FileFavorites.Favorite selected,CancellationSignal signal)throws IOException {
         Item live=live(c,selected,signal);
         if(SharedFiles.own(selected.tree)){
-            LocalRoot root=new LocalRoot(c,selected.tree);File f=root.file(selected.uri,true);
+            LocalRoot root=new LocalRoot(c,selected.tree);root.requireWritable();File f=root.file(selected.uri,true);
             List<File> plan=localPlan(root,f,signal);root.mounted();
             // Refuse a protected/symlink/special descendant before deleting anything.
             for(int i=plan.size()-1;i>=0;i--){check(signal);File p=plan.get(i);root.path(p,true);Files.delete(p.toPath());}
@@ -111,7 +113,7 @@ final class FileBatchOps {
         requireName(name);Item live=live(c,selected,signal);
         if(name.equals(live.entry.name))return selected.uri;
         if(SharedFiles.own(selected.tree)){
-            LocalRoot root=new LocalRoot(c,selected.tree);File from=root.file(selected.uri,true),parent=from.getParentFile();
+            LocalRoot root=new LocalRoot(c,selected.tree);root.requireWritable();File from=root.file(selected.uri,true),parent=from.getParentFile();
             File to=root.child(parent,name);if(Files.exists(to.toPath(),LinkOption.NOFOLLOW_LINKS))throw new IOException("A file or folder already has that name");
             root.path(to,true);check(signal);root.mounted();Files.move(from.toPath(),to.toPath());
             return root.uri(to);
@@ -159,6 +161,7 @@ final class FileBatchOps {
         destinations.path(target,true);
         if(Files.exists(target.toPath(),LinkOption.NOFOLLOW_LINKS))throw new IOException("A file or folder with that name already exists in the destination");
         if(move){
+            sources.requireWritable();
             if(!selected.tree.equals(destTree))throw new IOException("Move requires the same storage volume; copy instead");
             localPlan(sources,source,signal);check(signal);sources.mounted();Files.move(source.toPath(),target.toPath());
             return destinations.uri(target);

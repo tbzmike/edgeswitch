@@ -1,3 +1,9 @@
+## 1.0.115
+
+- Files → Storage lists Android-reported removable memory cards and other shared storage independently of All files access. Mounted readable cards have their own storage location and UUID; unavailable or read-only storage is explicitly described instead of hidden.
+- If direct access is restricted, select **Choose folder on [card]** to use Android’s existing folder picker. A card adopted as private/internal storage may not expose a separate public volume. Only Android's real mounted shared volumes or explicitly granted document folders are used; no root bypass and no new storage permission requested automatically.
+- Mount/eject changes refresh the visible Files panel and invalidate cached entries on demand; the listener stops when the file panel closes. Existing selection, share, ZIP, favorites, recents and scoped mutation controls remain. Read-only volumes cannot be changed. Physical memory-card/OEM testing remains separate from emulator verification.
+
 ## 1.0.114 (private device test)
 
 - Add explicit Enable and Disable actions for individually consented accessibility services, also available in existing app-launch rules. First authorize the exact service in Android Settings; no silent first grant. An explicit stop pauses Keep Alive until a proven, permitted restart.
