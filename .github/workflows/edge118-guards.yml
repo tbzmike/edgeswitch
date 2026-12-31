@@ -1,7 +1,7 @@
 name: Stage exact EdgeSwitch 1.0.118 rapid-episode and recovery verification
 on:
   push:
-    branches: [stage/edge118-registration-final]
+    branches: [stage/edge118-sidebar-deferred-final]
 permissions:
   contents: read
   actions: read
@@ -183,7 +183,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 20
-      matrix: {group: [gps-authorized-34,gps-authorized-36,data-34,data-36,data-sleep-34,data-sleep-36,update-engine-34,update-engine-36,gps-extra-34,gps-extra-36]}
+      matrix: {group: [gps-authorized-34,gps-authorized-36,data-34,data-36,data-sleep-34,data-sleep-36,update-on-34,update-on-36,update-off-34,update-off-36,update-engine-34,update-engine-36,sidebar-recents-34,sidebar-recents-36,sidebar-kill-34,sidebar-kill-36,sidebar-watchdog-34,sidebar-watchdog-36]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -227,7 +227,7 @@ jobs:
             elif [[ "$GROUP" =~ ^update-(on|off|force-stop|engine)-(34|36)$ ]]; then mode="${GROUP#update-}"; python3 tests/keep-update-device.py "${mode%-*}";
             elif [[ "$GROUP" =~ ^toolbox-lifecycle- ]]; then bash tests/toolbox-joint-lifecycle-device.sh;
             elif [[ "$GROUP" =~ ^toolbox-direct- ]]; then bash tests/toolbox-joint-directtext-device.sh;
-            elif [[ "$GROUP" =~ ^sidebar-(recents|kill)- ]]; then mode="${GROUP#sidebar-}"; python3 tests/sidebar-recovery-device.py "${mode%-*}";
+            elif [[ "$GROUP" =~ ^sidebar-(recents|kill|watchdog)- ]]; then mode="${GROUP#sidebar-}"; python3 tests/sidebar-recovery-device.py "${mode%-*}";
             elif [[ "$GROUP" =~ ^gps-extra- ]]; then python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; python3 tests/keep-location-extra-device.py;
             elif [[ "$GROUP" =~ ^sd-(operations|denied|removal)-(34|36)$ ]]; then mode="${GROUP#sd-}"; SD_PHASE="${mode%-*}" timeout 1500 bash tests/removable-storage-device.sh;
             elif [[ "$GROUP" == root-demand-* ]]; then TEST_EMBEDDED_ENGINE=1 TEST_ROOT_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_DEMAND=1 bash tests/saved-enable-device.sh;

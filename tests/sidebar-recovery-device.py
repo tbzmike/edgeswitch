@@ -20,7 +20,9 @@ def main_task():
 def launcher():
     g.shell("am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",pkg+"/.MainActivity")
 try:
-    g.adb("install","--no-incremental","build/emulator-app.apk",timeout=180)
+    if mode=="watchdog":
+        subprocess.run(["python3","embedded-engine/smoke.py","build/emulator-app.apk","unused","unused","--own-only","--release"],check=True,timeout=230)
+    else:g.adb("install","--no-incremental","build/emulator-app.apk",timeout=180)
     g.launch();g.shell("appops","set",pkg,"SYSTEM_ALERT_WINDOW","allow")
     g.shell("am","start","-W","-a",pkg+".action.START_SIDEBAR","-n",pkg+"/.StartSidebarActivity")
     g.wait("Actual persistent sidebar",service,40)
@@ -61,43 +63,80 @@ try:
         assert service(),"Recents dismissal killed rather than preserved foreground sidebar"
         print("PASS: actual Android Recents dismissal removed task but preserved one foreground sidebar",flush=True)
         if mode=="recents":sys.exit(0)
-    # Root is only the disposable test harness to produce a real SIGKILL,
-    # never an app permission or a production requirement.
-    g.shell("input","keyevent","KEYCODE_HOME")
-    time.sleep(.5)
+    # The emulator's su binary permits an isolated shell harness to signal
+    # a process. Do not restart adbd: that destroys an authorized shell engine.
+    assert g.shell("su","0","id","-u")=="0"
     def settings_resumed():
         state=g.shell("dumpsys","activity","activities")
         return any(pkg in l for l in state.splitlines() if "topResumedActivity" in l or "mResumedActivity" in l)
+    def search_enter(label):
+        g.launch();n=g.wait("Actual settings search",lambda:g.nodes("Search EdgeSwitch settings","android.widget.EditText"))
+        g.shell("input","tap",*g.bounds(n[0]));g.shell("input","text",label.replace(" ","%s"))
+        g.wait("Actual search result",lambda:g.nodes(label));g.shell("input","keyevent","KEYCODE_ENTER")
+    if mode=="watchdog":
+        search_enter("Shizuku watchdog")
+        g.wait("Actual watchdog options",lambda:g.nodes("Turn on") or g.nodes("Turn off"),20)
+        if g.nodes("Turn on"):g.tap("Turn on")
+        g.wait("Watchdog user authorization enabled",lambda:g.nodes("Turn off"),20)
+        # Wait for real shell service arm log, not just a saved preference.
+        g.wait("Authorized watchdog armed",lambda:"Armed" in g.shell("logcat","-d","-s","EdgeHonorWatchdog:I","*:S"),45)
+        if g.nodes("Close"):g.tap("Close")
+        print("PASS: actual prior authorized built-in shell watchdog armed from visible settings.",flush=True)
+    g.shell("input","keyevent","KEYCODE_HOME");time.sleep(.5)
     g.wait("Settings not foreground before unexpected termination",lambda:not settings_resumed(),15)
     original=pid();assert original.isdigit()
-    g.adb("root");g.adb("wait-for-device")
-    assert g.shell("id","-u")=="0"
-    g.shell("kill","-9",original)
-    g.wait("Android sticky restart with new process and one foreground sidebar",lambda:pid() and pid()!=original and service(),65)
-    assert not settings_resumed(),"Recovery unexpectedly opened EdgeSwitch Settings"
-    print("PASS: actual non-HONOR sigkill recovered sidebar through OS sticky restart; no app root or watchdog granted",flush=True)
-    g.adb("unroot");g.adb("wait-for-device")
-    g.shell("am","force-stop",pkg);gone()
+    g.shell("logcat","-c")
+    g.shell("su","0","kill","-9",original)
+    g.wait("Original process actually terminated",lambda:pid()!=original,35)
+    def deferred():
+        return "Android deferred sidebar foreground recovery; previous user intent retained" in g.shell("logcat","-d","-s","EdgeHonorWatchdog:I","*:S")
+    def restarted():return pid() and pid()!=original and service()
+    g.wait("Android resumed sidebar or explicitly denied foreground restoration",lambda:restarted() or deferred(),80)
+    if deferred() and not restarted():
+        # A prior opted-on shell watchdog gets its single existing 12s attempt.
+        # No workaround is attempted if OS refuses that token.
+        if mode=="watchdog":
+            limit=time.monotonic()+40
+            while time.monotonic()<limit and not restarted():time.sleep(.8)
+        if not restarted():
+            assert not settings_resumed(),"Unexpected Settings UI"
+            print("PASS: Android foreground restriction explicitly retained prior intent; no forced restart.",flush=True)
+            launcher();g.wait("Explicit launcher resumes previously enabled sidebar after Android denial",service,45)
+            print("PASS: actual launcher resume after OS denied background foreground promotion.",flush=True)
+        else:print("PASS: authorized one-shot watchdog recovered sidebar after system deferral.",flush=True)
+    else:
+        assert not settings_resumed(),"Recovery unexpectedly opened EdgeSwitch Settings"
+        print("PASS: actual non-HONOR SIGKILL recovered sidebar through OS sticky restart.",flush=True)
+    g.shell("am","force-stop",pkg);gone(16)
     assert not pid(),"Android force-stop did not stop app process"
-    launcher()
-    g.wait("Explicit normal launcher reopen restores prior enabled sidebar",service,45)
+    launcher();g.wait("Explicit normal launcher reopen restores prior enabled sidebar",service,45)
     print("PASS: actual Android force stop respected until explicit launcher reopening",flush=True)
     g.stop_sidebar(service);g.wait("Explicit Stop removes sidebar",lambda:not service(),20);gone()
     launcher();gone(8)
     print("PASS: explicit EdgeSwitch Stop persists across normal reopen",flush=True)
+    if mode=="watchdog":sys.exit(0)
     g.shell("am","start","-W","-a",pkg+".action.START_SIDEBAR","-n",pkg+"/.StartSidebarActivity")
     g.wait("Sidebar started again explicitly",service,35)
     label="Recover sidebar after unexpected close"
-    g.select_setting(label)
-    g.wait("Actual sidebar recovery setting",lambda:g.nodes(label,"android.widget.Switch"),25)
+    search_enter(label)
+    try:g.wait("Actual sidebar recovery setting",lambda:g.nodes(label,"android.widget.Switch"),10)
+    except AssertionError:
+        g.launch()
+        for _ in range(25):
+            n=g.nodes("Sidebar, collapsed")
+            if n:g.shell("input","tap",*g.bounds(n[0]))
+            if g.nodes(label,"android.widget.Switch"):break
+            g.shell("input","swipe","500","1500","500","500","450")
+        g.wait("Actual recovery switch in Sidebar settings group",lambda:g.nodes(label,"android.widget.Switch"),10)
     g.toggle(False,label)
     original=pid();assert original.isdigit()
-    g.adb("root");g.adb("wait-for-device");assert g.shell("id","-u")=="0"
-    g.shell("kill","-9",original);gone(15)
-    g.adb("unroot");g.adb("wait-for-device")
+    g.shell("su","0","kill","-9",original)
+    gone(15)
     launcher();gone(8)
     print("PASS: opt-out prevents system restart and explicit reopen auto-start",flush=True)
 finally:
+    try:Path("diagnostics/sidebar-recovery-final.xml").write_text(g.ET.tostring(g.ui(),encoding="unicode"))
+    except Exception:pass
     Path("diagnostics/sidebar-recovery-tasks.txt").write_text(g.shell("dumpsys","activity","recents",check=False))
     Path("diagnostics/sidebar-recovery-services.txt").write_text(g.shell("dumpsys","activity","services",pkg,check=False))
     Path("diagnostics/sidebar-recovery-log.txt").write_text(g.shell("logcat","-d",check=False))

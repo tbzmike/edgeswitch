@@ -551,6 +551,8 @@ public final class SidebarService extends Service {
                 HonorSidebarRecovery.wanted(this)) ? START_STICKY : START_NOT_STICKY;
     }
 
+    private boolean foregroundRecoveryDeferred;
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         lastStartId = startId;
         boolean watchdogRecovery = intent!=null&&HonorWatchdog.ACTION.equals(intent.getAction());
@@ -668,8 +670,19 @@ public final class SidebarService extends Service {
         } catch (RuntimeException ex) {
             if (openSearch) OpenSearchActivity.SESSION.panelClosed(searchId);
             Log.w("EdgeSwitch","Cannot start sidebar",ex);
-            Toast.makeText(this,"Could not show the sidebar on this device.",Toast.LENGTH_LONG).show();
-            HonorSidebarRecovery.stopped(this);
+            // Android 12+ may reject a system-requested foreground restart.
+            // Keep the previous explicit user intent, but stop this attempt.
+            // Do not cancel a pre-existing authorized one-shot recovery token
+            // in the newly created failing service; manual Stop still does.
+            foregroundRecoveryDeferred=recovering&&Build.VERSION.SDK_INT>=31
+                    &&ex instanceof android.app.ForegroundServiceStartNotAllowedException
+                    &&HonorSidebarRecovery.canRecover(this);
+            if(foregroundRecoveryDeferred){
+                Log.i("EdgeHonorWatchdog","Android deferred sidebar foreground recovery; previous user intent retained");
+            }else{
+                Toast.makeText(this,"Could not show the sidebar on this device.",Toast.LENGTH_LONG).show();
+                HonorSidebarRecovery.stopped(this);
+            }
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -5554,7 +5567,7 @@ public final class SidebarService extends Service {
     @Override public void onDestroy() {
         destroyed = true;
         if(presentationService.get()==this)presentationService=new java.lang.ref.WeakReference<>(null);
-        HonorWatchdog.stop(this);
+        if(!foregroundRecoveryDeferred)HonorWatchdog.stop(this);
         main.removeCallbacks(retryHandle);
         if(running)ForegroundEnableService.observeHandle(null);
         SleepRadios.get(this).screenOrSleepChanged(false);
