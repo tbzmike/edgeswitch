@@ -1,0 +1,52 @@
+name: Verify exact EdgeSwitch 1.0.112 native gesture and freezer fixtures retry
+on:
+  push:
+    branches: [stage/edge112-native-retry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [dense-card-36,quick-freezer-lock-34,quick-freezer-lock-36]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact fixture provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=52965679181
+          [[ "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.head_sha')" == 9f8bdc8edc8a2744182b2dfe55d1f9f9ac924146 ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 52965679181
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group,'34') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'if [[ "$GROUP" == dense-card-* ]]; then
+            timeout 1200 bash tests/dense-card-tab-swipe-device.sh;
+            else TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_QUICK_FREEZER_LOCK=1 timeout 1200 bash tests/saved-enable-device.sh; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-112-retry-${{ matrix.group }}-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
