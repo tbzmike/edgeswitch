@@ -1,0 +1,71 @@
+name: Verify unchanged isolated shortcut gateway with exact Toolbox 0.2.15 capture
+on:
+  push:
+    branches: [stage/edge114-toolbox15-joint]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  combined:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm immutable exact fixture provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/52991548631" --jq '.head_sha')" == 35c33884f5815f07d0a6618539b53fc0f4d2d8bb ]]
+          [[ "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/52988196252" --jq '.head_sha')" == 43feed561417d64d48e3b41706a0ef8cb5999c69 ]]
+          [[ "$(gh api "/repos/tbzmike/TebzaToolbox/actions/runs/52991753238" --jq '.head_sha')" == 26e09569d89f7b1750c257da1f936b64a8a4932e ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-114-toolbox-normal-fixtures
+          github-token: ${{ github.token }}
+          run-id: 52991548631
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: smart-select-exact-payload
+          repository: tbzmike/TebzaToolbox
+          github-token: ${{ github.token }}
+          run-id: 52991753238
+          path: toolbox-stage
+      - name: Verify exact actual Toolbox unsigned/signed test payload
+        run: |
+          set -euo pipefail
+          echo '443b928dde8ce9df9c319cc477d7865a40becb1db25a88934a3cff7cfebe2ea0  toolbox-stage/out/ready.apk' | sha256sum -c
+          echo '855992a916442e83f31e41619438ec8fbc1ecaa5098f87f85c0dc171968d1eeb  toolbox-stage/out/TebzaToolbox.apk' | sha256sum -c
+          python3 - <<'PY'
+          import zipfile,hashlib
+          a=zipfile.ZipFile('toolbox-stage/out/ready.apk');b=zipfile.ZipFile('toolbox-stage/out/TebzaToolbox.apk')
+          def payload(z):return {n for n in z.namelist() if not n.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          print('PASS: exact production Toolbox 0.2.15 canonical signed test payload.')
+          PY
+          cp toolbox-stage/out/TebzaToolbox.apk build/toolbox-test-exact.apk
+          cp toolbox-stage/fixture/smart-fixture.apk build/toolbox-smart-fixture.apk
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enable KVM and image verification dependency
+        run: sudo chmod 666 /dev/kvm; python3 -m pip install --quiet Pillow
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/toolbox-joint-normal-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-toolbox15-integration-${{ matrix.api }}-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
