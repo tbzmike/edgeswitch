@@ -1,7 +1,7 @@
 name: Edge118 headless telephony context diagnosis
 on:
   push:
-    branches: [stage/edge118-data-shell-diagnosis-4]
+    branches: [stage/edge118-data-shell-diagnosis-5]
 permissions:
   contents: read
   actions: read

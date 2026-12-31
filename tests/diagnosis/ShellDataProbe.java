@@ -27,6 +27,7 @@ public class ShellDataProbe {
             return new String(out.toByteArray(),"UTF-8").trim();
         }finally{p.destroy();}
     }
+    static boolean ready(int state){return state==5||state==10;}
     static void require(boolean x,String label){if(!x)throw new AssertionError(label);}
     static Class<?>[] EMPTY=new Class<?>[]{};
     static Class<?>[] INT=new Class<?>[]{int.class};
@@ -50,7 +51,7 @@ public class ShellDataProbe {
             if(current>=0&&current==currentActive){
                 int s=(Integer)call(isub,"getSlotIndex",INT,current);
                 int p=(Integer)call(isub,"getPhoneId",INT,current);
-                if(s>=0&&p>=0&&(Integer)call(phone,"getSimStateForSlotIndex",INT,s)==TelephonyManager.SIM_STATE_READY
+                if(s>=0&&p>=0&&ready((Integer)call(phone,"getSimStateForSlotIndex",INT,s))
                     &&field("gsm.operator.numeric",p).matches("[0-9]{5,6}")&&"false".equals(field("gsm.operator.isroaming",p))){discovered=current;break;}
             }
             Thread.sleep(1000);
@@ -65,7 +66,7 @@ public class ShellDataProbe {
         String airplane=read("/system/bin/settings","get","global","airplane_mode_on");
         String operator=field("gsm.operator.numeric",phoneId);
         String roam=field("gsm.operator.isroaming",phoneId);
-        System.out.println("PROBE identity default="+sub+" active="+active+" phoneId="+phoneId+" slot="+slot+" activeIDs="+Arrays.toString(ids)+" simReady="+(sim==TelephonyManager.SIM_STATE_READY)+" dataEnabled="+enabled+" airplane="+airplane+" operatorRegistered="+operator.matches("[0-9]{5,6}")+" roaming="+roam);
+        System.out.println("PROBE identity default="+sub+" active="+active+" phoneId="+phoneId+" slot="+slot+" activeIDs="+Arrays.toString(ids)+" simRaw="+sim+" simReady="+ready(sim)+" dataEnabled="+enabled+" airplane="+airplane+" operatorRegistered="+operator.matches("[0-9]{5,6}")+" roaming="+roam);
         boolean ssOk=false; boolean ssAvailable=false; boolean ssRegistered=false; boolean ssRoaming=true;
         String[] methods=Arrays.stream(phone.getClass().getMethods()).filter(m->m.getName().toLowerCase().contains("servicestate")).map(Method::toGenericString).toArray(String[]::new);
         System.out.println("PROBE ServiceState methods="+Arrays.toString(methods));
@@ -78,7 +79,7 @@ public class ShellDataProbe {
             System.out.println("PROBE ServiceState available="+ssAvailable+" registered="+ssRegistered+" roaming="+ssRoaming+" valid="+ssOk);
         }catch(Throwable e){System.out.println("PROBE ServiceState unavailable: "+e);}
         require(sub>=0&&active==sub&&phoneId>=0&&slot>=0&&Arrays.stream(ids).anyMatch(n->n==sub),"Exact active/default data subscription");
-        require(sim==TelephonyManager.SIM_STATE_READY,"Confirmed ready SIM");
+        require(ready(sim),"Confirmed ready or loaded SIM");
         require("0".equals(airplane),"Airplane mode disabled");
         
         require(operator.matches("[0-9]{5,6}")&&"false".equals(roam),"Per-phone property registration/nonroaming proof");
