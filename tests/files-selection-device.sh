@@ -109,10 +109,20 @@ fi
 a shell rm -rf "$qadir"
 a shell mkdir -p "$qadir/Dest" "$qadir/Subfolder"
 a shell "printf alpha-selection-contents > '$qadir/BatchAlpha.txt';printf beta-selection-contents > '$qadir/BatchBeta.txt';printf preserve-unselected > '$qadir/Keep.txt';printf nested-contents > '$qadir/Subfolder/Nested.txt'; for i in \$(seq 0 23);do printf filler > '$qadir/Filler-'\$(printf %02d \$i).txt;done"
-open_panel
-file_row_tap '▸  Download'
-file_row_tap '▸  EdgeSwitchSelectionQA'
-waitxy '29 items' >/dev/null
+# A launcher transition can remove a newly opened overlay before the first
+# filesystem listing. Retry only this fixture setup, never a file operation.
+ready_fixture=0
+for _ in {1..3};do
+    a shell input keyevent KEYCODE_HOME; sleep 1
+    if ! open_panel||! panel;then continue;fi
+    if ! tap 'Storage home';then continue;fi
+    if ! panel||! file_row_xy '▸  Download' >/dev/null||! panel;then continue;fi
+    if ! file_row_tap '▸  Download'||! panel;then continue;fi
+    if ! file_row_xy '▸  EdgeSwitchSelectionQA' >/dev/null||! panel;then continue;fi
+    if ! file_row_tap '▸  EdgeSwitchSelectionQA'||! panel;then continue;fi
+    if waitxy '29 items' >/dev/null&&panel;then ready_fixture=1;break;fi
+ done
+[[ "$ready_fixture" == 1 ]]
 selected 0
 phase=${FILE_SELECTION_PHASE:-all}
 case "$phase" in all|scope|share|archive|mutate|floating) ;; *) echo "Invalid selection test phase" >&2; exit 1;; esac
