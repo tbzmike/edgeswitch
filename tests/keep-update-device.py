@@ -27,7 +27,7 @@ try:
     g.shell("am","start","-W","-a",pkg+".action.START_SIDEBAR","-n",pkg+"/.StartSidebarActivity")
     g.wait("Previous actual persistent sidebar",running,35)
     if mode=="off":
-        g.select_setting("Stop EdgeSwitch")
+        g.stop_sidebar(running)
         g.wait("Actual user Stop removed previous sidebar",lambda:not running(),25)
     elif mode=="force-stop":
         g.shell("am","force-stop",pkg)

@@ -72,6 +72,29 @@ def select_setting(label):
         wait("Settings result after retry",lambda:nodes(label))
     if not click_result():tap(label)
     time.sleep(.8)
+def stop_sidebar(running):
+    # Native Settings search callback is a user action, not a shell stop.
+    # Require visible exact result, handle keyboard, and verify actual service
+    # state before moving on. On old releases row layout can intercept a
+    # clickable-ancestor center tap; use its visible title or IME Search.
+    label="Stop EdgeSwitch"
+    for attempt in range(3):
+        if not running():return
+        launch()
+        search=wait("Real settings search for Stop",lambda:nodes("Search EdgeSwitch settings","android.widget.EditText"))
+        shell("input","tap",*bounds(search[0]));shell("input","text",label.replace(" ","%s"))
+        matches=wait("Visible exact Stop sidebar action",lambda:nodes(label),20)
+        if attempt==0:
+            # Single-line search IME uses ACTION_SEARCH.
+            shell("input","keyevent","KEYCODE_ENTER")
+        else:
+            shell("input","keyevent","KEYCODE_BACK")
+            matches=wait("Visible Stop action after keyboard dismissal",lambda:nodes(label),10)
+            shell("input","tap",*bounds(matches[0]))
+        try:wait("Actual explicit Stop removed sidebar",lambda:not running(),8);return
+        except AssertionError:
+            Path("diagnostics/sidebar-stop-attempt-"+str(attempt)+".xml").write_text(ET.tostring(ui(),encoding="unicode"))
+    raise AssertionError("Actual native Stop action not performed")
 def settings(label="Keep GPS on"):
     select_setting(label)
     try:return wait("Actual guard switch "+label,lambda:nodes(label,"android.widget.Switch"),8)
@@ -107,6 +130,17 @@ def toggle(desired,label="Keep GPS on"):
     if toggle_value(label)!=desired:tap(label,"android.widget.Switch")
     wait("Switch did not reflect selection "+label,lambda:toggle_value(label)==desired)
 def native_state():return shell("cmd","location","is-location-enabled","--user","0").strip()=="true"
+def set_user_restriction(key,on):
+    # Android shell cannot impose user policy; use root only on the disposable
+    # emulator to act as its administrator. Never grant app or engine root.
+    assert shell("getprop","ro.kernel.qemu")=="1"
+    adb("root");adb("wait-for-device")
+    try:
+        assert shell("id","-u")=="0"
+        shell("pm","set-user-restriction","--user","0",key,"1" if on else "0")
+    finally:
+        adb("unroot");adb("wait-for-device")
+        assert shell("id","-u")=="2000"
 def set_location(on):
     shell("cmd","location","set-location-enabled","true" if on else "false","--user","0")
 def service_active():
@@ -167,7 +201,7 @@ def authorized():
     set_location(False);toggle(True)
     wait("Location restored after user enables guard",native_state,20)
     wait("Verified user-visible active status",lambda:label_contains("Active · Location on"))
-    for attempt in range(3):
+    for attempt in range(6):
         set_location(False)
         wait("Location restored after external master change "+str(attempt),native_state,15)
     # Use the actual native Location page once, not just shell equivalence.

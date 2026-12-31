@@ -10,12 +10,12 @@ try:
     g.set_location(False)
     # Actual Android restriction through the AOSP package-manager shell on a
     # disposable emulator, established before opt-in, never an app policy bypass.
-    g.shell("pm","set-user-restriction","--user","0","no_config_location","1")
+    g.set_user_restriction("no_config_location",True)
     g.toggle(True)
     g.wait("Actual administrator policy refusal",lambda:g.label_contains("Android administrator restrictions"))
     g.stays_off()
     g.toggle(False);g.wait("Stopped after admin denial",lambda:not g.service_active())
-    g.shell("pm","set-user-restriction","--user","0","no_config_location","0")
+    g.set_user_restriction("no_config_location",False)
     g.toggle(True);g.wait("After explicit opt-in and cleared admin policy",g.native_state,25)
     g.wait("Native verified active status",lambda:g.label_contains("Active · Location on"))
     # Idle guard is a service in the existing app process, not an independent
@@ -63,5 +63,5 @@ try:
     g.settings();assert not g.toggle_value(),"Notification stop did not persist disabled preference"
     print("PASS: administrator restriction prevented restore, same-process idle monitor had no restore thread/location request, notification Turn off persisted OFF and stopped.",flush=True)
 finally:
-    g.shell("pm","set-user-restriction","--user","0","no_config_location","0",check=False)
+    g.set_user_restriction("no_config_location",False)
     Path("diagnostics/location-guard-extra-log.txt").write_text(g.shell("logcat","-d",check=False))

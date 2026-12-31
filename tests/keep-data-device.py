@@ -31,7 +31,7 @@ def verify():
     data_toggle(True)
     g.wait("Actual exact-default SIM user setting restored",mobile_state,65)
     g.wait("Actual confirmed mobile data status",lambda:g.label_contains("Active · mobile data switch on"),40)
-    for _ in range(2):
+    for _ in range(5):
         mobile(False);g.wait("External native mobile-data off restored",mobile_state,65)
     assert data_sub()==sub
     for k,v in orig.items():assert setting(k)==v,"Changed unrelated setting "+k
@@ -53,11 +53,11 @@ def verify():
     g.wait("Authorized mobile-data recovery after airplane mode off",mobile_state,90)
     data_toggle(False);g.wait("Data monitor off",lambda:not g.service_active(),45)
     mobile(False)
-    g.shell("pm","set-user-restriction","--user","0","no_config_mobile_networks","1")
+    g.set_user_restriction("no_config_mobile_networks",True)
     data_toggle(True);g.wait("Admin restriction status",lambda:g.label_contains("Paused · Android administrator restriction"),25)
     stays_off()
     data_toggle(False);g.wait("Guard off",lambda:not g.service_active(),45)
-    g.shell("pm","set-user-restriction","--user","0","no_config_mobile_networks","0")
+    g.set_user_restriction("no_config_mobile_networks",False)
     print("PASS: actual airplane-mode and Android mobile-network administrator refusal; no unauthorized restoration.",flush=True)
     # Actual in-place reinstallation (same exact payload) verifies package-
     # replacement receiver and durable user opt-in without opening Settings.
@@ -86,7 +86,7 @@ def verify():
 if __name__=="__main__":
     try:verify()
     finally:
-        g.shell("pm","set-user-restriction","--user","0","no_config_mobile_networks","0",check=False)
+        g.set_user_restriction("no_config_mobile_networks",False)
         g.shell("cmd","connectivity","airplane-mode","disable",check=False)
         Path("diagnostics/data-guard-log.txt").write_text(g.shell("logcat","-d",check=False))
         try:Path("diagnostics/data-guard-last.xml").write_text(g.ET.tostring(g.ui(),encoding="unicode"))

@@ -26,6 +26,7 @@ public final class KeepLocationService extends Service {
     private volatile boolean watching;
     private volatile long revision;
     private int attempts;
+    private long offEvents;
     private boolean listening, latched, verifying;
     private volatile boolean disposed;
     private Thread worker;
@@ -39,10 +40,27 @@ public final class KeepLocationService extends Service {
         if(ENABLED.equals(key)||DATA_ENABLED.equals(key))main.post(this::sync);
     };
     private final BroadcastReceiver locationChanged=new BroadcastReceiver(){
-        @Override public void onReceive(Context c,Intent i){if(LocationManager.MODE_CHANGED_ACTION.equals(i.getAction()))schedule();}
+        @Override public void onReceive(Context c,Intent i){
+            if(!LocationManager.MODE_CHANGED_ACTION.equals(i.getAction()))return;
+            // Only Android system can issue this protected broadcast. Preserve
+            // its verified ON transition before debouncing, even when a fresh
+            // OFF arrives before the bounded confirmation callback.
+            if(watching&&enabled(KeepLocationService.this)&&i.hasExtra(LocationManager.EXTRA_LOCATION_ENABLED)){
+                if(i.getBooleanExtra(LocationManager.EXTRA_LOCATION_ENABLED,false))successfulEpisode();
+                else offEvents++;
+            }
+            schedule();
+        }
     };
     private final ContentObserver secureMode=new ContentObserver(main){
-        @Override public void onChange(boolean self){schedule();}
+        @Override public void onChange(boolean self){
+            if(watching&&enabled(KeepLocationService.this)){
+                Boolean actual=location();
+                if(Boolean.TRUE.equals(actual))successfulEpisode();
+                else if(Boolean.FALSE.equals(actual))offEvents++;
+            }
+            schedule();
+        }
     };
     static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREFS,MODE_PRIVATE);}
     static boolean enabled(Context c){return prefs(c).getBoolean(ENABLED,false);}
@@ -127,7 +145,7 @@ public final class KeepLocationService extends Service {
             IntentFilter f=new IntentFilter(LocationManager.MODE_CHANGED_ACTION);
             // The system broadcasts the protected master Location setting
             // change; on receipt we always re-read actual, current user state.
-            if(Build.VERSION.SDK_INT>=33)registerReceiver(locationChanged,f,Context.RECEIVER_EXPORTED);
+            if(Build.VERSION.SDK_INT>=33)registerReceiver(locationChanged,f,Context.RECEIVER_NOT_EXPORTED);
             else registerReceiver(locationChanged,f);
             getContentResolver().registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.LOCATION_MODE),false,secureMode);
             Shizuku.addBinderReceivedListener(binderReceived);
@@ -171,29 +189,31 @@ public final class KeepLocationService extends Service {
         try{LocationManager m=getSystemService(LocationManager.class);return m==null?null:m.isLocationEnabled();}
         catch(RuntimeException denied){return null;}
     }
+    private void successfulEpisode(){attempts=0;latched=false;}
     private void observe(){
         long token=revision;
         if(!current(token))return;
         Boolean location=location();
         if(location==null){update("Android Location state unavailable. No setting changed.");return;}
-        if(location){attempts=0;latched=false;}
+        if(location)successfulEpisode();
         if(restricted()){update("Android administrator restrictions prevent Location control.");return;}
         if(!authority()){update("Waiting for authorized built-in Shizuku. No setting changed.");return;}
         if(location){update("Active · Location on.");return;}
         if(worker!=null||verifying)return;
         if(latched||attempts>=MAX_ATTEMPTS){update("Android refused to restore Location. Turn the switch off and on to retry.");return;}
         attempts++;
+        final long startOffEvents=offEvents;
         verifying=true;
         update("Restoring Location…");
         worker=new Thread(()->{
-            boolean accepted=restore(token);
+            boolean verifiedOn=restore(token);
             main.post(()->{
                 worker=null;
                 if(disposed)return;
                 if(!watching||!enabled(this)){finishOff();return;}
                 if(revision!=token){verifying=false;schedule();return;}
                 // One bounded propagation observation. No repeated polling.
-                main.postDelayed(()->complete(token,accepted),300);
+                main.postDelayed(()->complete(token,verifiedOn,startOffEvents),300);
             });
         },"EdgeSwitch Location restore");
         worker.start();
@@ -209,14 +229,27 @@ public final class KeepLocationService extends Service {
             if(backend==null||!current(token)||!authority()||binder!=Shizuku.getBinder()||restricted())return false;
             proc=backend.newProcess(new String[]{"/system/bin/cmd","location","set-location-enabled","true","--user","0"},null,null);
             if(proc==null||!current(token))return false;
-            return proc.waitForTimeout(3000,"MILLISECONDS")&&proc.exitValue()==0&&current(token);
+            return proc.waitForTimeout(3000,"MILLISECONDS")&&proc.exitValue()==0&&current(token)&&Boolean.TRUE.equals(location());
         }catch(Exception unavailable){return false;}
         finally{if(proc!=null)try{proc.destroy();}catch(Exception ignored){}}
     }
-    private void complete(long token,boolean accepted){
+    private void complete(long token,boolean verifiedOn,long startOffEvents){
         if(!current(token))return;
         verifying=false;
-        if(Boolean.TRUE.equals(location())){attempts=0;latched=false;update("Active · Location on.");return;}
+        Boolean actual=location();
+        if(Boolean.TRUE.equals(actual)){successfulEpisode();update("Active · Location on.");return;}
+        if(verifiedOn){
+            // A successful native ON followed by a fresh actual OFF is a new
+            // episode, not a refusal. Never reset the budget merely because
+            // a setting command returned a zero exit status.
+            successfulEpisode();
+            if(Boolean.FALSE.equals(actual)){
+                // Coalesce only a new observed native OFF; otherwise wait for
+                // its system event rather than spin on a stale reading.
+                if(offEvents!=startOffEvents)schedule();
+                return;
+            }
+        }
         if(!authority()){update("Waiting for authorized built-in Shizuku. No setting changed.");return;}
         if(restricted()){update("Android administrator restrictions prevent Location control.");return;}
         if(attempts>=MAX_ATTEMPTS){latched=true;update("Android refused to restore Location. Turn the switch off and on to retry.");return;}

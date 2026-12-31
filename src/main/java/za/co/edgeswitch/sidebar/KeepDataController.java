@@ -17,8 +17,21 @@ final class KeepDataController {
     private final Shizuku.OnBinderDeadListener dead=()->main.post(this::schedule);
     private final Shizuku.OnRequestPermissionResultListener permission=(id,r)->main.post(this::schedule);
     private final ContentObserver setting=new ContentObserver(main){
-        @Override public void onChange(boolean self){schedule();}
+        @Override public void onChange(boolean self){dataSettingChanged(null);}
+        @Override public void onChange(boolean self,android.net.Uri uri){dataSettingChanged(uri);}
     };
+    private void dataSettingChanged(android.net.Uri uri){
+        try{
+            if(active&&!disposed&&episodeSub>=0&&episodeSub==SubscriptionManager.getDefaultDataSubscriptionId()
+                    &&(uri==null||uri.equals(Settings.Global.getUriFor("mobile_data"))
+                    ||uri.equals(Settings.Global.getUriFor("mobile_data"+episodeSub)))){
+                Boolean actual=read(episodeSub);
+                if(Boolean.TRUE.equals(actual)){attempts=0;latched=false;}
+                else if(Boolean.FALSE.equals(actual))offEvents++;
+            }
+        }catch(RuntimeException unavailable){}
+        schedule();
+    }
     private final BroadcastReceiver changed=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){schedule();}
     };
@@ -26,6 +39,7 @@ final class KeepDataController {
     private volatile long revision;
     private boolean listening, verifying, latched;
     private int attempts, subscribed=-2, episodeSub=-1;
+    private long offEvents;
     private Binding binding;
     private Thread worker;
     KeepDataController(KeepLocationService service){host=service;}
@@ -112,20 +126,20 @@ final class KeepDataController {
         binding=new Binding(token,sub);binding.start();
     }
     private final class Binding implements ServiceConnection {
-        final long token;final int sub;final IBinder server;
+        final long token,startOffEvents;final int sub;final IBinder server;
         final Shizuku.UserServiceArgs args;
         boolean closed,working;
         final Runnable timeout=this::timedOut;
-        void timedOut(){if(!working){close();verifying=false;complete(token,sub,KeepDataBridge.FAILED);}else close();}
+        void timedOut(){if(!working){close();verifying=false;complete(token,sub,KeepDataBridge.FAILED,startOffEvents);}else close();}
         Binding(long r,int s){
-            token=r;sub=s;server=Shizuku.getBinder();
+            token=r;sub=s;server=Shizuku.getBinder();startOffEvents=offEvents;
             String tag="keep_data_"+Long.toHexString(SystemClock.elapsedRealtimeNanos());
             args=new Shizuku.UserServiceArgs(new ComponentName(host,KeepDataBridge.class)).tag(tag).processNameSuffix(tag).version(1).daemon(false);
         }
         void start(){
             if(!current(token)||!host.authority()||server!=Shizuku.getBinder()){close();verifying=false;return;}
             main.postDelayed(timeout,35000);
-            try{Shizuku.bindUserService(args,this);}catch(RuntimeException denied){close();verifying=false;complete(token,sub,KeepDataBridge.FAILED);}
+            try{Shizuku.bindUserService(args,this);}catch(RuntimeException denied){close();verifying=false;complete(token,sub,KeepDataBridge.FAILED,startOffEvents);}
         }
         @Override public void onServiceConnected(ComponentName n,IBinder remote){
             if(closed||working)return;
@@ -142,12 +156,12 @@ final class KeepDataController {
                 main.post(()->{worker=null;close();if(disposed)return;
                     if(!active||!KeepLocationService.dataEnabled(host)){verifying=false;status(KeepLocationService.DATA_OFF);host.finishIfDisabled();return;}
                     if(revision!=token){verifying=false;schedule();return;}
-                    main.postDelayed(()->complete(token,sub,outcome),350);
+                    main.postDelayed(()->complete(token,sub,outcome,startOffEvents),350);
                 });
             },"EdgeSwitch restore data SIM");
             worker.start();
         }
-        @Override public void onServiceDisconnected(ComponentName n){if(!working){close();verifying=false;complete(token,sub,KeepDataBridge.FAILED);}}
+        @Override public void onServiceDisconnected(ComponentName n){if(!working){close();verifying=false;complete(token,sub,KeepDataBridge.FAILED,startOffEvents);}}
         @Override public void onNullBinding(ComponentName n){onServiceDisconnected(n);}
         @Override public void onBindingDied(ComponentName n){onServiceDisconnected(n);}
         void close(){
@@ -156,7 +170,7 @@ final class KeepDataController {
             try{Shizuku.unbindUserService(args,this,true);}catch(RuntimeException ignored){}
         }
     }
-    private void complete(long token,int sub,int result){
+    private void complete(long token,int sub,int result,long startOffEvents){
         if(!current(token))return;verifying=false;
         if(sub!=SubscriptionManager.getDefaultDataSubscriptionId()){schedule();return;}
         if(airplane()){status("Paused · airplane mode. No setting changed.");return;}
@@ -164,6 +178,11 @@ final class KeepDataController {
         if(!host.authority()){status("Waiting for authorized built-in Shizuku.");return;}
         Boolean actual=read(sub);
         if(Boolean.TRUE.equals(actual)||actual==null&&result==KeepDataBridge.ON){attempts=0;latched=false;status("Active · mobile data switch on.");return;}
+        if(result==KeepDataBridge.ON&&Boolean.FALSE.equals(actual)&&offEvents!=startOffEvents){
+            // The exact privileged helper really observed ON, but a new OFF
+            // arrived before post-operation confirmation. This is a new event.
+            attempts=0;latched=false;schedule();return;
+        }
         if(result==KeepDataBridge.ROAMING){attempts=0;status("Paused · roaming or network state unknown. No data setting changed.");return;}
         if(result==KeepDataBridge.UNSAFE_SIM){attempts=0;status("Paused · active/default data SIM could not be verified.");return;}
         if(result==KeepDataBridge.AIRPLANE){status("Paused · airplane mode. No setting changed.");return;}
