@@ -1,7 +1,7 @@
 name: Edge118 headless telephony context diagnosis
 on:
   push:
-    branches: [stage/edge118-data-shell-diagnosis]
+    branches: [stage/edge118-data-shell-diagnosis-2]
 permissions:
   contents: read
   actions: read
@@ -26,6 +26,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Compile diagnostic
         run: |
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
