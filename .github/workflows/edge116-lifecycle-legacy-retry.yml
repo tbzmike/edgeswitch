@@ -1,0 +1,54 @@
+name: Verify exact .116 screen-off lifecycle / Recents and retry A14 credential fixture
+on:
+  push:
+    branches: [stage/edge116-lifecycle-legacy-retry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 34
+            mode: lifecycle
+          - api: 36
+            mode: lifecycle
+          - api: 34
+            mode: pin
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm immutable exact combined payload provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/52999302487" --jq '.head_sha')" = a8ecbdd473347ccb10a94e204c03ec4deddf3a59
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-edge116-toolbox17-stable-payload
+          github-token: ${{ github.token }}
+          run-id: 52999302487
+          path: build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enable KVM and image verification dependency
+        run: sudo chmod 666 /dev/kvm; python3 -m pip install --quiet Pillow
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: |
+            if [ "${{ matrix.mode }}" = "pin" ]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_QUICK_FREEZER_LOCK=1 bash tests/saved-enable-device.sh; else bash tests/toolbox-joint-lifecycle-device.sh; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge116-native-${{ matrix.api }}-${{ matrix.mode }}-retry-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
