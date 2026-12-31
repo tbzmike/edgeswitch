@@ -310,14 +310,52 @@ replace(us,"    /** One live record and the identity it was created for. */",'''
         prepareManagerBinder = callback
     }
 
+    // Use the upstream manager's actual token index under its monitor, not
+    // Java/Kotlin reference equality of an identity snapshot. Still require
+    // the exact recorded signer, package, appId and caller of this live start.
+    private fun approvedRecordStillLive(
+        record: UserServiceRecord, identity: PackageIdentity.Identity,
+        packageName: String, callingUid: Int, token: String,
+    ): Boolean = synchronized(this) {
+        if (accessPaused) {
+            prepareLog.w("Native preparation refused: access paused")
+            return@synchronized false
+        }
+        if (record.isRemoved) {
+            prepareLog.w("Native preparation refused: record removed")
+            return@synchronized false
+        }
+        if (!record.starting || record.service != null) {
+            prepareLog.w("Native preparation refused: record not starting or already attached")
+            return@synchronized false
+        }
+        if (record.token != token || !isUserServiceTokenLive(token)) {
+            prepareLog.w("Native preparation refused: upstream launch token no longer live")
+            return@synchronized false
+        }
+        if (record.ownerUid != callingUid || identity.packageName != packageName ||
+            identity.appId != UserHandleCompat.getAppId(callingUid)) {
+            prepareLog.w("Native preparation refused: record owner changed")
+            return@synchronized false
+        }
+        val current = hostIdentities[record] ?: run {
+            prepareLog.w("Native preparation refused: recorded installation identity absent")
+            return@synchronized false
+        }
+        if (current.packageName != identity.packageName || current.appId != identity.appId ||
+            current.signerDigests != identity.signerDigests) {
+            prepareLog.w("Native preparation refused: recorded installation signer changed")
+            return@synchronized false
+        }
+        if (current !== identity) prepareLog.i("Native preparation: exact semantic identity confirmed despite different object reference")
+        true
+    }
+
     private fun launchStillLive(
         record: UserServiceRecord, identity: PackageIdentity.Identity,
-        packageName: String, callingUid: Int,
+        packageName: String, callingUid: Int, token: String,
     ): Boolean {
-        if (!synchronized(this) { !accessPaused && !record.isRemoved && hostIdentities[record] === identity }) {
-            prepareLog.w("Native preparation refused: live approved record unavailable")
-            return false
-        }
+        if (!approvedRecordStillLive(record, identity, packageName, callingUid, token)) return false
         return try {
             val userId = UserHandleCompat.getUserId(callingUid)
             val info = Android17Compat.getPackageInfoOrThrow(packageName, PackageIdentity.lookupFlags(), userId)
@@ -333,9 +371,7 @@ replace(us,"    /** One live record and the identity it was created for. */",'''
                 prepareLog.w("Native preparation refused: client disabled or deliberately stopped")
                 return false
             }
-            val live = synchronized(this) { !accessPaused && !record.isRemoved && hostIdentities[record] === identity }
-            if (!live) prepareLog.w("Native preparation refused: approved record revoked")
-            live
+            approvedRecordStillLive(record, identity, packageName, callingUid, token)
         } catch (_: Exception) {
             prepareLog.w("Native preparation refused: client identity lookup unavailable")
             false
@@ -361,7 +397,7 @@ replace(us,'''        return ServiceStarter.commandForUserService(
         // spawning the starter; an asynchronous main-handler post can arrive
         // too late or silently fail. The starter still validates its own token.
         val prepare = prepareManagerBinder ?: throw SecurityException("Native manager preparation unavailable")
-        if (!prepare { launchStillLive(record, identity, packageName, callingUid) })
+        if (!prepare { launchStillLive(record, identity, packageName, callingUid, token) })
             throw SecurityException("Native manager binder could not be confirmed")
         return command''')
 replace(server/"PorterServer.kt",'''    companion object {
