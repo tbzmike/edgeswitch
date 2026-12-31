@@ -6008,7 +6008,26 @@ public final class DirectTest extends Instrumentation {
         SystemClock.sleep(400);
     }
     private void assertToolboxRegion(Class<?> keep,android.content.Context c)throws Exception{
-        awaitRadio("Real Toolbox native region selector",()->containsHandoffText(ui.getRootInActiveWindow(),"Screen region selector",0)&&containsHandoffText(ui.getRootInActiveWindow(),"Read text",0),25000);
+        awaitRadio("Android reports exact Toolbox SmartSelectActivity resumed",()->{
+            try{String tasks=shell("dumpsys activity activities");
+                for(String line:tasks.split("\n"))if((line.contains("mResumedActivity")||line.contains("topResumedActivity"))&&line.contains(TOOLBOX)&&line.contains("SmartSelectActivity"))return true;
+                return false;
+            }catch(Exception e){return false;}
+        },35000);
+        // The standalone native Toolbox test waits 8 seconds without a
+        // competing UIAutomation tree request while its one-shot screenshot
+        // is in progress. Observe the same boundary in the joint test.
+        SystemClock.sleep(8500);
+        status("Toolbox actual post-capture UI: "+summarize(ui.getRootInActiveWindow(),0));
+        try{awaitRadio("Real Toolbox native region selector",()->containsHandoffText(ui.getRootInActiveWindow(),"Screen region selector",0)&&containsHandoffText(ui.getRootInActiveWindow(),"Read text",0),12000);}
+        catch(AssertionError error){
+            status("Toolbox selector root: "+summarize(ui.getRootInActiveWindow(),0));
+            try{status("Toolbox active windows: "+shell("dumpsys window windows").replace('\n','|').replaceAll("(?s).*?(mCurrentFocus=[^|]*).*","$1"));}catch(Exception ignored){}
+            try{android.accessibilityservice.AccessibilityServiceInfo info=ui.getServiceInfo();info.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;ui.setServiceInfo(info);
+                for(android.view.accessibility.AccessibilityWindowInfo w:ui.getWindows()){AccessibilityNodeInfo node=w.getRoot();status("Toolbox diagnostic window type="+w.getType()+" active="+w.isActive()+" focus="+w.isFocused()+" : "+summarize(node,0));if(node!=null)node.recycle();w.recycle();}
+            }catch(Exception ignored){}
+            throw error;
+        }
         require(a11yContains(TOOLBOX_SERVICE,KEEPER)&&toolboxConnected(keep,c),"Actual Toolbox service not connected at region selector");
         // Source fixture is deliberately non-secure and contains two exact
         // colors. Explicitly opt into screenshots of the Toolbox result
