@@ -118,6 +118,11 @@ public final class DirectTest extends Instrumentation {
                 android.content.Context c=getTargetContext();
                 Class<?> keep=c.getClassLoader().loadClass(EDGE+".AccessibilityKeepAlive");
                 status("ACTUAL TOOLBOX PERSISTED RULE DIAGNOSTIC "+c.getSharedPreferences("enable_rule_last_run",0).getString(TOOLBOX,"<no recorded rule>"));
+                status("ACTUAL TOOLBOX SAVED RULE "+c.getSharedPreferences("launch_enable_rules",0).getString(TOOLBOX,"<absent>"));
+                status("ACTUAL TOOLBOX CURRENT SIGNER "+invokeKeepAlive(keep,"signer",new Class<?>[]{android.content.Context.class,String.class},c,TOOLBOX));
+                String exactRecent=c.getSharedPreferences("sidebar",0).getString("recent","");
+                status("ACTUAL TOOLBOX EXACT SAVED RECENT "+exactRecent.contains(TOOLBOX_ROUTE));
+                status("ACTUAL TOOLBOX SAVED ROUTES "+exactRecent);
                 status("ACTUAL TOOLBOX POST-FAILURE KEEP ALIVE "+keepDiagnostic(keep,c).replace('\n','|'));
                 out.putString("stream","\nPASS: post-failure diagnostic only; no synthetic service changes.\n");
                 finish(Activity.RESULT_OK,out);return;

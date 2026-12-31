@@ -1,0 +1,106 @@
+name: Verify exact EdgeSwitch 1.0.114 unchanged isolated gateway A36 scope persistence diagnostics
+on:
+  push:
+    branches: [stage/edge114-toolbox-scope-report]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify production artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=52988196252
+          [[ "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.head_sha')" == 43feed561417d64d48e3b41706a0ef8cb5999c69 ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          github-token: ${{ github.token }}
+          run-id: 52988196252
+          path: stage-dist
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build test-only fixtures for exact production payload
+        run: |
+          set -euo pipefail
+          echo '78e9b565eba16c041efe4b03c49ba94d9c360146877b17f3176b7a03d3705b2d  stage-dist/EdgeSwitch-unsigned.apk' | sha256sum -c
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          cp stage-dist/LegacyClient-debug.apk build/LegacyClient-debug.apk
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 TEST_EDGE_FRAME_PROFILE=1 bash tests/build-test-apks.sh
+          python3 - <<'PYCODE'
+          import zipfile,hashlib
+          a=zipfile.ZipFile('stage-dist/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          print('Exact candidate unsigned SHA256:',hashlib.sha256(open('stage-dist/EdgeSwitch-unsigned.apk','rb').read()).hexdigest())
+          print('PASS: test-only fixtures consume unchanged exact production APK payload.')
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-114-toolbox-normal-fixtures
+          path: |
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+            build/profile-fixtures/*.apk
+  combined:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: {api: [36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-114-toolbox-normal-fixtures
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-toolbox-test-payload
+          github-token: ${{ github.token }}
+          run-id: 52988196252
+          path: build
+      - name: Verify exact actual Toolbox payload
+        run: |
+          python3 - <<'PYCODE'
+          import zipfile,hashlib
+          with zipfile.ZipFile('build/toolbox-test-exact.apk') as z:
+            entries=[n+' '+hashlib.sha256(z.read(n)).hexdigest()+'\n' for n in sorted(z.namelist()) if not n.startswith('META-INF/')]
+            digest=hashlib.sha256(''.join(entries).encode()).hexdigest()
+            assert len(entries)==236 and digest=='f9bbc806adb643873afd545a461f1ffb65227a6a854aa2dc13e903239923f7f0',digest
+            print('PASS: exact Toolbox 0.2.14 payload identical to original-signed evaluation APK:',digest)
+          PYCODE
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enable KVM and image verification dependency
+        run: sudo chmod 666 /dev/kvm; python3 -m pip install --quiet Pillow
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/toolbox-joint-normal-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-toolbox-route-${{ matrix.api }}-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
