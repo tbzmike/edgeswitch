@@ -38,7 +38,7 @@ public final class DirectTest extends Instrumentation {
     private boolean profileShortcutRows;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
     private boolean systemAutoFreezeTest,freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
-    private boolean accessibilityDemandTest,accessibilityToolboxTest;
+    private boolean accessibilityDemandTest,accessibilityToolboxTest,coldManagerBinderTest;
     private String accessibilityToolboxPhase;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean idleAuditTest,quickFreezerLockTest,passiveRuleBudgetTest,browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,keepDataSleepTest,searchPriorityTest;
@@ -46,6 +46,7 @@ public final class DirectTest extends Instrumentation {
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        coldManagerBinderTest=args!=null&&"true".equals(args.getString("coldManagerBinderTest"));
         accessibilityDemandTest=args!=null&&"true".equals(args.getString("accessibilityDemandTest"));
         accessibilityToolboxTest=args!=null&&"true".equals(args.getString("accessibilityToolboxTest"));
         accessibilityToolboxPhase=args==null?null:args.getString("accessibilityToolboxPhase");
@@ -116,6 +117,12 @@ public final class DirectTest extends Instrumentation {
     @Override public void onStart() {
         Bundle out = new Bundle();
         try {
+            if(coldManagerBinderTest){
+                ui=getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+                verifyColdManagerBinder();
+                out.putString("stream","\nPASS: actual cold authorized manager and warm production user-service binder.\n");
+                finish(Activity.RESULT_OK,out);return;
+            }
             if("report".equals(accessibilityToolboxPhase)||"preflight".equals(accessibilityToolboxPhase)||"edit".equals(accessibilityToolboxPhase)||"remove".equals(accessibilityToolboxPhase)||"verify-removed".equals(accessibilityToolboxPhase)){
                 android.content.Context c=getTargetContext();
                 Class<?> keep=c.getClassLoader().loadClass(EDGE+".AccessibilityKeepAlive");
@@ -8066,6 +8073,83 @@ public final class DirectTest extends Instrumentation {
         }
         return null;
     }
+    private void verifyColdManagerBinder()throws Exception{
+        android.content.Context ctx=getTargetContext();
+        ClassLoader loader=ctx.getClassLoader();
+        Class<?> shizuku=loader.loadClass("rikka.shizuku.Shizuku");
+        Class<?> argsClass=loader.loadClass("rikka.shizuku.Shizuku$UserServiceArgs");
+        Class<?> enable=loader.loadClass(EDGE+".ShizukuEnable");
+        java.lang.reflect.Method allowed=enable.getDeclaredMethod("allowed");allowed.setAccessible(true);
+        awaitRadio("Existing built-in Shizuku shell authority",()->{
+            try{return Boolean.TRUE.equals(allowed.invoke(null))&&((Integer)shizuku.getMethod("getUid").invoke(null))==2000;}catch(Exception ex){return false;}
+        },90000);
+        String main=String.valueOf(android.os.Process.myPid());
+        String engine=shell("pidof edgeswitch_engine_server").trim();
+        String oldManager=shell("pidof "+EDGE+":engine").trim();
+        require(engine.matches("[0-9]+"),"Live authorized native engine missing");
+        if(oldManager.matches("[0-9]+")){
+            require("0".equals(shell("su 0 id -u").trim()),"Disposable emulator shell cannot isolate manager death");
+            shell("su 0 kill -9 "+oldManager);
+            long expired=SystemClock.elapsedRealtime()+20000L;
+            while(!shell("pidof "+EDGE+":engine").trim().isEmpty()&&SystemClock.elapsedRealtime()<expired)SystemClock.sleep(150);
+        }
+        require(shell("pidof "+EDGE+":engine").trim().isEmpty(),"Prior :engine is not actually cold");
+        require(main.equals(shell("pidof "+EDGE).trim())&&engine.equals(shell("pidof edgeswitch_engine_server").trim()),"Main/authorized shell was lost before actual service launch");
+        status("COLD manager confirmed, exact main and shell native PIDs retained.");
+        if(android.os.Build.VERSION.SDK_INT<33){
+            Class<?> serviceClass=loader.loadClass(EDGE+".KeepLocationService");
+            android.content.SharedPreferences guard=ctx.getSharedPreferences("keep_location_guard",0);
+            boolean prior=guard.getBoolean("data_enabled",false);
+            require(guard.edit().putBoolean("data_enabled",true).commit(),"Could not create synthetic pre-upgrade opt-in");
+            try{
+                java.lang.reflect.Method effective=serviceClass.getDeclaredMethod("dataEnabled",android.content.Context.class);effective.setAccessible(true);
+                java.lang.reflect.Method start=serviceClass.getDeclaredMethod("startIfEnabled",android.content.Context.class);start.setAccessible(true);
+                require(Boolean.FALSE.equals(effective.invoke(null,ctx)),"Old saved mobile data opt-in remains active on unsupported Android");
+                require(Boolean.FALSE.equals(start.invoke(null,ctx)),"Unsupported data-only opt-in started guard service");
+                status("PASS: pre-existing saved mobile-data opt-in inert on Android 11–12L, with no data-only guard started.");
+            }finally{guard.edit().putBoolean("data_enabled",prior).commit();}
+        }
+        Class<?> bridgeClass=loader.loadClass(EDGE+".KeepDataBridge");
+        for(int pass=0;pass<2;pass++){
+            Object args=argsClass.getConstructor(ComponentName.class).newInstance(new ComponentName(ctx,bridgeClass));
+            String tag="cold_native_bind_"+pass+"_"+SystemClock.elapsedRealtime();
+            argsClass.getMethod("tag",String.class).invoke(args,tag);
+            argsClass.getMethod("processNameSuffix",String.class).invoke(args,tag);
+            argsClass.getMethod("version",int.class).invoke(args,1);
+            argsClass.getMethod("daemon",boolean.class).invoke(args,false);
+            java.util.concurrent.CountDownLatch bound=new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.atomic.AtomicReference<android.os.IBinder> actual=new java.util.concurrent.atomic.AtomicReference<>();
+            java.util.concurrent.atomic.AtomicReference<Throwable> failure=new java.util.concurrent.atomic.AtomicReference<>();
+            android.content.ServiceConnection connection=new android.content.ServiceConnection(){
+                public void onServiceConnected(ComponentName name,android.os.IBinder remote){actual.set(remote);bound.countDown();}
+                public void onServiceDisconnected(ComponentName name){bound.countDown();}
+            };
+            try{
+                runOnMainSync(()->{try{shizuku.getMethod("bindUserService",argsClass,android.content.ServiceConnection.class).invoke(null,args,connection);}
+                    catch(Throwable e){failure.set(e);bound.countDown();}});
+                require(bound.await(35,java.util.concurrent.TimeUnit.SECONDS),"Native user-service callback not received");
+                require(failure.get()==null,"Native user-service launch refused: "+failure.get());
+                android.os.IBinder remote=actual.get();
+                require(remote!=null&&remote.pingBinder(),"Real privileged callback not connected");
+                if(android.os.Build.VERSION.SDK_INT<33){
+                    java.lang.reflect.Method restore=bridgeClass.getDeclaredMethod("restore",android.os.IBinder.class,int.class);restore.setAccessible(true);
+                    require(((Integer)restore.invoke(null,remote,0))==8,"Legacy bridge did not refuse before a possible radio write");
+                }
+                String manager=shell("pidof "+EDGE+":engine").trim();
+                require(manager.matches("[0-9]+")&&(oldManager.isEmpty()||!manager.equals(oldManager)),"Actual manager did not recreate");
+                require(main.equals(shell("pidof "+EDGE).trim())&&engine.equals(shell("pidof edgeswitch_engine_server").trim()),"Actual cold service launch changed main or server identity");
+                status("PASS: actual authorized production user-service callback "+(pass==0?"cold":"warm")+" and live binder"+(android.os.Build.VERSION.SDK_INT<33?"; legacy bridge refuses writes.":"."));
+                if(pass==0){
+                    boolean prepared=shell("logcat -d").contains("Prepared native manager binder for a live authorized user-service launch");
+                    status("Native authorized preflight redelivery observed="+prepared+"; independently verified actual connected Binder.");
+                }
+            }finally{
+                runOnMainSync(()->{try{shizuku.getMethod("unbindUserService",argsClass,android.content.ServiceConnection.class,boolean.class).invoke(null,args,connection,true);}
+                catch(Throwable e){failure.set(e);}});
+            }
+        }
+    }
+
     private String shell(String command) throws Exception {
         if(!denseCardTabSwipeTest)return shellRaw(command);
         // UiAutomation executes command arguments directly: preserve the

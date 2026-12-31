@@ -73,14 +73,19 @@ try:
         g.launch();n=g.wait("Actual settings search",lambda:g.nodes("Search EdgeSwitch settings","android.widget.EditText"))
         g.shell("input","tap",*g.bounds(n[0]));g.shell("input","text",label.replace(" ","%s"))
         g.wait("Actual search result",lambda:g.nodes(label));g.shell("input","keyevent","KEYCODE_ENTER")
+    def dialog_button(label):
+        return [n for n in g.ui().iter("node") if n.get("class")=="android.widget.Button"
+                and (n.get("text") or "").casefold()==label.casefold()]
     if mode=="watchdog":
         search_enter("Shizuku watchdog")
-        g.wait("Actual watchdog options",lambda:g.nodes("Turn on") or g.nodes("Turn off"),20)
-        if g.nodes("Turn on"):g.tap("Turn on")
-        g.wait("Watchdog user authorization enabled",lambda:g.nodes("Turn off"),20)
+        g.wait("Actual watchdog options",lambda:dialog_button("Turn on") or dialog_button("Turn off"),20)
+        n=dialog_button("Turn on")
+        if n:g.shell("input","tap",*g.bounds(n[0]))
+        g.wait("Watchdog user authorization enabled",lambda:dialog_button("Turn off"),20)
         # Wait for real shell service arm log, not just a saved preference.
         g.wait("Authorized watchdog armed",lambda:"Armed" in g.shell("logcat","-d","-s","EdgeHonorWatchdog:I","*:S"),45)
-        if g.nodes("Close"):g.tap("Close")
+        n=dialog_button("Close")
+        if n:g.shell("input","tap",*g.bounds(n[0]))
         print("PASS: actual prior authorized built-in shell watchdog armed from visible settings.",flush=True)
     g.shell("input","keyevent","KEYCODE_HOME");time.sleep(.5)
     g.wait("Settings not foreground before unexpected termination",lambda:not settings_resumed(),15)
