@@ -393,6 +393,7 @@ final class AccessibilityKeepAlive {
                 String detail=transientStatus.get(id);if(detail!=null)text.append("Last status: ").append(detail).append("\n");
                 text.append("On-demand allowed: ").append(AccessibilityDemand.managed(c,id,s.signer))
                     .append(" · Revoke on actual freeze: ").append(AccessibilityDemand.suspendConfigured(c,id)).append("\n");
+                text.append("Scoped on-demand restart: ").append(AccessibilityDemand.reconnectStatus(id)).append("\n");
                 text.append("One restart after verified thaw: ").append(restartOptIn(c,id)).append(" · Last restart: ").append(lastRestart.getOrDefault(id,"No attempt this process")).append("\n");
                 RecoveryTrace trace=lastRecovery.get(id);
                 if(trace!=null){

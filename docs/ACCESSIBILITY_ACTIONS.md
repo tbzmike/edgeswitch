@@ -48,3 +48,5 @@ failure. The native authorization list and actual service connection are checked
 separately. There are no continuous service-status polling loops and no private
 screen content/credentials read or stored by these controls. Android OEM binding
 behaviors, especially Honor/Xiaomi/Samsung, still require physical testing.
+
+A verified scoped thaw can still leave Android’s crashed-service suppression active. If you explicitly enabled the existing **Restart once if disconnected after verified thaw** option for this exact service, the scoped Enable may perform one bounded exact-service removal and re-add only after its own verified first append and while the service remains disconnected. Another authorized service must remain connected; no global Accessibility flag is changed. If connection, consent or exact native state cannot be verified, the operation stops and Android Settings may be required.

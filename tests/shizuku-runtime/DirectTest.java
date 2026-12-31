@@ -6066,6 +6066,8 @@ public final class DirectTest extends Instrumentation {
         awaitRadio("Toolbox revoke-on-freeze configured",()->dp.contains("suspend:"+TOOLBOX_SERVICE),12000);awaitDemandUiIdle(a);
         actualClick(a,"Restore "+TOOLBOX_LABEL+" only through matching exact rules");require(tapConsent(),"Toolbox exact scope consent absent");
         awaitRadio("Toolbox exact scope configured",()->dp.contains("scope-only:"+TOOLBOX_SERVICE),12000);awaitDemandUiIdle(a);
+        actualClick(a,"Restart "+TOOLBOX_LABEL+" once if disconnected after verified thaw");require(tapConsent(),"Toolbox one-time verified-thaw restart consent absent");
+        awaitRadio("Toolbox one-time restart opted in",()->kp.contains("restart:"+TOOLBOX_SERVICE),12000);awaitDemandUiIdle(a);
         String signer=dp.getString("grant:"+TOOLBOX_SERVICE,"");
         Class<?> demand=cl.loadClass(EDGE+".AccessibilityDemand");
         List<?> routeChoices=(List<?>)invokeKeepAlive(demand,"routes",new Class<?>[]{ctx,String.class},c,TOOLBOX);
@@ -6100,7 +6102,8 @@ public final class DirectTest extends Instrumentation {
             awaitRadio("Smart Select exact search key",()->resultKeys().contains(TOOLBOX_ROUTE),22000);
             setSearch("Select Text");
             awaitRadio("Select Text exact search key",()->resultKeys().contains(TOOLBOX_ROUTE),22000);
-            tapExactResult(TOOLBOX_ROUTE);assertToolboxRegion(keep,c);
+            tapExactResult(TOOLBOX_ROUTE);try{assertToolboxRegion(keep,c);}
+            catch(AssertionError blocked){status("ACTUAL TOOLBOX RULE DIAGNOSTIC "+c.getSharedPreferences("enable_rule_last_run",0).getString(TOOLBOX,"")+" | "+keepDiagnostic(keep,c).replace('\n','|'));throw blocked;}
             awaitRadio("Actual exact Toolbox Recents saved",()->prefs.getString("recent","").contains(TOOLBOX_ROUTE),12000);
             awaitRadio("Actual Toolbox observer rearmed",()->kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|1")&&keepDiagnostic(keep,c).contains("Continuous observation registered: true"),12000);
             // Actual screen-off receiver, test clock accelerated only.
@@ -6118,7 +6121,8 @@ public final class DirectTest extends Instrumentation {
             awaitRadio("Real scheduled scope proof transferred",()->kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|0"),15000);
             openToolboxSyntheticSource();openSmartPanel();setSearch("");settleSearchKeyboard();
             awaitRadio("Real Toolbox exact recent row",()->resultKeys().contains(TOOLBOX_ROUTE),22000);
-            tapExactResult(TOOLBOX_ROUTE);assertToolboxRegion(keep,c);
+            tapExactResult(TOOLBOX_ROUTE);try{assertToolboxRegion(keep,c);}
+            catch(AssertionError blocked){status("ACTUAL TOOLBOX RULE DIAGNOSTIC "+c.getSharedPreferences("enable_rule_last_run",0).getString(TOOLBOX,"")+" | "+keepDiagnostic(keep,c).replace('\n','|'));throw blocked;}
             require(!packageDisabled(TOOLBOX)&&a11yAllowed().containsAll(other),"Actual Toolbox Recents restore changed unrelated services");
             status("PASS: actual Toolbox search aliases, exact service-scoped launch, timed revoke, and exact frozen Recents route.");
         }finally{((AutoCloseable)session).close();}
@@ -6223,6 +6227,11 @@ public final class DirectTest extends Instrumentation {
         actualClick(a,"Revoke First test service when actually frozen");require(tapConsent(),"Missing exact freeze revoke consent");
         awaitRadio("Freeze revoke opt-in saved",()->dp.contains("suspend:"+FIRST),12000);
         awaitDemandUiIdle(a);
+        String restartLabel="Restart First test service once if disconnected after verified thaw";
+        awaitRadio("Exact verified-thaw restart opt-in visible",()->hasActualView(a,restartLabel),12000);
+        actualClick(a,restartLabel);require(tapConsent(),"Optional exact one-time restart consent missing");
+        awaitRadio("One restart selected",()->kp.contains("restart:"+FIRST),12000);
+        awaitDemandUiIdle(a);
         // Existing same-task Activity must finish before a fresh
         // Instrumentation.startActivitySync; Android can otherwise return
         // START_DELIVERED_TO_TOP and Instrumentation waits indefinitely.
@@ -6294,7 +6303,8 @@ public final class DirectTest extends Instrumentation {
             leaveSmartPanel();
             int bindsBefore=serviceConnections(FIRST);
             tapPublishedResult("Smart Select fixture","shortcut:"+A11Y+":smart-select");
-            awaitHandoffText("Smart Select fixture opened · service connected");
+            try{awaitHandoffText("Smart Select fixture opened · service connected");}
+            catch(AssertionError blocked){status("SCOPED RULE DIAGNOSTIC "+c.getSharedPreferences("enable_rule_last_run",0).getString(A11Y,"")+" | "+keepDiagnostic(keep,c).replace('\n','|'));throw blocked;}
             require(a11yContains(FIRST,KEEPER)&&serviceConnections(FIRST)>bindsBefore,"Scoped search launch did not bind selected service before opening");
             status("PASS: exact published Smart Select search launch restored selected service before target activity opened.");
             leaveSmartPanel();
@@ -6307,7 +6317,8 @@ public final class DirectTest extends Instrumentation {
             awaitRadio("Actual recent Smart Select row",()->resultKeys().contains("shortcut:"+A11Y+":smart-select"),20000);
             int recentBefore=serviceConnections(FIRST);
             tapExactResult("shortcut:"+A11Y+":smart-select");
-            awaitHandoffText("Smart Select fixture opened · service connected");
+            try{awaitHandoffText("Smart Select fixture opened · service connected");}
+            catch(AssertionError blocked){status("SCOPED RULE DIAGNOSTIC "+c.getSharedPreferences("enable_rule_last_run",0).getString(A11Y,"")+" | "+keepDiagnostic(keep,c).replace('\n','|'));throw blocked;}
             require(!packageDisabled(A11Y)&&a11yContains(FIRST,KEEPER)&&serviceConnections(FIRST)>recentBefore,
                     "Frozen scoped Recents launch did not follow thaw → bind → open");
             status("PASS: actual frozen exact scoped shortcut in Recents thawed and bound before launch.");

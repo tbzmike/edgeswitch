@@ -46,7 +46,7 @@ public final class WhatsNewActivity extends Activity {
         // Other installed versions can still display their matching notes below without stale claims.
         if("1.0.114".equals(version)){
             heading("Accessibility on demand",19);
-            info("After you authorize a service in Android Settings, select its exact entry in Accessibility Keep Alive and allow on-demand management. Enable or disable it directly, or add the exact service as an Enable rule action. Optionally revoke only after the app really freezes, then restore on verified thaw or through a selected exact shortcut/activity rule. Other services and freezer exceptions are not changed. Android policy or lost proof may require manual authorization again.");
+            info("After you authorize a service in Android Settings, select its exact entry in Accessibility Keep Alive and allow on-demand management. Enable or disable it directly, or add the exact service as an Enable rule action. Optionally revoke only after the app really freezes, then restore on verified thaw or through a selected exact shortcut/activity rule. Other services and freezer exceptions are not changed. If Android reports a restored scoped service disconnected, explicitly allow the optional one-time verified-thaw restart. Android policy or lost proof may require manual authorization again.");
             button("Accessibility Keep Alive",false,()->startActivity(new Intent(this,AccessibilityKeepAliveActivity.class)));
             button("Enable rules",false,()->startActivity(new Intent(this,EnableRulesActivity.class)));
             heading("File selection and tab swipes",19);

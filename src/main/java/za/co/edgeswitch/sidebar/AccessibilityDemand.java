@@ -16,6 +16,7 @@ final class AccessibilityDemand {
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static final String GRANT="grant:",SUSPEND="suspend:",SCOPE_ONLY="scope-only:";
     private static final Map<String,Pause> pauses=new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String,String> reconnectStatus=new java.util.concurrent.ConcurrentHashMap<>();
     private static ContentObserver observer;
     private static BroadcastReceiver packages;
     private static Context app;
@@ -77,7 +78,7 @@ final class AccessibilityDemand {
     }
     static void forget(Context c,String id){
         synchronized(WRITES){
-            pauses.remove(id);prefs(c).edit().remove(GRANT+id).remove(SUSPEND+id).remove(SCOPE_ONLY+id).commit();
+            pauses.remove(id);reconnectStatus.remove(id);prefs(c).edit().remove(GRANT+id).remove(SUSPEND+id).remove(SCOPE_ONLY+id).commit();
             stopIfIdle();
         }
     }
@@ -250,6 +251,7 @@ final class AccessibilityDemand {
             result=AccessibilityRestoreBridge.rootDemandResult(c,pkg,state.raw,signer,ids,mode,state.global);
         return result;
     }
+    static String reconnectStatus(String id){return reconnectStatus.getOrDefault(id,"No scoped restart attempted this process");}
     static String status(Context c,String id,String signer,AccessibilityKeepAlive.Snapshot nativeState){
         if(!managed(c,id,signer))return "On-demand controls not allowed";
         Pause stop=pauses.get(id);
@@ -317,10 +319,17 @@ final class AccessibilityDemand {
                     carried.put(e.getKey(),new Pause(e.getValue().signer,after,after.raw.isEmpty(),e.getValue().deferred,e.getValue().freezeUntil));
                 pauses.clear();pauses.putAll(carried);
                 String connected=connection(c,action.id,action.enable,allowed);
+                if(action.enable&&connected!=null&&proof!=null&&proof.deferred){
+                    // A genuine freeze may leave Android's crashed-service
+                    // suppression even after the exact native authorization
+                    // was restored. The original per-service verified-thaw
+                    // restart consent covers this one deferred thaw action.
+                    connected=restartScopedOnce(c,action,revised,connected,allowed);
+                }
                 if(sole)try{Thread.sleep(400);}catch(InterruptedException stop){Thread.currentThread().interrupt();pauses.clear();return "Interrupted.";}
                 AccessibilityKeepAlive.Snapshot verified=AccessibilityKeepAlive.snapshot(c);
                 if(verified==null||!revised.equals(verified.raw)){
-                    pauses.clear();return "Authorization changed during verification; no re-enable proof.";
+                    pauses.clear();return connected==null?"Authorization changed during verification; no re-enable proof.":connected;
                 }
                 // The only permitted global-off proof is an immediate,
                 // verified exact stop of the sole authorized service.
@@ -329,6 +338,92 @@ final class AccessibilityDemand {
                 return connected;
             }catch(InterruptedException stopped){Thread.currentThread().interrupt();pauses.clear();return "Interrupted; check Android Accessibility settings.";}
             finally{mutating=false;stopIfIdle();}
+        }
+    }
+    private static boolean restartContext(Context c,Rule action,String raw,BooleanSupplier allowed){
+        if(!allowed.getAsBoolean()||!managed(c,action.id,action.signer)
+                ||!scopeOnly(c,action.id)||!AccessibilityKeepAlive.enabled(c)
+                ||!AccessibilityKeepAlive.restartOptIn(c,action.id)||!identity(c,action.id,action.signer)
+                ||SearchAction.frozen(c,AccessibilityKeepAlivePolicy.pkg(action.id)))return false;
+        AccessibilityKeepAlive.Snapshot current=AccessibilityKeepAlive.snapshot(c);
+        return current!=null&&current.global&&raw.equals(current.raw);
+    }
+    private static int restartBridge(Context c,Rule action,String raw,boolean remove,BooleanSupplier allowed)throws InterruptedException{
+        if(!allowed.getAsBoolean())return AccessibilityRestoreBridge.STATE_CHANGED;
+        String pkg=AccessibilityKeepAlivePolicy.pkg(action.id);String[] ids={action.id};
+        int outcome=AccessibilityRestoreBridge.PROVIDER_UNAVAILABLE;
+        if(ShizukuEnable.allowed())try(ShizukuRecents session=new ShizukuRecents(c,"selected_scoped_accessibility_restart")){
+            // Reuse the existing verified-thaw restart bridge: removal must
+            // see the selected service disconnected and another authorized
+            // service actually connected on the privileged side, too.
+            outcome=session.accessibilityChangeDetailed(pkg,raw,action.signer,ids,4500L,allowed,remove);
+        }
+        if(AccessibilityRecoveryOutcome.rootFallback(outcome,rootAllowed(c))&&allowed.getAsBoolean())
+            outcome=AccessibilityRestoreBridge.rootChangeResult(c,pkg,raw,action.signer,ids,remove);
+        return outcome;
+    }
+    private static String restartScopedOnce(Context c,Rule action,String restored,String previous,BooleanSupplier allowed)throws InterruptedException{
+        if(!restartContext(c,action,restored,allowed)){
+            reconnectStatus.put(action.id,"Not restarted: exact scoped thaw restart consent or state unavailable");
+            return previous+" Enable the optional verified-thaw restart or use Android Settings.";
+        }
+        Set<String> connected=AccessibilityKeepAlive.boundSnapshot(c);
+        if(connected!=null&&connected.contains(action.id))return null;
+        String removed=AccessibilityKeepAlivePolicy.restartRemoval(restored,action.id,connected);
+        if(removed==null){
+            reconnectStatus.put(action.id,"Not restarted: no other authorized connected service, or connection unknown");
+            return previous+" No safe one-time restart is available.";
+        }
+        // Observe the exact two native authorization states during this one
+        // bounded transaction. If another actor edits the global setting or
+        // any unrelated entry, or adds the service before our own re-add,
+        // invalidate the operation; never retry a possible user change.
+        final java.util.concurrent.atomic.AtomicInteger phase=new java.util.concurrent.atomic.AtomicInteger(0);
+        final java.util.concurrent.atomic.AtomicBoolean invalid=new java.util.concurrent.atomic.AtomicBoolean();
+        HandlerThread watcher=new HandlerThread("EdgeSwitch scoped restart witness");watcher.start();
+        ContentObserver witness=new ContentObserver(new Handler(watcher.getLooper())){
+            @Override public void onChange(boolean self){
+                AccessibilityKeepAlive.Snapshot live=AccessibilityKeepAlive.snapshot(c);
+                int step=phase.get();
+                if(live==null||!live.global||step==1&&!removed.equals(live.raw)
+                        ||step!=1&&!restored.equals(live.raw)&&!removed.equals(live.raw))invalid.set(true);
+            }
+        };
+        try{
+            try{
+                c.getContentResolver().registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),false,witness);
+                c.getContentResolver().registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED),false,witness);
+            }catch(RuntimeException denied){reconnectStatus.put(action.id,"Not restarted: authorization changes cannot be observed");return previous;}
+            reconnectStatus.put(action.id,"One exact restart after verified scoped thaw");
+            int outcome=restartBridge(c,action,restored,true,()->!invalid.get()&&restartContext(c,action,restored,allowed));
+            if(outcome!=AccessibilityRestoreBridge.RESTORED){reconnectStatus.put(action.id,"Exact remove not verified; no retry");return previous;}
+            phase.set(1);
+            if(!restartContext(c,action,removed,allowed)||invalid.get()){
+                reconnectStatus.put(action.id,"State changed after exact remove; no retry");
+                return "Scoped restart interrupted. Review this service in Android Settings.";
+            }
+            Thread.sleep(450L);
+            // The exact removed state must remain unchanged, with another
+            // service still connected, before the one permitted re-add.
+            Set<String> other=AccessibilityKeepAlive.boundSnapshot(c);
+            Map<String,String> nativeNames=AccessibilityKeepAlivePolicy.parse(removed);
+            if(invalid.get()||other==null||nativeNames==null||other.stream().noneMatch(nativeNames::containsKey)
+                    ||!restartContext(c,action,removed,allowed)){
+                reconnectStatus.put(action.id,"State or another service changed before re-add; no retry");
+                return "Scoped restart not confirmed. Review Android Accessibility settings.";
+            }
+            phase.set(2);
+            outcome=restartBridge(c,action,removed,false,()->!invalid.get()&&restartContext(c,action,removed,allowed));
+            if(outcome!=AccessibilityRestoreBridge.RESTORED||invalid.get()||!restartContext(c,action,restored,allowed)){
+                reconnectStatus.put(action.id,"Exact re-add not confirmed; no retry");
+                return "Scoped restart not confirmed. Review Android Accessibility settings.";
+            }
+            String result=connection(c,action.id,true,allowed);
+            reconnectStatus.put(action.id,result==null?"Android reports connected after one verified scoped restart":"Still disconnected after one verified scoped restart; no retry");
+            return result;
+        }finally{
+            try{c.getContentResolver().unregisterContentObserver(witness);}catch(RuntimeException ignored){}
+            watcher.quitSafely();
         }
     }
     private static String connection(Context c,String id,boolean enabled,BooleanSupplier allowed){

@@ -139,7 +139,7 @@ public final class AccessibilityKeepAliveActivity extends Activity {
                             if(!on){runAction(()->AccessibilityDemand.setScopeOnly(this,item,false)?null:"Could not save choice.");return;}
                             scope.setChecked(false);
                             new AlertDialog.Builder(this).setTitle("Restore only on the selected tool?")
-                                .setMessage("A verified freeze will revoke this exact service but ordinary thaws will not re-enable it. Configure an Enable accessibility action in Enable rules scoped to the exact publisher shortcut or launcher activity. Explicit Enable now still works if EdgeSwitch has a verified stop proof. Other utilities in the app remain without that service.")
+                                .setMessage("A verified freeze will revoke this exact service but ordinary thaws will not re-enable it. Configure an Enable accessibility action in Enable rules scoped to the exact publisher shortcut or launcher activity. Explicit Enable now still works if EdgeSwitch has a verified stop proof. Other utilities in the app remain without that service. If Android does not reconnect after the exact scoped Enable, the optional one-time verified-thaw restart below may be needed.")
                                 .setNegativeButton("Cancel",null).setPositiveButton("Allow",(d,w)->runAction(()->AccessibilityDemand.setScopeOnly(this,item,true)?null:"Enable the exact freeze-revoke option first.")).show();
                         });Ui.place(this,rows,scope,4);
                     }
@@ -157,7 +157,7 @@ public final class AccessibilityKeepAliveActivity extends Activity {
                     if(!restart.isChecked()){AccessibilityKeepAlive.setRestartOptIn(this,item,false);load();return;}
                     restart.setChecked(false);
                     new AlertDialog.Builder(this).setTitle("Allow one selected-service restart?")
-                        .setMessage("After a verified EdgeSwitch thaw and successful restoration, if Android still reports this exact service disconnected, EdgeSwitch may disable and re-enable only this service once. Android authorization and policy must still allow it, and another authorized service must stay connected. If interrupted or uncertain, manually authorize and Resume in Android Settings. Never restarts frozen apps or changes the global switch.")
+                        .setMessage("After a verified EdgeSwitch thaw and successful restoration (including a deferred exact scoped Enable), if Android still reports this exact service disconnected, EdgeSwitch may disable and re-enable only this service once. Android authorization and policy must still allow it, and another authorized service must stay connected. If interrupted or uncertain, manually authorize and Resume in Android Settings. Never restarts frozen apps or changes the global switch.")
                         .setNegativeButton("Cancel",null).setPositiveButton("Allow",(d,w)->{AccessibilityKeepAlive.setRestartOptIn(this,item,true);load();}).show();
                 });Ui.place(this,rows,restart,4);
                 TextView resume=Ui.action(this,"Resume "+item.label,false,colors);
