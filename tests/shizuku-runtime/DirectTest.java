@@ -114,6 +114,14 @@ public final class DirectTest extends Instrumentation {
     @Override public void onStart() {
         Bundle out = new Bundle();
         try {
+            if("report".equals(accessibilityToolboxPhase)){
+                android.content.Context c=getTargetContext();
+                Class<?> keep=c.getClassLoader().loadClass(EDGE+".AccessibilityKeepAlive");
+                status("ACTUAL TOOLBOX PERSISTED RULE DIAGNOSTIC "+c.getSharedPreferences("enable_rule_last_run",0).getString(TOOLBOX,"<no recorded rule>"));
+                status("ACTUAL TOOLBOX POST-FAILURE KEEP ALIVE "+keepDiagnostic(keep,c).replace('\n','|'));
+                out.putString("stream","\nPASS: post-failure diagnostic only; no synthetic service changes.\n");
+                finish(Activity.RESULT_OK,out);return;
+            }
             ui=(rulesTest||accessibilityKeepAliveTest||passiveRuleBudgetTest||idleAuditTest)?getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES):getUiAutomation();
             if(idleAuditTest){
                 verifyIdleAudit();

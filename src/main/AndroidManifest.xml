@@ -311,8 +311,11 @@
             </intent-filter>
         </activity>
         <activity android:name=".ShortcutCaptureActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <!-- A saved shortcut is a transient foreground launch gateway, not
+             the settings task. Preserve the original source task underneath
+             any publisher's translucent destination. -->
         <activity android:name=".SavedShortcutLaunchActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
-            android:theme="@style/ShortcutLaunchTheme" android:excludeFromRecents="true" />
+            android:taskAffinity="" android:theme="@style/ShortcutLaunchTheme" android:excludeFromRecents="true" />
         <activity-alias android:name=".ShortcutCaptureHome" android:targetActivity=".ShortcutCaptureActivity"
             android:enabled="false" android:exported="true" android:label="EdgeSwitch Shortcut Capture">
             <intent-filter>
