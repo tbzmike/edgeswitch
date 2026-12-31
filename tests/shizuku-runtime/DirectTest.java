@@ -1223,6 +1223,14 @@ public final class DirectTest extends Instrumentation {
             require(shell("pm uninstall "+BROWSER).contains("Success"),"Actual helper uninstallation failed");
             require(!shell("pm list packages").contains("package:"+BROWSER),"Uninstalled fixture still present");
             shell("pm disable-user --user 0 "+chrome);
+            Class<?> ruleState=cl.loadClass(EDGE+".EnableRules");
+            java.lang.reflect.Method stateOf=ruleState.getDeclaredMethod("state",android.content.Context.class,String.class);
+            stateOf.setAccessible(true);
+            awaitRadio("actual package state visible inside EdgeSwitch",()->{
+                try{return "ABSENT".equals(String.valueOf(stateOf.invoke(null,c,BROWSER)))&&
+                    "DISABLED".equals(String.valueOf(stateOf.invoke(null,c,chrome)));}
+                catch(Exception e){return false;}
+            },15000);
             prefs.edit().putBoolean("enable_shizuku",true).putBoolean("root_app_enable",false).commit();
             awaitRadio("actual foreground service watching configured target",()->{
                 try{Object live=connected.get(null);return live!=null&&((java.util.List<?>)watched.get(live)).contains(FIXTURE);}
@@ -1231,10 +1239,15 @@ public final class DirectTest extends Instrumentation {
             long warnings=helperWarnings();
             openObservedOwner();
             awaitRadio("real installed Chrome helper thawed",()->!packageDisabled(chrome),30000);
-            awaitRadio("missing fixture skipped in real external rule report",()->{
-                org.json.JSONObject r=observedRuleReport(reports);
-                return r.optInt("skipped")==1&&r.optInt("verified")==1&&r.optInt("failures")==0;
-            },20000);
+            try{
+                awaitRadio("missing fixture skipped in real external rule report",()->{
+                    org.json.JSONObject r=observedRuleReport(reports);
+                    return r.optInt("skipped")==1&&r.optInt("verified")==1&&r.optInt("failures")==0;
+                },20000);
+            }finally{
+                status("Synthetic mixed-rule final report: "+observedRuleReport(reports));
+                status("Synthetic current helper states: "+stateOf.invoke(null,c,BROWSER)+" / "+stateOf.invoke(null,c,chrome));
+            }
             require(helperWarnings()==warnings,"An uninstalled helper caused a misleading permission warning");
             require((BROWSER+"\n"+chrome).equals(rules.getString(FIXTURE,"")),"Stored rule was silently deleted");
             // A second real external launch with only the missing helper must not start a provider.

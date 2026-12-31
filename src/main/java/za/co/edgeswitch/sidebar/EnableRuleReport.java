@@ -50,7 +50,11 @@ final class EnableRuleReport {
         // need not rewrite the local preferences hundreds of times a minute.
         if(DETECTION.equals(source)&&!cancelled&&previous!=null
                 &&DETECTION.equals(previous.optString("source"))&&!previous.optBoolean("cancelled")
-                &&previous.optInt("verified")==verified&&previous.optInt("failures")==failures
+                &&previous.optInt("failures")==failures
+                // A subsequent passive no-op after real verified enabling
+                // must not erase the useful success diagnostic.
+                &&(previous.optInt("verified")==verified||
+                    failures==0&&verified==0&&previous.optInt("verified")>0)
                 &&previous.optInt("skipped")==skipped
                 &&details.toString().equals(previous.optString("details"))
                 &&started>=previous.optLong("time")&&started-previous.optLong("time")<300_000L)return;
