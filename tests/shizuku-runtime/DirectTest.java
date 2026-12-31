@@ -532,7 +532,7 @@ public final class DirectTest extends Instrumentation {
         Activity guard=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".KeepLocationActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         java.lang.reflect.Field field=guard.getClass().getDeclaredField("dataToggle");field.setAccessible(true);
         android.widget.Switch data=(android.widget.Switch)field.get(guard);
-        runOnMainSync(()->{require(!data.isChecked()&&data.performClick(),"Actual data switch missing");});
+        runOnMainSync(()->{require(!data.isChecked()&&data.isEnabled(),"Actual data switch not initially available");data.performClick();require(data.isChecked(),"Actual data switch did not turn on");});
         SharedPreferences keep=c.getSharedPreferences("keep_location_guard",0);
         awaitRadio("Actual data setting saved",()->keep.getBoolean("data_enabled",false),5000);
         runOnMainSync(()->{prefs.edit().putInt("sidebar_idle_sleep",1).putInt("idle_sleep_radios",5).commit();
@@ -545,7 +545,7 @@ public final class DirectTest extends Instrumentation {
             require((recovery.getInt("pending",0)&1)==0,"Guard left a data disable recovery journal");
             shell("input keyevent KEYCODE_WAKEUP");shell("wm dismiss-keyguard");
             awaitRadio("Bluetooth restored without changing mobile data",()->power.isInteractive()&&phone.isDataEnabled()&&bt.isEnabled(),35000);
-            runOnMainSync(()->{require(data.isChecked()&&data.performClick(),"Actual data switch OFF missing");});
+            runOnMainSync(()->{require(data.isChecked()&&data.isEnabled(),"Actual data switch not enabled for opt-out");data.performClick();require(!data.isChecked(),"Actual data switch did not turn off");});
             awaitRadio("Data opt-out saved",()->!keep.getBoolean("data_enabled",true),5000);
             // Next normal sleep transition uses the unchanged existing data rule.
             shell("input keyevent KEYCODE_SLEEP");

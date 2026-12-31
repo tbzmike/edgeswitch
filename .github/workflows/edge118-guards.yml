@@ -1,7 +1,7 @@
 name: Stage exact EdgeSwitch 1.0.118 GPS, data and post-update recovery
 on:
   push:
-    branches: [stage/edge118-all-guards]
+    branches: [stage/edge118-exact-final]
 permissions:
   contents: read
   actions: read
@@ -182,14 +182,32 @@ jobs:
     timeout-minutes: 50
     strategy:
       fail-fast: false
-      max-parallel: 12
-      matrix: {group: [gps-authorized-34,gps-authorized-36,gps-denied-34,gps-denied-36,data-34,data-36,update-on-34,update-on-36,update-off-34,update-off-36,update-force-stop-36,update-engine-34,update-engine-36,sidebar-recovery-34,sidebar-recovery-36,data-sleep-34,data-sleep-36,gps-extra-34,gps-extra-36,sd-operations-34,sd-operations-36,sd-denied-34,sd-denied-36,sd-removal-34,sd-removal-36,demand-34,demand-36,root-demand-36,rule-keepalive-34,rule-keepalive-36,restart-rule-36,restart-revocation-36,enable-rules-36,root-rule-keepalive-36,idle-resource-34,idle-resource-36,files-scope-basic-34,files-scope-basic-36,files-recents-34,files-recents-36,files-share-34,files-share-36,files-archive-34,files-archive-36,files-mutate-34,files-mutate-36,files-floating-34,files-floating-36,files-saf-34,files-saf-36,files-favorites-34,files-favorites-36,files-existing-36,dense-card-34,dense-0-36,dense-1-36,dense-2-36,panel-tab-swipe-34,panel-tab-swipe-36,panel-34,panel-36,package-state-34,package-state-36,shortcut-recycle-34,shortcut-recycle-36,panel-icon-34,panel-icon-36,quick-freezer-lock-34,quick-freezer-lock-36,passive-rule-34,passive-rule-36,auto-rule-keepalive-34,auto-rule-keepalive-36,ordinary-panel-split-36,ordinary-existing-split-36,frozen-split-36,social-popup-36,popup-file-36,popup-share-36,normal-34,web-referrer-split-36]}
+      max-parallel: 20
+      matrix: {group: [gps-authorized-34,gps-authorized-36,gps-denied-34,gps-denied-36,data-34,data-36,update-on-34,update-on-36,update-off-34,update-off-36,update-force-stop-36,update-engine-34,update-engine-36,sidebar-recovery-34,sidebar-recovery-36,data-sleep-34,data-sleep-36,gps-extra-34,gps-extra-36,sd-operations-34,sd-operations-36,sd-denied-34,sd-denied-36,sd-removal-34,sd-removal-36,demand-34,demand-36,root-demand-36,rule-keepalive-34,rule-keepalive-36,restart-rule-36,restart-revocation-36,enable-rules-36,root-rule-keepalive-36,idle-resource-34,idle-resource-36,files-scope-basic-34,files-scope-basic-36,files-recents-34,files-recents-36,files-share-34,files-share-36,files-archive-34,files-archive-36,files-mutate-34,files-mutate-36,files-floating-34,files-floating-36,files-saf-34,files-saf-36,files-favorites-34,files-favorites-36,files-existing-36,dense-card-34,dense-0-36,dense-1-36,dense-2-36,panel-tab-swipe-34,panel-tab-swipe-36,panel-34,panel-36,package-state-34,package-state-36,shortcut-recycle-34,shortcut-recycle-36,panel-icon-34,panel-icon-36,quick-freezer-lock-34,quick-freezer-lock-36,passive-rule-34,passive-rule-36,auto-rule-keepalive-34,auto-rule-keepalive-36,ordinary-panel-split-36,ordinary-existing-split-36,frozen-split-36,social-popup-36,popup-file-36,popup-share-36,normal-34,web-referrer-split-36,toolbox-lifecycle-34,toolbox-lifecycle-36,toolbox-direct-34,toolbox-direct-36]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: chooser-origin-fixtures
           path: build
+      - name: Download exact previous Smart Select fixture
+        if: startsWith(matrix.group, 'toolbox-')
+        uses: actions/download-artifact@v4
+        with:
+          name: exact-edge116-toolbox17-stable-payload
+          github-token: ${{ github.token }}
+          run-id: 52999302487
+          path: toolbox-previous
+      - uses: actions/setup-python@v5
+        if: startsWith(matrix.group, 'toolbox-')
+        with:
+          python-version: '3.12'
+      - name: Verify exact Smart Select fixture and prepare image checks
+        if: startsWith(matrix.group, 'toolbox-')
+        run: |
+          echo '3ef2852a8089602a723527000b6ff631aa44aa7479a97023c32fd03a60092498  toolbox-previous/toolbox-test-exact.apk' | sha256sum -c
+          cp toolbox-previous/toolbox*.apk build/
+          python3 -m pip install --quiet Pillow
       - name: Enable KVM
         run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
@@ -207,6 +225,8 @@ jobs:
             elif [[ "$GROUP" =~ ^data-sleep- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_KEEP_DATA_SLEEP=1 bash tests/saved-enable-device.sh;
             elif [[ "$GROUP" =~ ^data- ]]; then python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; python3 tests/keep-data-device.py;
             elif [[ "$GROUP" =~ ^update-(on|off|force-stop|engine)-(34|36)$ ]]; then mode="${GROUP#update-}"; python3 tests/keep-update-device.py "${mode%-*}";
+            elif [[ "$GROUP" =~ ^toolbox-lifecycle- ]]; then bash tests/toolbox-joint-lifecycle-device.sh;
+            elif [[ "$GROUP" =~ ^toolbox-direct- ]]; then bash tests/toolbox-joint-directtext-device.sh;
             elif [[ "$GROUP" =~ ^sidebar-recovery- ]]; then python3 tests/sidebar-recovery-device.py;
             elif [[ "$GROUP" =~ ^gps-extra- ]]; then python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; python3 tests/keep-location-extra-device.py;
             elif [[ "$GROUP" =~ ^sd-(operations|denied|removal)-(34|36)$ ]]; then mode="${GROUP#sd-}"; SD_PHASE="${mode%-*}" timeout 1500 bash tests/removable-storage-device.sh;

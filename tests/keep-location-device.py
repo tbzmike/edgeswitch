@@ -41,7 +41,7 @@ def launch():
         if unchecked:
             shell("input","tap",*bounds(unchecked[0]));time.sleep(.5);continue
         for label in ("Continue without sidebar","Skip setup for now","Done"):
-            visible=[x for x in root.iter("node") if x.get("text")==label or x.get("content-desc")==label]
+            visible=[x for x in root.iter("node") if (x.get("text") or "").casefold()==label.casefold() or (x.get("content-desc") or "").casefold()==label.casefold()]
             if visible:
                 shell("input","tap",*bounds(visible[0]));break
         time.sleep(.5)
@@ -90,7 +90,19 @@ def settings(label="Keep GPS on"):
             shell("input","swipe","500","1550","500","450","400")
         Path("diagnostics/guard-settings-failure.xml").write_text(ET.tostring(ui(),encoding="unicode"))
         raise AssertionError("Guard setting route did not open: "+label)
-def toggle_value(label="Keep GPS on"):return wait("Guard switch "+label,lambda:nodes(label,"android.widget.Switch"))[0].get("checked")=="true"
+def toggle_value(label="Keep GPS on"):
+    # Android 16 may show its own warning after external master-off.
+    # Dismiss only affirmative Close, not Turn on location. Real guard
+    # must still restore the setting independently.
+    def target():
+        root=ui()
+        labels=[x.get("text") for x in root.iter("node")]
+        if "no location access" in [x.casefold() for x in labels if x] and "turn on location" in [x.casefold() for x in labels if x]:
+            close=[x for x in root.iter("node") if (x.get("text") or "").casefold()=="close" and x.get("class")=="android.widget.Button"]
+            if close:shell("input","tap",*bounds(close[0]))
+            return None
+        return [x for x in root.iter("node") if x.get("text")==label and x.get("class")=="android.widget.Switch"]
+    return wait("Guard switch "+label,target)[0].get("checked")=="true"
 def toggle(desired,label="Keep GPS on"):
     if toggle_value(label)!=desired:tap(label,"android.widget.Switch")
     wait("Switch did not reflect selection "+label,lambda:toggle_value(label)==desired)
