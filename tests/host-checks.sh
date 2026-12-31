@@ -27,6 +27,8 @@ compile "$src"/{FreezerViewPolicy,PanelTones}.java tests/auto-freeze/ViewPolicyT
 java -cp "$out" za.co.edgeswitch.sidebar.ViewPolicyTest
 compile "$src/FreezerSystemPolicy.java" tests/FreezerSystemPolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.FreezerSystemPolicyTest
+compile "$src/PackageChangePolicy.java" tests/PackageChangePolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.PackageChangePolicyTest
 compile "$src/FreezeNotificationKeys.java" tests/auto-freeze/NotificationKeysTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.NotificationKeysTest
 compile "$src/RecentTaskState.java" tests/RecentTaskStateTest.java

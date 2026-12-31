@@ -37,7 +37,7 @@ public final class DirectTest extends Instrumentation {
     private int profileRepeats=1;
     private boolean profileShortcutRows;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
-    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
+    private boolean systemAutoFreezeTest,freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
     private boolean accessibilityDemandTest,accessibilityToolboxTest;
     private String accessibilityToolboxPhase;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
@@ -87,6 +87,7 @@ public final class DirectTest extends Instrumentation {
         freezePauseTest=args!=null&&"true".equals(args.getString("freezePauseTest"));
         freezerManyAppsTest=args!=null&&"true".equals(args.getString("freezerManyAppsTest"));
         autoEnrollTest=args!=null&&"true".equals(args.getString("autoEnrollTest"));
+        systemAutoFreezeTest=args!=null&&"true".equals(args.getString("systemAutoFreezeTest"));
         autoEnrollCatchup=args!=null&&"true".equals(args.getString("autoEnrollCatchup"));
         independentEnrollTest=args!=null&&"true".equals(args.getString("independentEnrollTest"));
         freezeReliabilityTest=args!=null&&"true".equals(args.getString("freezeReliabilityTest"));
@@ -308,6 +309,7 @@ public final class DirectTest extends Instrumentation {
             if(barcodeScannerTest)featureCheck("Handle scanner",this::verifyBarcodeScanner,failures);
             if(freezePauseTest)featureCheck("Freeze pause",this::verifyFreezePause,failures);
             if(freezePauseTest)featureCheck("Instant app freeze",this::verifyInstantFreeze,failures);
+            if(systemAutoFreezeTest)featureCheck("Actual timed system Auto Freeze",this::verifySystemAutoFreeze,failures);
             if(freezerManyAppsTest)featureCheck("Large freezer list",this::verifyLargeFreezer,failures);
             if(autoEnrollTest)featureCheck("New app freezer enrollment",this::verifyAutoEnroll,failures);
             if(freezeReliabilityTest)featureCheck("Real manual and bulk Freezer",this::verifyFreezeReliability,failures);
@@ -5755,6 +5757,139 @@ public final class DirectTest extends Instrumentation {
         }finally{
             runOnMainSync(screen::finish);
             if(lock.getBoolean("auto_add_new_apps",false))toggle.invoke(null,c,false);
+        }
+    }
+    private Activity authenticatedSystemFreezer(String pin) throws Exception {
+        Activity page=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".FreezeAppsActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        require(tapText("System apps"),"Missing System apps tab");
+        awaitRadio("Native system-app credential",this::quickCredentialVisible,20000);
+        SystemClock.sleep(1800);
+        if(android.os.Build.VERSION.SDK_INT>=35)
+            awaitRadio("Native PIN editor",this::quickNativePinEditor,20000);
+        shell("input text "+pin);shell("input keyevent KEYCODE_ENTER");
+        awaitRadio("Authenticated system selector",()->containsHandoffText(ui.getRootInActiveWindow(),
+                "Checked system apps are included in Auto Freeze",0),20000);
+        return page;
+    }
+    private void searchExactSystemFreezer(Activity page,String pkg) throws Exception {
+        java.lang.reflect.Field search=page.getClass().getDeclaredField("search");search.setAccessible(true);
+        runOnMainSync(()->{try{((android.widget.EditText)search.get(page)).setText(pkg);}
+            catch(Exception error){throw new AssertionError(error);}});
+    }
+    private void verifySystemAutoFreeze() throws Exception {
+        final android.content.Context c=getTargetContext();
+        final String target="za.co.edgeswitch.dragfixture",pin="4826";
+        final android.app.KeyguardManager lock=c.getSystemService(android.app.KeyguardManager.class);
+        final PackageManager pm=c.getPackageManager();
+        final android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
+        final SharedPreferences freeze=c.getSharedPreferences("auto_freeze",0);
+        final ClassLoader cl=c.getClassLoader();
+        final Class<?> freezer=cl.loadClass(EDGE+".AutoFreeze"),roles=cl.loadClass(EDGE+".FreezerSystemTargets");
+        final java.lang.reflect.Field sidebar=cl.loadClass(EDGE+".SidebarService").getDeclaredField("running");
+        final java.lang.reflect.Field token=freezer.getDeclaredField("ARMED");
+        sidebar.setAccessible(true);token.setAccessible(true);
+        final java.util.concurrent.atomic.AtomicLong armed=(java.util.concurrent.atomic.AtomicLong)token.get(null);
+        final java.lang.reflect.Method eligible=roles.getDeclaredMethod("canAutoFreeze",android.content.Context.class,String.class);
+        eligible.setAccessible(true);
+        require((pm.getApplicationInfo(target,0).flags&android.content.pm.ApplicationInfo.FLAG_SYSTEM)!=0,
+                "Fixture must really be a preinstalled system app");
+        require(!packageDisabled(target),"Synthetic system fixture unexpectedly disabled");
+        require(lock!=null&&!lock.isDeviceSecure(),"Disposable emulator unexpectedly configured with credential");
+        java.util.Set<String> critical=new java.util.HashSet<>();
+        android.telecom.TelecomManager telecom=c.getSystemService(android.telecom.TelecomManager.class);
+        if(telecom!=null){
+            if(telecom.getDefaultDialerPackage()!=null)critical.add(telecom.getDefaultDialerPackage());
+            if(telecom.getSystemDialerPackage()!=null)critical.add(telecom.getSystemDialerPackage());
+        }
+        String sms=android.provider.Telephony.Sms.getDefaultSmsPackage(c);
+        if(sms!=null)critical.add(sms);
+        critical.removeIf(name->{try{return (pm.getApplicationInfo(name,0).flags&android.content.pm.ApplicationInfo.FLAG_SYSTEM)==0;}
+            catch(PackageManager.NameNotFoundException missing){return true;}});
+        require(!critical.isEmpty(),"No genuine system phone-role packages on emulator");
+        freeze.edit().putStringSet("apps",Collections.emptySet()).putStringSet("manual_system_selection",Collections.emptySet())
+                .putString("freeze_provider","SHIZUKU").putBoolean("freezer_root_fallback",false)
+                .putBoolean("skip_charging",false).putBoolean("skip_foreground_apps",false)
+                .putBoolean("skip_active_notifications",false).putInt("delay",0).commit();
+        prefs.edit().putBoolean("freeze_controls_reasons",true).putInt("sidebar_idle_sleep",0).commit();
+        shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+        shell("locksettings set-pin "+pin);
+        try{
+            awaitRadio("Native secure screen lock configured",lock::isDeviceSecure,10000);
+            require(!lock.isDeviceLocked(),"PIN setup unexpectedly locked device");
+            require(Boolean.TRUE.equals(eligible.invoke(null,c,target)),"Harmless system fixture rejected");
+            for(String protectedName:critical){
+                require(Boolean.FALSE.equals(eligible.invoke(null,c,protectedName)),"Critical role not protected: "+protectedName);
+                require(!packageDisabled(protectedName),"Protected role already disabled: "+protectedName);
+            }
+            // Use the authenticated real System Apps selector. No target action
+            // is allowed before the credential gate; no synthetic time travel.
+            Activity page=authenticatedSystemFreezer(pin);
+            try{
+                searchExactSystemFreezer(page,target);
+                awaitRadio("Harmless system fixture visible",()->containsHandoffText(ui.getRootInActiveWindow(),"Edge Test Companion",0),20000);
+                require(tapText("Select for Auto Freeze: Edge Test Companion"),"Could not check harmless system fixture");
+                awaitRadio("Actual system selection stored",()->freeze.getStringSet("manual_system_selection",Collections.emptySet()).contains(target),8000);
+            }finally{runOnMainSync(page::finish);}
+            // Simulate a stale earlier selection of a package that is now a
+            // protected role holder. Only include roles already proven blocked.
+            java.util.Set<String> saved=new java.util.HashSet<>(critical);saved.add(target);
+            freeze.edit().putStringSet("manual_system_selection",saved).putInt("delay",1)
+                    .remove("last_freeze_decisions").commit();
+            runOnMainSync(()->c.startForegroundService(new Intent().setComponent(new ComponentName(EDGE,EDGE+".SidebarService"))));
+            awaitRadio("Actual persistent sidebar running",()->{try{return sidebar.getBoolean(null);}catch(Exception e){return false;}},15000);
+            shell("input keyevent KEYCODE_HOME");shell("input keyevent KEYCODE_SLEEP");
+            awaitRadio("Actual screen-off timer armed",()->!power.isInteractive()&&armed.get()>=0,15000);
+            long from=SystemClock.elapsedRealtime();
+            awaitRadio("Actual inexact one-minute system freeze alarm result",()->packageDisabled(target)&&freeze.contains("last_freeze_decisions"),240000);
+            require(SystemClock.elapsedRealtime()-from>=55000,"System freeze occurred before the actual configured delay");
+            org.json.JSONObject report=new org.json.JSONObject(freeze.getString("last_freeze_decisions","{}")).getJSONObject("apps");
+            require("FROZEN".equals(report.optString(target)),"System fixture not verified in report "+report);
+            for(String essential:critical){
+                require(!packageDisabled(essential)&&"PROTECTED_SYSTEM".equals(report.optString(essential)),
+                        "Previously selected protected role not skipped: "+essential+" "+report);
+            }
+            freeze.edit().putInt("delay",0).commit();
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("wm dismiss-keyguard");
+            if(lock.isDeviceLocked()){
+                String size=shell("wm size").trim();
+                java.util.regex.Matcher dims=java.util.regex.Pattern.compile("(\\d+)x(\\d+)").matcher(size);
+                int w=1080,h=2400;while(dims.find()){w=Integer.parseInt(dims.group(1));h=Integer.parseInt(dims.group(2));}
+                shell("input swipe "+(w/2)+" "+(h*4/5)+" "+(w/2)+" "+(h/4)+" 400");
+                SystemClock.sleep(700);
+                shell("input text "+pin);shell("input keyevent KEYCODE_ENTER");
+            }
+            awaitRadio("Native phone unlocked for system thaw",()->power.isInteractive()&&!lock.isDeviceLocked(),15000);
+            // Re-enter the actual authenticated selector after the screen was
+            // locked; thaw from rendered Defrost confirmation, not shell.
+            Activity thaw=authenticatedSystemFreezer(pin);
+            try{
+                searchExactSystemFreezer(thaw,target);
+                awaitRadio("Frozen synthetic system row",()->containsHandoffText(ui.getRootInActiveWindow(),"Edge Test Companion",0),20000);
+                require(tapText("Edge Test Companion"),"Could not open frozen system row");
+                require(tapText("Defrost"),"Missing actual system Defrost action");
+                awaitRadio("Defrost confirmation",()->containsHandoffText(ui.getRootInActiveWindow(),"Defrost Edge Test Companion?",0),8000);
+                require(tapText("Defrost"),"Could not confirm actual system Defrost");
+                awaitRadio("Verified native system package enabled",()->!packageDisabled(target),20000);
+                // A stale protected selection is displayed as skipped and can
+                // be explicitly removed, but never newly selected.
+                String old=critical.iterator().next();
+                String label=pm.getApplicationInfo(old,0).loadLabel(pm).toString();
+                searchExactSystemFreezer(thaw,old);
+                awaitRadio("Protected saved selection visible",()->containsHandoffText(ui.getRootInActiveWindow(),"Saved selection skipped",0),20000);
+                require(tapText(label),"Could not inspect protected saved entry");
+                require(tapText("Remove from Auto Freeze list"),"Protected saved entry not removable");
+                awaitRadio("Protected selection removed",()->!freeze.getStringSet("manual_system_selection",Collections.emptySet()).contains(old),10000);
+                require(!packageDisabled(old),"Removing protected saved selection changed package state");
+                status("PASS: protected saved system selection visibly skipped and individually removable without changing phone-role state.");
+            }finally{runOnMainSync(thaw::finish);}
+            status("PASS: actual one-minute system Auto Freeze alarm, essential phone roles unchanged, scheduled verified freeze and authenticated thaw.");
+        }finally{
+            freeze.edit().putInt("delay",0).putStringSet("manual_system_selection",Collections.emptySet()).commit();
+            shell("locksettings clear --old "+pin);
+            shell("input keyevent KEYCODE_WAKEUP");shell("wm dismiss-keyguard");
+            shell("pm enable --user 0 "+target);
         }
     }
     private void verifyLargeFreezer() throws Exception {

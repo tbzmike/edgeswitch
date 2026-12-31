@@ -44,6 +44,11 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.119".equals(version)){
+            heading("More reliable System Auto Freeze",19);
+            info("System apps are checked against Android’s critical roles before freezing: dialer, emergency calling, SMS, Home, input methods and administrators. Protected selections can be removed safely. Android package state is confirmed after a command; pending or unverified changes are not retried through another provider. A secure screen lock remains required for scheduled system-app freezing; ordinary user-app settings and all existing exceptions remain. Android restrictions may still prevent changes. Existing authorized thaw remains available.");
+            button("Auto Freeze",false,()->startActivity(new Intent(this,AutoFreezeActivity.class)));
+        }
         if("1.0.117".equals(version)||"1.0.118".equals(version)){
             heading("Keep GPS on",19);
             info("The optional default-off Keep GPS on switch uses already-authorized built-in Shizuku to restore Android’s master Location setting after you turn it off. No actual location readings or polling. Turn the guard off in Settings or its notification before intentionally keeping Location off. Android/OEM restrictions can prevent restoration.");

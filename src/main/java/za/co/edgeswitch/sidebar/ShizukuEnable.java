@@ -72,7 +72,9 @@ final class ShizukuEnable implements ServiceConnection {
     void start() {
         if(EmbeddedPackageAccess.ready()){
             started=true;
-            main.postDelayed(timeout,Math.min(90_000L,4000L*packages.size()+1000));
+            // Built-in operation allows 3s for exact command completion and
+            // 1.8s for Android package-state publication, not a blind retry.
+            main.postDelayed(timeout,Math.min(90_000L,5000L*packages.size()+1000));
             worker=new Thread(()->{
                 boolean success=true;
                 try{

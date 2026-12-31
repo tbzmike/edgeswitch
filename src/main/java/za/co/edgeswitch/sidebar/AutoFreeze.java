@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.FutureTask;
 import fr.neamar.kiss.freeform.FreeformOverlayService;
 import za.co.edgeswitch.sidebar.FreezeRunReport.Decision;
+import za.co.edgeswitch.sidebar.PackageChangePolicy.Result;
 
 /** One alarm per screen-off session, only while the user-enabled sidebar is running. */
 public final class AutoFreeze extends BroadcastReceiver {
@@ -320,38 +321,65 @@ public final class AutoFreeze extends BroadcastReceiver {
         // A nonzero delay in older versions was only saved after explicit root authorization.
         return prefs(c).getBoolean(ROOT_FALLBACK,prefs(c).getInt(DELAY,0)>0);
     }
-    private static boolean change(Context c,ShizukuRecents session,String pkg,boolean freeze,
+    private static Result change(Context c,ShizukuRecents session,String pkg,boolean freeze,
                                   java.util.function.BooleanSupplier stillAllowed) throws InterruptedException {
         return change(c,session,pkg,freeze,stillAllowed,false);
     }
-    private static boolean change(Context c,ShizukuRecents session,String pkg,boolean freeze,
+    private static Result change(Context c,ShizukuRecents session,String pkg,boolean freeze,
                                   java.util.function.BooleanSupplier stillAllowed,boolean allowDhizukuSystem)
             throws InterruptedException {
         AccessibilityKeepAlive.Freeze keep=provider(c)==Provider.DHIZUKU?null:AccessibilityKeepAlive.beforeFreeze(c,pkg,freeze);
         boolean confirmed=false;
-        try{return confirmed=changeRaw(c,session,pkg,freeze,stillAllowed,allowDhizukuSystem);}
+        try{Result result=changeRaw(c,session,pkg,freeze,stillAllowed,allowDhizukuSystem);
+            confirmed=result.confirmed();return result;}
         finally{AccessibilityKeepAlive.afterChange(c,pkg,keep,freeze,confirmed);}
     }
-    private static boolean changeRaw(Context c,ShizukuRecents session,String pkg,boolean freeze,
+    private static Result changeRaw(Context c,ShizukuRecents session,String pkg,boolean freeze,
                                   java.util.function.BooleanSupplier stillAllowed,boolean allowDhizukuSystem)
             throws InterruptedException {
-        if(freeze&&EnableCommand.providerProtected(pkg))return false;
-        if(!stillAllowed.getAsBoolean()){android.util.Log.w("EdgeRecents","Freezer operation canceled before access check");return false;}
+        if(freeze&&EnableCommand.providerProtected(pkg))return Result.CANCELLED;
+        if(!stillAllowed.getAsBoolean()){android.util.Log.w("EdgeRecents","Freezer operation canceled before access check");return Result.CANCELLED;}
         if(!freeze&&DhizukuFreezer.owns(c,pkg))
-            return DhizukuFreezer.change(c,pkg,null,false,stillAllowed);
+            return DhizukuFreezer.change(c,pkg,null,false,stillAllowed)?Result.CONFIRMED:Result.REJECTED;
         Provider provider=provider(c);
         if(provider==Provider.DHIZUKU){
             PackageManager pm=c.getPackageManager();
             try{
                 ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
-                return DhizukuFreezer.change(c,pkg,info.loadLabel(pm).toString(),freeze,stillAllowed,allowDhizukuSystem);
-            }catch(PackageManager.NameNotFoundException missing){return false;}
+                return DhizukuFreezer.change(c,pkg,info.loadLabel(pm).toString(),freeze,stillAllowed,allowDhizukuSystem)
+                        ?Result.CONFIRMED:Result.REJECTED;
+            }catch(PackageManager.NameNotFoundException missing){return Result.STATE_UNKNOWN;}
         }
-        if(provider==Provider.SHIZUKU&&session!=null&&session.connected(1000)
-                &&stillAllowed.getAsBoolean()&&session.setFrozen(pkg,freeze,0))return true;
-        if(!rootFallback(c)||Thread.currentThread().isInterrupted()||!stillAllowed.getAsBoolean())return false;
+        Result prior=Result.UNAVAILABLE;
+        if(provider==Provider.SHIZUKU&&session!=null&&session.connected(1000)){
+            prior=session.setFrozenDetailed(pkg,freeze,0,stillAllowed);
+            if(!prior.permitsFallback())return prior;
+        }
+        if(!rootFallback(c)||Thread.currentThread().isInterrupted()||!stillAllowed.getAsBoolean())return prior;
         int uid=android.os.Process.myUid();
-        return runCommand(freeze?EnableCommand.freezePackage(pkg,uid):EnableCommand.forPackage(pkg,uid),false);
+        return PackageMutation.perform(c,pkg,freeze,stillAllowed,()->PackageMutation.run(
+                freeze?EnableCommand.freezePackage(pkg,uid):EnableCommand.forPackage(pkg,uid),2000));
+    }
+    private static Decision systemBlock(Context c,String pkg){
+        if(provider(c)==Provider.DHIZUKU)return Decision.SYSTEM_PROVIDER_UNSUPPORTED;
+        switch(FreezerSystemTargets.autoBlock(c,pkg)){
+            case NONE:return null;
+            case SCREEN_LOCK:return Decision.SYSTEM_SCREEN_LOCK_REQUIRED;
+            case NOT_ELIGIBLE:return Decision.NOT_ELIGIBLE;
+            case STATE_UNKNOWN:return Decision.STATE_UNKNOWN;
+            default:return Decision.PROTECTED_SYSTEM;
+        }
+    }
+    private static Decision mutationFailure(Result result){
+        switch(result){
+            case ACCEPTED_PENDING:return Decision.PACKAGE_CHANGE_PENDING;
+            case OUTCOME_UNVERIFIED:return Decision.PACKAGE_OUTCOME_UNKNOWN;
+            case REJECTED:return Decision.PACKAGE_REJECTED;
+            case UNAVAILABLE:return Decision.ACCESS_UNAVAILABLE;
+            case STATE_UNKNOWN:return Decision.STATE_UNKNOWN;
+            case CANCELLED:return Decision.NOT_CHECKED;
+            default:return Decision.FAILED;
+        }
     }
     static boolean manual(Context c,String pkg,boolean freeze,boolean allowSystem,ShizukuRecents session) {
         return manual(c,pkg,freeze,allowSystem,session,()->true);
@@ -400,17 +428,17 @@ public final class AutoFreeze extends BroadcastReceiver {
                 return manualResult(c,pkg,freeze,false,"Protected provider, EdgeSwitch itself or unavailable package.");
             if(!stillAllowed.getAsBoolean())
                 return manualResult(c,pkg,freeze,false,"Manual freeze no longer authorized, interactive, selected or safe.");
-            if(SearchAction.frozen(c,pkg)==freeze)
-                return manualResult(c,pkg,freeze,true,"Already frozen.");
+            if(PackageMutation.verified(c,pkg,freeze))
+                return manualResult(c,pkg,freeze,true,freeze?"Already frozen.":"Already enabled.");
             if(freeze) {
                 try {ShortcutSearch.beforeManualFreeze(c,pkg);}
                 catch(RuntimeException unavailable) {/* Optional discovery must not block freezing. */}
             }
             boolean useDhizuku=provider(c)==Provider.DHIZUKU;
-            boolean changed=change(c,session,pkg,freeze,stillAllowed,combinedShortcut&&allowSystem);
-            boolean confirmed=useDhizuku?changed:SearchAction.frozen(c,pkg)==freeze;
+            Result result=change(c,session,pkg,freeze,stillAllowed,combinedShortcut&&allowSystem);
+            boolean confirmed=result.confirmed()&&(useDhizuku||PackageMutation.verified(c,pkg,freeze));
             if(confirmed)rememberChanged(c,pkg);
-            return manualResult(c,pkg,freeze,confirmed,confirmed?"Manual freeze confirmed.":"Freeze provider did not confirm the package is frozen.");
+            return manualResult(c,pkg,freeze,confirmed,confirmed?"Manual freeze confirmed.":mutationFailure(result).text);
         }catch(InterruptedException stopped){Thread.currentThread().interrupt();return manualResult(c,pkg,freeze,false,"Manual freeze interrupted.");}
         catch(PackageManager.NameNotFoundException|RuntimeException ex){return manualResult(c,pkg,freeze,false,"Manual freeze package or provider state unavailable.");}
     }
@@ -470,6 +498,8 @@ public final class AutoFreeze extends BroadcastReceiver {
         busy=true;
         new Thread(()->{
             long started=SystemClock.elapsedRealtime(), deadline=started+6_000L;
+            // Leave time for one dispatched command (+bounded verification) before goAsync timeout.
+            final long mutationDeadline=deadline-1_000L;
             boolean maintenance=GoogleCacheMaintenance.enabled(app);
             FreezeRunReport.Run report=null;
             boolean rescheduled=false;
@@ -531,7 +561,7 @@ public final class AutoFreeze extends BroadcastReceiver {
                 boolean expired=false, unsafeBreak=false;
                 PackageManager pm=app.getPackageManager();
                 for(String pkg:candidates) {
-                    if(SystemClock.elapsedRealtime()>=deadline){expired=true;break;}
+                    if(SystemClock.elapsedRealtime()>=mutationDeadline){expired=true;break;}
                     if(!stillDue(app,token,delay))break;
                     Decision unsafe=safetyBlock(app);
                     if(unsafe!=null){report.blockRemaining(unsafe);unsafeBreak=true;break;}
@@ -562,13 +592,14 @@ public final class AutoFreeze extends BroadcastReceiver {
                         if(exception==AutoFreezePolicy.ExceptionRule.NOTIFICATIONS){
                             keptNotifications++;report.record(pkg,Decision.NOTIFICATION);continue;
                         }
-                        if(system(info)&&(provider(app)==Provider.DHIZUKU||!FreezerSystemTargets.canAutoFreeze(app,pkg))){
-                            report.record(pkg,Decision.PROTECTED_SYSTEM);continue;
+                        if(system(info)){
+                            Decision blocked=systemBlock(app,pkg);
+                            if(blocked!=null){report.record(pkg,blocked);continue;}
                         }
                         boolean useDhizuku=provider(app)==Provider.DHIZUKU;
-                        boolean changed;
+                        Result result;
                         synchronized(BluetoothRuleReceiver.APP_CHANGE_LOCK){
-                            changed=change(app,access,pkg,true,()->SystemClock.elapsedRealtime()<deadline
+                            result=change(app,access,pkg,true,()->SystemClock.elapsedRealtime()<mutationDeadline
                                     && stillDue(app,token,delay)&&safeState(app)&&stillSelected(app,info)
                                     && !BluetoothRuleReceiver.protects(app,pkg)
                                     && !UseOnceSession.owns(app,pkg)&&!FreezePause.active(app,pkg)
@@ -578,10 +609,15 @@ public final class AutoFreeze extends BroadcastReceiver {
                         if(BluetoothRuleReceiver.protects(app,pkg)){
                             keptBluetooth++;report.record(pkg,Decision.BLUETOOTH);continue;
                         }
-                        if(!changed&&!useDhizuku&&SearchAction.frozen(app,pkg))changed=true;
-                        if(!changed){
+                        // When a command may have reached Android, do not reissue it
+                        // in this screen-off session even if the time budget expired.
+                        // The next session checks actual package state before any write.
+                        if(result.dispatchedUnverified()){
+                            failed++;report.record(pkg,mutationFailure(result));continue;
+                        }
+                        if(!result.confirmed()){
                             if(!stillDue(app,token,delay)){completed=false;break;}
-                            if(SystemClock.elapsedRealtime()>=deadline){completed=false;expired=true;break;}
+                            if(SystemClock.elapsedRealtime()>=mutationDeadline){completed=false;expired=true;break;}
                             if(provider(app)==Provider.SHIZUKU&&!ShizukuEnable.available()
                                     &&EmbeddedEngineEntry.enabled(app)){
                                 completed=false;expired=true;report.record(pkg,Decision.ACCESS_UNAVAILABLE);break;
@@ -594,11 +630,11 @@ public final class AutoFreeze extends BroadcastReceiver {
                                 keptPaused++;report.record(pkg,Decision.PAUSED);continue;
                             }
                         }
-                        if(useDhizuku?changed:SearchAction.frozen(app,pkg)){
+                        if(result.confirmed()&&(useDhizuku||PackageMutation.verified(app,pkg,true))){
                             count++;
                             report.record(pkg,Decision.FROZEN);
                             rememberChanged(app,pkg);
-                        } else {failed++;report.record(pkg,Decision.FAILED);}
+                        } else {failed++;report.record(pkg,mutationFailure(result));}
                     } catch(PackageManager.NameNotFoundException gone) {
                         report.record(pkg,Decision.NOT_ELIGIBLE);
                     } catch(RuntimeException unknown) {

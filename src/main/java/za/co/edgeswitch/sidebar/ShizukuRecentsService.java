@@ -12,7 +12,7 @@ import java.util.Map;
 public final class ShizukuRecentsService extends Binder {
     private static final String DESCRIPTOR = "za.co.edgeswitch.sidebar.ShizukuRecentsService";
     private static final int SNAPSHOT = IBinder.FIRST_CALL_TRANSACTION;
-    private static final int SET_FROZEN = SNAPSHOT+1;
+    private static final int SET_FROZEN = SNAPSHOT+1, SET_FROZEN_DETAILED=SNAPSHOT+17;
     private static final int NOTIFICATION_PACKAGES = SNAPSHOT+2;
     private static final int CLOSE_BACKGROUND = SNAPSHOT+3;
     private static final int OPEN_SPLIT = SNAPSHOT+4;
@@ -34,7 +34,7 @@ public final class ShizukuRecentsService extends Binder {
 
     @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags)
             throws RemoteException {
-        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT && code != OPEN_POPUP && code != LIST_SHORTCUTS && code != CAPTURE_ORIGIN && code != VALIDATE_ORIGIN && code != COMPLETE_EXACT && code != RESTORE_ACCESSIBILITY && code != VERIFY_SPLIT_PAIR && code != RESTORE_ACCESSIBILITY_DETAIL && code != RESTART_ACCESSIBILITY_REMOVE && code != DEMAND_ACCESSIBILITY) return super.onTransact(code, in, out, flags);
+        if (code != SNAPSHOT && code != DESTROY && code != SET_FROZEN && code != SET_FROZEN_DETAILED && code != NOTIFICATION_PACKAGES && code != CLOSE_BACKGROUND && code != OPEN_SPLIT && code != PROBE_SPLIT && code != OPEN_POPUP && code != LIST_SHORTCUTS && code != CAPTURE_ORIGIN && code != VALIDATE_ORIGIN && code != COMPLETE_EXACT && code != RESTORE_ACCESSIBILITY && code != VERIFY_SPLIT_PAIR && code != RESTORE_ACCESSIBILITY_DETAIL && code != RESTART_ACCESSIBILITY_REMOVE && code != DEMAND_ACCESSIBILITY) return super.onTransact(code, in, out, flags);
         int caller = Binder.getCallingUid();
         if (code == DESTROY) {
             if (caller != clientUid && caller != android.os.Process.myUid())
@@ -46,14 +46,17 @@ public final class ShizukuRecentsService extends Binder {
         if (caller != clientUid) throw new SecurityException("Unexpected client");
         in.enforceInterface(DESCRIPTOR);
         if(out==null) throw new IllegalArgumentException("Missing reply");
-        if(code==SET_FROZEN){
+        if(code==SET_FROZEN||code==SET_FROZEN_DETAILED){
             String pkg=in.readString();
             boolean freeze=in.readInt()!=0;
             if(in.dataAvail()!=0||"za.co.edgeswitch.sidebar".equals(pkg)||"android".equals(pkg))
                 throw new IllegalArgumentException("Invalid freezer request");
-            boolean changed=AutoFreeze.runCommand(freeze?EnableCommand.freezeForShell(pkg,clientUid)
-                    :EnableCommand.forShell(pkg,clientUid),false);
-            out.writeNoException();out.writeInt(changed?1:0);
+            PackageChangePolicy.Dispatch ack;
+            try{ack=PackageMutation.run(freeze?EnableCommand.freezeForShell(pkg,clientUid)
+                    :EnableCommand.forShell(pkg,clientUid),2000);}
+            catch(InterruptedException interrupted){Thread.currentThread().interrupt();ack=PackageChangePolicy.Dispatch.UNCERTAIN;}
+            out.writeNoException();out.writeInt(code==SET_FROZEN_DETAILED?ack.ordinal():
+                    ack==PackageChangePolicy.Dispatch.ACCEPTED?1:0);
             return true;
         }
         if(code==LIST_SHORTCUTS){
@@ -263,6 +266,16 @@ public final class ShizukuRecentsService extends Binder {
             out.readException();int code=out.readInt();
             return new PlatformSplitPair.PairResult(code,out.dataAvail()>0?out.readString():"Legacy split service response");
         }finally{in.recycle();out.recycle();}
+    }
+
+    static PackageChangePolicy.Dispatch setFrozenDetailed(IBinder remote,String pkg,boolean freeze) throws RemoteException {
+        Parcel in=Parcel.obtain(),out=Parcel.obtain();
+        try {
+            in.writeInterfaceToken(DESCRIPTOR);
+            in.writeString(pkg);in.writeInt(freeze?1:0);
+            if(!remote.transact(SET_FROZEN_DETAILED,in,out,0))return PackageChangePolicy.Dispatch.NOT_DISPATCHED;
+            out.readException();return PackageChangePolicy.Dispatch.fromWire(out.readInt());
+        } finally {in.recycle();out.recycle();}
     }
 
     static boolean setFrozen(IBinder remote,String pkg,boolean freeze) throws RemoteException {

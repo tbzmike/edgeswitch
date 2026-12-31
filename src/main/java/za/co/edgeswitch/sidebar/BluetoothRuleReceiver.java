@@ -413,11 +413,11 @@ final class BluetoothRuleReceiver extends BroadcastReceiver {
             if(!permitted.getAsBoolean()||freeze&&!AutoFreeze.safeState(app))return false;
             if(access!=null){
                 if(!shizukuReady||!permitted.getAsBoolean()||freeze&&!AutoFreeze.safeState(app))return false;
-                ok=access.setFrozen(pkg,freeze,0);
+                ok=access.setFrozenDetailed(pkg,freeze,0,permitted).confirmed();
             }else if(Ui.prefs(app).getBoolean(AppLaunch.ROOT_OPT_IN,false)){
                 int uid=android.os.Process.myUid();
-                ok=AutoFreeze.runCommand(freeze?EnableCommand.freezePackage(pkg,uid)
-                        :EnableCommand.forPackage(pkg,uid),false);
+                ok=PackageMutation.perform(app,pkg,freeze,permitted,()->PackageMutation.run(
+                        freeze?EnableCommand.freezePackage(pkg,uid):EnableCommand.forPackage(pkg,uid),2000)).confirmed();
             }else return false;
         }
         boolean verified=ok&&EnableRules.enabled(app,pkg)!=freeze;

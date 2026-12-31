@@ -1,4 +1,11 @@
 
+## 1.0.119
+
+- System Auto Freeze now checks Android's actual critical roles, including current dialer, SMS app, emergency calling handlers, Home, input methods and active administrators. A role that cannot be verified is treated as protected; an old saved selection can be removed from the System apps screen without changing that app.
+- Confirm actual Android package state after the authorized freezer command. Distinguish accepted but pending, unverified, rejected, unavailable and protected targets. Never immediately issue a duplicate through a different provider when a mutation may still be settling. Confirmation uses only bounded, temporary observation; no new persistent poll or service.
+- System Auto Freeze still requires a secure device lock; ordinary selected user apps keep the existing locking settings and exceptions. Manual authenticated thaw remains available for previously frozen system apps. Android or manufacturer policy can still prevent changes; a result is not reported as frozen until verified.
+- Existing sidebar recovery, GPS/data guards, Keep Alive, and app-launch rules remain. See build provenance for the exact native emulator test scope; physical manufacturer compatibility is not guaranteed.
+
 ## 1.0.118
 
 - **Sidebar recovery:** The previously enabled sidebar now requests Android-managed sticky recovery on all supported manufacturers by default, with a setting to disable it. Dismissing Recents does not stop the foreground sidebar; optional authorized Shizuku watchdog remains separate. A true Force stop remains effective until explicitly reopening EdgeSwitch; manual Stop stays off. No additional monitor or polling.

@@ -95,7 +95,8 @@ public final class FreezeAppsActivity extends Activity {
             cell.setOnLongClickListener(viewRow->{menu(row);return true;});
             cell.name.setText(row.label);
             cell.setBackgroundColor(row.frozen?frozenTint:android.graphics.Color.TRANSPARENT);
-            cell.subtitle.setText(row.app.packageName+(row.frozen?"  ·  Frozen":"")+(row.protectedSystem?"  ·  Protected":""));
+            cell.subtitle.setText(row.app.packageName+(row.frozen?"  ·  Frozen":"")+(row.protectedSystem?"  ·  Protected":"")
+                    +(row.protectedSystem&&selected.contains(row.app.packageName)?"  ·  Saved selection skipped":""));
             try{cell.icon.setImageDrawable(row.app.loadIcon(getPackageManager()));}
             catch(RuntimeException ex){cell.icon.setImageDrawable(getPackageManager().getDefaultActivityIcon());}
             if(row.frozen)cell.icon.setColorFilter(PanelPreferences.FROZEN_FILTER);
@@ -217,7 +218,10 @@ public final class FreezeAppsActivity extends Activity {
                     ActivityInfo a=row.activityInfo;
                     if(a!=null&&a.exported) launchers.putIfAbsent(a.packageName,new ComponentName(a.packageName,a.name));
                 }
-                Set<String> activeSystem=FreezerSystemTargets.active(this);
+                Set<String> activeSystem=Collections.emptySet();
+                boolean rolesKnown=true;
+                try{activeSystem=FreezerSystemTargets.active(this);}
+                catch(RuntimeException unavailable){rolesKnown=false;}
                 for(PackageInfo pkg:pm.getInstalledPackages(AppLaunch.MATCH_INACTIVE)){
                     ApplicationInfo app=pkg.applicationInfo;
                     if(app==null)continue;
@@ -228,7 +232,7 @@ public final class FreezeAppsActivity extends Activity {
                         if(name.isEmpty())name=app.packageName;
                         if(name.length()>100)name=name.substring(0,100);
                         loaded.add(new RowData(app,name,launchers.get(app.packageName),AppLaunch.isDisabled(pm,app),pkg.lastUpdateTime,EnableCommand.providerProtected(app.packageName)||AutoFreeze.system(app)
-                                &&FreezerSystemTargets.protectedPackage(app,FreezerSystemTargets.apex(pkg),activeSystem)));
+                                &&(!rolesKnown||FreezerSystemTargets.protectedPackage(app,FreezerSystemTargets.apex(pkg),activeSystem))));
                     }catch(RuntimeException gone){}
                 }
             } catch(RuntimeException unavailable){}
@@ -473,7 +477,7 @@ public final class FreezeAppsActivity extends Activity {
     }
     private void setSelected(RowData row,boolean add){setSelected(row,add,list);}
     private void setSelected(RowData row,boolean add,View feedback){
-        if(!canUse(row)||!selectable(row)){render();return;}
+        if(!canUse(row)||(!selectable(row)&&(add||!AutoFreeze.isSelected(this,row.app.packageName,system)))){render();return;}
         Set<String> next=new HashSet<>(selected);
         boolean changed=add?next.add(row.app.packageName):next.remove(row.app.packageName);
         if(changed){
@@ -723,11 +727,12 @@ public final class FreezeAppsActivity extends Activity {
         }
         if(AutoFreeze.manageable(this,row.app)&&(!row.protectedSystem||row.frozen))
             add(labels,actions,row.frozen?"Defrost":"Freeze",()->change(row,!row.frozen));
-        if(selectable(row)){
-            String name="Auto Freeze list";
-            if(selected.contains(row.app.packageName))add(labels,actions,"Remove from "+name,()->setSelected(row,false));
-            else add(labels,actions,"Add to "+name,()->setSelected(row,true));
-        }
+        // A role may have changed since selection. A protected saved entry
+        // remains skipped and can always be explicitly removed, but not added.
+        if(selected.contains(row.app.packageName))
+            add(labels,actions,"Remove from Auto Freeze list",()->setSelected(row,false));
+        else if(selectable(row))
+            add(labels,actions,"Add to Auto Freeze list",()->setSelected(row,true));
         add(labels,actions,"App info",()->launch(info(row)));
         add(labels,actions,"Configure in other apps",()->launch(Intent.createChooser(info(row),"Configure "+row.label)));
         if(!AutoFreeze.system(row.app)&&!getPackageName().equals(row.app.packageName))

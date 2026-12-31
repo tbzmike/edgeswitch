@@ -16,7 +16,7 @@ def top():
 def check_background():
     assert pkg not in top(),"Update unexpectedly opened an EdgeSwitch Activity: "+top()
 try:
-    # Exact previous .116 and .118 production payloads are signed with the
+    # Exact previous .118 and .119 production payloads are signed with the
     # same disposable fixture key, not an actual user's key.
     if mode=="engine":
         g.sp.run(["python3","embedded-engine/smoke.py","build/emulator-perf-baseline.apk","unused","unused","--own-only","--release"],check=True,timeout=200)
@@ -36,14 +36,14 @@ try:
     g.wait("Original launcher remains visible",lambda:pkg not in top(),15)
     g.adb("install","--no-incremental","-r","build/emulator-app.apk",timeout=150)
     version=g.shell("dumpsys","package",pkg)
-    assert "versionName=1.0.118" in version
+    assert "versionName=1.0.119" in version
     if mode in ("on","engine"):
         g.wait("Prior enabled sidebar resumes after real signed-compatible update",running,40)
         g.wait("Restored sidebar without Settings activity",lambda:pkg not in top(),15)
         state=g.shell("dumpsys","activity","services",pkg)
         assert len(re.findall(r"ServiceRecord[^\n]*"+re.escape(pkg)+r"/\.SidebarService",state))==1
         check_background()
-        print("PASS: .116→.118 actual package update restores previously enabled persistent sidebar, no Settings UI, one service.",flush=True)
+        print("PASS: .118→.119 actual package update restores previously enabled persistent sidebar, no Settings UI, one service.",flush=True)
         if mode=="engine":
             # Only after background resume has been proved, reopen settings to
             # exercise the already authorized server through a real guard.
@@ -56,7 +56,7 @@ try:
         while time.monotonic()<end:
             assert not running(),"Previously deliberately stopped sidebar started after update"
             check_background();time.sleep(.5)
-        print("PASS: .116→.118 actual package update respects "+mode+" sidebar. No UI auto-open.",flush=True)
+        print("PASS: .118→.119 actual package update respects "+mode+" sidebar. No UI auto-open.",flush=True)
 finally:
     Path("diagnostics/post-update-tasks.txt").write_text(g.shell("dumpsys","activity","activities",check=False))
     Path("diagnostics/post-update-services.txt").write_text(g.shell("dumpsys","activity","services",pkg,check=False))

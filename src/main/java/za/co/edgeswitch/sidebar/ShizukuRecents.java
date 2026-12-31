@@ -96,20 +96,23 @@ final class ShizukuRecents implements ServiceConnection, AutoCloseable {
         return !closed&&(EmbeddedPackageAccess.ready()||await(ms)!=null);
     }
     boolean setFrozen(String pkg,boolean freeze,long ms) throws InterruptedException {
-        if(!closed&&EmbeddedPackageAccess.ready())return EmbeddedPackageAccess.change(context,pkg,freeze);
+        return setFrozenDetailed(pkg,freeze,ms,()->true).confirmed();
+    }
+    PackageChangePolicy.Result setFrozenDetailed(String pkg,boolean freeze,long ms,
+            java.util.function.BooleanSupplier allowed) throws InterruptedException {
+        if(!closed&&EmbeddedPackageAccess.ready())
+            return EmbeddedPackageAccess.changeDetailed(context,pkg,freeze,allowed);
         IBinder service=await(ms);
-        if(service==null||Thread.currentThread().isInterrupted()){
-            android.util.Log.w("EdgeRecents","Freezer Shizuku connection missing");
-            return false;
-        }
-        try{
-            boolean ok=ShizukuRecentsService.setFrozen(service,pkg,freeze);
-            android.util.Log.i("EdgeRecents","Freezer Shizuku operation accepted="+ok);
-            return ok;
-        }catch(android.os.RemoteException|RuntimeException failure){
-            android.util.Log.w("EdgeRecents","Freezer Shizuku error: "+failure.getClass().getSimpleName());
-            return false;
-        }
+        if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+        if(service==null)return PackageChangePolicy.Result.UNAVAILABLE;
+        return PackageMutation.perform(context,pkg,freeze,allowed,()->{
+            if(closed||!ShizukuEnable.allowed())return PackageChangePolicy.Dispatch.NOT_DISPATCHED;
+            try{return ShizukuRecentsService.setFrozenDetailed(service,pkg,freeze);}
+            catch(android.os.RemoteException|RuntimeException failure){
+                android.util.Log.w("EdgeRecents","Freezer Shizuku outcome unknown: "+failure.getClass().getSimpleName());
+                return PackageChangePolicy.Dispatch.UNCERTAIN;
+            }
+        });
     }
     String[] listPublisherShortcuts(String pkg,long ms)throws InterruptedException{
         IBinder service=await(ms);
