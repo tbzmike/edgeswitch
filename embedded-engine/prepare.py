@@ -317,10 +317,6 @@ replace(us,"    /** One live record and the identity it was created for. */",'''
         record: UserServiceRecord, identity: PackageIdentity.Identity,
         packageName: String, callingUid: Int, token: String,
     ): Boolean = synchronized(this) {
-        if (accessPaused) {
-            prepareLog.w("Native preparation refused: access paused")
-            return@synchronized false
-        }
         if (record.isRemoved) {
             prepareLog.w("Native preparation refused: record removed")
             return@synchronized false
@@ -348,6 +344,15 @@ replace(us,"    /** One live record and the identity it was created for. */",'''
             return@synchronized false
         }
         if (current !== identity) prepareLog.i("Native preparation: exact semantic identity confirmed despite different object reference")
+        // The existing EdgeSwitch compatibility-toggle.patch deliberately
+        // pauses EXTERNAL client access while retaining only exact signed
+        // manager-host records. Use its original actual publish gate, after
+        // canonical live-token/record checks; do not invent another exemption.
+        if (!allowsPublish(token)) {
+            prepareLog.w("Native preparation refused: existing publish authorization denied")
+            return@synchronized false
+        }
+        if (accessPaused) prepareLog.i("Native preparation: existing exact manager-host authorization confirmed while external access paused")
         true
     }
 
