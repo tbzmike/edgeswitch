@@ -1,0 +1,46 @@
+name: Verify exact unchanged .116 / .16 live pipeline respecting own secure overlay
+on:
+  push:
+    branches: [stage/edge116-live16-corrected]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm exact existing verified payload artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/52995300548" --jq '.head_sha')" = 168ff3bf96ed3c5966e7d551473e91dfec24e501
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-edge116-toolbox16-test-payload
+          github-token: ${{ github.token }}
+          run-id: 52995300548
+          path: build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enable KVM and image verification dependency
+        run: sudo chmod 666 /dev/kvm; python3 -m pip install --quiet Pillow
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/toolbox-joint-live-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-toolbox16-${{ matrix.api }}-corrected-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore

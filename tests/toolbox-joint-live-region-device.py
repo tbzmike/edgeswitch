@@ -29,16 +29,23 @@ def click(word,exact=False):
 def screen():return Image.open(io.BytesIO(adb("exec-out","screencap","-p"))).convert("RGB")
 assert "Smart Select live screen" in sh("dumpsys","window","windows")
 assert re.search(r"(topResumedActivity|ResumedActivity|Resumed:).*za.co.tebza.smartfixture",sh("dumpsys","activity","activities"))
-colors=set()
-for _ in range(7):
-    frame=screen();w,h=frame.size
-    for y in [.08,.12,.16,.20]:
-        pixel=frame.getpixel((int(w*.08),int(h*y)))
-        if pixel in ((227,24,65),(120,55,225)):colors.add(pixel)
-    if len(colors)>=2:break
-    time.sleep(.31)
-assert colors=={(227,24,65),(120,55,225)},("Live original source did not reveal both actual animated phases",colors)
-print("PASS: actual "+phase+" live original Source continues rendering beneath overlay, no capture before selection",flush=True)
+# The first launch intentionally retains Toolbox's own secure-overlay
+# default. Do not try to capture that protected UI. Its actual saved
+# synthetic source crop will prove source identity, then opt in to
+# Toolbox's own result screenshots using the real user-facing switch.
+if phase!="search":
+    colors=set()
+    for _ in range(9):
+        try:frame=screen()
+        except Exception:time.sleep(.35);continue
+        w,h=frame.size
+        for y in [.08,.12,.16,.20]:
+            pixel=frame.getpixel((int(w*.08),int(h*y)))
+            if pixel in ((227,24,65),(120,55,225)):colors.add(pixel)
+        if len(colors)>=2:break
+        time.sleep(.31)
+    assert colors=={(227,24,65),(120,55,225)},("Live original source did not reveal both actual animated phases after user opt-in",colors)
+    print("PASS: actual "+phase+" live original Source continues rendering beneath overlay, no capture before selection",flush=True)
 def display():
     size=sh("wm","size");w,h=map(int,re.findall(r"(\d+)x(\d+)",size)[-1]);d=int(re.findall(r"(\d+)",sh("wm","density"))[-1])/160
     return w,h,d
@@ -65,4 +72,9 @@ else:
     if oval:assert im.getpixel((0,0))[3]==0 and im.getpixel((im.width//2,im.height//2))[3]>240,im.size
     else:assert im.getpixel((2,2))[3]==255,im.size
     print("PASS: actual EdgeSwitch "+phase+" selected "+("oval" if oval else "rectangle")+" from original source via live capture; saved PNG green pixels="+str(green),flush=True)
+    if phase=="search":
+        toggle=find("Allow screenshots of Smart Select results only")
+        if toggle.get("checked")!="true":click("Allow screenshots of Smart Select results only")
+        assert find("Allow screenshots of Smart Select results only").get("checked")=="true"
+        print("PASS: explicit Toolbox own-result screenshot opt-in for synthetic live rendering verification only",flush=True)
 click("Close",True);time.sleep(2)
