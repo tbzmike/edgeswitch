@@ -33,7 +33,7 @@ public final class DirectTest extends Instrumentation {
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
     private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
-    private boolean quickFreezerLockTest,passiveRuleBudgetTest,browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
+    private boolean idleAuditTest,quickFreezerLockTest,passiveRuleBudgetTest,browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
 
     @Override public void onCreate(Bundle args) {
@@ -79,6 +79,7 @@ public final class DirectTest extends Instrumentation {
         rulesTest=args!=null&&"true".equals(args.getString("rulesTest"));
         passiveRuleBudgetTest=args!=null&&"true".equals(args.getString("passiveRuleBudgetTest"));
         quickFreezerLockTest=args!=null&&"true".equals(args.getString("quickFreezerLockTest"));
+        idleAuditTest=args!=null&&"true".equals(args.getString("idleAuditTest"));
         ruleDiagnosticsTest=args!=null&&"true".equals(args.getString("ruleDiagnosticsTest"));
         bluetoothTest=args!=null&&"true".equals(args.getString("bluetoothTest"));
         bluetoothManyApps=args!=null&&"true".equals(args.getString("bluetoothManyApps"));
@@ -92,7 +93,12 @@ public final class DirectTest extends Instrumentation {
     @Override public void onStart() {
         Bundle out = new Bundle();
         try {
-            ui=(rulesTest||accessibilityKeepAliveTest||passiveRuleBudgetTest)?getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES):getUiAutomation();
+            ui=(rulesTest||accessibilityKeepAliveTest||passiveRuleBudgetTest||idleAuditTest)?getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES):getUiAutomation();
+            if(idleAuditTest){
+                verifyIdleAudit();
+                out.putString("stream","\nPASS: actual idle service subscriptions and synthetic event-burst report-write audit.\n");
+                finish(Activity.RESULT_OK,out);return;
+            }
             if(independentEnrollTest){
                 verifyIndependentEnroll();
                 out.putString("stream","\nPASS: independent auto-lock and auto-freezer switches observed real new installations with neither, either or both features enabled.\n");
@@ -1188,6 +1194,85 @@ public final class DirectTest extends Instrumentation {
         status("PASS: the Enable rules screen reports failure, retries successfully, and retains the manual result without launching the trigger.");
     }
 
+    private int ownNamedWakeLocks()throws Exception {
+        int count=0;boolean section=false;
+        for(String line:shell("dumpsys power").split("\n")){
+            if(line.contains("Wake Locks: size=")){section=true;continue;}
+            if(!section)continue;
+            if(line.trim().isEmpty())break;
+            if(line.contains("EdgeSwitch:")||line.contains("za.co.edgeswitch.sidebar"))count++;
+        }
+        return count;
+    }
+    private void verifyIdleAudit()throws Exception{
+        android.content.Context c=getTargetContext();
+        String version=c.getPackageManager().getPackageInfo(EDGE,0).versionName;
+        boolean old="1.0.109".equals(version);
+        require(old||"1.0.110".equals(version),"unexpected audit version "+version);
+        c.getSharedPreferences("edge_update_alerts",0).edit().putBoolean("enabled",false).commit();
+        SharedPreferences rules=c.getSharedPreferences("launch_enable_rules",0), reports=c.getSharedPreferences("enable_rule_last_run",0);
+        SharedPreferences kp=c.getSharedPreferences("accessibility_keep_alive",0);
+        rules.edit().clear().commit();reports.edit().clear().commit();
+        kp.edit().clear().putBoolean("master",true).putString("s:"+FIXTURE+"/"+FIXTURE+".MissingAccessibility",
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef|0").commit();
+        ClassLoader loader=c.getClassLoader();
+        Class<?> f=loader.loadClass(EDGE+".ForegroundEnableService");
+        java.lang.reflect.Field connected=f.getDeclaredField("connected");connected.setAccessible(true);
+        Class<?> k=loader.loadClass(EDGE+".AccessibilityKeepAlive");
+        java.lang.reflect.Field observer=k.getDeclaredField("observer");observer.setAccessible(true);
+        java.lang.reflect.Method verify=k.getDeclaredMethod("verify",android.content.Context.class);verify.setAccessible(true);
+        final String svc=EDGE+"/.ForegroundEnableService";
+        try{
+            shell("appops set "+EDGE+" ACCESS_RESTRICTED_SETTINGS allow");
+            shell("settings put secure enabled_accessibility_services "+svc);
+            shell("settings put secure accessibility_enabled 1");
+            awaitRadio("foreground service bound for idle audit",()->{try{return connected.get(null)!=null;}catch(Exception e){return false;}},15000);
+            verify.invoke(null,c);
+            SystemClock.sleep(1500);
+            android.accessibilityservice.AccessibilityService service=(android.accessibilityservice.AccessibilityService)connected.get(null);
+            int eventTypes=service.getServiceInfo().eventTypes;
+            boolean observing=observer.get(null)!=null;
+            int wakeBefore=ownNamedWakeLocks();
+            long cpu=android.os.Process.getElapsedCpuTime();
+            SystemClock.sleep(8000);
+            long cpuDelta=android.os.Process.getElapsedCpuTime()-cpu;
+            int wakeAfter=ownNamedWakeLocks();
+            require(old?eventTypes!=0:eventTypes==0,"unexpected idle event subscription "+eventTypes);
+            require(old==observing,"unexpected unarmed Keep Alive observer "+observing);
+            require(wakeAfter<=wakeBefore,"new named idle wake lock appeared");
+            rules.edit().putString(FIXTURE,"za.co.edgeswitch.obsoletehelper").commit();
+            awaitRadio("foreground service now watches synthetic owner",()->{
+                try{return ((android.accessibilityservice.AccessibilityService)connected.get(null)).getServiceInfo().eventTypes!=0;}
+                catch(Exception e){return false;}
+            },8000);
+            java.lang.reflect.Field active=f.getDeclaredField("active");active.setAccessible(true);
+            java.util.concurrent.atomic.AtomicInteger writes=new java.util.concurrent.atomic.AtomicInteger();
+            SharedPreferences.OnSharedPreferenceChangeListener count=(pref,key)->{if(FIXTURE.equals(key))writes.incrementAndGet();};
+            reports.registerOnSharedPreferenceChangeListener(count);
+            final int burst=25;
+            for(int i=0;i<burst;i++){
+                runOnMainSync(()->{
+                    android.view.accessibility.AccessibilityEvent e=android.view.accessibility.AccessibilityEvent.obtain(
+                        android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+                    try{e.setPackageName(FIXTURE);e.setClassName(FIXTURE+".FixtureActivity");service.onAccessibilityEvent(e);}
+                    finally{e.recycle();}
+                });
+                awaitRadio("synthetic event processed",()->{try{return active.get(service)==null;}catch(Exception e){return false;}},4000);
+                SystemClock.sleep(60);
+            }
+            reports.unregisterOnSharedPreferenceChangeListener(count);
+            require(old?writes.get()>=15:writes.get()<=2,"Unexpected passive preference writes: "+writes.get());
+            status("IDLE_AUDIT version="+version+" event_types="+eventTypes+" paused_observers="+(observing?1:0)+
+                    " quiet_cpu_ms="+cpuDelta+" quiet_named_wakelocks_before="+wakeBefore+" quiet_named_wakelocks_after="+wakeAfter+
+                    " synthetic_events="+burst+" passive_report_writes="+writes.get());
+            status("PASS: actual idle subscriptions and paused observer state; bounded synthetic event burst, process CPU and named idle wake-lock snapshot recorded.");
+        }finally{
+            rules.edit().clear().commit();kp.edit().clear().commit();
+            shell("settings delete secure enabled_accessibility_services");
+            shell("settings put secure accessibility_enabled 0");
+        }
+    }
+
     private org.json.JSONObject observedRuleReport(SharedPreferences reports){
         try{return new org.json.JSONObject(reports.getString(FIXTURE,"{}"));}
         catch(org.json.JSONException invalid){throw new AssertionError(invalid);}
@@ -1215,11 +1300,17 @@ public final class DirectTest extends Instrumentation {
         java.lang.reflect.Field connected=foreground.getDeclaredField("connected");connected.setAccessible(true);
         java.lang.reflect.Field watched=foreground.getDeclaredField("targets");watched.setAccessible(true);
         try{
+            // The generic prelude leaves FIXTURE visible. Do not arm the
+            // rule until the owner is actually gone and both helper states
+            // are established, or detector startup can legitimately thaw
+            // Chrome before the intended external-launch test.
+            rules.edit().remove(FIXTURE).commit();
+            reports.edit().remove(FIXTURE).commit();
+            shell("input keyevent KEYCODE_HOME");
+            shell("am force-stop "+FIXTURE);
             shell("appops set "+EDGE+" ACCESS_RESTRICTED_SETTINGS allow");
             shell("settings put secure enabled_accessibility_services "+service);
             shell("settings put secure accessibility_enabled 1");
-            rules.edit().putString(FIXTURE,BROWSER+"\n"+chrome).commit();
-            reports.edit().remove(FIXTURE).commit();
             require(shell("pm uninstall "+BROWSER).contains("Success"),"Actual helper uninstallation failed");
             require(!shell("pm list packages").contains("package:"+BROWSER),"Uninstalled fixture still present");
             shell("pm disable-user --user 0 "+chrome);
@@ -1232,6 +1323,8 @@ public final class DirectTest extends Instrumentation {
                 catch(Exception e){return false;}
             },15000);
             prefs.edit().putBoolean("enable_shizuku",true).putBoolean("root_app_enable",false).commit();
+            rules.edit().putString(FIXTURE,BROWSER+"\n"+chrome).commit();
+            reports.edit().remove(FIXTURE).commit();
             awaitRadio("actual foreground service watching configured target",()->{
                 try{Object live=connected.get(null);return live!=null&&((java.util.List<?>)watched.get(live)).contains(FIXTURE);}
                 catch(Exception e){return false;}
@@ -1270,13 +1363,17 @@ public final class DirectTest extends Instrumentation {
             require(gate!=null,"Explicit launch bypassed absent required dependency");
             java.lang.reflect.Method start=run.getDeclaredMethod("start");start.setAccessible(true);start.invoke(gate);
             require(done.await(8,java.util.concurrent.TimeUnit.SECONDS)&&failure.get()==1,"Explicit missing dependency did not fail closed");
+            shell("input keyevent KEYCODE_HOME");shell("am force-stop "+FIXTURE);
             require(shell("pm install -r /data/local/tmp/edgeswitch-passive-helper.apk").contains("Success"),"Restore actual removed fixture failed");
             shell("pm disable-user --user 0 "+BROWSER);
+            awaitRadio("reinstalled helper really disabled",()->packageDisabled(BROWSER),10000);
             openObservedOwner();
             awaitRadio("reinstalled helper enabled immediately by real event",()->!packageDisabled(BROWSER),30000);
             awaitRadio("reinstalled helper verified",()->observedRuleReport(reports).optInt("verified")==1,15000);
+            shell("input keyevent KEYCODE_HOME");shell("am force-stop "+FIXTURE);
             prefs.edit().putBoolean("enable_shizuku",false).putBoolean("root_app_enable",false).commit();
             shell("pm disable-user --user 0 "+BROWSER);
+            awaitRadio("genuine failure helper starts disabled",()->packageDisabled(BROWSER),10000);
             openObservedOwner();
             awaitRadio("genuine disabled helper failure",()->observedRuleReport(reports).optInt("failures")==1,15000);
             awaitRadio("real failure warning shown",()->{

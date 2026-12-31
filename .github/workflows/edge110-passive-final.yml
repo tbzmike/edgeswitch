@@ -1,0 +1,104 @@
+name: Verify final 1.0.110 passive rule fixture against exact production APK
+on:
+  push:
+    branches: [stage/edge110-final-native-fixture]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Await exact existing production artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=52934373484
+          [[ "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.head_sha')" == 208f78bc9f9c7f645f6336343a6f4cc57778a586 ]]
+          found=false
+          for i in {1..80}; do
+            if gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "unsigned-production-manager" and .expired == false) | .id' | grep -q '[0-9]'; then
+              found=true;break
+            fi
+            sleep 15
+          done
+          [[ "$found" == true ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          github-token: ${{ github.token }}
+          run-id: 52934373484
+          path: stage-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          github-token: ${{ github.token }}
+          run-id: 52885767066
+          path: baseline-dist
+      - name: Build same-signer runtime fixtures from corrected test source
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          cp stage-dist/LegacyClient-debug.apk build/LegacyClient-debug.apk
+          cp baseline-dist/EdgeSwitch-unsigned.apk build/previous.apk
+          echo '94cf026d2d1112189dfd4c0fb1a2dd333048eed7a67ac923e9ab5bd48e504a86  build/previous.apk' | sha256sum -c
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_PERF_BASELINE=build/previous.apk TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
+          python3 - <<'PYCODE'
+          import zipfile,hashlib
+          p='stage-dist/EdgeSwitch-unsigned.apk'
+          a=zipfile.ZipFile(p);b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          old=zipfile.ZipFile('build/previous.apk');old_test=zipfile.ZipFile('build/emulator-perf-baseline.apk')
+          assert payload(old)==payload(old_test) and all(old.read(n)==old_test.read(n) for n in payload(old))
+          print('Production SHA-256: '+hashlib.sha256(open(p,'rb').read()).hexdigest())
+          print('PASS: exact production payload from full matrix, only test harness changed.')
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-passive-fixtures
+          path: |
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+  runtime:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-passive-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/edge110-idle-audit-device.sh && TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_PASSIVE_RULE_BUDGET=1 bash tests/saved-enable-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-passive-${{ matrix.api }}-diagnostics
+          path: diagnostics
+          if-no-files-found: ignore
