@@ -8,6 +8,16 @@ Publish every new signed release build to GitHub so the in-app updater can detec
 
 F-Droid or other store submissions are separate from a GitHub release.
 
+## 1.0.116 (stable)
+- Consented exact on-demand accessibility Enable/Disable; verified real freezer revocation with optional exact route-only restore. Existing exceptions and unrelated services preserved, no first-grant bypass or independent thaw solely for accessibility.
+- Actual Toolbox 0.2.17 Search and frozen Recents restore on Android 14/16: native connection, prior live source, rectangle/oval image capture and direct word clipboard. Durable rule save/edit/remove and rejection of failed/stale writes. Optional one-time exact eligible rebind only after verified thaw.
+- 65 broad required build/native verification groups passed. A one-minute inexact alarm delivered after about 106 seconds in actual screen-off native tests. Root-mode and ADB-mode Shizuku tested, direct su and physical OEM not tested. Android may require renewed native authorization if proof is missing or state changes.
+- [Release](https://github.com/tbzmike/edgeswitch/releases/tag/v1.0.116) · [APK](https://github.com/tbzmike/edgeswitch/releases/download/v1.0.116/EdgeSwitch-1.0.116.apk) · [Source](https://github.com/tbzmike/edgeswitch/releases/download/v1.0.116/EdgeSwitch-1.0.116-source.zip) · [Setup](https://github.com/tbzmike/edgeswitch/blob/v1.0.116/docs/ACCESSIBILITY_ACTIONS.md).
+- APK SHA-256: `18afcf4181bdd74195e14140c8f98e51f579eea2fbb60ce96749465fa657f5c5`; source SHA-256: `cd62d775319db4a046c1818334d8a83ef0446187fe4c655b234a238aee484c8e`. Original signing certificate retained.
+
+## 1.0.115 (stable)
+- Removable SD card support in native floating and full-screen file managers via explicit Android storage authorization. Existing internal storage, multi-selection, file operations and permitted read/write behavior retained. [Release notes](https://github.com/tbzmike/edgeswitch/releases/tag/v1.0.115).
+
 ## 1.0.113 (stable)
 - File manager: individual/all selection, batch details, verified shared-storage copy, same-volume move, rename, confirmed delete, ZIP archiving, multi-file Send/Open with and read-only URI grants. Existing previews, favorites, Recents, floating and full-screen behavior preserved.
 - Includes 1.0.112 dense-card horizontal visible-tab switching: ordinary cards navigate, rendered green-dot cards only dismiss eligible background tasks. Empty-space swipes and Simple's no-visible-tabs behavior preserved.
