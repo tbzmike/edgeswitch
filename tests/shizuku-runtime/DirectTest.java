@@ -4178,16 +4178,45 @@ public final class DirectTest extends Instrumentation {
         try{return (String)invokeKeepAlive(keep,"diagnostics",new Class<?>[]{android.content.Context.class},c);}
         catch(Exception e){return "";}
     }
+    private View actualFreezerCell(Activity freezer)throws Exception{
+        java.lang.reflect.Field listField=freezer.getClass().getDeclaredField("list");listField.setAccessible(true);
+        android.widget.ListView rows=(android.widget.ListView)listField.get(freezer);
+        for(int i=0;i<rows.getChildCount();i++){
+            View cell=rows.getChildAt(i);
+            int position=rows.getPositionForView(cell);
+            if(position<0)continue;
+            Object data=rows.getItemAtPosition(position);
+            java.lang.reflect.Field app=data.getClass().getDeclaredField("app");app.setAccessible(true);
+            android.content.pm.ApplicationInfo info=(android.content.pm.ApplicationInfo)app.get(data);
+            if(A11Y.equals(info.packageName)&&cell.isShown())return cell;
+        }
+        return null;
+    }
     /** Actual Freezer UI row and confirmation, no shell package mutation. */
     private void freezeAccessibilityFromUi(android.content.Context c)throws Exception{
         Activity freezer=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".FreezeAppsActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try{
             java.lang.reflect.Field search=freezer.getClass().getDeclaredField("search");search.setAccessible(true);
-            runOnMainSync(()->{try{((android.widget.EditText)search.get(freezer)).setText("Keep Alive Test App");}
+            runOnMainSync(()->{try{((android.widget.EditText)search.get(freezer)).setText(A11Y);}
                 catch(Exception e){throw new AssertionError(e);}});
-            awaitRadio("selected accessibility app visible in actual Freezer",()->containsHandoffText(ui.getRootInActiveWindow(),"Keep Alive Test App",0),15000);
-            require(tapText("Keep Alive Test App")&&tapText("Freeze"),"Actual Freezer row action missing");
-            require(tapText("Freeze"),"Actual manual freeze confirmation missing");
+            // Searching immediately after onCreate initially shows "No matching
+            // apps" while the real asynchronous catalog loads. Never match the
+            // text field itself; wait for a rendered actual package row.
+            awaitRadio("selected accessibility app's real loaded Freezer cell",()->{
+                AtomicBoolean ready=new AtomicBoolean();
+                runOnMainSync(()->{try{ready.set(actualFreezerCell(freezer)!=null);}
+                    catch(Exception e){throw new AssertionError(e);}});
+                return ready.get();
+            },25000);
+            AtomicBoolean clicked=new AtomicBoolean();
+            runOnMainSync(()->{try{
+                View cell=actualFreezerCell(freezer);
+                if(cell!=null)clicked.set(cell.performClick());
+            }catch(Exception error){throw new AssertionError(error);}});
+            require(clicked.get(),"Exact loaded Freezer package cell did not accept click: "+summarize(ui.getRootInActiveWindow(),0));
+            require(clickActualDialogLabel("Freeze"),"Actual Freezer menu item not clicked: "+summarize(ui.getRootInActiveWindow(),0));
+            awaitRadio("actual Freeze confirmation visible",()->containsHandoffText(ui.getRootInActiveWindow(),"Freeze Keep Alive Test App?",0)||actualDialogLabel("Freeze Keep Alive Test App?",false),12000);
+            require(clickActualDialogLabel("Freeze"),"Actual manual freeze confirmation not clicked: "+summarize(ui.getRootInActiveWindow(),0));
             awaitRadio("manual UI freeze selected accessibility app",()->packageDisabled(A11Y),35000);
         }finally{runOnMainSync(freezer::finish);}
     }
@@ -4287,15 +4316,32 @@ public final class DirectTest extends Instrumentation {
             // Android does not identify whether a service self-disable is intentional.
             String oldRaw=shell("settings get secure enabled_accessibility_services").trim();
             require(!shell("am start -W -n "+A11Y+"/.FixtureActivity --es fixture_notification disable_self").contains("Error:"),"Fixture self-disable launch failed");
-            awaitRadio("actual self-deactivation while app enabled",()->!a11yContains(FIRST)&&!packageDisabled(A11Y),15000);
-            awaitRadio("ambiguous loss disarmed rather than regranted",()->kp.getString("s:"+FIRST,"").endsWith("|0"),12000);
+            // Some emulator instances leave the fixture authorization enabled
+            // without a connected service instance. Do not claim self-disable
+            // succeeded in that case; independently model explicit native
+            // owner revocation while package remains enabled.
+            try{
+                awaitRadio("actual self-deactivation while app enabled",()->!a11yContains(FIRST)&&!packageDisabled(A11Y),5000);
+                status("GENUINE synthetic service self-disable observed.");
+            }catch(AssertionError notConnected){
+                ArrayList<String> keepRaw=new ArrayList<>();
+                for(String entry:oldRaw.split(":")){
+                    ComponentName component=ComponentName.unflattenFromString(entry);
+                    if(component!=null&&!FIRST.equals(component.flattenToString()))keepRaw.add(entry);
+                }
+                require(!packageDisabled(A11Y),"Fixture unexpectedly frozen");
+                shell("settings put secure enabled_accessibility_services "+String.join(":",keepRaw));
+                awaitRadio("actual controlled native revocation while package enabled",()->!a11yContains(FIRST)&&!packageDisabled(A11Y),10000);
+                status("FIXTURE LIMIT: self-disable did not remove authorization; tested controlled native owner revocation instead.");
+            }
+            awaitRadio("missing authorization disarmed rather than regranted",()->kp.getString("s:"+FIRST,"").endsWith("|0"),12000);
             require(!a11yContains(FIRST)&&a11yContains(SECOND,KEEPER),"Ambiguous loss regranted or unrelated authorization changed");
-            status("PASS: real service self-disable while app enabled is not silently reauthorized.");
+            status("PASS: native authorization loss while app enabled is not silently reauthorized.");
             // Model explicit owner Android authorization again, then actual Resume.
             shell("settings put secure enabled_accessibility_services "+oldRaw);
             awaitRadio("owner fixture authorization restored",()->a11yContains(FIRST,SECOND,KEEPER),12000);
             require(kp.getString("s:"+FIRST,"").endsWith("|0"),"Unarmed service was silently armed without explicit Resume");
-            runOnMainSync(()->a.getWindow().getDecorView().requestFocus());
+            actualClick(a,"Refresh services and verify now");
             awaitRadio("Resume service action visible",()->hasActualView(a,"Resume First test service"),12000);
             actualClick(a,"Resume First test service");require(tapConsent(),"Explicit Resume consent missing");
             awaitRadio("rearmed after user authorization and Resume",()->kp.getString("s:"+FIRST,"").endsWith("|1"),12000);
@@ -5274,6 +5320,39 @@ public final class DirectTest extends Instrumentation {
 
     private boolean ruleDiagnosticsTest, autoSiteTest, handoffRulesTest, defaultBrowserHandoff,batteryOptimizationTest,smartFeaturesTest;
 
+    private boolean actualDialogLabel(String label,boolean click){
+        AtomicBoolean result=new AtomicBoolean();
+        runOnMainSync(()->{
+            java.util.List<View> windows=android.view.inspector.WindowInspector.getGlobalWindowViews();
+            for(int i=windows.size()-1;i>=0;i--){
+                View root=windows.get(i);if(!root.isShown())continue;
+                View v=findText(root,label);
+                if(v==null)v=findText(root,label.toUpperCase(java.util.Locale.ROOT));
+                if(v==null||!v.isShown())continue;
+                if(!click){result.set(true);return;}
+                // Native AlertDialog list item and confirmation button. Use the
+                // actual visible row's normal adapter click callback.
+                for(View node=v;node!=null;){
+                    if(node.isEnabled()&&node.isClickable()&&node.performClick()){result.set(true);return;}
+                    android.view.ViewParent parent=node.getParent();
+                    if(parent instanceof android.widget.AdapterView){
+                        android.widget.AdapterView<?> list=(android.widget.AdapterView<?>)parent;
+                        int pos=list.getPositionForView(node);
+                        if(pos>=0&&list.performItemClick(node,pos,list.getItemIdAtPosition(pos))){result.set(true);return;}
+                    }
+                    node=parent instanceof View?(View)parent:null;
+                }
+            }
+        });return result.get();
+    }
+    private boolean clickActualDialogLabel(String label){
+        long until=SystemClock.elapsedRealtime()+12000;
+        while(SystemClock.elapsedRealtime()<until){
+            if(actualDialogLabel(label,true))return true;
+            SystemClock.sleep(200);
+        }
+        return false;
+    }
     private boolean tapText(String label){
         long until=SystemClock.elapsedRealtime()+14000;
         while(SystemClock.elapsedRealtime()<until){

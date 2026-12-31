@@ -1,0 +1,75 @@
+name: EdgeSwitch 1.0.107 exact payload manual rearm and freeze retest
+on:
+  push:
+    branches: [verify/edge107-manual-rearm-v3]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Compile exact candidate instrumentation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18289674814/zip > "$RUNNER_TEMP/unsigned.zip"
+          echo 'b2fe2d5084880cf37b43a5c22aa17077d7066f8e7626f5277822ebebe675bdf8  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/full"
+          echo '550b4862f2a2f4dad31a44a1e55a30ab89f8dd10b2acab61b0f3f803d381ed71  '"$RUNNER_TEMP/full/EdgeSwitch-unsigned.apk" | sha256sum -c
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          cp "$RUNNER_TEMP/full/LegacyClient-debug.apk" build/LegacyClient-debug.apk
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN="$RUNNER_TEMP/full/EdgeSwitch-unsigned.apk" TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 TEST_ACCESSIBILITY_KEEPALIVE=1 bash tests/build-test-apks.sh
+          python3 - <<'PY2'
+          import zipfile,os
+          a=zipfile.ZipFile(os.environ['RUNNER_TEMP']+'/full/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          PY2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keepalive-manual-fixtures
+          path: |
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+  run:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: keepalive-manual-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_MANUAL_UI=1 bash tests/saved-enable-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: keepalive-manual-${{ matrix.api }}
+          path: diagnostics/
