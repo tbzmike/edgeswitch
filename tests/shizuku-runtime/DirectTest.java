@@ -1475,6 +1475,41 @@ public final class DirectTest extends Instrumentation {
                 "Quick Freezer unexpectedly opened Settings");
         }catch(Exception e){throw new AssertionError(e);}
     }
+    private boolean quickGateBusy() {
+        try {Class<?> t=getTargetContext().getClassLoader().loadClass(EDGE+".FreezerQuickActivity");
+            java.lang.reflect.Field f=t.getDeclaredField("ACTIVE");f.setAccessible(true);
+            return ((AtomicBoolean)f.get(null)).get();
+        } catch(Exception e){throw new AssertionError(e);}
+    }
+    // A credential window may report focus before its input field and the keyboard
+    // appear. On API34 a first Back can dismiss the IME rather than return a result.
+    // Wait for visible challenge, prefer the actual system Cancel action, otherwise
+    // Back only while a live credential UI is shown. Capture failure before cleanup.
+    private void quickCancelCredential() throws Exception {
+        awaitRadio("native credential challenge stable",this::quickCredentialVisible,12000);
+        SystemClock.sleep(1900);
+        for(int n=0;n<5&&quickGateBusy();n++){
+            if(!quickCredentialVisible()) {SystemClock.sleep(650);continue;}
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+            boolean canceled=false;
+            if(root!=null)for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText("Cancel")){
+                String pkg=String.valueOf(node.getPackageName());
+                if(!pkg.equals("com.android.settings")&&!pkg.equals("com.android.systemui"))continue;
+                if(!"cancel".equalsIgnoreCase(String.valueOf(node.getText())))continue;
+                for(int i=0;node!=null&&i<3;i++,node=node.getParent())
+                    if(node.performAction(AccessibilityNodeInfo.ACTION_CLICK)){canceled=true;break;}
+                if(canceled)break;
+            }
+            status("Native credential cancellation attempt "+(n+1)+": "+(canceled?"visible Cancel":"Back while credential focused"));
+            if(!canceled)shell("input keyevent KEYCODE_BACK");
+            SystemClock.sleep(1200);
+        }
+        try{quickWaitBatchIdle();}catch(AssertionError failed){
+            status("Pre-cleanup credential focus: "+shell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"));
+            status("Pre-cleanup credential activities: "+shell("dumpsys activity activities | grep -E 'ResumedActivity|FreezerQuickActivity|ConfirmDeviceCredentialActivity|ConfirmLockPassword|ConfirmLockPattern' | tail -15"));
+            throw failed;
+        }
+    }
     private void quickWaitBatchIdle()throws Exception{
         Class<?> type=getTargetContext().getClassLoader().loadClass(EDGE+".FreezerQuickActivity");
         java.lang.reflect.Field f=type.getDeclaredField("ACTIVE");f.setAccessible(true);
@@ -1527,9 +1562,7 @@ public final class DirectTest extends Instrumentation {
             quickPanelAction("Freeze all");
             awaitRadio("credential configured ON native challenge",this::quickCredentialVisible,12000);
             require(!packageDisabled(FIXTURE),"App froze before challenge approval");
-            shell("input keyevent KEYCODE_BACK");SystemClock.sleep(650);
-            if(quickCredentialVisible())shell("input keyevent KEYCODE_BACK");
-            quickWaitBatchIdle();require(!packageDisabled(FIXTURE),"Canceled authentication froze app");
+            quickCancelCredential();require(!packageDisabled(FIXTURE),"Canceled authentication froze app");
             quickPanelAction("Freeze all");
             awaitRadio("second native challenge",this::quickCredentialVisible,12000);
             SystemClock.sleep(1900);
@@ -1546,9 +1579,7 @@ public final class DirectTest extends Instrumentation {
             quickPanelAction("Freeze all");
             awaitRadio("mixed protected system selection still authenticates",this::quickCredentialVisible,12000);
             require(!packageDisabled(FIXTURE)&&!packageDisabled(system),"Mixed protected batch changed app before auth");
-            shell("input keyevent KEYCODE_BACK");SystemClock.sleep(650);
-            if(quickCredentialVisible())shell("input keyevent KEYCODE_BACK");
-            quickWaitBatchIdle();
+            quickCancelCredential();
             status("PASS: actual Full-panel Freeze/Defrost controls respect Freezer Lock OFF with and without device credential, Lock ON rejects missing/canceled auth and accepts native PIN, protected system targets remain gated.");
         }finally{
             if(configuredPin)shell("locksettings clear --old "+pin);
