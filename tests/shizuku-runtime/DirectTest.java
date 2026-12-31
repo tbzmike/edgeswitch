@@ -31,7 +31,7 @@ public final class DirectTest extends Instrumentation {
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
-    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest;
+    private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -43,6 +43,7 @@ public final class DirectTest extends Instrumentation {
         accessibilityRuleTest=args!=null&&"true".equals(args.getString("accessibilityRuleTest"));
         accessibilityAutoFreezeTest=args!=null&&"true".equals(args.getString("accessibilityAutoFreezeTest"));
         accessibilityManualUiTest=args!=null&&"true".equals(args.getString("accessibilityManualUiTest"));
+        accessibilityStagedLossTest=args!=null&&"true".equals(args.getString("accessibilityStagedLossTest"));
         argsNotificationPreviews=args!=null&&"true".equals(args.getString("notificationPreviewsTest"));
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         panelTabSwipeTest=args!=null&&"true".equals(args.getString("panelTabSwipeTest"));
@@ -1489,25 +1490,40 @@ public final class DirectTest extends Instrumentation {
     }
     /** Limit the test's rendered catalog to the real installed fixture only.
      * Do not fabricate running-task status: that comes from the real engine. */
-    private void sparseActualPanel(){
+    private java.util.List<Object> actualFixtureCatalog(Object service)throws Exception{
+        java.util.List<?> installed=(java.util.List<?>)value(service,"catalog");
+        java.util.ArrayList<Object> one=new java.util.ArrayList<>();
+        if(installed!=null)for(Object item:installed){
+            ComponentName name=(ComponentName)value(item,"name");
+            if(name!=null&&FIXTURE.equals(name.getPackageName())&&name.getClassName().endsWith(".FixtureActivity")){
+                one.add(item);break;
+            }
+        }
+        return one;
+    }
+    private boolean actualFixtureCatalogReady(){
+        AtomicBoolean ready=new AtomicBoolean();
+        runOnMainSync(()->{try{View root=actualPanelRoot();
+            if(root!=null)ready.set(actualFixtureCatalog(value(root,"this$0")).size()==1);
+        }catch(Exception error){status("Catalog inspection unavailable: "+error.getClass().getSimpleName());}});
+        return ready.get();
+    }
+    private void sparseActualPanel()throws Exception{
+        // Native task snapshot can arrive before the app catalog scan. Wait
+        // for the exact actual installed fixture, never mock readiness.
+        awaitRadio("real installed fixture catalog complete",this::actualFixtureCatalogReady,60000);
+        java.util.concurrent.atomic.AtomicReference<Throwable> failure=new java.util.concurrent.atomic.AtomicReference<>();
         runOnMainSync(()->{
             try{
                 View root=actualPanelRoot();require(root!=null,"Actual panel root missing");
                 Object service=value(root,"this$0");
-                java.util.List<?> installed=(java.util.List<?>)value(service,"catalog");
-                require(installed!=null,"Actual installed catalog unavailable");
-                java.util.ArrayList<Object> one=new java.util.ArrayList<>();
-                for(Object item:installed){
-                    ComponentName name=(ComponentName)value(item,"name");
-                    if(name!=null&&FIXTURE.equals(name.getPackageName())&&name.getClassName().endsWith(".FixtureActivity")){
-                        one.add(item);break;
-                    }
-                }
-                require(one.size()==1,"Could not locate actual installed background fixture in catalog");
+                java.util.List<Object> one=actualFixtureCatalog(service);
+                require(one.size()==1,"Actual installed fixture catalog changed");
                 value(service,"catalog",one);
                 call(service,"applyRunningSnapshot");call(service,"renderList");
-            }catch(Exception error){throw new AssertionError(error);}
+            }catch(Throwable error){failure.set(error);}
         });
+        if(failure.get()!=null)throw new AssertionError(failure.get());
     }
     private void panelTabClick(String field,boolean compact){
         runOnMainSync(()->{try{
@@ -4595,11 +4611,32 @@ public final class DirectTest extends Instrumentation {
             }else require(Boolean.TRUE.equals(manual.invoke(null,c,A11Y,true,false,session)),"Actual EdgeSwitch freeze failed");
             require(keepFreezer.getStringSet("apps",java.util.Collections.emptySet()).equals(exactSelection),"Freeze modified the selected list");
             awaitRadio("fixture frozen",()->packageDisabled(A11Y),12000);
-            SystemClock.sleep(1900);
+            if(accessibilityStagedLossTest&&a11yContains(FIRST,SECOND)){
+                // Synthetic Android14 test-only model of staggered native
+                // package-disable cleanup, while actual package is frozen.
+                // This never claims Android14 itself removed the services.
+                String before=shell("settings get secure enabled_accessibility_services").trim();
+                ArrayList<String> first=new ArrayList<>(),second=new ArrayList<>();
+                for(String entry:before.split(":")){
+                    ComponentName n=ComponentName.unflattenFromString(entry);
+                    if(n==null||FIRST.equals(n.flattenToString()))continue;
+                    first.add(entry);if(!SECOND.equals(n.flattenToString()))second.add(entry);
+                }
+                shell("settings put secure enabled_accessibility_services "+String.join(":",first));
+                awaitRadio("first target-only loss collected",()->keepDiagnostic(keep,c).contains("1 of 2 selected prior service(s)"),2500);
+                shell("settings put secure enabled_accessibility_services "+String.join(":",second));
+                awaitRadio("second staggered target-only loss collected",()->keepDiagnostic(keep,c).contains("2 of 2 selected prior service(s)"),2500);
+                require(packageDisabled(A11Y)&&!a11yContains(FIRST)&&!a11yContains(SECOND)&&a11yContains(OTHER,KEEPER),
+                        "Synthetic staggered removal changed unrelated service or thawed target");
+                status("PASS: actual verified frozen package accepted synthetic two-step selected authorization loss, preserved other authorizations, without waking package.");
+            }else if(accessibilityStagedLossTest)
+                status("Native freeze already removed selected authorization; no artificial staged removal applied.");
+            else SystemClock.sleep(1900);
             Set<String> frozen=a11yAllowed();
             require(frozen.contains(KEEPER),"Unrelated authorization changed on freeze");
             require(packageDisabled(A11Y),"Keep Alive woke frozen app");
             status("Frozen fixture prior-authorized selected count "+((frozen.contains(FIRST)?1:0)+(frozen.contains(SECOND)?1:0)));
+            status("Frozen selected fixture diagnostics: "+keepDiagnostic(keep,c).replace('\n','|'));
             if(accessibilityRuleTest){
                 // Actual external foreground accessibility event, not a direct
                 // call to thaw/restore or launch of the helper itself.

@@ -64,6 +64,7 @@ fi
 if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     if [[ ${TEST_ACCESSIBILITY_AUTO_FREEZE:-0} == 1 ]]; then instrument_args+=(-e accessibilityAutoFreezeTest true); fi
     if [[ ${TEST_ACCESSIBILITY_MANUAL_UI:-0} == 1 ]]; then instrument_args+=(-e accessibilityManualUiTest true); fi
+    if [[ ${TEST_ACCESSIBILITY_STAGED_LOSS:-0} == 1 ]]; then instrument_args+=(-e accessibilityStagedLossTest true); fi
     for f in emulator-a11y-fixture emulator-a11y-keeper; do a install --no-incremental -r "build/$f.apk"; done
     # Synthetic app-only setup on disposable AOSP emulator. Owner authorization is
     # represented by the exact Android settings and restricted-appop allowance.

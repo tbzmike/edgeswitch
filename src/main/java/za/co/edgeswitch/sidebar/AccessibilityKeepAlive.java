@@ -440,17 +440,17 @@ final class AccessibilityKeepAlive {
         },"EdgeSwitch accessibility verification").start();
     }
     static final class Freeze{
-        final String pkg,raw;final long generation;long deadline;final Set<String> selected;final String signer;
+        final String pkg,raw;String lastRaw;final long generation;long deadline;final Set<String> selected;final String signer;
         boolean verified,observedFrozen,recheckQueued;
         Freeze(String pkg,String raw,long generation,Set<String> selected,String signer){
-            this.pkg=pkg;this.raw=raw;this.generation=generation;this.selected=selected;this.signer=signer;
+            this.pkg=pkg;this.raw=raw;this.lastRaw=raw;this.generation=generation;this.selected=selected;this.signer=signer;
             this.deadline=SystemClock.elapsedRealtime()+FreezeObservationGuard.TRANSACTION_WINDOW;
         }
     }
     static final class Proof{
-        final String pkg,expected,signer;final Set<String> missing;final long generation;
+        final String pkg,expected,signer;final Set<String> missing;final long generation;final Freeze source;
         long thawDeadline;int attempts;boolean recheckQueued;
-        Proof(Freeze f,String raw,Set<String> missing){pkg=f.pkg;expected=raw;signer=f.signer;generation=f.generation;this.missing=missing;}
+        Proof(Freeze f,String raw,Set<String> missing){source=f;pkg=f.pkg;expected=raw;signer=f.signer;generation=f.generation;this.missing=missing;}
     }
     /** Called only by actual EdgeSwitch freeze operations, before the backend mutates package state. */
     static Freeze beforeFreeze(Context c,String pkg,boolean freeze){
@@ -480,7 +480,7 @@ final class AccessibilityKeepAlive {
             }
             if(approved.isEmpty()){noteObservation(c,pkg,"Selected service declaration/identity not verified before freeze; no proof.");return null;}
             Freeze token=new Freeze(pkg,now.raw,generation,approved,signer);freezing.put(pkg,token);
-            noteObservation(c,pkg,"Prior authorization captured; waiting for verified package freeze.");
+            noteObservation(c,pkg,"Prior authorization captured for "+approved.size()+" exact selected service(s); waiting for verified package freeze.");
             return token;
         }
     }
@@ -508,6 +508,31 @@ final class AccessibilityKeepAlive {
             schedule(context);
         },RECHECK);
     }
+    /** The freeze observer remains alive until the bounded post-confirmation
+     * window ends or the package thaws. Android may remove several services
+     * on separate Settings notifications. Update only while truly frozen,
+     * using monotonic target-only subtraction from the exact original AND
+     * latest observed raw list. No collection or expansion after thaw. */
+    private static Set<String> observedLoss(Freeze f,Snapshot now){
+        if(now==null||!now.global)return null;
+        Set<String> missing=AccessibilityKeepAlivePolicy.accumulatedLoss(f.raw,f.lastRaw,now.raw,f.pkg,f.selected);
+        if(missing!=null)f.lastRaw=now.raw;
+        return missing;
+    }
+    private static void discardOwnProof(Freeze f){
+        Proof p=proofs.get(f.pkg);
+        if(p!=null&&p.source==f)proofs.remove(f.pkg);
+    }
+    private static void collectFrozenLoss(Context c,Freeze f,Snapshot now,Set<String> missing){
+        if(!f.verified||!f.observedFrozen||missing.isEmpty())return;
+        Proof prior=proofs.get(f.pkg);
+        if(prior!=null&&prior.source==f&&prior.expected.equals(now.raw)&&prior.missing.equals(missing))return;
+        // This is one continuously observed, verified package freeze. Never
+        // carry an earlier thawing transaction into a new freeze.
+        proofs.put(f.pkg,new Proof(f,now.raw,missing));
+        noteObservation(c,f.pkg,"Verified package freeze and target-only prior authorization loss recorded: "+missing.size()+" of "+f.selected.size()+" selected prior service(s).");
+        for(String id:missing)transientStatus.put(id,"Frozen · Verified authorization loss recorded");
+    }
     static void afterChange(Context c,String pkg,Freeze token,boolean freeze,boolean backendConfirmed){
         FreezeObservationGuard.complete(()->afterChangeChecked(c,pkg,token,freeze,backendConfirmed),()->observationFailed(c,pkg));
     }
@@ -523,21 +548,20 @@ final class AccessibilityKeepAlive {
                     // A slow but bounded actual provider transaction must not
                     // consume the separate post-confirmation observation window.
                     token.deadline=confirmedUntil;
-                    noteObservation(c,pkg,"Freeze backend confirmed; observing target-only authorization loss.");
+                    noteObservation(c,pkg,"Freeze backend confirmed; observing target-only loss of "+token.selected.size()+" verified prior selected service(s).");
                     // Catch synchronous loss before an immediate legitimate thaw;
                     // asynchronous loss still has a bounded observation window.
                     token.observedFrozen=SearchAction.frozen(c,pkg);
                     Snapshot current=snapshot(c);
-                    Set<String> missing=current!=null&&current.global&&SystemClock.elapsedRealtime()<=token.deadline
-                            ?AccessibilityKeepAlivePolicy.loss(token.raw,current.raw,pkg,token.selected):null;
-                    if(missing==null){freezing.remove(pkg);noteObservation(c,pkg,"Authorization list changed outside the verified target freeze; proof discarded.");}
-                    else if(token.observedFrozen&&!missing.isEmpty()){
-                        noteObservation(c,pkg,"Verified package freeze and target-only prior authorization loss recorded.");
-                        proofs.put(pkg,new Proof(token,current.raw,missing));
-                        for(String id:missing)transientStatus.put(id,"Frozen · Verified authorization loss recorded");
-                        freezing.remove(pkg);
-                    }else queueFreezeCheck(c,token);
-                }else{freezing.remove(pkg);noteObservation(c,pkg,"Freeze transaction was not confirmed within the valid observation window; no proof.");}
+                    Set<String> missing=observedLoss(token,current);
+                    if(missing==null){freezing.remove(pkg);discardOwnProof(token);noteObservation(c,pkg,"Authorization list changed outside the verified target freeze; proof discarded.");}
+                    else{
+                        if(token.observedFrozen)collectFrozenLoss(c,token,current,missing);
+                        // Keep the observer even after the first selected loss:
+                        // a second service may disappear on a later event.
+                        queueFreezeCheck(c,token);
+                    }
+                }else{freezing.remove(pkg);discardOwnProof(token);noteObservation(c,pkg,"Freeze transaction was not confirmed within the valid observation window; no proof.");}
             }
         }
         packageChanged(c,pkg);
@@ -574,19 +598,26 @@ final class AccessibilityKeepAlive {
             for(Iterator<Freeze> it=freezing.values().iterator();it.hasNext();){
                 Freeze f=it.next();
                 boolean frozen=SearchAction.frozen(c,f.pkg);
-                if(f.generation!=generation||!now.global||time>f.deadline||f.observedFrozen&&!frozen){
-                    noteObservation(c,f.pkg,time>f.deadline?(f.verified?"Freeze observation ended; no verified target-only authorization loss.":"Freeze backend confirmation expired; no proof.")
-                        :"Consent, global state or package freeze changed; proof discarded.");it.remove();continue;}
-                Set<String> missing=AccessibilityKeepAlivePolicy.loss(f.raw,now.raw,f.pkg,f.selected);
-                if(missing==null){noteObservation(c,f.pkg,"Authorization list changed outside verified target freeze; proof discarded.");it.remove();continue;}
+                if(f.generation!=generation||!now.global){
+                    discardOwnProof(f);noteObservation(c,f.pkg,"Consent or global state changed; proof discarded.");it.remove();continue;
+                }
+                if(f.observedFrozen&&!frozen){
+                    // End the collection at the first observed thaw. Existing
+                    // exact proof may be restored, but NEVER extend it here.
+                    if(proofs.get(f.pkg)==null)noteObservation(c,f.pkg,"App thawed with no observed selected authorization loss.");
+                    it.remove();continue;
+                }
+                if(time>f.deadline){
+                    // Preserve an already collected exact proof, but never
+                    // collect any new authorization loss after the deadline.
+                    if(proofs.get(f.pkg)==null)noteObservation(c,f.pkg,f.verified?"Freeze observation ended; no verified target-only authorization loss.":"Freeze backend confirmation expired; no proof.");
+                    it.remove();continue;
+                }
+                Set<String> missing=observedLoss(f,now);
+                if(missing==null){discardOwnProof(f);noteObservation(c,f.pkg,"Authorization list changed outside verified target freeze; proof discarded.");it.remove();continue;}
                 if(f.verified&&frozen){
                     f.observedFrozen=true;
-                    if(!missing.isEmpty()){
-                        proofs.put(f.pkg,new Proof(f,now.raw,missing));
-                        noteObservation(c,f.pkg,"Verified package freeze and target-only prior authorization loss recorded.");
-                        for(String id:missing)transientStatus.put(id,"Frozen · Verified authorization loss recorded");
-                        it.remove();continue;
-                    }
+                    collectFrozenLoss(c,f,now,missing);
                 }
                 if(f.verified)queueFreezeCheck(c,f);
             }

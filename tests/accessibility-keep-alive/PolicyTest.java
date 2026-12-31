@@ -15,11 +15,18 @@ public class PolicyTest {
         eq(AccessibilityKeepAlivePolicy.loss(D+":"+A+":"+B,A,PKG,chosen),null);
         eq(AccessibilityKeepAlivePolicy.loss(D+":"+A,D+":"+E,PKG,chosen),null);
         eq(AccessibilityKeepAlivePolicy.loss(D+":"+A,D,PKG,Collections.emptySet()),Collections.emptySet());
+        String before=D+":"+A+":"+B+":"+C, first=D+":"+B+":"+C, second=D+":"+C;
+        eq(AccessibilityKeepAlivePolicy.accumulatedLoss(before,before,first,PKG,chosen),Collections.singleton(A));
+        eq(AccessibilityKeepAlivePolicy.accumulatedLoss(before,first,second,PKG,chosen),chosen);
+        eq(AccessibilityKeepAlivePolicy.accumulatedLoss(before,first,D,PKG,chosen),chosen);
+        eq(AccessibilityKeepAlivePolicy.accumulatedLoss(before,first,second+":"+A,PKG,chosen),null);
+        eq(AccessibilityKeepAlivePolicy.accumulatedLoss(before,first,C,PKG,chosen),null);
+        eq(AccessibilityKeepAlivePolicy.accumulatedLoss(before,first,second+":"+E,PKG,chosen),null);
         eq(AccessibilityKeepAlivePolicy.append(D,PKG,chosen),D+":"+A+":"+B);
         eq(AccessibilityKeepAlivePolicy.append(D+":"+C,PKG,chosen),D+":"+C+":"+A+":"+B);
         eq(AccessibilityKeepAlivePolicy.append(D+":"+A,PKG,chosen),null);
         eq(AccessibilityKeepAlivePolicy.append(D,PKG,Collections.singleton(E)),null);
         eq(AccessibilityKeepAlivePolicy.append(D,PKG,Collections.emptySet()),null);
-        System.out.println("PASS strict multi-service target-only subtraction and exact append; rejects unrelated or malformed authorization changes.");
+        System.out.println("PASS strict multi-service staged target-only monotonic subtraction and exact append; rejects re-additions, unrelated or malformed changes.");
     }
 }

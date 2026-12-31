@@ -35,6 +35,13 @@ final class AccessibilityKeepAlivePolicy {
         for(String c:removed)if(!pkg.equals(pkg(c)))return null;
         removed.retainAll(selected);return removed;
     }
+    /** Only monotonically removed target components within the same verified
+     * frozen transaction. Never accept unrelated removals or re-additions
+     * between successive observations, even if the original subset matches. */
+    static Set<String> accumulatedLoss(String original,String last,String current,String pkg,Set<String> selected){
+        if(loss(last,current,pkg,selected)==null)return null;
+        return loss(original,current,pkg,selected);
+    }
     /** Append only the explicitly approved missing components; preserve all other raw entries. */
     static String append(String expected,String pkg,Set<String> chosen){
         Map<String,String> current=parse(expected);
