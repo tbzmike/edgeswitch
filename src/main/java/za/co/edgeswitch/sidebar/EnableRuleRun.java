@@ -27,6 +27,7 @@ final class EnableRuleRun {
     private Thread root,discovery,accessibilityThread;
     private List<AccessibilityDemand.Rule> accessibility=java.util.Collections.emptyList();
     private boolean accessStarted;
+    private String actionOwner,actionRule;
     private volatile Process command;
 
     static List<String> needed(Context context,String pkg){
@@ -37,16 +38,27 @@ final class EnableRuleRun {
     }
 
     static EnableRuleRun forLaunch(Context c,String pkg,Result result){
-        return forRule(c,pkg,EnableRuleReport.LAUNCH,result);
+        return forLaunch(c,pkg,null,result);
     }
-
+    static EnableRuleRun forLaunch(Context c,String pkg,String route,Result result){
+        return forRule(c,pkg,route,EnableRuleReport.LAUNCH,result);
+    }
     static EnableRuleRun forRule(Context c,String pkg,String source,Result result){
+        return forRule(c,pkg,null,source,result);
+    }
+    static EnableRuleRun forRule(Context c,String pkg,String route,String source,Result result){
         if(!EnableRules.valid(c,pkg))return null;
         String rule=EnableRules.prefs(c).getString(pkg,"");
         if(rule.isEmpty())return null; // ordinary launcher tap: no helper parsing or queries
         List<String> configured=EnableRules.helpers(c,pkg);
         boolean games=EnableRules.allGames(c,pkg);
-        List<AccessibilityDemand.Rule> actions=EnableRules.accessibility(c,pkg);
+        List<AccessibilityDemand.Rule> actions=new ArrayList<>();
+        String ownerSigner=null;
+        for(AccessibilityDemand.Rule action:EnableRules.accessibility(c,pkg)){
+            if(action.scope!=null&&route!=null&&ownerSigner==null)ownerSigner=AccessibilityKeepAlive.signer(c,pkg);
+            if(AccessibilityRuleScope.match(action.scope,route,action.scopeSigner,ownerSigner)
+                    &&(!action.enable||!AccessibilityDemand.scopeOnly(c,action.id)||action.scope!=null))actions.add(action);
+        }
         if(configured.isEmpty()&&!games&&actions.isEmpty())return null;
         List<String> helpers=new ArrayList<>();
         EnableRuleReport report=new EnableRuleReport(pkg,rule,source);
@@ -69,7 +81,7 @@ final class EnableRuleRun {
         }
         EnableRuleRun run=new EnableRuleRun(c,helpers,games?pkg:null,result);
         run.report=report;
-        run.accessibility=actions;
+        run.accessibility=actions;run.actionOwner=pkg;run.actionRule=rule;
         run.observedRule=observed;
         run.retryHandoffBind=EnableRuleReport.HANDOFF.equals(source);
         return run;
@@ -257,7 +269,10 @@ final class EnableRuleRun {
             for(AccessibilityDemand.Rule action:accessibility){
                 if(closed||Thread.currentThread().isInterrupted())return;
                 if(observedRule&&EnableRules.state(context,AccessibilityKeepAlivePolicy.pkg(action.id))==EnableRules.HelperState.ABSENT)continue;
-                String failure=AccessibilityDemand.execute(context,action,()->!closed&&!Thread.currentThread().isInterrupted());
+                String failure=AccessibilityDemand.execute(context,action,()->!closed&&!Thread.currentThread().isInterrupted()
+                        &&actionRule.equals(EnableRules.prefs(context).getString(actionOwner,""))
+                        &&(action.scope==null||action.scopeSigner.equals(AccessibilityKeepAlive.signer(context,actionOwner)))
+                        &&(!action.enable||!AccessibilityDemand.scopeOnly(context,action.id)||action.scope!=null));
                 if(failure!=null)errors.add(action.label()+": "+failure);else successes++;
             }
             final int passed=successes;

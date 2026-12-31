@@ -120,7 +120,7 @@ public final class EnableActivity extends Activity {
         if(!EnableRules.configured(this,pkg))return false;
         if(!fileStillAvailable()){finish();return true;}
         handoffRuleSnapshot=rule;
-        handoffRule=EnableRuleRun.forRule(this,pkg,EnableRuleReport.HANDOFF,failures->{
+        handoffRule=EnableRuleRun.forRule(this,pkg,AccessibilityDemand.route(target,shortcut),EnableRuleReport.HANDOFF,failures->{
             handoffRule=null;
             if(isFinishing()||isDestroyed())return;
             if(failures>0){

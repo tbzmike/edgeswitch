@@ -131,6 +131,17 @@ public final class AccessibilityKeepAliveActivity extends Activity {
                                 .setMessage("When this app really freezes, remove only this exact service’s previously authorized permission if Android did not remove it. Existing Freezer exceptions always take precedence. A failed or skipped freeze makes no change; verified thaw recovery can restore this authorization. No extra unfreezing.")
                                 .setNegativeButton("Cancel",null).setPositiveButton("Allow",(d,w)->runAction(()->AccessibilityDemand.setSuspend(this,item,true)?null:"Authorize and arm this exact service first.")).show();
                         });Ui.place(this,rows,suspend,4);
+                        CheckBox scope=new CheckBox(this);scope.setText("Restore "+item.label+" only through matching exact rules");
+                        scope.setTextColor(colors.text);scope.setChecked(AccessibilityDemand.scopeOnly(this,item.component));
+                        scope.setEnabled(AccessibilityDemand.suspendConfigured(this,item.component));
+                        scope.setOnClickListener(v->{
+                            boolean on=scope.isChecked();
+                            if(!on){runAction(()->AccessibilityDemand.setScopeOnly(this,item,false)?null:"Could not save choice.");return;}
+                            scope.setChecked(false);
+                            new AlertDialog.Builder(this).setTitle("Restore only on the selected tool?")
+                                .setMessage("A verified freeze will revoke this exact service but ordinary thaws will not re-enable it. Configure an Enable accessibility action in Enable rules scoped to the exact publisher shortcut or launcher activity. Explicit Enable now still works if EdgeSwitch has a verified stop proof. Other utilities in the app remain without that service.")
+                                .setNegativeButton("Cancel",null).setPositiveButton("Allow",(d,w)->runAction(()->AccessibilityDemand.setScopeOnly(this,item,true)?null:"Enable the exact freeze-revoke option first.")).show();
+                        });Ui.place(this,rows,scope,4);
                     }
                 }
             }

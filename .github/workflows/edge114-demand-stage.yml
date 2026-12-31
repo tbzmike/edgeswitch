@@ -1,7 +1,7 @@
-name: Isolated selected accessibility-action proof
+name: Isolated exact scoped accessibility-action proof
 on:
   push:
-    branches: [stage/edge114-accessibility-demand-proof]
+    branches: [stage/edge114-accessibility-demand-scoped]
 permissions:
   contents: read
 jobs:
@@ -32,9 +32,10 @@ jobs:
           bash tests/foreground-enable-host.sh
           bash tests/rule-conflicts-host.sh
           tmp="$(mktemp -d)"
-          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/AccessibilityKeepAlivePolicy.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityRestrictionPolicy.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityRecoveryOutcome.java tests/accessibility-keep-alive/PolicyTest.java tests/accessibility-keep-alive/RestrictionPolicyTest.java
+          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/AccessibilityKeepAlivePolicy.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityRestrictionPolicy.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityRecoveryOutcome.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityRuleScope.java tests/accessibility-keep-alive/PolicyTest.java tests/accessibility-keep-alive/RestrictionPolicyTest.java tests/accessibility-keep-alive/ScopeTest.java
           java -cp "$tmp" za.co.edgeswitch.sidebar.PolicyTest
           java -cp "$tmp" za.co.edgeswitch.sidebar.RestrictionPolicyTest
+          java -cp "$tmp" za.co.edgeswitch.sidebar.ScopeTest
       - name: Reproduce and verify final signed companion
         run: |
           set -euo pipefail

@@ -13,6 +13,10 @@ public class FixtureActivity extends android.app.Activity {
    }else if("cancel".equals(mode))n.cancel(107);
    finishAndRemoveTask();return;
   }
-  android.widget.TextView text=new android.widget.TextView(this);text.setText("Synthetic accessibility fixture");setContentView(text);
+  android.widget.TextView text=new android.widget.TextView(this);
+  String tool=getIntent().getStringExtra("tool");
+  if("smart-select".equals(tool))text.setText("Smart Select fixture opened · "+(First.connected!=null?"service connected":"service disconnected"));
+  else if("ordinary".equals(tool))text.setText("Ordinary tool fixture opened · "+(First.connected!=null?"service connected":"service disconnected"));
+  else text.setText("Synthetic accessibility fixture");setContentView(text);
  }
 }

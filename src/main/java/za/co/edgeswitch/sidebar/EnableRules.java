@@ -34,7 +34,7 @@ final class EnableRules {
         ArrayList<String> list=new ArrayList<>();
         if(!valid(c,owner))return list;
         String raw=prefs(c).getString(owner,"");
-        if(raw.length()>MAX_HELPERS*256+GAMES.length()+1+MAX_ACCESS_ACTIONS*600)return list;
+        if(raw.length()>MAX_HELPERS*256+GAMES.length()+1+MAX_ACCESS_ACTIONS*7600)return list;
         for(String p:raw.split("\n")){
             if(list.size()==MAX_HELPERS)break;
             if(valid(c,p)&&!owner.equals(p)&&!list.contains(p))list.add(p);
@@ -45,7 +45,7 @@ final class EnableRules {
         List<AccessibilityDemand.Rule> out=new ArrayList<>();
         if(!valid(c,owner))return out;
         String raw=prefs(c).getString(owner,"");
-        if(raw.length()>MAX_HELPERS*256+GAMES.length()+1+MAX_ACCESS_ACTIONS*600)return out;
+        if(raw.length()>MAX_HELPERS*256+GAMES.length()+1+MAX_ACCESS_ACTIONS*7600)return out;
         Set<String> seen=new LinkedHashSet<>();
         for(String line:raw.split("\n")){
             AccessibilityDemand.Rule action=AccessibilityDemand.Rule.parse(line);
@@ -88,7 +88,9 @@ final class EnableRules {
         if(!valid(c,owner)||actions.size()>MAX_ACCESS_ACTIONS)return false;
         Set<String> exact=new LinkedHashSet<>();List<String> actionLines=new ArrayList<>();
         for(AccessibilityDemand.Rule action:actions){
-            if(action==null||!exact.add(action.id)||!AccessibilityDemand.managed(c,action.id,action.signer))return false;
+            if(action==null||!exact.add(action.id)||!AccessibilityDemand.managed(c,action.id,action.signer)
+                    ||action.enable&&AccessibilityDemand.scopeOnly(c,action.id)&&action.scope==null
+                    ||action.scope!=null&&(AccessibilityRuleScope.checked(action.scope)==null||action.scopeSigner==null||!action.scopeSigner.equals(AccessibilityKeepAlive.signer(c,owner))))return false;
             actionLines.add(action.token());
         }
         LinkedHashSet<String> packages=new LinkedHashSet<>();

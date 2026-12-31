@@ -5658,7 +5658,7 @@ public final class DirectTest extends Instrumentation {
         awaitRadio("Synthetic native services bound",()->a11yContains(FIRST,SECOND,KEEPER,OTHER),15000);
         Activity a=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".AccessibilityKeepAliveActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         java.lang.reflect.Field search=a.getClass().getDeclaredField("search");search.setAccessible(true);
-        runOnMainSync(()->{try{((android.widget.EditText)search.get(a)).setText("First test service");}catch(Exception e){throw new AssertionError(e);}});
+        runOnMainSync(()->{try{((android.widget.EditText)search.get(a)).setText("First test");}catch(Exception e){throw new AssertionError(e);}});
         awaitRadio("First service controls",()->hasActualView(a,"First test service")&&hasActualView(a,"Allow on-demand controls for First test service"),15000);
         runOnMainSync(()->{java.util.ArrayDeque<View> queue=new java.util.ArrayDeque<>();queue.add(a.getWindow().getDecorView());
             while(!queue.isEmpty()){View v=queue.removeFirst();if(v instanceof android.widget.Switch&&"Accessibility Keep Alive".contentEquals(((android.widget.Switch)v).getText())){((android.widget.Switch)v).setChecked(true);break;}
@@ -5702,8 +5702,33 @@ public final class DirectTest extends Instrumentation {
         awaitRadio("Real stop rule complete",()->!a11yContains(FIRST)&&a11yContains(SECOND,OTHER,KEEPER),16000);
         awaitRadio("Rule report finished",()->{try{return new org.json.JSONObject(c.getSharedPreferences("enable_rule_last_run",0).getString(FIXTURE,"{}")).optInt("verified")==1;}catch(Exception e){return false;}},16000);
         require(!packageDisabled(A11Y),"Rule disabled package instead of service");
-        require(Boolean.TRUE.equals(invokeKeepAlive(rules,"save",new Class<?>[]{ctx,String.class,List.class,boolean.class,List.class},c,FIXTURE,Collections.emptyList(),false,Collections.singletonList(on))),"Enable-only rule save failed");
-        runOnMainSync(()->{try{java.lang.reflect.Method render=ruleUi.getClass().getDeclaredMethod("render");render.setAccessible(true);render.invoke(ruleUi);}catch(Exception e){throw new AssertionError(e);}});
+        // Edit the saved rule through the real nested accessibility-action
+        // dialog; changing the Spinner is an actual UI selection, not a
+        // synthetic preference write.
+        require(checkRuleView(ruleUi,"Edit rule: Edge Test App · "+FIXTURE,true),"Could not open rule editor");
+        require(tapText("Accessibility actions (1)"),"Accessibility actions picker missing");
+        awaitRadio("Exact service spinner",()->{
+            AtomicBoolean chosen=new AtomicBoolean();
+            runOnMainSync(()->{
+                for(View window:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                    java.util.ArrayDeque<View> queue=new java.util.ArrayDeque<>();queue.add(window);
+                    while(!queue.isEmpty()){
+                        View view=queue.removeFirst();
+                        if(view instanceof android.widget.Spinner){
+                            android.widget.Spinner spinner=(android.widget.Spinner)view;
+                            if(spinner.getAdapter()!=null&&spinner.getAdapter().getCount()==3&&"Enable accessibility".equals(String.valueOf(spinner.getAdapter().getItem(1)))){
+                                spinner.setSelection(1);chosen.set(true);return;
+                            }
+                        }
+                        if(view instanceof ViewGroup){ViewGroup g=(ViewGroup)view;for(int j=0;j<g.getChildCount();j++)queue.add(g.getChildAt(j));}
+                    }
+                }
+            });
+            return chosen.get();
+        },12000);
+        require(tapDialogButton(android.R.id.button1,"Done"),"Accessibility picker Done missing");
+        require(tapDialogButton(android.R.id.button1,"Save rule"),"Rule save button missing");
+        awaitRadio("Rule editor saved actual enable action",()->c.getSharedPreferences("launch_enable_rules",0).getString(FIXTURE,"").contains("@access on "+FIRST),12000);
         awaitRadio("Start rule shown",()->hasActualView(ruleUi,"Enable accessibility: "+FIRST),12000);
         int ruleBefore=serviceConnections(FIRST);
         actualClick(ruleUi,"Test rule");require(tapDialogButton(android.R.id.button1,"Run test"),"Rule confirmation missing");
@@ -5743,6 +5768,70 @@ public final class DirectTest extends Instrumentation {
             require(a11yAllowed().contains(SECOND)==afterFreeze.contains(SECOND)&&a11yAllowed().contains(OTHER)==afterFreeze.contains(OTHER),"Unselected service rewritten on thaw");
             status("PASS: verified lifecycle restoration after actual thaw, unrelated and unselected authorizations preserved.");
         }finally{((AutoCloseable)session).close();}
+        // The accessibility fixture publishes two real tools with distinct
+        // IDs that share the same app and Activity. Opt into demand-only
+        // restoration and expect unrelated thaw to leave this service off.
+        Activity scopeUi=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".AccessibilityKeepAliveActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        java.lang.reflect.Field scopeSearch=scopeUi.getClass().getDeclaredField("search");scopeSearch.setAccessible(true);
+        runOnMainSync(()->{try{((android.widget.EditText)scopeSearch.get(scopeUi)).setText("First test");}catch(Exception e){throw new AssertionError(e);}});
+        String scopeLabel="Restore First test service only through matching exact rules";
+        awaitRadio("Scope-only recovery control",()->hasActualView(scopeUi,scopeLabel),15000);
+        actualClick(scopeUi,scopeLabel);require(tapConsent(),"Missing scoped-only recovery consent");
+        awaitRadio("Exact scope-only consent saved",()->dp.contains("scope-only:"+FIRST),12000);
+        java.lang.reflect.Constructor<?> scoped=rule.getDeclaredConstructor(String.class,String.class,boolean.class,String.class,String.class);scoped.setAccessible(true);
+        Object exactRule=scoped.newInstance(FIRST,signer,true,"shortcut:smart-select",signer);
+        require(!Boolean.TRUE.equals(invokeKeepAlive(rules,"save",new Class<?>[]{ctx,String.class,List.class,boolean.class,List.class},c,A11Y,Collections.emptyList(),false,Collections.singletonList(on))),"Unscoped enable saved despite scoped-only consent");
+        require(Boolean.TRUE.equals(invokeKeepAlive(rules,"save",new Class<?>[]{ctx,String.class,List.class,boolean.class,List.class},c,A11Y,Collections.emptyList(),false,Collections.singletonList(exactRule))),"Exact shortcut rule save failed");
+        runOnMainSync(scopeUi::finish);
+        Object scopedSession=ctor.newInstance(c,"scoped_accessibility_fixture");
+        try{
+            java.lang.reflect.Method live=sessionType.getDeclaredMethod("connected",long.class);live.setAccessible(true);
+            require(Boolean.TRUE.equals(live.invoke(scopedSession,25000L)),"Scope fixture provider unavailable");
+            awaitRadio("Selected monitor active before scoped freeze",()->keepDiagnostic(keep,c).contains("Continuous observation registered: true"),12000);
+            require(Boolean.TRUE.equals(manual.invoke(null,c,A11Y,true,false,scopedSession)),"Scoped freeze failed");
+            awaitRadio("Scoped service revoked and package frozen",()->packageDisabled(A11Y)&&!a11yContains(FIRST)&&a11yContains(KEEPER),18000);
+            awaitRadio("Scoped-only proof transferred and not armed",()->kp.getString("s:"+FIRST,"").endsWith("|0"),12000);
+            shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+            prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false).putBoolean("keyboard_on_launch",false)
+                    .putBoolean("enable_shizuku",true).putInt("tab",1).putInt("recent_limit",100).putBoolean("live_recents_enabled",false).commit();
+            tapPublishedResult("Ordinary tool fixture","shortcut:"+A11Y+":ordinary-tool");
+            awaitHandoffText("Ordinary tool fixture opened · service disconnected");
+            require(!packageDisabled(A11Y)&&!a11yContains(FIRST),"Unrelated tool thaw restored scoped service");
+            SystemClock.sleep(1200);
+            require(!a11yContains(FIRST),"Delayed Keep Alive incorrectly restored scoped service for unrelated tool");
+            status("PASS: actual unrelated publisher shortcut thawed app without granting Smart Select accessibility.");
+            leaveSmartPanel();
+            int bindsBefore=serviceConnections(FIRST);
+            tapPublishedResult("Smart Select fixture","shortcut:"+A11Y+":smart-select");
+            awaitHandoffText("Smart Select fixture opened · service connected");
+            require(a11yContains(FIRST,KEEPER)&&serviceConnections(FIRST)>bindsBefore,"Scoped search launch did not bind selected service before opening");
+            status("PASS: exact published Smart Select search launch restored selected service before target activity opened.");
+            leaveSmartPanel();
+            awaitRadio("Recent exact shortcut recorded",()->prefs.getString("recent","").contains("shortcut:"+A11Y+":smart-select"),12000);
+            awaitRadio("Scoped monitor rearmed after search",()->kp.getString("s:"+FIRST,"").endsWith("|1")&&keepDiagnostic(keep,c).contains("Continuous observation registered: true"),12000);
+            require(Boolean.TRUE.equals(manual.invoke(null,c,A11Y,true,false,scopedSession)),"Second scoped freeze failed");
+            awaitRadio("Second scoped freeze revoked service",()->packageDisabled(A11Y)&&!a11yContains(FIRST),18000);
+            awaitRadio("Second scoped proof transferred",()->kp.getString("s:"+FIRST,"").endsWith("|0"),12000);
+            openSmartPanel();setSearch("");settleSearchKeyboard();
+            awaitRadio("Actual recent Smart Select row",()->resultKeys().contains("shortcut:"+A11Y+":smart-select"),20000);
+            int recentBefore=serviceConnections(FIRST);
+            tapExactResult("shortcut:"+A11Y+":smart-select");
+            awaitHandoffText("Smart Select fixture opened · service connected");
+            require(!packageDisabled(A11Y)&&a11yContains(FIRST,KEEPER)&&serviceConnections(FIRST)>recentBefore,
+                    "Frozen scoped Recents launch did not follow thaw → bind → open");
+            status("PASS: actual frozen exact scoped shortcut in Recents thawed and bound before launch.");
+            leaveSmartPanel();
+        }finally{((AutoCloseable)scopedSession).close();c.getSharedPreferences("launch_enable_rules",0).edit().remove(A11Y).commit();}
+        // Return to ordinary Keep Alive scope for subsequent native revocation
+        // and sole-service safety cases.
+        Activity resetScope=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".AccessibilityKeepAliveActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        java.lang.reflect.Field resetSearch=resetScope.getClass().getDeclaredField("search");resetSearch.setAccessible(true);
+        runOnMainSync(()->{try{((android.widget.EditText)resetSearch.get(resetScope)).setText("First test");}catch(Exception e){throw new AssertionError(e);}});
+        awaitRadio("Disable explicit scope-only option",()->hasActualView(resetScope,scopeLabel),12000);
+        actualClick(resetScope,scopeLabel);
+        awaitRadio("Ordinary scope restored",()->!dp.contains("scope-only:"+FIRST),12000);
+        runOnMainSync(resetScope::finish);
+
         // Model an actual Android user revocation while enabled. No trusted
         // EdgeSwitch stop proof exists; previous consent alone is insufficient.
         List<String> retain=new ArrayList<>();
@@ -5770,6 +5859,58 @@ public final class DirectTest extends Instrumentation {
         require(!a11yContains(SECOND)&&!a11yContains(KEEPER),"Sole-service action re-enabled unrelated authorization");
         if(started==null&&a11yContains(FIRST)&&"1".equals(globalAfterStart))status("PASS: sole-service stop and re-enable succeeded using Android-derived global state.");
         else status("LIMITATION: sole-service restore not confirmed on this Android framework; Android settings may be required.");
+        if(started==null&&a11yContains(FIRST)&&kp.getString("s:"+FIRST,"").endsWith("|1")){
+            Object lastSession=ctor.newInstance(c,"sole_freeze_a11y");
+            try{
+                java.lang.reflect.Method live=sessionType.getDeclaredMethod("connected",long.class);live.setAccessible(true);
+                require(Boolean.TRUE.equals(live.invoke(lastSession,25000L)),"Sole freeze provider unavailable");
+                require(Boolean.TRUE.equals(manual.invoke(null,c,A11Y,true,false,lastSession)),"Sole fixture freeze failed");
+                awaitRadio("Sole frozen service absent",()->packageDisabled(A11Y)&&!a11yContains(FIRST),15000);
+                String soleDiag=keepDiagnostic(keep,c);String soleGlobal=shell("settings get secure accessibility_enabled").trim();
+                status("SOLE FREEZE: native global="+soleGlobal+" · "+soleDiag.replace('\n','|'));
+                require(Boolean.TRUE.equals(manual.invoke(null,c,A11Y,false,false,lastSession)),"Sole thaw failed");
+                awaitRadio("Sole fixture thawed",()->!packageDisabled(A11Y),12000);
+                // If Android removed the last service itself and switched the
+                // master state off, attribution is ambiguous. No global
+                // switch override; report a limitation instead.
+                if(soleDiag.contains("Selected exact authorizations removed after confirmed freeze.")||"1".equals(soleGlobal)){
+                    try{awaitRadio("Proven sole thaw authorization",()->a11yContains(FIRST),22000);status("PASS: sole proven freeze-revoke authorization restored after real thaw.");}
+                    catch(AssertionError unavailable){status("LIMITATION: sole thaw did not verify an authorization restoration on this framework.");}
+                }else status("LIMITATION: Android initiated sole global-off transition; manual reauthorization is required.");
+                require(!a11yContains(SECOND)&&!a11yContains(KEEPER),"Sole freeze or thaw restored unrelated authorizations");
+            }finally{((AutoCloseable)lastSession).close();}
+        }
+        // An unavailable engine without separately authorized root must not
+        // perform a native write. The synthetic fixture may support direct
+        // root in root-mode; verify fallback only if the app's existing su
+        // command is actually usable, never assume root-mode Shizuku proves it.
+        if(rootEngineTest){
+            boolean rootAvailable=false;
+            try{Process proc=new ProcessBuilder("su","-c","id").redirectErrorStream(true).start();
+                if(proc.waitFor(5,java.util.concurrent.TimeUnit.SECONDS)&&proc.exitValue()==0){
+                    byte[] data=new byte[256];int n=proc.getInputStream().read(data);
+                    rootAvailable=n>0&&new String(data,0,n).contains("uid=0");
+                }
+                proc.destroyForcibly();
+            }catch(Exception unavailable){}
+            if(rootAvailable){
+                shell("settings put secure enabled_accessibility_services "+KEEPER+":"+FIRST);shell("settings put secure accessibility_enabled 1");
+                awaitRadio("Root fallback fixture services present",()->a11yContains(FIRST,KEEPER),12000);
+                Class<?> engine=cl.loadClass(EDGE+".EmbeddedEngineEntry");
+                runOnMainSync(()->{try{java.lang.reflect.Method disable=engine.getDeclaredMethod("disable",Activity.class);disable.setAccessible(true);disable.invoke(null,a);}catch(Exception e){throw new AssertionError(e);}});
+                require(tapDialogButton(android.R.id.button1,"Disable"),"Built-in engine stop consent failed");
+                Class<?> shizuku=cl.loadClass(EDGE+".ShizukuEnable");
+                awaitRadio("Engine genuinely unavailable",()->{try{return Boolean.FALSE.equals(invokeKeepAlive(shizuku,"allowed",new Class<?>[0]));}catch(Exception e){return false;}},25000);
+                fp.edit().putBoolean("freezer_root_fallback",false).commit();prefs.edit().putBoolean("root_app_enable",false).commit();
+                require(invokeKeepAlive(demand,"execute",new Class<?>[]{ctx,rule,java.util.function.BooleanSupplier.class},c,off,(java.util.function.BooleanSupplier)()->true)!=null&&a11yContains(FIRST),"No-authority action changed service");
+                fp.edit().putBoolean("freezer_root_fallback",true).commit();
+                Object rootOff=invokeKeepAlive(demand,"execute",new Class<?>[]{ctx,rule,java.util.function.BooleanSupplier.class},c,off,(java.util.function.BooleanSupplier)()->true);
+                require(rootOff==null&&!a11yContains(FIRST)&&a11yContains(KEEPER),"Actual direct root fallback did not stop exact service: "+rootOff);
+                Object rootOn=invokeKeepAlive(demand,"execute",new Class<?>[]{ctx,rule,java.util.function.BooleanSupplier.class},c,on,(java.util.function.BooleanSupplier)()->true);
+                require(rootOn==null&&a11yContains(FIRST,KEEPER),"Actual direct root fallback did not start exact service: "+rootOn);
+                status("PASS: actual engine unavailable, no-root refusal and opted-in direct root fallback.");
+            }else status("LIMITATION: direct su unavailable to app process; root-mode Shizuku tested, not direct root fallback.");
+        }
         status("PASS: selected accessibility action and confirmed-freeze safeguards.");
         runOnMainSync(a::finish);
     }

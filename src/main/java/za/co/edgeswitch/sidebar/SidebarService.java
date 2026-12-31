@@ -1021,7 +1021,7 @@ public final class SidebarService extends Service {
             }
         };
         if(!runningIconsAvailable()){closeRunningIcons();return;}
-        runningIconRule=EnableRuleRun.forLaunch(this,entry.name.getPackageName(),failures->{
+        runningIconRule=EnableRuleRun.forLaunch(this,entry.name.getPackageName(),AccessibilityDemand.route(entry.name,null),failures->{
             runningIconRule=null;
             if(runningIconList!=owner)return;
             if(failures>0){EnableRuleRun.showBlocked(this);return;}
@@ -4906,7 +4906,7 @@ public final class SidebarService extends Service {
         String pkg=app.name!=null?app.name.getPackageName()
                 :app.action!=null&&!app.action.contact?app.action.packageName:null;
         Panel owner=panel;
-        enableRuleRun=EnableRuleRun.forLaunch(this,pkg,failures->{
+        enableRuleRun=EnableRuleRun.forLaunch(this,pkg,AccessibilityDemand.route(app.name,app.action),failures->{
             enableRuleRun=null;
             if(panel!=owner||destroyed)return;
             if(failures>0){EnableRuleRun.showBlocked(this);return;}

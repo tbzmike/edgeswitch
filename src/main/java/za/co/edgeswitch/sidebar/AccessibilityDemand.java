@@ -14,7 +14,7 @@ import java.util.function.BooleanSupplier;
 final class AccessibilityDemand {
     static final Object WRITES=new Object();
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
-    private static final String GRANT="grant:",SUSPEND="suspend:";
+    private static final String GRANT="grant:",SUSPEND="suspend:",SCOPE_ONLY="scope-only:";
     private static final Map<String,Pause> pauses=new java.util.concurrent.ConcurrentHashMap<>();
     private static ContentObserver observer;
     private static BroadcastReceiver packages;
@@ -24,9 +24,10 @@ final class AccessibilityDemand {
     private AccessibilityDemand(){}
     private static final class Pause {
         final String signer,expected;
-        final boolean global,sole;
-        Pause(String signer,AccessibilityKeepAlive.Snapshot state,boolean sole){
-            this.signer=signer;expected=state.raw;global=state.global;this.sole=sole;
+        final boolean global,sole,deferred;
+        Pause(String signer,AccessibilityKeepAlive.Snapshot state,boolean sole){this(signer,state,sole,false);}
+        Pause(String signer,AccessibilityKeepAlive.Snapshot state,boolean sole,boolean deferred){
+            this.signer=signer;expected=state.raw;global=state.global;this.sole=sole;this.deferred=deferred;
         }
         boolean matches(AccessibilityKeepAlive.Snapshot current){
             return current!=null&&expected.equals(current.raw)&&global==current.global;
@@ -46,12 +47,23 @@ final class AccessibilityDemand {
     }
     static boolean setSuspend(Context c,AccessibilityKeepAlive.Choice choice,boolean on){
         synchronized(WRITES){
-            if(!on)return prefs(c).edit().remove(SUSPEND+choice.component).commit();
+            if(!on)return prefs(c).edit().remove(SUSPEND+choice.component).remove(SCOPE_ONLY+choice.component).commit();
             AccessibilityKeepAlive.Selection prior=AccessibilityKeepAlive.selected(c).get(choice.component);
             AccessibilityKeepAlive.Snapshot nativeState=AccessibilityKeepAlive.snapshot(c);
             return prior!=null&&prior.armed&&managed(c,choice.component,choice.signer)&&choice.signer.equals(prior.signer)
                     &&nativeState!=null&&nativeState.global&&nativeState.names.containsKey(choice.component)
                     &&prefs(c).edit().putString(SUSPEND+choice.component,choice.signer).commit();
+        }
+    }
+    static boolean scopeOnly(Context c,String id){
+        AccessibilityKeepAlive.Selection prior=AccessibilityKeepAlive.selected(c).get(id);
+        return prior!=null&&suspendConfigured(c,id)&&prior.signer.equals(prefs(c).getString(SCOPE_ONLY+id,null));
+    }
+    static boolean setScopeOnly(Context c,AccessibilityKeepAlive.Choice choice,boolean on){
+        synchronized(WRITES){
+            if(!on)return prefs(c).edit().remove(SCOPE_ONLY+choice.component).commit();
+            return suspendConfigured(c,choice.component)&&choice.signer!=null&&managed(c,choice.component,choice.signer)
+                    &&prefs(c).edit().putString(SCOPE_ONLY+choice.component,choice.signer).commit();
         }
     }
     static boolean enroll(Context c,AccessibilityKeepAlive.Choice choice){
@@ -65,7 +77,7 @@ final class AccessibilityDemand {
     }
     static void forget(Context c,String id){
         synchronized(WRITES){
-            pauses.remove(id);prefs(c).edit().remove(GRANT+id).remove(SUSPEND+id).commit();
+            pauses.remove(id);prefs(c).edit().remove(GRANT+id).remove(SUSPEND+id).remove(SCOPE_ONLY+id).commit();
             stopIfIdle();
         }
     }
@@ -81,16 +93,56 @@ final class AccessibilityDemand {
         list.sort(Comparator.comparing(r->r.id));return list;
     }
     static final class Rule {
-        final String id,signer;final boolean enable;
-        Rule(String id,String signer,boolean enable){this.id=id;this.signer=signer;this.enable=enable;}
-        String token(){return "@access "+(enable?"on":"off")+" "+id+" "+signer;}
-        String label(){return (enable?"Enable accessibility: ":"Disable accessibility: ")+id;}
+        final String id,signer,scope,scopeSigner;final boolean enable;
+        Rule(String id,String signer,boolean enable){this(id,signer,enable,null,null);}
+        Rule(String id,String signer,boolean enable,String scope,String scopeSigner){this.id=id;this.signer=signer;this.enable=enable;this.scope=scope;this.scopeSigner=scopeSigner;}
+        String token(){return "@access "+(enable?"on":"off")+" "+id+" "+signer+(scope==null?"":" "+scopeSigner+" "+AccessibilityRuleScope.encode(scope));}
+        String label(){return (enable?"Enable accessibility: ":"Disable accessibility: ")+id+(scope==null?"":" · Only "+scope);}
         static Rule parse(String line){
             String[] p=line.split(" ",-1);
-            if(p.length!=4||!"@access".equals(p[0])||!("on".equals(p[1])||"off".equals(p[1]))
+            if((p.length!=4&&p.length!=6)||!"@access".equals(p[0])||!("on".equals(p[1])||"off".equals(p[1]))
                     ||AccessibilityKeepAlivePolicy.component(p[2])==null||!p[3].matches("[0-9a-f]{64}"))return null;
-            return new Rule(AccessibilityKeepAlivePolicy.component(p[2]),p[3],"on".equals(p[1]));
+            String route=p.length==6?AccessibilityRuleScope.decode(p[5]):null;
+            if(p.length==6&&(route==null||!p[4].matches("[0-9a-f]{64}")))return null;
+            return new Rule(AccessibilityKeepAlivePolicy.component(p[2]),p[3],"on".equals(p[1]),route,p.length==6?p[4]:null);
         }
+    }
+    static String route(ComponentName name,SearchAction action){
+        if(action!=null){
+            if(action.contact)return null;
+            if(action.shortcutId()!=null)return AccessibilityRuleScope.shortcut(action.shortcutId());
+            Intent intent=action.publicIntent();ComponentName exact=intent==null?null:intent.getComponent();
+            return exact!=null&&action.packageName.equals(exact.getPackageName())?AccessibilityRuleScope.activity(exact.getClassName()):null;
+        }
+        return name==null?null:AccessibilityRuleScope.activity(name.getClassName());
+    }
+    static final class RouteChoice{
+        final String route,label;
+        RouteChoice(String route,String label){this.route=route;this.label=label;}
+    }
+    static List<RouteChoice> routes(Context c,String owner){
+        LinkedHashMap<String,RouteChoice> choices=new LinkedHashMap<>();
+        String label=SavedShortcuts.owner(c,owner,Collections.emptyMap());
+        for(SearchAction action:ShortcutSearch.forApp(c,owner,label)){
+            String exact=route(null,action);
+            if(exact!=null&&owner.equals(action.packageName))choices.putIfAbsent(exact,new RouteChoice(exact,action.label+" ("+exact+")"));
+        }
+        for(SavedShortcuts.Item saved:SavedShortcuts.list(c)){
+            if(!owner.equals(saved.pkg))continue;
+            SearchAction action=SavedShortcuts.find(c,saved.key);if(action==null)continue;
+            String exact=route(null,action);
+            if(exact!=null)choices.putIfAbsent(exact,new RouteChoice(exact,action.label+" ("+exact+")"));
+        }
+        android.content.pm.PackageManager pm=c.getPackageManager();
+        Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(owner);
+        for(android.content.pm.ResolveInfo item:pm.queryIntentActivities(launcher,AppLaunch.MATCH_INACTIVE)){
+            android.content.pm.ActivityInfo info=item.activityInfo;
+            if(info==null||!info.exported||!owner.equals(info.packageName)||info.permission!=null&&c.checkSelfPermission(info.permission)!=android.content.pm.PackageManager.PERMISSION_GRANTED)continue;
+            String exact=AccessibilityRuleScope.activity(info.name);
+            if(exact!=null)choices.putIfAbsent(exact,new RouteChoice(exact,"Activity: "+info.name));
+        }
+        List<RouteChoice> out=new ArrayList<>(choices.values());out.sort(Comparator.comparing(x->x.label.toLowerCase(Locale.ROOT)));
+        return out;
     }
     private static boolean identity(Context c,String id,String signer){
         String pkg=AccessibilityKeepAlivePolicy.pkg(id);
@@ -121,9 +173,34 @@ final class AccessibilityDemand {
             return true;
         }catch(RuntimeException unavailable){stopObserver();return false;}
     }
+    // The existing Keep Alive freeze transaction has observed an exact
+    // selected loss while the package was genuinely frozen. Hand off
+    // continuously to the demand observer before disarming Keep Alive.
+    static boolean recordScopedFreezeStop(Context c,String id,String signer,String expected,boolean global,BooleanSupplier allowed){
+        synchronized(WRITES){
+            AccessibilityKeepAlive.Snapshot live=AccessibilityKeepAlive.snapshot(c);
+            if(!allowed.getAsBoolean()||!managed(c,id,signer)||!scopeOnly(c,id)||!identity(c,id,signer)
+                    ||live==null||live.global!=global||!expected.equals(live.raw)||live.names.containsKey(id)||!watch(c))return false;
+            if(!allowed.getAsBoolean()){stopIfIdle();return false;}
+            pauses.put(id,new Pause(signer,live,!global&&live.raw.isEmpty(),true));
+            return true;
+        }
+    }
+    // Only across a locally verified exact append by another normal Keep
+    // Alive service, never across arbitrary native authorization changes.
+    static void advanceKnownRestore(Context c,String expected,boolean oldGlobal,AccessibilityKeepAlive.Snapshot after){
+        synchronized(WRITES){
+            if(after==null)return;
+            for(Map.Entry<String,Pause> entry:pauses.entrySet()){
+                Pause p=entry.getValue();
+                if(p.global==oldGlobal&&p.expected.equals(expected)&&!after.names.containsKey(entry.getKey()))
+                    pauses.put(entry.getKey(),new Pause(p.signer,after,false,p.deferred));
+            }
+        }
+    }
     private static void invalidate(Context c){
         AccessibilityKeepAlive.Snapshot live=AccessibilityKeepAlive.snapshot(c);
-        pauses.entrySet().removeIf(e->!e.getValue().matches(live)||live.names.containsKey(e.getKey()));
+        pauses.entrySet().removeIf(e->!e.getValue().matches(live)||live.names.containsKey(e.getKey())||e.getValue().deferred&&!scopeOnly(c,e.getKey()));
         stopIfIdle();
     }
     private static void stopIfIdle(){if(pauses.isEmpty()&&!mutating)stopObserver();}
@@ -148,7 +225,7 @@ final class AccessibilityDemand {
         if(!managed(c,id,signer))return "On-demand controls not allowed";
         Pause stop=pauses.get(id);
         return nativeState!=null&&nativeState.names.containsKey(id)?"On-demand allowed · Android authorized":
-                    stop!=null&&stop.matches(nativeState)?"Stopped by EdgeSwitch · Can enable on demand":
+                    stop!=null&&stop.matches(nativeState)?(stop.deferred?"Revoked on verified freeze · Waiting for exact rule or explicit Enable now":"Stopped by EdgeSwitch · Can enable on demand"):
                     "On-demand allowed · Native authorization absent; use Android Settings if not restored by verified thaw";
     }
     /** One bounded operation per visible action or saved rule; no background
@@ -159,6 +236,7 @@ final class AccessibilityDemand {
         // A real application thaw may have returned before Android's existing
         // Keep Alive proof was processed. Let that path finish first, outside WRITES.
         if(action.enable){
+            if(SearchAction.frozen(c,pkg))return "App is frozen; enable it normally first. No service action changed it.";
             AccessibilityKeepAlive.Snapshot initial=AccessibilityKeepAlive.snapshot(c);
             if(initial!=null&&!initial.names.containsKey(action.id)&&AccessibilityKeepAlive.pendingForDemand(c,action.id)){
                 AccessibilityKeepAlive.verifyNow(c);
@@ -176,13 +254,13 @@ final class AccessibilityDemand {
             if(action.enable&&frozen)return "App is frozen; enable it normally first. No service action changed it.";
             AccessibilityKeepAlive.Snapshot before=AccessibilityKeepAlive.snapshot(c);
             if(before==null)return "Android accessibility state unavailable.";
-            if(action.enable&&before.names.containsKey(action.id))return connection(c,action.id,true,allowed);
+            if(action.enable&&before.names.containsKey(action.id)){if(before.global)AccessibilityKeepAlive.rearmAfterDemand(c,action.id,action.signer);return connection(c,action.id,true,allowed);}
             if(!action.enable&&!before.names.containsKey(action.id)){
                 AccessibilityKeepAlive.pauseForDemand(c,action.id);
                 return null; // Already absent; no new proof created.
             }
             Pause proof=pauses.get(action.id);
-            if(action.enable&&(proof==null||!proof.signer.equals(action.signer)||!proof.matches(before)))
+            if(action.enable&&(proof==null||!proof.signer.equals(action.signer)||!proof.matches(before)||proof.deferred&&!scopeOnly(c,action.id)))
                 return "No verified EdgeSwitch stop or thaw proof. Authorize the exact service in Android Settings.";
             if(!action.enable&&!before.global)return "Android Accessibility is off. No setting changed.";
             if(!watch(c))return "Cannot continuously verify service authorization. No setting changed.";
@@ -207,7 +285,7 @@ final class AccessibilityDemand {
                 // locally verified transaction, never arbitrary native edits.
                 Map<String,Pause> carried=new HashMap<>();
                 for(Map.Entry<String,Pause> e:pauses.entrySet())if(!action.id.equals(e.getKey())&&e.getValue().matches(before))
-                    carried.put(e.getKey(),new Pause(e.getValue().signer,after,after.raw.isEmpty()));
+                    carried.put(e.getKey(),new Pause(e.getValue().signer,after,after.raw.isEmpty(),e.getValue().deferred));
                 pauses.clear();pauses.putAll(carried);
                 String connected=connection(c,action.id,action.enable,allowed);
                 if(sole)try{Thread.sleep(400);}catch(InterruptedException stop){Thread.currentThread().interrupt();pauses.clear();return "Interrupted.";}
@@ -225,7 +303,7 @@ final class AccessibilityDemand {
         }
     }
     private static String connection(Context c,String id,boolean enabled,BooleanSupplier allowed){
-        long until=SystemClock.elapsedRealtime()+2000;
+        long until=SystemClock.elapsedRealtime()+5000;
         // Bounded verification after explicit mutation, not persistent polling.
         for(;;){
             AccessibilityKeepAlive.Snapshot nativeState=AccessibilityKeepAlive.snapshot(c);
