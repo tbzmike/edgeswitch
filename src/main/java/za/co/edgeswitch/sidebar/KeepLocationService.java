@@ -64,16 +64,20 @@ public final class KeepLocationService extends Service {
     };
     static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREFS,MODE_PRIVATE);}
     static boolean enabled(Context c){return prefs(c).getBoolean(ENABLED,false);}
-    static boolean dataEnabled(Context c){return prefs(c).getBoolean(DATA_ENABLED,false);}
+    static boolean dataSupported(){return Build.VERSION.SDK_INT>=33&&canStart();}
+    static boolean dataPreferenceEnabled(Context c){return prefs(c).getBoolean(DATA_ENABLED,false);}
+    static boolean dataEnabled(Context c){return dataSupported()&&dataPreferenceEnabled(c);}
+    static final String DATA_UNAVAILABLE="Unavailable · Android 11–12L cannot safely confirm current cellular registration. Mobile data unchanged. GPS remains supported.";
     static boolean enabledAny(Context c){return enabled(c)||dataEnabled(c);}
     static String dataStatus(Context c){
+        if(canStart()&&!dataSupported())return DATA_UNAVAILABLE+(dataPreferenceEnabled(c)?" Your previous choice is paused. Switch it off to forget it.":"");
         KeepLocationService a=instance;
         if(!dataEnabled(c))return a!=null&&a.data!=null&&a.data.busy()?"Stopping… waiting for previous SIM operation.":DATA_OFF;
         return a==null?"Monitoring not running yet. Open this setting to resume.":prefs(c).getString(DATA_STATUS,"Waiting for authorized built-in Shizuku.");
     }
     static boolean dataChanging(Context c){KeepLocationService a=instance;return !dataEnabled(c)&&a!=null&&a.data!=null&&a.data.busy();}
     static boolean setDataEnabled(Context c,boolean on){
-        if(on&&!canStart())return false;
+        if(on&&!dataSupported())return false;
         if(!prefs(c).edit().putBoolean(DATA_ENABLED,on).commit())return false;
         if(instance!=null){instance.sync();return true;}
         if(on)return startIfEnabled(c);

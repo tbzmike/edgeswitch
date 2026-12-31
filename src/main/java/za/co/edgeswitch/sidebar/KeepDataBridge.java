@@ -12,7 +12,7 @@ import java.io.InputStream;
 public final class KeepDataBridge extends Binder {
     private static final String DESCRIPTOR="za.co.edgeswitch.sidebar.KeepDataBridge";
     private static final int ENABLE=IBinder.FIRST_CALL_TRANSACTION, DESTROY=16777115;
-    static final int FAILED=0, ON=1, SET=2, AIRPLANE=3, RESTRICTED=4, UNSAFE_SIM=5, ROAMING=6, NETWORK_UNREADY=7;
+    static final int FAILED=0, ON=1, SET=2, AIRPLANE=3, RESTRICTED=4, UNSAFE_SIM=5, ROAMING=6, NETWORK_UNREADY=7, LEGACY_UNVERIFIABLE=8;
     private final Context app;
     private final int client;
     public KeepDataBridge(Context context){
@@ -35,6 +35,11 @@ public final class KeepDataBridge extends Binder {
         reply.writeNoException();reply.writeInt(result);return true;
     }
     private int enable(int sub){
+        // Pre-33 has no reliable per-subscription, current registration API
+        // with explicit location-data renunciation. Operator/network-type
+        // properties can still look registered after the radio is unregistered.
+        // Do not acquire telephony endpoints or attempt a write on those releases.
+        if(Build.VERSION.SDK_INT<33)return LEGACY_UNVERIFIABLE;
         String stage="administrator";
         try{
             // Porter runs the authorized helper as shell (or its already-authorized
@@ -153,7 +158,7 @@ public final class KeepDataBridge extends Binder {
         if(phoneId<0||phoneId>=operators.length||phoneId>=roaming.length)return NETWORK_UNREADY;
         if("true".equalsIgnoreCase(roaming[phoneId]))return ROAMING;
         if(!operators[phoneId].matches("[0-9]{5,6}")||!"false".equalsIgnoreCase(roaming[phoneId]))return NETWORK_UNREADY;
-        if(Build.VERSION.SDK_INT<33)return ON;
+        if(Build.VERSION.SDK_INT<33)return LEGACY_UNVERIFIABLE;
         // On newer Android verify current registered service as well; explicitly
         // renounce coarse AND fine location in the native method. Only inspect
         // network registration and roaming booleans, no location data or history.

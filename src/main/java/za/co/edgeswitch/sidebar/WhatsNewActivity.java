@@ -44,7 +44,14 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
-        if("1.0.119".equals(version)){
+        if("1.0.120".equals(version)){
+            heading("More reliable authorized engine on older Android",19);
+            info("When Android removes the isolated engine manager process while its authorized built-in shell engine stays running, EdgeSwitch checks the existing manager identity and prepares only its existing binder for an approved user-service launch. No new permission, polling, or force-stop bypass.");
+            heading("GPS and mobile data compatibility",19);
+            info("Keep GPS on remains available on Android 11 and later. Keep mobile data on requires Android 13 or later: older releases cannot safely prove current cellular registration without access to location-bearing data. New mobile-data opt-ins are unavailable there; previously saved choices are paused and can be cleared. No data, roaming, Wi-Fi, SIM or administrative setting is changed when eligibility is unknown. Android 13 may require reopening EdgeSwitch after an update; its package-replacement and intentional stop exit reasons can be indistinguishable. Manufacturer-specific policies can still restrict both guards.");
+            button("Keep GPS and mobile data on",false,()->startActivity(new Intent(this,KeepLocationActivity.class)));
+        }
+        if("1.0.119".equals(version)||"1.0.120".equals(version)){
             heading("More reliable System Auto Freeze",19);
             info("System apps are checked against Android’s critical roles before freezing: dialer, emergency calling, SMS, Home, input methods and administrators. Protected selections can be removed safely. Android package state is confirmed after a command; pending or unverified changes are not retried through another provider. A secure screen lock remains required for scheduled system-app freezing; ordinary user-app settings and all existing exceptions remain. Android restrictions may still prevent changes. Existing authorized thaw remains available.");
             button("Auto Freeze",false,()->startActivity(new Intent(this,AutoFreezeActivity.class)));

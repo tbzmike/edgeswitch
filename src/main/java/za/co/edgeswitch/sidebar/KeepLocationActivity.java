@@ -50,7 +50,10 @@ public final class KeepLocationActivity extends Activity {
         if(toggle==null)return;rendering=true;
         toggle.setChecked(KeepLocationService.enabled(this));toggle.setEnabled(KeepLocationService.canStart()&&!KeepLocationService.changing(this));
         state.setText(KeepLocationService.canStart()?KeepLocationService.status(this):"Requires Android 11+ and the primary user.");
-        if(dataToggle!=null){dataToggle.setChecked(KeepLocationService.dataEnabled(this));dataToggle.setEnabled(KeepLocationService.canStart()&&!KeepLocationService.dataChanging(this));
+        if(dataToggle!=null){boolean requested=KeepLocationService.dataPreferenceEnabled(this);
+            // Old opted-on choice is visibly paused; it can always be cleared.
+            // A new opt-in is disabled until Android can safely verify cellular eligibility.
+            dataToggle.setChecked(requested);dataToggle.setEnabled(KeepLocationService.canStart()&&(KeepLocationService.dataSupported()||requested)&&!KeepLocationService.dataChanging(this));
             dataState.setText(KeepLocationService.canStart()?KeepLocationService.dataStatus(this):"Requires Android 11+ and the primary user.");}
         rendering=false;
     }

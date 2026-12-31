@@ -295,6 +295,109 @@ replace(server/"PorterServer.kt",'sendBinderToManager(porterEndpoint, MANAGER_US
         'sendBinderToManager(porterEndpoint, MANAGER_USER_ID)\n        sendBinderToUserApp(ClientRouting.Wire.SHIZUKU, endpoint, MANAGER_APPLICATION_ID, MANAGER_USER_ID)')
 replace(server/"BinderSender.kt",'PorterServer.sendBinderToManager(porterBinder, userId)',
         'PorterServer.sendBinderToManager(porterBinder, userId)\n                    PorterServer.sendBinderToUserApp(ClientRouting.Wire.SHIZUKU, shizukuBinder, packageName, userId)')
+# A cold :engine manager provider can lack its native Porter server binder while the
+# already authorized own app process and shell server survive (verified Android 12/12L).
+# Before the approved user-service start command is returned, schedule a single
+# manager provider readiness check on the server main handler. This is delivery
+# of the existing native endpoint only, never a new client grant or token bypass.
+us=server/"ShizukuUserServiceManager.kt"
+replace(us,"    /** One live record and the identity it was created for. */",'''    // Installed at bootstrap before the first authorized user-service bind.
+    @Volatile private var prepareManagerBinder: ((() -> Boolean) -> Unit)? = null
+
+    fun setManagerBinderPreparation(callback: (() -> Boolean) -> Unit) {
+        check(prepareManagerBinder == null)
+        prepareManagerBinder = callback
+    }
+
+    private fun launchStillLive(
+        record: UserServiceRecord, identity: PackageIdentity.Identity,
+        packageName: String, callingUid: Int,
+    ): Boolean {
+        if (!synchronized(this) { !accessPaused && hostIdentities[record] === identity }) return false
+        return try {
+            val userId = UserHandleCompat.getUserId(callingUid)
+            val info = Android17Compat.getPackageInfoOrThrow(packageName, PackageIdentity.lookupFlags(), userId)
+            val app = info?.applicationInfo ?: return false
+            app.uid == callingUid && app.enabled &&
+                (app.flags and android.content.pm.ApplicationInfo.FLAG_STOPPED) == 0 &&
+                identity.matches(PackageIdentity.classify(info, userId).observed) &&
+                synchronized(this) { !accessPaused && hostIdentities[record] === identity }
+        } catch (_: Exception) { false }
+    }
+
+    /** One live record and the identity it was created for. */''')
+replace(us,'''        return ServiceStarter.commandForUserService(
+            appProcess,
+            managerApk(reconciler.managerBaseline),
+            PorterServer.MANAGER_APPLICATION_ID,
+            token, packageName, classname, processNameSuffix, callingUid, identity.signerDigests, debug,
+        )''','''        // Both the approved host identity and the current manager APK baseline
+        // have been checked before arranging the native endpoint readiness.
+        val command = ServiceStarter.commandForUserService(
+            appProcess,
+            managerApk(reconciler.managerBaseline),
+            PorterServer.MANAGER_APPLICATION_ID,
+            token, packageName, classname, processNameSuffix, callingUid, identity.signerDigests, debug,
+        )
+        prepareManagerBinder?.invoke { launchStillLive(record, identity, packageName, callingUid) }
+        return command''')
+replace(server/"PorterServer.kt",'''    companion object {
+
+        const val MANAGER_APPLICATION_ID: String = PorterProtocol.MANAGER_APPLICATION_ID''','''    private fun managerCanReceivePreparedBinder(): Boolean {
+        return try {
+            if (!isManagerInstallation(managerAppId)) return false
+            val info = Android17Compat.getPackageInfoOrThrow(
+                MANAGER_APPLICATION_ID, PackageIdentity.lookupFlags(), MANAGER_USER_ID,
+            ) ?: return false
+            val app = info.applicationInfo ?: return false
+            app.uid == managerAppId && app.enabled &&
+                (app.flags and android.content.pm.ApplicationInfo.FLAG_STOPPED) == 0
+        } catch (_: Exception) { false }
+    }
+
+    /** No poll, new grant or token bypass: deliver the existing native endpoint
+     * to the exact already-authorized manager provider only if cold/missing. */
+    private fun prepareManagerForAuthorizedLaunch(stillLive: () -> Boolean) {
+        if (!stillLive() || !managerCanReceivePreparedBinder()) return
+        val name = MANAGER_APPLICATION_ID + ClientRouting.providerSuffix(ClientRouting.Wire.PORTER)
+        var provider: IContentProvider? = null
+        try {
+            provider = ActivityManagerApis.getContentProviderExternal(name, MANAGER_USER_ID, null, name)
+            if (provider == null || !provider.asBinder().pingBinder()) return
+            val reply = IContentProviderCompat.call(
+                provider, null, null, name, PorterProtocol.DELIVERY_METHOD_GET_BINDER, null, Bundle(),
+            )
+            val current = reply?.getBinder(PorterProtocol.DELIVERY_EXTRA_BINDER)
+            if (current != null && current === porterEndpoint && current.pingBinder()) return
+            // The provider reference is already held. Do not wake or whitelist
+            // anything again, and never deliver after a stopped/replaced host.
+            if (!stillLive() || !managerCanReceivePreparedBinder()) return
+            val extra = Bundle().apply { putBinder(PorterProtocol.DELIVERY_EXTRA_BINDER, porterEndpoint) }
+            val sent = IContentProviderCompat.call(
+                provider, null, null, name, PorterProtocol.DELIVERY_METHOD_SEND_BINDER, null, extra,
+            )
+            if (sent != null) LOGGER.i("Prepared native manager binder for a live authorized user-service launch")
+        } catch (tr: Throwable) {
+            LOGGER.w(tr, "Native manager binder preparation unavailable; launch validation remains required")
+        } finally {
+            if (provider != null) {
+                try { ActivityManagerApis.removeContentProviderExternal(name, null) }
+                catch (tr: Throwable) { LOGGER.w(tr, "removeContentProviderExternal") }
+            }
+        }
+    }
+
+    companion object {
+
+        const val MANAGER_APPLICATION_ID: String = PorterProtocol.MANAGER_APPLICATION_ID''')
+replace(server/"PorterServer.kt",'''            userServiceManager.setReconciler(reconciler)
+
+            BinderSender.register(service.endpoint, service.porterEndpoint)''','''            userServiceManager.setReconciler(reconciler)
+            userServiceManager.setManagerBinderPreparation { live ->
+                service.mainHandler.post { service.prepareManagerForAuthorizedLaunch(live) }
+            }
+
+            BinderSender.register(service.endpoint, service.porterEndpoint)''')
 # The manager already has full permission via its checked installation identity; report it
 # to the original Shizuku client so existing EdgeSwitch code does not request itself access.
 replace(server/"PorterServer.kt",'reply.remove(BIND_APPLICATION_PERMISSION_GRANTED)',

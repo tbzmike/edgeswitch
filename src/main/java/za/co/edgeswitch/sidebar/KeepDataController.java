@@ -201,6 +201,7 @@ final class KeepDataController {
             attempts=0;latched=false;schedule();return;
         }
         if(result==KeepDataBridge.ROAMING){attempts=0;clearNetworkWindow();status("Paused · roaming. No data setting changed.");return;}
+        if(result==KeepDataBridge.LEGACY_UNVERIFIABLE){attempts=0;latched=true;clearNetworkWindow();status(KeepLocationService.DATA_UNAVAILABLE);return;}
         if(result==KeepDataBridge.NETWORK_UNREADY){attempts=0;status("Paused · network registration pending. No data setting changed.");networkRetry(token);return;}
         if(result==KeepDataBridge.UNSAFE_SIM){attempts=0;clearNetworkWindow();status("Paused · active/default data SIM could not be verified.");return;}
         if(result==KeepDataBridge.AIRPLANE){noteAirplane();status("Paused · airplane mode. No setting changed.");return;}
