@@ -3,7 +3,9 @@ public final class PanelPackageStateTest {
     public static void main(String[] args){
         PanelPackageState c=new PanelPackageState();
         check(c.request("app",false));check(!c.request("app",false));
-        PanelPackageState.Request old=c.take().get(0);check(c.take().isEmpty());
+        // Duplicate row binding after scope replacement still has pending work.
+        check(c.hasUnsubmitted());
+        PanelPackageState.Request old=c.take().get(0);check(c.take().isEmpty());check(!c.hasUnsubmitted());
         c.invalidate("app");check(c.request("app",true));PanelPackageState.Request latest=c.take().get(0);
         check(!c.deliver(old,PanelPackageState.State.ENABLED));
         check(c.deliver(latest,PanelPackageState.State.DISABLED));
@@ -21,7 +23,7 @@ public final class PanelPackageStateTest {
             check(batch.size()<=PanelPackageState.BATCH);total+=batch.size();
             for(PanelPackageState.Request r:batch)check(c.deliver(r,PanelPackageState.State.ENABLED));
         }
-        check(total==1000&&c.snapshot().size()==1000);
+        check(total==1000&&c.snapshot().size()==1000&&!c.hasUnsubmitted());
         System.out.println("PASS: bounded package presentation batches; stale changed/closed results rejected; 1000 states cached without render-path provider reads.");
     }
     private static void check(boolean b){if(!b)throw new AssertionError();}

@@ -24,6 +24,10 @@ final class PanelPackageState {
         requests.put(pkg,new Request(pkg,hint));return true;
     }
     void invalidate(String pkg){known.remove(pkg);requests.remove(pkg);}
+    boolean hasUnsubmitted(){
+        for(Request r:requests.values())if(!r.submitted)return true;
+        return false;
+    }
     List<Request> take(){
         List<Request> result=new ArrayList<>();
         for(Request r:requests.values())if(!r.submitted){

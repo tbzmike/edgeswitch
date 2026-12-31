@@ -3194,6 +3194,12 @@ public final class SidebarService extends Service {
         owner.discardDeferred();
         owner.setStackFromBottom(rows.reversed);
         owner.setAdapter(rows);
+        // Scope changes discard the old ListView's deferred callbacks. Its
+        // outstanding advisory package tickets still belong to this panel,
+        // even if every replacement row refers to an already-queued package.
+        if(presentationWork==null&&packagePresentation.hasUnsubmitted()){
+            main.removeCallbacks(drainPackageReads);main.post(drainPackageReads);
+        }
         if(rows.reversed&&rows.getCount()>0)
             owner.setSelection(panel.simple&&panel.runningFirst&&!smartSearch.scoped()?0:rows.getCount()-1);
     }
