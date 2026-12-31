@@ -1,6 +1,13 @@
 # EdgeSwitch — Android sidebar with built-in Shizuku-compatible engine
 
 
+## New in 1.0.107
+
+- Keep Alive never changes Freezer selection, excludes a selected application, or unfreezes an app just for accessibility. Optional before/after freeze observation errors cannot veto an actual authorized freezer operation. Existing separate notification/foreground/Bluetooth/pause/system/safety rules are preserved.
+- Copy Keep Alive diagnostics distinguishes the latest selected-package automatic/manual freeze decision from native authorization and Android-reported connection; records why a recovery observation was not captured or became invalid, without copying unrelated services, private content or credentials. Selected-but-unarmed consent is explicit; after an absent/unverified authorization, enable that exact service in Android Settings and tap Resume before freezing.
+- Separate bounded in-flight backend confirmation from post-confirmation freeze loss observation; a slow confirmed freeze no longer consumes the entire observation interval. Unconfirmed/expired, unrelated changes and revoked/unknown consent still fail closed. No authorization or AppOps changes outside the existing exact verified restoration. Android controls service process reconnection.
+- Preserve 1.0.106 native policy, 1.0.105 chooser and 1.0.104 managed controls. Physical Redmi/Wispr verification needed before publishing.
+
 ## New in 1.0.106
 
 - Accessibility Keep Alive retains an exact verified freeze-loss proof across a bounded post-thaw Android service-registration interval, including automatically enabled rule helpers; it does not discard proof merely because the service declaration is temporarily unavailable. A single pre-dispatch engine-connection retry is allowed only while the exact proof is unchanged.

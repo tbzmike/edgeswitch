@@ -25,7 +25,7 @@ public final class AccessibilityKeepAliveActivity extends Activity {
         Switch master=new Switch(this);master.setText("Accessibility Keep Alive");master.setTextColor(colors.text);
         master.setChecked(AccessibilityKeepAlive.enabled(this));Ui.place(this,body,master,8);
         master.setOnCheckedChangeListener((v,on)->{AccessibilityKeepAlive.master(this,on);render();});
-        Ui.place(this,body,Ui.label(this,"Choose exact services you want EdgeSwitch to watch. Android must already have authorized them. A frozen app stays frozen. Only a verified loss caused by EdgeSwitch freezing may be restored; intentional or unclear disable, global accessibility off, or policy restrictions require you to resume in Android Settings.",14,colors.sub),8);
+        Ui.place(this,body,Ui.label(this,"Choose exact services you want EdgeSwitch to watch. Android must already have authorized them. Keep Alive does not exclude apps from Freezer. Existing independent Auto Freeze exceptions still apply; Copy diagnostics shows the last decision. A frozen app stays frozen. Only a verified loss caused by EdgeSwitch freezing may be restored; intentional or unclear disable, global accessibility off, or policy restrictions require you to resume in Android Settings.",14,colors.sub),8);
         TextView androidSettings=Ui.action(this,"Open Android Accessibility settings",false,colors);
         androidSettings.setOnClickListener(v->openSettings());Ui.place(this,body,androidSettings,6);
         TextView verify=Ui.action(this,"Refresh services and verify now",false,colors);
@@ -69,7 +69,9 @@ public final class AccessibilityKeepAliveActivity extends Activity {
         if(rows==null||loading)return;
         rows.removeAllViews();
         Map<String,AccessibilityKeepAlive.Selection> chosen=AccessibilityKeepAlive.selected(this);
-        summary.setText(choices.size()+" services / authorization entries · "+chosen.size()+" selected · "+(AccessibilityKeepAlive.enabled(this)?"Keep Alive on":"Keep Alive off"));
+        long armed=chosen.values().stream().filter(item->item.armed).count();
+        summary.setText(choices.size()+" services / authorization entries · "+chosen.size()+" selected · "+armed+" armed · "+(AccessibilityKeepAlive.enabled(this)?"Keep Alive on":"Keep Alive off")
+                +(armed<chosen.size()?"\nSelected but not armed: turn on the service in Android Accessibility, return, tap Resume once before freezing.":""));
         String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);String last=null;int found=0;
         for(AccessibilityKeepAlive.Choice item:choices){
             String hay=(item.packageLabel+" "+item.label+" "+item.component).toLowerCase(Locale.ROOT);
@@ -84,7 +86,13 @@ public final class AccessibilityKeepAliveActivity extends Activity {
             check.setChecked(chosen.containsKey(item.component));check.setEnabled(item.usable);
             check.setOnClickListener(v->{
                 boolean add=check.isChecked();
-                if(add){check.setChecked(false);confirm(item,()->{AccessibilityKeepAlive.select(this,item,true);load();});}
+                if(add){check.setChecked(false);confirm(item,()->{
+                    if(AccessibilityKeepAlive.select(this,item,true)){
+                        AccessibilityKeepAlive.Selection selection=AccessibilityKeepAlive.selected(this).get(item.component);
+                        Toast.makeText(this,selection!=null&&selection.armed?"Selected and armed. Normal Freezer rules remain in effect.":"Selected, not armed. Authorize in Android Accessibility and tap Resume.",Toast.LENGTH_LONG).show();
+                    }else Toast.makeText(this,"Service identity or declaration not verified. Refresh services.",Toast.LENGTH_LONG).show();
+                    load();
+                });}
                 else {AccessibilityKeepAlive.select(this,item,false);load();}
             });
             Ui.place(this,rows,check,3);
@@ -98,10 +106,12 @@ public final class AccessibilityKeepAliveActivity extends Activity {
             if(chosen.containsKey(item.component)&&item.usable){
                 TextView resume=Ui.action(this,"Resume "+item.label,false,colors);
                 resume.setOnClickListener(v->confirm(item,()->{
-                    if(!AccessibilityKeepAlive.resume(this,item)){
-                        Toast.makeText(this,"Authorize the service in Android Settings, then return and tap Resume. Frozen apps are not enabled here.",Toast.LENGTH_LONG).show();
-                        openSettings();
-                    }else load();
+                    String failure=AccessibilityKeepAlive.resumeFailure(this,item);
+                    if(failure!=null){
+                        new AlertDialog.Builder(this).setTitle("Not armed yet").setMessage(failure)
+                            .setNegativeButton("Close",null).setPositiveButton("Android Accessibility",(d,w)->openSettings()).show();
+                    }else Toast.makeText(this,"Service armed. You can freeze the app normally.",Toast.LENGTH_LONG).show();
+                    load();
                 }));Ui.place(this,rows,resume,4);
             }
         }

@@ -44,6 +44,12 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.107".equals(version)){
+            heading("Accessibility Keep Alive and Freezer",19);
+            info("Selecting a service does not exempt its application from freezing. Existing notification, foreground, Bluetooth and other rules still apply. Copy Keep Alive diagnostics now shows the last selected-app automatic/manual freeze decision and whether a prior authorization was captured. If consent is not armed, authorize the exact service in Android Accessibility and return to tap Resume before freezing. Android still controls actual service connection; uncertain permission changes are never silently reversed.");
+            button("Accessibility Keep Alive",false,()->startActivity(new Intent(this,AccessibilityKeepAliveActivity.class)));
+            button("Auto Freeze settings",false,()->startActivity(new Intent(this,AutoFreezeActivity.class)));
+        }
         if("1.0.97".equals(version)){
             heading("App Lock",19);
             info("Open App Lock settings to choose Standard whole-app protection or Advanced activity and supported screen rules. Use native device authentication. Protection depends on Android grants and supported foreground identity; review diagnostics and the documented limitations.");

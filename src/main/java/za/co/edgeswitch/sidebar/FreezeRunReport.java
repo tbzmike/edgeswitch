@@ -8,6 +8,8 @@ import org.json.JSONObject;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.Collections;
 
 /** One last-run record. No task queries, notification text or package reads. */
 final class FreezeRunReport {
@@ -44,18 +46,23 @@ final class FreezeRunReport {
     static final class Run {
         private final long when=System.currentTimeMillis(),clearToken;
         private final Map<String,Decision> choices=new LinkedHashMap<>();
+        private final Set<String> keepAliveTargets;
+        private final boolean general;
 
         Run(Context c,Iterable<String> packages) {
             clearToken=Ui.prefs(c).getLong(FreezeControls.CLEAR_REASONS,0);
-            if(!FreezeControls.reasonsEnabled(c))return;
+            general=FreezeControls.reasonsEnabled(c);
+            Set<String> selected;
+            try{selected=AccessibilityKeepAlive.selectedPackages(c);}catch(RuntimeException unavailable){selected=Collections.emptySet();}
+            keepAliveTargets=selected;
             for(String pkg:packages){
-                choices.put(pkg,Decision.NOT_CHECKED);
+                if(general||keepAliveTargets.contains(pkg))choices.put(pkg,Decision.NOT_CHECKED);
             }
         }
 
         void pending(Iterable<String> packages){
             if(choices.isEmpty())return;
-            for(String pkg:packages)choices.put(pkg,Decision.NOT_CHECKED);
+            for(String pkg:packages)if(general||keepAliveTargets.contains(pkg))choices.put(pkg,Decision.NOT_CHECKED);
         }
 
         void record(String pkg,Decision result){
@@ -71,7 +78,11 @@ final class FreezeRunReport {
             synchronized(FreezeRunReport.class){saveLocked(c);}
         }
         private void saveLocked(Context c){
-            if(choices.isEmpty()||!FreezeControls.reasonsEnabled(c)
+            for(String pkg:keepAliveTargets){
+                Decision decision=choices.get(pkg);
+                if(decision!=null)AccessibilityKeepAlive.recordFreeze(c,pkg,false,decision.text);
+            }
+            if(!general||choices.isEmpty()||!FreezeControls.reasonsEnabled(c)
                     ||clearToken!=Ui.prefs(c).getLong(FreezeControls.CLEAR_REASONS,0))return;
             try{
                 JSONObject data=new JSONObject(), items=new JSONObject();

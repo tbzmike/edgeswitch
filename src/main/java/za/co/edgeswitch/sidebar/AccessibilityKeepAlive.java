@@ -33,6 +33,38 @@ final class AccessibilityKeepAlive {
     private static final Map<String,String> transientStatus=new HashMap<>();
     // Local, per-selected-service last recovery only; no private content or history.
     private static final Map<String,RecoveryTrace> lastRecovery=new HashMap<>();
+    // Local selected-package decisions only, independent of the general report.
+    private static final Map<String,String> lastManualFreeze=new HashMap<>(),lastAutoFreeze=new HashMap<>(),lastFreezeObservation=new HashMap<>();
+    static Set<String> selectedPackages(Context c){
+        Set<String> out=new HashSet<>();
+        if(enabled(c))for(String id:selected(c).keySet())out.add(AccessibilityKeepAlivePolicy.pkg(id));
+        return out;
+    }
+    static void recordFreeze(Context c,String pkg,boolean manual,String reason){
+        // Diagnostics are optional; never affect a freezer transaction.
+        try{
+            if(!enabled(c)||!selectedPackages(c).contains(pkg))return;
+            synchronized(LOCK){
+                Map<String,String> target=manual?lastManualFreeze:lastAutoFreeze;
+                target.keySet().retainAll(selectedPackages(c));
+                target.put(pkg,android.text.format.DateFormat.getTimeFormat(c).format(new Date())+" · "+reason);
+            }
+        }catch(RuntimeException unavailable){/* no effect on freezing */}
+    }
+    private static void observationFailed(Context c,String pkg){
+        synchronized(LOCK){
+            freezing.remove(pkg);proofs.remove(pkg);
+            noteObservation(c,pkg,"Observation failed; no recovery proof retained.");
+            for(String id:selected(c).keySet())if(pkg.equals(AccessibilityKeepAlivePolicy.pkg(id)))
+                transientStatus.put(id,"Freeze observation unavailable · No automatic authorization restoration");
+        }
+    }
+    // Called only while LOCK is held. Keep just one reason per selected package.
+    private static void noteObservation(Context c,String pkg,String reason){
+        Set<String> targets=selectedPackages(c);
+        lastFreezeObservation.keySet().retainAll(targets);
+        if(targets.contains(pkg))lastFreezeObservation.put(pkg,reason);
+    }
     private static final class RecoveryTrace {
         final Boolean beforeAuthorized,beforeConnected;
         Boolean afterAuthorized,afterConnected;
@@ -40,7 +72,7 @@ final class AccessibilityKeepAlive {
         int result;
         RecoveryTrace(Boolean authorized,Boolean connected){beforeAuthorized=authorized;beforeConnected=connected;}
     }
-    private static final long FREEZE_WINDOW=6000, THAW_WINDOW=18000;
+    private static final long THAW_WINDOW=18000;
     private static final long RECHECK=650;
     private AccessibilityKeepAlive(){}
     static android.content.SharedPreferences prefs(Context c){return c.getSharedPreferences("accessibility_keep_alive",0);}
@@ -204,7 +236,7 @@ final class AccessibilityKeepAlive {
     }
     static void master(Context c,boolean on){
         synchronized(LOCK){
-            generation++;freezing.clear();proofs.clear();transientStatus.clear();lastRecovery.clear();
+            generation++;freezing.clear();proofs.clear();transientStatus.clear();lastRecovery.clear();lastManualFreeze.clear();lastAutoFreeze.clear();lastFreezeObservation.clear();
             prefs(c).edit().putBoolean(MASTER,on).commit();
         }
         start(c);if(on)schedule(c);
@@ -233,11 +265,32 @@ final class AccessibilityKeepAlive {
         synchronized(LOCK){generation++;proofs.remove(AccessibilityKeepAlivePolicy.pkg(key));freezing.remove(AccessibilityKeepAlivePolicy.pkg(key));transientStatus.remove(key);lastRecovery.remove(key);prefs(c).edit().remove(PREFIX+key).commit();}
         start(c);
     }
-    static boolean resume(Context c,Choice choice){
-        if(choice==null||!choice.usable||!selected(c).containsKey(choice.component))return false;
-        Snapshot now=snapshot(c);
-        if(now==null||!now.global||!now.names.containsKey(choice.component)||SearchAction.frozen(c,AccessibilityKeepAlivePolicy.pkg(choice.component)))return false;
-        return select(c,choice,true);
+    static boolean resume(Context c,Choice choice){return resumeFailure(c,choice)==null;}
+    // Explicit user action. Report actual native/identity failure, never claim
+    // Resume succeeded merely because the selected checkbox still exists.
+    static String resumeFailure(Context c,Choice choice){
+        if(choice==null||!choice.usable)return "This service declaration is not currently verified.";
+        synchronized(LOCK){
+            Selection prior=selected(c).get(choice.component);
+            if(prior==null)return "Select this exact service first.";
+            String pkg=AccessibilityKeepAlivePolicy.pkg(choice.component);
+            if(SearchAction.frozen(c,pkg))return "This app is frozen. Enable it normally before authorizing or resuming.";
+            String fresh=signer(c,pkg);
+            if(fresh==null)return "Android cannot verify the app's signing identity. Refresh services and try again.";
+            if(!fresh.equals(prior.signer)||!fresh.equals(choice.signer))
+                return "Signing identity changed. Forget the old selection and review the exact service again.";
+            if(!declared(c,choice.component))return "Android no longer verifies this exact service declaration. Refresh services.";
+            Snapshot now=snapshot(c);
+            if(now==null)return "Android accessibility state unavailable. Refresh and try again.";
+            if(!now.global||!now.names.containsKey(choice.component))
+                return "Android has not authorized this service. Turn it on in Android Accessibility, return, and tap Resume.";
+            if(!prefs(c).edit().putString(PREFIX+choice.component,fresh+"|1").commit())
+                return "Could not save the arm state. Try Resume again.";
+            generation++;proofs.remove(pkg);freezing.remove(pkg);
+            transientStatus.remove(choice.component);lastRecovery.remove(choice.component);
+            noteObservation(c,pkg,"Explicit Resume confirmed current prior Android authorization; ready for next freeze.");
+        }
+        start(c);schedule(c);return null;
     }
     static String status(Context c,Choice choice,Snapshot now,Set<String> bound){
         Selection s=selected(c).get(choice.component);
@@ -254,11 +307,12 @@ final class AccessibilityKeepAlive {
             return detail!=null?detail:"Frozen · No verified authorization-loss proof; no service start";
         }
         if(now.names.containsKey(choice.component)){
-            if(!s.armed)return "Authorized by Android · Tap Resume to give EdgeSwitch consent";
+            if(!s.armed)return "Authorized by Android · NOT ARMED in EdgeSwitch · Tap Resume below, then Allow";
             if(bound==null)return "Authorized · Android connection status unavailable (no permission rewrite)";
             return bound.contains(choice.component)?"Authorized · Android reports connected":
                     "Authorized · Android has not connected the service (no permission rewrite)";
         }
+        if(!s.armed)return "Selected but NOT ARMED · Authorize this service in Android Accessibility, return, and tap Resume";
         return detail!=null?detail:PAUSED+" · No verified recovery proof";
     }
     /** Only selected service identities and local recovery state. Never copy
@@ -272,7 +326,12 @@ final class AccessibilityKeepAlive {
                 .append("Master: ").append(enabled(c)).append(" · Android global: ").append(now==null?"unavailable":now.global).append("\n")
                 .append("Configured freezer provider: ").append(AutoFreeze.provider(c))
                 .append(" · Shizuku ready/authorized: ").append(ShizukuEnable.available()).append('/').append(ShizukuEnable.allowed())
-                .append(" · root fallback setting: ").append(AutoFreeze.rootFallback(c)).append("\n");
+                .append(" · root fallback setting: ").append(AutoFreeze.rootFallback(c)).append("\n")
+                .append("Keep Alive never excludes a selected app from freezing. Existing independent freezer rules remain in effect.\n")
+                .append("Independent Auto Freeze exceptions: foreground/live recents ")
+                .append(AutoFreeze.prefs(c).getBoolean(AutoFreeze.KEEP_FOREGROUND,true))
+                .append(" · notifications ").append(AutoFreeze.prefs(c).getBoolean(AutoFreeze.KEEP_NOTIFICATIONS,false))
+                .append(" · Bluetooth rules ").append(AutoFreeze.prefs(c).getBoolean(AutoFreeze.KEEP_BLUETOOTH,true)).append("\n");
         Map<String,Selection> active=selected(c);
         synchronized(LOCK){
             text.append("Continuous observation registered: ").append(observer!=null).append("\n");
@@ -287,6 +346,16 @@ final class AccessibilityKeepAlive {
                     .append(" · Android reports connected: ").append(live==null?"unavailable":live.contains(id)).append("\n")
                     .append("Recovery proof: ").append(restoring.contains(id)?"restoring":p!=null&&p.missing.contains(id)?"verified pending":
                             f!=null&&f.selected.contains(id)?"observing verified freeze":"not present").append("\n");
+                text.append("Auto Freeze selected: ").append(AutoFreeze.scheduled(c).contains(pkg))
+                    .append(" · paused: ").append(FreezePause.active(c,pkg))
+                    .append(" · Bluetooth protected: ").append(BluetoothRuleReceiver.protects(c,pkg)).append("\n")
+                    .append("Last automatic freeze: ").append(lastAutoFreeze.getOrDefault(pkg,"No selected-app decision this process")).append("\n")
+                    .append("Last manual freeze: ").append(lastManualFreeze.getOrDefault(pkg,"No selected-app operation this process")).append("\n")
+                    .append("Last freeze recovery observation: ").append(lastFreezeObservation.getOrDefault(pkg,"No selected-app observation this process")).append("\n");
+                if(!s.armed&&!SearchAction.frozen(c,pkg))
+                    text.append("Consent is not armed: authorize this exact service in Android Accessibility, return, and tap Resume.\n");
+                if(now!=null&&now.global&&now.names.containsKey(id)&&!SearchAction.frozen(c,pkg)&&live!=null&&!live.contains(id))
+                    text.append("Service authorized but not connected; Android controls reconnection. No authorization rewrite.\n");
                 String detail=transientStatus.get(id);if(detail!=null)text.append("Last status: ").append(detail).append("\n");
                 RecoveryTrace trace=lastRecovery.get(id);
                 if(trace!=null){
@@ -371,11 +440,11 @@ final class AccessibilityKeepAlive {
         },"EdgeSwitch accessibility verification").start();
     }
     static final class Freeze{
-        final String pkg,raw;final long generation,deadline;final Set<String> selected;final String signer;
+        final String pkg,raw;final long generation;long deadline;final Set<String> selected;final String signer;
         boolean verified,observedFrozen,recheckQueued;
         Freeze(String pkg,String raw,long generation,Set<String> selected,String signer){
             this.pkg=pkg;this.raw=raw;this.generation=generation;this.selected=selected;this.signer=signer;
-            this.deadline=SystemClock.elapsedRealtime()+FREEZE_WINDOW;
+            this.deadline=SystemClock.elapsedRealtime()+FreezeObservationGuard.TRANSACTION_WINDOW;
         }
     }
     static final class Proof{
@@ -385,23 +454,34 @@ final class AccessibilityKeepAlive {
     }
     /** Called only by actual EdgeSwitch freeze operations, before the backend mutates package state. */
     static Freeze beforeFreeze(Context c,String pkg,boolean freeze){
-        if(!freeze||!enabled(c)||!eligible(pkg,c)||SearchAction.frozen(c,pkg))return null;
+        return FreezeObservationGuard.capture(()->beforeFreezeChecked(c,pkg,freeze),()->observationFailed(c,pkg));
+    }
+    private static Freeze beforeFreezeChecked(Context c,String pkg,boolean freeze){
+        if(!freeze||!enabled(c)||!eligible(pkg,c))return null;
         synchronized(LOCK){
-            // No continuously observed state means no automatic recovery proof.
-            if(observer==null)return null;
-            Snapshot now=snapshot(c);if(now==null||!now.global)return null;
             Map<String,Selection> active=selected(c);
+            if(active.keySet().stream().noneMatch(id->pkg.equals(AccessibilityKeepAlivePolicy.pkg(id))))return null;
+            if(SearchAction.frozen(c,pkg)){noteObservation(c,pkg,"Already frozen; no new proof created.");return null;}
+            // An exact before-state and continuously registered observer are
+            // mandatory. A previously selected checkbox is not authorization.
+            if(observer==null){noteObservation(c,pkg,"Observer not registered before freeze; no proof.");return null;}
+            Snapshot now=snapshot(c);
+            if(now==null||!now.global){noteObservation(c,pkg,"Android accessibility state unavailable/off before freeze; no proof.");return null;}
             if(active.entrySet().stream().noneMatch(e->pkg.equals(AccessibilityKeepAlivePolicy.pkg(e.getKey()))
-                    &&e.getValue().armed&&now.names.containsKey(e.getKey())))return null;
+                    &&e.getValue().armed&&now.names.containsKey(e.getKey()))){
+                noteObservation(c,pkg,"No armed, natively authorized selected service before freeze; authorize and Resume.");return null;
+            }
             Set<String> approved=new LinkedHashSet<>();String signer=signer(c,pkg);
-            if(signer==null)return null;
+            if(signer==null){noteObservation(c,pkg,"Signing identity unavailable before freeze; no proof.");return null;}
             for(Map.Entry<String,Selection> e:active.entrySet()){
                 String id=e.getKey();Selection s=e.getValue();
                 if(pkg.equals(AccessibilityKeepAlivePolicy.pkg(id))&&s.armed&&signer.equals(s.signer)
                         &&now.names.containsKey(id)&&declared(c,id))approved.add(id);
             }
-            if(approved.isEmpty())return null;
-            Freeze token=new Freeze(pkg,now.raw,generation,approved,signer);freezing.put(pkg,token);return token;
+            if(approved.isEmpty()){noteObservation(c,pkg,"Selected service declaration/identity not verified before freeze; no proof.");return null;}
+            Freeze token=new Freeze(pkg,now.raw,generation,approved,signer);freezing.put(pkg,token);
+            noteObservation(c,pkg,"Prior authorization captured; waiting for verified package freeze.");
+            return token;
         }
     }
     private static void queueFreezeCheck(Context c,Freeze token){
@@ -429,26 +509,35 @@ final class AccessibilityKeepAlive {
         },RECHECK);
     }
     static void afterChange(Context c,String pkg,Freeze token,boolean freeze,boolean backendConfirmed){
+        FreezeObservationGuard.complete(()->afterChangeChecked(c,pkg,token,freeze,backendConfirmed),()->observationFailed(c,pkg));
+    }
+    private static void afterChangeChecked(Context c,String pkg,Freeze token,boolean freeze,boolean backendConfirmed){
         if(!enabled(c))return;
         if(token!=null)synchronized(LOCK){
             if(freezing.get(pkg)==token){
-                if(backendConfirmed&&token.generation==generation){
+                long confirmedUntil=FreezeObservationGuard.confirmedDeadline(token.deadline,SystemClock.elapsedRealtime(),backendConfirmed&&token.generation==generation);
+                if(confirmedUntil>=0){
                     // Backend acceptance and actual package-disabled observation
                     // are separate. Slow ROM publication is not rejected at once.
                     token.verified=true;
+                    // A slow but bounded actual provider transaction must not
+                    // consume the separate post-confirmation observation window.
+                    token.deadline=confirmedUntil;
+                    noteObservation(c,pkg,"Freeze backend confirmed; observing target-only authorization loss.");
                     // Catch synchronous loss before an immediate legitimate thaw;
                     // asynchronous loss still has a bounded observation window.
                     token.observedFrozen=SearchAction.frozen(c,pkg);
                     Snapshot current=snapshot(c);
                     Set<String> missing=current!=null&&current.global&&SystemClock.elapsedRealtime()<=token.deadline
                             ?AccessibilityKeepAlivePolicy.loss(token.raw,current.raw,pkg,token.selected):null;
-                    if(missing==null)freezing.remove(pkg);
+                    if(missing==null){freezing.remove(pkg);noteObservation(c,pkg,"Authorization list changed outside the verified target freeze; proof discarded.");}
                     else if(token.observedFrozen&&!missing.isEmpty()){
+                        noteObservation(c,pkg,"Verified package freeze and target-only prior authorization loss recorded.");
                         proofs.put(pkg,new Proof(token,current.raw,missing));
                         for(String id:missing)transientStatus.put(id,"Frozen · Verified authorization loss recorded");
                         freezing.remove(pkg);
                     }else queueFreezeCheck(c,token);
-                }else freezing.remove(pkg);
+                }else{freezing.remove(pkg);noteObservation(c,pkg,"Freeze transaction was not confirmed within the valid observation window; no proof.");}
             }
         }
         packageChanged(c,pkg);
@@ -485,13 +574,16 @@ final class AccessibilityKeepAlive {
             for(Iterator<Freeze> it=freezing.values().iterator();it.hasNext();){
                 Freeze f=it.next();
                 boolean frozen=SearchAction.frozen(c,f.pkg);
-                if(f.generation!=generation||!now.global||time>f.deadline||f.observedFrozen&&!frozen){it.remove();continue;}
+                if(f.generation!=generation||!now.global||time>f.deadline||f.observedFrozen&&!frozen){
+                    noteObservation(c,f.pkg,time>f.deadline?(f.verified?"Freeze observation ended; no verified target-only authorization loss.":"Freeze backend confirmation expired; no proof.")
+                        :"Consent, global state or package freeze changed; proof discarded.");it.remove();continue;}
                 Set<String> missing=AccessibilityKeepAlivePolicy.loss(f.raw,now.raw,f.pkg,f.selected);
-                if(missing==null){it.remove();continue;}
+                if(missing==null){noteObservation(c,f.pkg,"Authorization list changed outside verified target freeze; proof discarded.");it.remove();continue;}
                 if(f.verified&&frozen){
                     f.observedFrozen=true;
                     if(!missing.isEmpty()){
                         proofs.put(f.pkg,new Proof(f,now.raw,missing));
+                        noteObservation(c,f.pkg,"Verified package freeze and target-only prior authorization loss recorded.");
                         for(String id:missing)transientStatus.put(id,"Frozen · Verified authorization loss recorded");
                         it.remove();continue;
                     }
@@ -500,9 +592,9 @@ final class AccessibilityKeepAlive {
             }
             for(Iterator<Proof> it=proofs.values().iterator();it.hasNext();){
                 Proof p=it.next();
-                if(now.names.keySet().containsAll(p.missing)){it.remove();for(String id:p.missing)transientStatus.remove(id);continue;}
+                if(now.names.keySet().containsAll(p.missing)){noteObservation(c,p.pkg,"Prior authorization already present; no write needed.");it.remove();for(String id:p.missing)transientStatus.remove(id);continue;}
                 if(p.generation!=generation||!now.global||!p.expected.equals(now.raw)||!selectionMatches(active,p)){
-                    it.remove();continue;
+                    noteObservation(c,p.pkg,"Verified proof no longer matches consent, global state or exact authorization list; no write.");it.remove();continue;
                 }
                 if(SearchAction.frozen(c,p.pkg)){
                     // A proof is for one observed freeze. If re-frozen after a

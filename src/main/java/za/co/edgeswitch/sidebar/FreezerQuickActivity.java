@@ -62,9 +62,11 @@ public final class FreezerQuickActivity extends Activity {
         ApplicationInfo target=singleTarget(app,pkg);
         if(target==null||AutoFreeze.system(target)!=systemAuthorized
                 ||systemAuthorized&&!FreezerSystemTargets.unlocked(app)){
+            AccessibilityKeepAlive.recordFreeze(app,pkg,true,"Manual freeze unavailable: protected/disabled/missing package or system authentication required.");
             message(app,"This app cannot be frozen.");done.accept(false);return;
         }
         if(!FreezeBatchUndo.acquire()){
+            AccessibilityKeepAlive.recordFreeze(app,pkg,true,"Manual freeze deferred: another Freezer batch is running.");
             message(app,"Another Freezer batch is running.");done.accept(false);return;
         }
         java.util.function.BooleanSupplier allowed=()->{
@@ -85,6 +87,7 @@ public final class FreezerQuickActivity extends Activity {
                     if(access!=null)access.connected(35000);
                     if(allowed.getAsBoolean())
                         success=AutoFreeze.manualQuickFreeze(app,pkg,systemAuthorized,access,allowed);
+                    else AccessibilityKeepAlive.recordFreeze(app,pkg,true,"Manual freeze canceled or package no longer safe/authorized.");
                 }catch(InterruptedException canceled){Thread.currentThread().interrupt();}
                 catch(RuntimeException unavailable){/* Report only confirmed changes. */}
                 finally{FreezeBatchUndo.release();}

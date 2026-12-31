@@ -367,13 +367,20 @@ public final class AutoFreeze extends BroadcastReceiver {
                                   java.util.function.BooleanSupplier authorized,boolean combinedShortcut){
         return manual(c,pkg,true,allowSystem,session,authorized,true,combinedShortcut);
     }
+    private static boolean manualResult(Context c,String pkg,boolean freeze,boolean success,String reason){
+        if(freeze)AccessibilityKeepAlive.recordFreeze(c,pkg,true,reason);
+        return success;
+    }
     private static boolean manual(Context c,String pkg,boolean freeze,boolean allowSystem,ShizukuRecents session,
                                   java.util.function.BooleanSupplier authorized,boolean requireSelected,boolean combinedShortcut) {
         java.util.function.BooleanSupplier interactive=()->ManualData.interactive(c)
                 && !Thread.currentThread().isInterrupted() && authorized.getAsBoolean();
         if(DhizukuFreezer.owns(c,pkg)){
-            if(freeze)return interactive.getAsBoolean()&&(!requireSelected||isSelected(c,pkg)
+            if(freeze){
+                boolean allowed=interactive.getAsBoolean()&&(!requireSelected||isSelected(c,pkg)
                     ||allowSystem&&selected(c,true).contains(pkg));
+                return manualResult(c,pkg,true,allowed,allowed?"Already frozen by Dhizuku.":"Manual freeze canceled or no longer selected.");
+            }
             boolean changed=DhizukuFreezer.change(c,pkg,null,false,interactive);
             if(changed)rememberChanged(c,pkg);
             return changed;
@@ -386,8 +393,12 @@ public final class AutoFreeze extends BroadcastReceiver {
                     && !Thread.currentThread().isInterrupted() && authorized.getAsBoolean()
                     && (!requireSelected || stillSelected(c,info))
                     && (!systemTarget || (allowSystem && FreezerSystemTargets.canChange(c,pkg,freeze)));
-            if(!manageable(c,info)||freeze&&EnableCommand.providerProtected(pkg)||!stillAllowed.getAsBoolean())return false;
-            if(SearchAction.frozen(c,pkg)==freeze)return true;
+            if(!manageable(c,info)||freeze&&EnableCommand.providerProtected(pkg))
+                return manualResult(c,pkg,freeze,false,"Protected provider, EdgeSwitch itself or unavailable package.");
+            if(!stillAllowed.getAsBoolean())
+                return manualResult(c,pkg,freeze,false,"Manual freeze no longer authorized, interactive, selected or safe.");
+            if(SearchAction.frozen(c,pkg)==freeze)
+                return manualResult(c,pkg,freeze,true,"Already frozen.");
             if(freeze) {
                 try {ShortcutSearch.beforeManualFreeze(c,pkg);}
                 catch(RuntimeException unavailable) {/* Optional discovery must not block freezing. */}
@@ -396,9 +407,9 @@ public final class AutoFreeze extends BroadcastReceiver {
             boolean changed=change(c,session,pkg,freeze,stillAllowed,combinedShortcut&&allowSystem);
             boolean confirmed=useDhizuku?changed:SearchAction.frozen(c,pkg)==freeze;
             if(confirmed)rememberChanged(c,pkg);
-            return confirmed;
-        }catch(InterruptedException stopped){Thread.currentThread().interrupt();return false;}
-        catch(PackageManager.NameNotFoundException|RuntimeException ex){return false;}
+            return manualResult(c,pkg,freeze,confirmed,confirmed?"Manual freeze confirmed.":"Freeze provider did not confirm the package is frozen.");
+        }catch(InterruptedException stopped){Thread.currentThread().interrupt();return manualResult(c,pkg,freeze,false,"Manual freeze interrupted.");}
+        catch(PackageManager.NameNotFoundException|RuntimeException ex){return manualResult(c,pkg,freeze,false,"Manual freeze package or provider state unavailable.");}
     }
     static void rememberChanged(Context c,String pkg) {
         AccessibilityKeepAlive.packageChanged(c,pkg);
