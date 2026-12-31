@@ -18,6 +18,6 @@ adb shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 adb shell svc power stayon true
 adb shell wm dismiss-keyguard
 adb shell wm size 1080x2400
-trap 'adb shell dumpsys activity activities > diagnostics/dense-card-tab-swipe-tasks.txt || true; adb shell dumpsys window windows > diagnostics/dense-card-tab-swipe-windows.txt || true; adb exec-out screencap -p > diagnostics/dense-card-tab-swipe.png || true; adb shell logcat -d > diagnostics/dense-card-tab-swipe-log.txt || true' EXIT
-adb shell am instrument -w -e denseCardTabSwipeTest true "$runner" | tee diagnostics/dense-card-tab-swipe.txt
+trap 'timeout 30 adb shell dumpsys activity activities > diagnostics/dense-card-tab-swipe-tasks.txt || true; timeout 30 adb shell dumpsys window windows > diagnostics/dense-card-tab-swipe-windows.txt || true; timeout 30 adb exec-out screencap -p > diagnostics/dense-card-tab-swipe.png || true; timeout 40 adb shell logcat -d > diagnostics/dense-card-tab-swipe-log.txt || true' EXIT
+timeout 720 adb shell am instrument -w -e denseCardTabSwipeTest true -e denseCardMode "${DENSE_CARD_MODE:--1}" "$runner" | tee diagnostics/dense-card-tab-swipe.txt
 grep -F 'PASS: actual dense Recents card body tab swipes, green close, scroll, tap, long press and child controls.' diagnostics/dense-card-tab-swipe.txt

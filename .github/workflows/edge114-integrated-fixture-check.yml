@@ -1,0 +1,194 @@
+name: Verify exact EdgeSwitch 1.0.114 unchanged payload corrected fixtures and real Toolbox integration
+on:
+  push:
+    branches: [stage/edge114-integrated-fixture-check]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify production artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=52972509666
+          [[ "$(gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.head_sha')" == 96f01846497a4b5244cb102a06cba32f7492e66e ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          github-token: ${{ github.token }}
+          run-id: 52972509666
+          path: stage-dist
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build test-only fixtures for exact production payload
+        run: |
+          set -euo pipefail
+          echo '88754c739828ab7a4ff48cf3fb4d5489fa2dfddd6bcc26600000de49103eb228  stage-dist/EdgeSwitch-unsigned.apk' | sha256sum -c
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          cp stage-dist/LegacyClient-debug.apk build/LegacyClient-debug.apk
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 TEST_EDGE_FRAME_PROFILE=1 bash tests/build-test-apks.sh
+          python3 - <<'PYCODE'
+          import zipfile,hashlib
+          a=zipfile.ZipFile('stage-dist/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          print('Exact candidate unsigned SHA256:',hashlib.sha256(open('stage-dist/EdgeSwitch-unsigned.apk','rb').read()).hexdigest())
+          print('PASS: test-only fixtures consume unchanged exact production APK payload.')
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-114-mode-split-fixtures
+          path: |
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+            build/profile-fixtures/*.apk
+  runtime:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [dense-0-36,dense-1-36,dense-2-36,quick-34,quick-36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-114-mode-split-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group,'34') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'if [[ "$GROUP" == dense-* ]]; then
+            mode="${GROUP#dense-}"; DENSE_CARD_MODE="${mode%-36}" timeout 1200 bash tests/dense-card-tab-swipe-device.sh;
+            else TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_QUICK_FREEZER_LOCK=1 timeout 1200 bash tests/saved-enable-device.sh; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-114-mode-${{ matrix.group }}-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
+
+  toolbox-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download existing exact unsigned Toolbox verification payload
+        id: existing
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          repository: tbzmike/TebzaToolbox
+          name: smart-select-exact-payload
+          github-token: ${{ github.token }}
+          run-id: 52970951687
+          path: toolbox-stage
+      - uses: actions/checkout@v4
+        if: steps.existing.outcome != 'success'
+        with:
+          repository: tbzmike/TebzaToolbox
+          ref: 011079d93b1a04c3774a049057f7b35914b63656
+          path: toolbox-source
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Prepare disposable Toolbox payload and source fixture; verify exact code/resources
+        env:
+          EXISTING: ${{ steps.existing.outcome }}
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          if [[ "$EXISTING" == success ]]; then
+            echo '450a44ea5bd12fa3a0b7f2eea4d007daa8980ddef13513bcbbfab4eb5c31eccb  toolbox-stage/out/ready.apk' | sha256sum -c
+            cp toolbox-stage/out/TebzaToolbox.apk build/toolbox-test-exact.apk
+            cp toolbox-stage/fixture/smart-fixture.apk build/toolbox-smart-fixture.apk
+          else
+            cd toolbox-source
+            [[ "$(git rev-parse HEAD)" == 011079d93b1a04c3774a049057f7b35914b63656 ]]
+            keytool -genkeypair -alias ci -keystore /tmp/toolbox-ci.p12 -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 14 -dname CN=CI -storetype PKCS12
+            STOREPASS=android KEYSTORE=/tmp/toolbox-ci.p12 bash build.sh
+            cp out/TebzaToolbox.apk ../build/toolbox-test-exact.apk
+            mkdir -p fixture/classes
+            javac -source 8 -target 8 -cp "$ANDROID_JAR" -d fixture/classes ci/smart_fixture/Source.java
+            "$BUILD_TOOLS/d8" --lib "$ANDROID_JAR" --min-api 26 --output fixture $(find fixture/classes -name '*.class')
+            "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest ci/smart_fixture/AndroidManifest.xml -o fixture/base.apk
+            (cd fixture && zip -q base.apk classes.dex)
+            "$BUILD_TOOLS/zipalign" -f 4 fixture/base.apk fixture/ready.apk
+            "$BUILD_TOOLS/apksigner" sign --ks /tmp/toolbox-ci.p12 --ks-pass pass:android --out ../build/toolbox-smart-fixture.apk fixture/ready.apk
+            cd ..
+          fi
+          python3 - <<'PYCODE'
+          import zipfile,hashlib
+          with zipfile.ZipFile('build/toolbox-test-exact.apk') as z:
+            entries=[n+' '+hashlib.sha256(z.read(n)).hexdigest()+'\n' for n in sorted(z.namelist()) if not n.startswith('META-INF/')]
+            digest=hashlib.sha256(''.join(entries).encode()).hexdigest()
+            assert len(entries)==236 and digest=='f9bbc806adb643873afd545a461f1ffb65227a6a854aa2dc13e903239923f7f0',digest
+            print('PASS: exact Toolbox 0.2.14 236-entry payload identical to original-signed evaluation APK:',digest)
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-toolbox-test-payload
+          path: build/toolbox-*.apk
+  combined:
+    needs: [fixtures,toolbox-fixture]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-114-mode-split-fixtures
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-toolbox-test-payload
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_TOOLBOX=1 bash tests/saved-enable-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-toolbox-integration-${{ matrix.api }}-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore

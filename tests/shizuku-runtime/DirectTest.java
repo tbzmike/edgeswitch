@@ -31,11 +31,14 @@ public final class DirectTest extends Instrumentation {
     private String shortcutPhase;
     private boolean argsNotificationPreviews,swipeUpTest,threePanelModesTest,cardRunningTest,floatingCardsTest,embeddedEngineTest;
     private boolean profileFramesTest,openPackageStateTest,idleFrameProfileTest,denseCardTabSwipeTest;
+    private int denseCardMode=-1;
+    private final java.util.concurrent.atomic.AtomicLong denseStepAt=new java.util.concurrent.atomic.AtomicLong();
+    private volatile String denseStep="setup";
     private int profileRepeats=1;
     private boolean profileShortcutRows;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
     private boolean freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
-    private boolean accessibilityDemandTest;
+    private boolean accessibilityDemandTest,accessibilityToolboxTest;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean idleAuditTest,quickFreezerLockTest,passiveRuleBudgetTest,browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,searchPriorityTest;
     private static final String BROWSER="za.co.edgeswitch.filehandler";
@@ -43,6 +46,7 @@ public final class DirectTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         accessibilityDemandTest=args!=null&&"true".equals(args.getString("accessibilityDemandTest"));
+        accessibilityToolboxTest=args!=null&&"true".equals(args.getString("accessibilityToolboxTest"));
         accessibilityKeepAliveTest=args!=null&&"true".equals(args.getString("accessibilityKeepAliveTest"));
         accessibilityRebindDiagnostic=args!=null&&"true".equals(args.getString("accessibilityRebindDiagnostic"));
         accessibilityRuleTest=args!=null&&"true".equals(args.getString("accessibilityRuleTest"));
@@ -60,6 +64,10 @@ public final class DirectTest extends Instrumentation {
         panelPerformanceTest=args!=null&&"true".equals(args.getString("panelPerformanceTest"));
         panelTabSwipeTest=args!=null&&"true".equals(args.getString("panelTabSwipeTest"));
         denseCardTabSwipeTest=args!=null&&"true".equals(args.getString("denseCardTabSwipeTest"));
+        if(denseCardTabSwipeTest&&args.getString("denseCardMode")!=null){
+            denseCardMode=Integer.parseInt(args.getString("denseCardMode"));
+            if(denseCardMode < -1||denseCardMode>2)throw new IllegalArgumentException("denseCardMode");
+        }
         iconSizingTest=args!=null&&"true".equals(args.getString("iconSizingTest"));
         strictIconSizing=args!=null&&"true".equals(args.getString("strictIconSizing"));
         keyboardLaunchTest=args!=null&&"true".equals(args.getString("keyboardLaunchTest"));
@@ -242,7 +250,8 @@ public final class DirectTest extends Instrumentation {
             });
             status("Verified the second launch never attached a chooser.");
             assertOpened("second");
-            if(accessibilityDemandTest)verifyAccessibilityDemand();
+            if(accessibilityToolboxTest)verifyAccessibilityToolbox();
+            else if(accessibilityDemandTest)verifyAccessibilityDemand();
             else if(accessibilityKeepAliveTest)verifyAccessibilityKeepAlive();
             if(browserTest)verifyFrozenSearchBrowser();
             if(autoSiteTest){
@@ -1456,6 +1465,25 @@ public final class DirectTest extends Instrumentation {
         }catch(Exception ignored){}
         return false;
     }
+    private boolean quickNativePinEditor(){
+        try{
+            if(!quickCredentialVisible())return false;
+            String[] lines=shell("dumpsys input_method").split("\n");
+            for(int i=0;i<lines.length;i++){
+                String line=lines[i].trim();
+                if(!(line.startsWith("mCurAttribute")||line.startsWith("mCurEditorInfo")||line.startsWith("mCurrentEditorInfo")))continue;
+                StringBuilder active=new StringBuilder(line);
+                for(int j=i+1;j<Math.min(lines.length,i+14);j++){
+                    String next=lines[j].trim();
+                    if(next.startsWith("mCur")||next.startsWith("mServed"))break;
+                    active.append(' ').append(next);
+                }
+                String editor=active.toString();
+                if(editor.contains("packageName=com.android.systemui")&&java.util.regex.Pattern.compile("\\binputType=(?:0x12|18)(?=\\s|,|\\}|$)").matcher(editor).find())return true;
+            }
+        }catch(Exception unavailable){}
+        return false;
+    }
     private void quickPanelAction(String label)throws Exception{
         if(smartPanelVisible())leaveSmartPanel();
         prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false).putInt("tab",1).commit();
@@ -1599,9 +1627,24 @@ public final class DirectTest extends Instrumentation {
             awaitRadio("credential configured ON native challenge",this::quickCredentialVisible,12000);
             require(!packageDisabled(FIXTURE),"App froze before challenge approval");
             quickCancelCredential();require(!packageDisabled(FIXTURE),"Canceled authentication froze app");
+            if(android.os.Build.VERSION.SDK_INT>=36){
+                awaitRadio("native prompt fully absent",()->!quickCredentialVisible(),12000);
+                // Android SystemUI can still be finishing the previous native
+                // credential dialog transition after the application gate is idle.
+                SystemClock.sleep(3500);
+            }
             quickPanelAction("Freeze all");
             awaitRadio("second native challenge",this::quickCredentialVisible,12000);
-            SystemClock.sleep(1900);
+            if(android.os.Build.VERSION.SDK_INT>=36){
+                final long[] stable={0};
+                awaitRadio("focused native numeric PIN editor stable",()->{
+                    long now=SystemClock.elapsedRealtime();
+                    if(!quickNativePinEditor()){stable[0]=0;return false;}
+                    if(stable[0]==0)stable[0]=now;
+                    return now-stable[0]>=1600;
+                },20000);
+                status("Native SystemUI numeric PIN editor stayed ready before input");
+            }else SystemClock.sleep(1900);
             shell("input text "+pin);shell("input keyevent KEYCODE_ENTER");
             awaitRadio("authenticated Lock ON actual user app frozen",()->packageDisabled(FIXTURE),35000);
             quickWaitBatchIdle();
@@ -2305,14 +2348,34 @@ public final class DirectTest extends Instrumentation {
         shell("am force-stop "+p.pkg);shell("input keyevent KEYCODE_HOME");
         status("PASS: child-origin horizontal drag does not navigate/launch; child tap opens exact action mode="+mode);
     }
+    private void denseMark(String phase){denseStep=phase;denseStepAt.set(SystemClock.elapsedRealtime());status("DENSE_PHASE "+phase);}
     private void verifyDenseCardTabSwipes()throws Exception{
+        denseMark("initial setup mode="+denseCardMode);
+        final java.util.concurrent.atomic.AtomicBoolean done=new java.util.concurrent.atomic.AtomicBoolean();
+        Thread watchdog=new Thread(()->{
+            long reported=-1;
+            while(!done.get()){
+                SystemClock.sleep(5000);long mark=denseStepAt.get();
+                if(!done.get()&&mark!=reported&&SystemClock.elapsedRealtime()-mark>70000){
+                    reported=mark;android.util.Log.e("DenseGestureWatchdog","Stalled phase: "+denseStep);
+                    for(java.util.Map.Entry<Thread,StackTraceElement[]> e:Thread.getAllStackTraces().entrySet()){
+                        StringBuilder stack=new StringBuilder(e.getKey().getName()).append(" ").append(e.getKey().getState());
+                        for(StackTraceElement frame:e.getValue())stack.append("\n  ").append(frame);
+                        android.util.Log.e("DenseGestureWatchdog",stack.toString());
+                    }
+                }
+            }
+        },"dense-test-watchdog");watchdog.setDaemon(true);watchdog.start();
+        try{verifyDenseCardTabSwipesBody();}finally{done.set(true);watchdog.interrupt();}
+    }
+    private void verifyDenseCardTabSwipesBody()throws Exception{
         shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
         prefs.edit().putBoolean("sidebar_handle_lock",false).putInt("sidebar_handle_open",0)
             .putInt("sidebar_handle_x",950).putInt("sidebar_handle_y",500).putBoolean("keyboard_on_launch",false)
             .putBoolean("reduce_motion",true).putInt("panel_entrance",5).putBoolean("live_recents_enabled",true)
             .putBoolean("live_recents_shizuku",true).putBoolean("live_recents_root",false).putBoolean("web_search_recents",false)
             .putBoolean("panel_show_app_shortcuts",true).putInt("recent_limit",100).putString("pins","").putInt("tab",1).commit();
-        startPersistentScannerHandle();tapNormalHandle();
+        denseMark("persistent handle and real publisher catalog");startPersistentScannerHandle();tapNormalHandle();
         final java.util.ArrayList<String> realKeys=new java.util.ArrayList<>();
         awaitRadio("at least 100 genuine launcher routes from eight installed profile publishers",()->{
             runOnMainSync(()->{try{
@@ -2329,6 +2392,8 @@ public final class DirectTest extends Instrumentation {
         for(int i=0;i<realKeys.size();i++)edit.putString("recent_time:"+realKeys.get(i),Long.toString(now-2000L*i));edit.commit();
         status("DENSE_HISTORY genuine_launchers="+genuine+" retained=1000 visible=100");
         for(int mode=0;mode<3;mode++){
+            if(denseCardMode>=0&&denseCardMode!=mode)continue;
+            denseMark("mode="+mode+" dense Recents non-green navigation");
             reopenDenseRecent(mode);denseSelectVisibleOwner(false);
             DenseGesture p=waitDensePoint(false,true);boolean before=nativeDenseTaskPresent(p.pkg);denseSwipe(p);
             if(mode==2)denseNoNavigation(1,p,before,"Simple non-green left swipe has no hidden navigation");
@@ -2337,7 +2402,7 @@ public final class DirectTest extends Instrumentation {
             if(mode==0){expectTab(0,"Dense Full non-green right swipe Recent to Pinned");require(nativeDenseTaskPresent(p.pkg)==before,"Non-green right swipe affected task");}
             else denseNoNavigation(1,p,before,"Compact boundary/Simple reverse card swipe remains on Recent");
             if(mode==0){
-                panelTabClick("allTab",false);expectTab(2,"Full actual All apps selected");
+                denseMark("Full All apps actual plain-card directions");panelTabClick("allTab",false);expectTab(2,"Full actual All apps selected");
                 profileAwaitPanel(100);denseSelectVisibleOwner(false);p=waitDensePoint(false,false);before=nativeDenseTaskPresent(p.pkg);
                 denseSwipe(p);expectTab(7,"Full All apps non-green card right swipe moves to visible Running");
                 require(nativeDenseTaskPresent(p.pkg)==before,"All apps right swipe affected native task");
@@ -2348,6 +2413,7 @@ public final class DirectTest extends Instrumentation {
                 status("PASS: Full All apps actual non-green card swipes reach Running and Disabled.");
             }
             denseRecentTab(mode);p=waitDensePoint(false,true);before=nativeDenseTaskPresent(p.pkg);
+            denseMark("mode="+mode+" cancellation, threshold, vertical");
             // Cancellation and below-threshold drags are not navigation, taps or close.
             long down=SystemClock.uptimeMillis();injectPanelMotion(down,MotionEvent.ACTION_DOWN,p.x,p.y);
             SystemClock.sleep(50);injectPanelMotion(down,MotionEvent.ACTION_MOVE,p.endX,p.y);
@@ -2367,6 +2433,7 @@ public final class DirectTest extends Instrumentation {
             // Green dot path must remain reserved in both directions, including
             // platforms that cannot close that task and Simple without tabs.
             for(boolean left:new boolean[]{true,false}){
+                denseMark("mode="+mode+" actual green close left="+left);
                 reopenDenseRecent(mode);denseSelectVisibleOwner(true);p=waitDensePoint(true,left);
                 require(nativeDenseTaskPresent(FIXTURE)&&nativeFixtureBackground(),"Green dot isn't a real native background task");
                 denseSwipe(p);
@@ -2376,8 +2443,8 @@ public final class DirectTest extends Instrumentation {
                 }else denseNoNavigation(1,p,true,"API34 genuine green task swipe reserved no-op");
                 status("PASS: actual green card swipe mode="+mode+" left="+left+" api="+android.os.Build.VERSION.SDK_INT);
             }
-            reopenDenseRecent(mode);denseMenuAndTap(mode);
-            reopenDenseRecent(mode);denseChildControl(mode);
+            denseMark("mode="+mode+" actual long press and ordinary launch");reopenDenseRecent(mode);denseMenuAndTap(mode);
+            denseMark("mode="+mode+" child-control horizontal and exact shortcut tap");reopenDenseRecent(mode);denseChildControl(mode);
             require(prefs.getString("recent","").split("\n").length>=1000,"Dense history truncated by gesture/launch");
         }
         if(smartPanelVisible())leaveSmartPanel();
@@ -5914,6 +5981,148 @@ public final class DirectTest extends Instrumentation {
             return idle.get();
         },20000);
     }
+    private static final String TOOLBOX="za.co.tebza.toolbox";
+    private static final String TOOLBOX_SERVICE=TOOLBOX+"/"+TOOLBOX+".SmartSelectService";
+    private static final String TOOLBOX_LABEL="Toolbox Smart Select (optional)";
+    private static final String TOOLBOX_ROUTE="shortcut:"+TOOLBOX+":select_text_on_screen";
+    private boolean foreignClick(String pkg,String label){
+        AccessibilityNodeInfo node=lookup(ui.getRootInActiveWindow(),pkg,label,false);
+        for(int n=0;node!=null&&n<5;n++){if(node.isEnabled()&&node.isClickable()&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;node=node.getParent();}
+        return false;
+    }
+    private boolean scrollNativeSettings(AccessibilityNodeInfo node){
+        if(node==null)return false;
+        if(node.isScrollable()&&node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))return true;
+        for(int i=0;i<node.getChildCount();i++)if(scrollNativeSettings(node.getChild(i)))return true;return false;
+    }
+    private boolean toolboxConnected(Class<?> keep,android.content.Context c){
+        try{
+            java.util.Set<?> bound=(java.util.Set<?>)invokeKeepAlive(keep,"boundSnapshot",new Class<?>[]{android.content.Context.class},c);
+            return bound!=null&&bound.contains(TOOLBOX_SERVICE);
+        }catch(Exception e){return false;}
+    }
+    private void openToolboxSyntheticSource()throws Exception{
+        if(smartPanelVisible())leaveSmartPanel();
+        require(!shell("am start -W -n za.co.tebza.smartfixture/.Source --ez secure false").contains("Error:"),"Synthetic source start failed");
+        awaitHandoffText("TEBZA TEST");
+        SystemClock.sleep(400);
+    }
+    private void assertToolboxRegion(Class<?> keep,android.content.Context c)throws Exception{
+        awaitRadio("Real Toolbox native region selector",()->containsHandoffText(ui.getRootInActiveWindow(),"Screen region selector",0)&&containsHandoffText(ui.getRootInActiveWindow(),"Read text",0),25000);
+        require(a11yContains(TOOLBOX_SERVICE,KEEPER)&&toolboxConnected(keep,c),"Actual Toolbox service not connected at region selector");
+        // Source fixture is deliberately non-secure and contains two exact
+        // colors. Explicitly opt into screenshots of the Toolbox result
+        // only; this setting never alters another app's protection.
+        AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+        AccessibilityNodeInfo toggle=lookup(root,TOOLBOX,"Allow screenshots of results",false);
+        require(toggle!=null,"Toolbox own-result screenshot preference unavailable");
+        if(!toggle.isChecked()){
+            require(foreignClick(TOOLBOX,"Allow screenshots of results"),"Could not opt into synthetic result screenshot");
+            SystemClock.sleep(1000);
+        }
+        android.graphics.Bitmap bm=ui.takeScreenshot();require(bm!=null,"Synthetic result screenshot not available after opt-in");
+        int red=0,green=0;for(int y=0;y<bm.getHeight();y+=2)for(int x=0;x<bm.getWidth();x+=2){int p=bm.getPixel(x,y);if((p&0xffffff)==0xe31841)red++;if((p&0xffffff)==0x16a168)green++;}
+        bm.recycle();require(red>100&&green>100,"Native selector did not contain original synthetic source pixels: "+red+"/"+green);
+        status("PASS: actual Toolbox Smart Select native selector contains the prior synthetic source pixels.");
+        require(foreignClick(TOOLBOX,"Close"),"Could not close actual Smart Select selector");
+        SystemClock.sleep(300);
+    }
+    private void verifyAccessibilityToolbox()throws Exception{
+        android.content.Context c=getTargetContext();Class<?> ctx=android.content.Context.class;
+        ClassLoader cl=c.getClassLoader();Class<?> keep=cl.loadClass(EDGE+".AccessibilityKeepAlive");
+        Class<?> rule=cl.loadClass(EDGE+".AccessibilityDemand$Rule"),rules=cl.loadClass(EDGE+".EnableRules");
+        Class<?> freezer=cl.loadClass(EDGE+".AutoFreeze"),sessionType=cl.loadClass(EDGE+".ShizukuRecents");
+        SharedPreferences kp=c.getSharedPreferences("accessibility_keep_alive",0),dp=c.getSharedPreferences("accessibility_demand",0);
+        require(!a11yContains(TOOLBOX_SERVICE),"Toolbox native accessibility was granted before explicit test-owner UI authorization");
+        Set<String> other=a11yAllowed();
+        shell("am start -W -a android.settings.ACCESSIBILITY_SETTINGS");
+        awaitRadio("Actual native Toolbox accessibility service listing",()->{
+            AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+            if(lookup(root,"com.android.settings",TOOLBOX_LABEL,false)!=null||lookup(root,"com.android.settings","Tebza Toolbox",false)!=null)return true;
+            scrollNativeSettings(root);return false;
+        },20000);
+        require(foreignClick("com.android.settings",TOOLBOX_LABEL)||foreignClick("com.android.settings","Tebza Toolbox"),"Native service detail did not open");
+        awaitRadio("Native Toolbox use-service switch",()->lookup(ui.getRootInActiveWindow(),"com.android.settings","Use "+TOOLBOX_LABEL,false)!=null||lookup(ui.getRootInActiveWindow(),"com.android.settings","Use service",false)!=null,15000);
+        require(foreignClick("com.android.settings","Use "+TOOLBOX_LABEL)||foreignClick("com.android.settings","Use service"),"Could not turn on exact native service switch");
+        awaitRadio("Native confirmation dialog",()->lookup(ui.getRootInActiveWindow(),"com.android.settings","Allow",false)!=null,15000);
+        require(foreignClick("com.android.settings","Allow"),"Native service authorization not explicitly accepted");
+        awaitRadio("Actual native Toolbox authorization and bind",()->a11yContains(TOOLBOX_SERVICE)&&toolboxConnected(keep,c),20000);
+        status("PASS: actual Toolbox Smart Select first authorized using Android Settings consent UI.");
+        shell("input keyevent KEYCODE_HOME");
+        Activity a=startActivitySync(new Intent().setComponent(new ComponentName(EDGE,EDGE+".AccessibilityKeepAliveActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        java.lang.reflect.Field search=a.getClass().getDeclaredField("search");search.setAccessible(true);
+        runOnMainSync(()->{try{((android.widget.EditText)search.get(a)).setText("Toolbox Smart Select");}catch(Exception e){throw new AssertionError(e);}});
+        awaitRadio("Toolbox Keep Alive consent and controls",()->hasActualView(a,TOOLBOX_LABEL)&&hasActualView(a,"Allow on-demand controls for "+TOOLBOX_LABEL),20000);
+        runOnMainSync(()->{java.util.ArrayDeque<View> queue=new java.util.ArrayDeque<>();queue.add(a.getWindow().getDecorView());
+            while(!queue.isEmpty()){View v=queue.removeFirst();if(v instanceof android.widget.Switch&&"Accessibility Keep Alive".contentEquals(((android.widget.Switch)v).getText())){((android.widget.Switch)v).setChecked(true);break;}
+                if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)queue.add(g.getChildAt(i));}}
+        });
+        actualClick(a,TOOLBOX_LABEL);require(tapConsent(),"Toolbox Keep Alive consent absent");
+        awaitRadio("Toolbox selected armed",()->kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|1"),12000);
+        awaitDemandUiIdle(a);
+        actualClick(a,"Allow on-demand controls for "+TOOLBOX_LABEL);require(tapConsent(),"Toolbox exact demand consent absent");
+        awaitRadio("Toolbox exact on-demand grant",()->dp.contains("grant:"+TOOLBOX_SERVICE),12000);awaitDemandUiIdle(a);
+        actualClick(a,"Revoke "+TOOLBOX_LABEL+" when actually frozen");require(tapConsent(),"Toolbox revoke-on-freeze consent absent");
+        awaitRadio("Toolbox revoke-on-freeze configured",()->dp.contains("suspend:"+TOOLBOX_SERVICE),12000);awaitDemandUiIdle(a);
+        actualClick(a,"Restore "+TOOLBOX_LABEL+" only through matching exact rules");require(tapConsent(),"Toolbox exact scope consent absent");
+        awaitRadio("Toolbox exact scope configured",()->dp.contains("scope-only:"+TOOLBOX_SERVICE),12000);awaitDemandUiIdle(a);
+        String signer=dp.getString("grant:"+TOOLBOX_SERVICE,"");
+        Class<?> demand=cl.loadClass(EDGE+".AccessibilityDemand");
+        List<?> routeChoices=(List<?>)invokeKeepAlive(demand,"routes",new Class<?>[]{ctx,String.class},c,TOOLBOX);
+        boolean found=false;for(Object item:routeChoices){java.lang.reflect.Field route=item.getClass().getDeclaredField("route");route.setAccessible(true);if("shortcut:select_text_on_screen".equals(route.get(item)))found=true;}
+        require(found,"Actual published Toolbox shortcut absent from EdgeSwitch's exact-rule route picker");
+        java.lang.reflect.Constructor<?> scoped=rule.getDeclaredConstructor(String.class,String.class,boolean.class,String.class,String.class);scoped.setAccessible(true);
+        Object exact=scoped.newInstance(TOOLBOX_SERVICE,signer,true,"shortcut:select_text_on_screen",signer);
+        require(Boolean.TRUE.equals(invokeKeepAlive(rules,"save",new Class<?>[]{ctx,String.class,List.class,boolean.class,List.class},c,TOOLBOX,Collections.emptyList(),false,Collections.singletonList(exact))),"Exact real Toolbox rule save failed");
+        status("PASS: selected exact real Toolbox shortcut in EdgeSwitch rule catalog and saved scoped action using production rule persistence.");
+        runOnMainSync(a::finish);
+        SharedPreferences fp=c.getSharedPreferences("auto_freeze",0);
+        fp.edit().putString("freeze_provider","SHIZUKU").putBoolean("freezer_root_fallback",false).putStringSet("apps",Collections.singleton(TOOLBOX))
+                .putBoolean("skip_foreground_apps",false).putBoolean("skip_active_notifications",false).putBoolean("skip_charging",false).commit();
+        java.lang.reflect.Constructor<?> constructor=sessionType.getDeclaredConstructor(ctx,String.class);constructor.setAccessible(true);
+        java.lang.reflect.Method manual=freezer.getDeclaredMethod("manual",ctx,String.class,boolean.class,boolean.class,sessionType);manual.setAccessible(true);
+        Object session=constructor.newInstance(c,"actual_toolbox_scope");
+        try{
+            java.lang.reflect.Method live=sessionType.getDeclaredMethod("connected",long.class);live.setAccessible(true);
+            require(Boolean.TRUE.equals(live.invoke(session,25000L)),"Real Toolbox engine unavailable");
+            awaitRadio("Toolbox observer armed",()->keepDiagnostic(keep,c).contains("Continuous observation registered: true"),12000);
+            require(Boolean.TRUE.equals(manual.invoke(null,c,TOOLBOX,true,false,session)),"Actual Toolbox first freeze failed");
+            awaitRadio("Toolbox genuinely frozen and selected actual service revoked",()->packageDisabled(TOOLBOX)&&!a11yContains(TOOLBOX_SERVICE),20000);
+            awaitRadio("Actual scoped Toolbox proof transferred",()->kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|0"),15000);
+            prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false).putBoolean("keyboard_on_launch",false).putBoolean("enable_shizuku",true).putInt("tab",1).putInt("recent_limit",100).putBoolean("live_recents_enabled",false).commit();
+            shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
+            tapPublishedResult("Calculator","shortcut:"+TOOLBOX+":calculator");
+            awaitRadio("Actual ordinary Toolbox utility launched",()->containsHandoffText(ui.getRootInActiveWindow(),"Calculator",0)&&!packageDisabled(TOOLBOX),20000);
+            require(!a11yContains(TOOLBOX_SERVICE),"Unrelated actual Toolbox utility obtained scoped accessibility");
+            status("PASS: actual unrelated Toolbox Calculator shortcut thawed without restoring selected service.");
+            openToolboxSyntheticSource();
+            openSmartPanel();setSearch("Smart Select");
+            awaitRadio("Smart Select exact search key",()->resultKeys().contains(TOOLBOX_ROUTE),22000);
+            setSearch("Select Text");
+            awaitRadio("Select Text exact search key",()->resultKeys().contains(TOOLBOX_ROUTE),22000);
+            tapExactResult(TOOLBOX_ROUTE);assertToolboxRegion(keep,c);
+            awaitRadio("Actual exact Toolbox Recents saved",()->prefs.getString("recent","").contains(TOOLBOX_ROUTE),12000);
+            awaitRadio("Actual Toolbox observer rearmed",()->kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|1")&&keepDiagnostic(keep,c).contains("Continuous observation registered: true"),12000);
+            // Actual screen-off receiver, test clock accelerated only.
+            java.lang.reflect.Field token=freezer.getDeclaredField("ARMED"),busy=freezer.getDeclaredField("busy"),running=cl.loadClass(EDGE+".SidebarService").getDeclaredField("running");
+            token.setAccessible(true);busy.setAccessible(true);running.setAccessible(true);
+            java.util.concurrent.atomic.AtomicLong armed=(java.util.concurrent.atomic.AtomicLong)token.get(null);
+            android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);boolean prior=running.getBoolean(null);
+            try{
+                fp.edit().putInt("delay",1).commit();armed.set(-1);shell("input keyevent KEYCODE_SLEEP");
+                awaitRadio("Screen off for real Toolbox Auto Freeze",()->!power.isInteractive(),6000);running.setBoolean(null,true);
+                long now=SystemClock.elapsedRealtime();require(now>61000,"Emulator uptime too short");armed.set(now-61000);
+                c.sendBroadcast(new Intent(EDGE+".AUTO_FREEZE").setComponent(new ComponentName(c,freezer)));
+                awaitRadio("Real Toolbox timed freeze and service revoke",()->packageDisabled(TOOLBOX)&&!a11yContains(TOOLBOX_SERVICE),35000);
+            }finally{armed.set(-1);running.setBoolean(null,prior);fp.edit().putInt("delay",0).commit();shell("input keyevent KEYCODE_WAKEUP");shell("wm dismiss-keyguard");awaitRadio("Screen awake",power::isInteractive,8000);}
+            awaitRadio("Real scheduled scope proof transferred",()->kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|0"),15000);
+            openToolboxSyntheticSource();openSmartPanel();setSearch("");settleSearchKeyboard();
+            awaitRadio("Real Toolbox exact recent row",()->resultKeys().contains(TOOLBOX_ROUTE),22000);
+            tapExactResult(TOOLBOX_ROUTE);assertToolboxRegion(keep,c);
+            require(!packageDisabled(TOOLBOX)&&a11yAllowed().containsAll(other),"Actual Toolbox Recents restore changed unrelated services");
+            status("PASS: actual Toolbox search aliases, exact service-scoped launch, timed revoke, and exact frozen Recents route.");
+        }finally{((AutoCloseable)session).close();}
+    }
     /** Native demand controls: real rendered consent, actual settings and
      * AccessibilityService callbacks. Shell writes below represent synthetic
      * owner changes only on the disposable emulator. */
@@ -7482,6 +7691,22 @@ public final class DirectTest extends Instrumentation {
         return null;
     }
     private String shell(String command) throws Exception {
+        if(!denseCardTabSwipeTest)return shellRaw(command);
+        // UiAutomation executes command arguments directly: preserve the
+        // original command syntax, bound the Java wait instead of embedding
+        // shell metacharacters, and report the exact blocked operation.
+        java.util.concurrent.FutureTask<String> work=new java.util.concurrent.FutureTask<>(()->shellRaw(command));
+        Thread worker=new Thread(work,"dense-shell-command");worker.setDaemon(true);worker.start();
+        try{return work.get(45,java.util.concurrent.TimeUnit.SECONDS);}
+        catch(java.util.concurrent.TimeoutException stalled){
+            work.cancel(true);
+            throw new AssertionError("Bounded dense shell timed out: "+command+" phase="+denseStep,stalled);
+        }catch(java.util.concurrent.ExecutionException failed){
+            Throwable cause=failed.getCause();if(cause instanceof Exception)throw (Exception)cause;
+            throw new AssertionError(cause);
+        }
+    }
+    private String shellRaw(String command) throws Exception {
         try (ParcelFileDescriptor fd=ui.executeShellCommand(command);
              java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd)) {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
