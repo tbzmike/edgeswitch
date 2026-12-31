@@ -1,0 +1,73 @@
+name: Investigate SD-card access on Android 14 and 16
+on:
+  push:
+    branches: [stage/edge115-sd-diagnostic]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Compile SD diagnostic source and disposable fixture
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          bash build.sh
+          cp build/unsigned.apk /tmp/edgeswitch-sd-unsigned.apk
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=/tmp/edgeswitch-sd-unsigned.apk TEST_FILE_HANDLER=1 TEST_ACCESSIBILITY_KEEPALIVE=1 bash tests/build-test-apks.sh
+          python3 - <<'PY'
+          import zipfile
+          a=zipfile.ZipFile('/tmp/edgeswitch-sd-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          assert set(x for x in a.namelist() if not x.startswith('META-INF/'))==set(x for x in b.namelist() if not x.startswith('META-INF/'))
+          assert all(a.read(n)==b.read(n) for n in a.namelist() if not n.startswith('META-INF/'))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sd-diagnostic-fixtures
+          path: |
+            build/emulator-app.apk
+            build/emulator-file-handler.apk
+  native:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 38
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34,36]
+        phase: [operations,denied,removal]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sd-diagnostic-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SD_PHASE: ${{ matrix.phase }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: timeout 1500 bash tests/removable-storage-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sd-qa-${{ matrix.api }}-${{ matrix.phase }}
+          path: diagnostics/
+          if-no-files-found: ignore

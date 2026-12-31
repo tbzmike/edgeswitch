@@ -13,6 +13,8 @@ public final class FilesFolderPickerActivity extends Activity {
     static Intent launch(Context context) {
         return new Intent(context,FilesFolderPickerActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
+    static final String VOLUME="storage_volume_id";
+    static Intent choose(Context context,String volume){return launch(context).putExtra(VOLUME,volume);}
     static Intent storage(Context context) {
         return launch(context).putExtra("storage",true);
     }
@@ -30,6 +32,16 @@ public final class FilesFolderPickerActivity extends Activity {
         if(tree!=null)state.putString("tree",tree.toString());
         return state;
     }
+    static Intent picker(Context context,String volume) {
+        if(volume!=null)try {
+            android.os.storage.StorageManager manager=context.getSystemService(android.os.storage.StorageManager.class);
+            if(manager!=null)for(android.os.storage.StorageVolume candidate:manager.getStorageVolumes()){
+                String id=candidate.isPrimary()?"primary":candidate.getUuid();
+                if(volume.equals(id))return candidate.createOpenDocumentTreeIntent().addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            }
+        }catch(RuntimeException unavailable){}
+        return picker();
+    }
     static Intent picker() {
         return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
@@ -37,7 +49,7 @@ public final class FilesFolderPickerActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         if(state==null) {
-            try { startActivityForResult(getIntent().getBooleanExtra("storage",false)?storageSettings(this):picker(),TREE); }
+            try { startActivityForResult(getIntent().getBooleanExtra("storage",false)?storageSettings(this):picker(this,getIntent().getStringExtra(VOLUME)),TREE); }
             catch (RuntimeException unavailable) {
                 Toast.makeText(this,"Android’s folder picker is unavailable.",Toast.LENGTH_SHORT).show();
                 returnToFiles(false);
