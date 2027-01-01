@@ -41,8 +41,8 @@ jobs:
           [[ "$(git diff --name-only "$TESTED_SOURCE" "$GITHUB_SHA" | sort)" == $'.github/workflows/edge127-publish.yml\nrelease-assets/1.0.127/main-signature.json\ntests/app-lock-controls/AppLockControlsDeviceTest.java\ntests/device-smoke.sh\ntests/edge127-signed-device.sh\ntests/input-device-smoke.sh' ]]
           git show "$EXACT_SIGNED_SOURCE:release-assets/1.0.127/main-signature.json" | cmp - release-assets/1.0.127/main-signature.json
           git show 38fef842f8ad95c3f602130b968571e5be08e830:tests/app-lock-controls/AppLockControlsDeviceTest.java | cmp - tests/app-lock-controls/AppLockControlsDeviceTest.java
-          git show b8a0d5afdd95f658c0f462afe4dd0348a874b9b5:tests/device-smoke.sh | cmp - tests/device-smoke.sh
-          git show b8a0d5afdd95f658c0f462afe4dd0348a874b9b5:tests/input-device-smoke.sh | cmp - tests/input-device-smoke.sh
+          git show e49ccaaef12f9800561f17bd68bf7cce9f4493c7:tests/device-smoke.sh | cmp - tests/device-smoke.sh
+          git show e49ccaaef12f9800561f17bd68bf7cce9f4493c7:tests/input-device-smoke.sh | cmp - tests/input-device-smoke.sh
           git show 0fea55ebd3af667c3825bb02071ff54bcc6b4b09:tests/edge127-signed-device.sh | cmp - tests/edge127-signed-device.sh
           # Production source must still equal both exact integrated and signed staging builds.
           for head in "$EXACT_SIGNED_SOURCE" 8d513190e1d592a78612ed44889e4fed88d8cd36; do
@@ -91,7 +91,7 @@ jobs:
           gh api repos/$GITHUB_REPOSITORY/actions/runs/53169949150/jobs --jq '.jobs' > "$RUNNER_TEMP/signed.json"
           jq -e 'length==11 and ([.[]|select(.conclusion=="success")]|length)==9 and all(.[]|select(.name|contains("horizontal-payload")|not); .conclusion=="success")' "$RUNNER_TEMP/signed.json" >/dev/null
           wait_gate 53171060259 0fea55ebd3af667c3825bb02071ff54bcc6b4b09 2
-          wait_gate 53170987031 b8a0d5afdd95f658c0f462afe4dd0348a874b9b5 2
+          wait_gate 53172159646 e49ccaaef12f9800561f17bd68bf7cce9f4493c7 2
       - name: Assemble exact tested APK and matching clean release source ZIP
         env:
           GH_TOKEN: ${{ github.token }}

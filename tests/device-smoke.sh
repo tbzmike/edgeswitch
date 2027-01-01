@@ -181,53 +181,84 @@ tap 'Close'
 sleep 1
 check_window panel 0
 if [[ -n $fixture ]]; then
-  a shell input keyevent KEYCODE_HOME
-  a shell pm disable-user --user 0 "$fixture_pkg"
-  sleep 2
-  a shell input tap "$left_x" "$mid_y"
-  sleep 2
-  scroll_sidebar_tabs forward
-  tap 'Disabled'
-  tap 'Edge Test App'
-  # Wait for the newly launched EnableActivity to be focused before touching it.
-  for _ in {1..20}; do
-    if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$pkg/.EnableActivity"; then break; fi
-    sleep .5
-  done
-  tap 'Enable manually in Android Settings'
-  # Android's Settings transition is asynchronous. Await the actual fixture's
-  # app-info page; retry the visible manual control only if still on its page.
-  opened=false
-  for attempt in 1 2; do
+  # Android 15/16 Settings does not expose Enable for a sideloaded
+  # third-party app disabled by shell (native App info shows Archive,
+  # Uninstall, Force stop). Verify actual handoff for it, then exercise
+  # manual enable and automatic return on a harmless preinstalled Clock
+  # in this disposable emulator, which Android does allow users to enable.
+  launch_disabled() {
+    local package="$1" label="$2"
+    a shell input keyevent KEYCODE_HOME
+    a shell pm disable-user --user 0 "$package"
+    a shell pm list packages -d --user 0 | grep -Fx "package:$package"
+    sleep 2
+    a shell input tap "$left_x" "$mid_y"
+    sleep 2
+    scroll_sidebar_tabs forward
+    tap 'Disabled'
+    if ! xy "$label" >/dev/null 2>&1; then
+      tap 'Search apps & settings'
+      a shell input text "${label// /%s}"
+      a shell input keyevent KEYCODE_BACK
+    fi
+    tap "$label"
     for _ in {1..20}; do
-      if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F 'com.android.settings' >/dev/null; then
-        if xy 'Edge Test App' >/dev/null 2>&1 && xy 'Enable' >/dev/null 2>&1; then opened=true; break; fi
-      fi
+      if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$pkg/.EnableActivity"; then break; fi
       sleep .5
     done
-    [[ "$opened" == true ]] && break
-    [[ "$attempt" == 1 ]] || break
-    if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$pkg/.EnableActivity" >/dev/null; then
-      tap 'Enable manually in Android Settings'
-    else
-      break
-    fi
-  done
-  [[ "$opened" == true ]]
+    tap 'Enable manually in Android Settings'
+    local opened=false
+    for attempt in 1 2; do
+      for _ in {1..15}; do
+        if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F 'com.android.settings' >/dev/null; then
+          if xy 'App info' >/dev/null 2>&1 && xy "$label" >/dev/null 2>&1; then opened=true; break; fi
+        fi
+        sleep .5
+      done
+      [[ "$opened" == true ]] && break
+      [[ "$attempt" == 1 ]] || break
+      if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$pkg/.EnableActivity" >/dev/null; then
+        tap 'Enable manually in Android Settings'
+      else
+        break
+      fi
+    done
+    [[ "$opened" == true ]]
+    echo "PASS: exact Android App info opened for disabled $package"
+  }
+  launch_disabled "$fixture_pkg" 'Edge Test App'
+  if xy 'Enable' >/dev/null 2>&1; then
+    manual_pkg="$fixture_pkg"
+  else
+    xy 'Uninstall' >/dev/null
+    a shell pm list packages -d --user 0 | grep -Fx "package:$fixture_pkg"
+    echo 'PASS: Android Settings exposes no Enable action for the shell-disabled third-party fixture, and its disabled state is preserved.'
+    a shell input keyevent KEYCODE_BACK
+    sleep .8
+    # Finish the user-cancelled handoff before returning the disposable
+    # fixture to its original test setup state. No action on a real phone.
+    if xy 'Cancel' >/dev/null 2>&1; then tap 'Cancel'; fi
+    a shell pm enable --user 0 "$fixture_pkg"
+    # Use only the noncritical, preinstalled Clock package, on the emulator.
+    manual_pkg="$(a shell pm list packages -s | tr -d '\r' | grep -E '^package:com\.(android|google\.android)\.deskclock$' | head -1 | cut -d: -f2)"
+    [[ -n "$manual_pkg" ]]
+    a shell pm list packages -e --user 0 | grep -Fx "package:$manual_pkg"
+    launch_disabled "$manual_pkg" 'Clock'
+  fi
   tap 'Enable'
   for _ in {1..20}; do
-    if ! a shell pm list packages -d --user 0 | grep -Fx "package:$fixture_pkg"; then break; fi
+    if ! a shell pm list packages -d --user 0 | grep -Fx "package:$manual_pkg"; then break; fi
     sleep .5
   done
-  ! a shell pm list packages -d --user 0 | grep -Fx "package:$fixture_pkg"
+  a shell pm list packages -e --user 0 | grep -Fx "package:$manual_pkg"
   a shell input keyevent KEYCODE_BACK
   for _ in {1..30}; do
-    if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$fixture_pkg"; then break; fi
+    if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$manual_pkg"; then break; fi
     sleep .5
   done
-  a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$fixture_pkg"
+  a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$manual_pkg"
   check_window panel 0
-  echo 'Android runtime smoke passed: disabled app listed, manually enabled, and automatically opened.'
+  echo 'Android runtime smoke passed: disabled app listed, manually enabled, and automatically opened.' 
 fi
 a shell am start -W -n "$pkg/.MainActivity"
 # Check the actual platform capability status, not a presumed root grant.
