@@ -140,12 +140,27 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
         await(()->find(HandleSettings.Mark.class)!=null,"ordinary handle missing for mode "+mode);
         Rect handle=bounds(find(HandleSettings.Mark.class));
         shell("input tap "+handle.centerX()+" "+handle.centerY());
-        await(()->find(EditText.class)!=null,"ordinary sidebar did not open for mode "+mode);
+        // Compact opens its actual Recents panel with the editor hidden until
+        // the keyboard button is tapped. Observe that visible control instead
+        // of treating an intentionally collapsed search bar as failed launch.
+        String keyboard=resource(app,"sidebar_show_keyboard");
+        await(()->find(EditText.class)!=null||findText(keyboard)!=null,"ordinary sidebar missing for mode "+mode);
+        if(find(EditText.class)==null)click(keyboard);
+        await(()->find(EditText.class)!=null,"actual search editor did not appear after keyboard button");
         check((find(HorizontalSimpleStrip.class)!=null)==(mode==PanelModes.SIMPLE_HORIZONTAL),"wrong panel mode");
+        // Fresh Android 16 fixture has over a hundred alias activities; await
+        // the real catalogue result, not an arbitrary elapsed sleep.
+        if(mode==PanelModes.SIMPLE_HORIZONTAL&&findText("All apps")!=null){
+            click("All apps");
+            awaitFor(120000,()->{final boolean[] ready={false};runOnMainSync(()->{
+                RecentSwipeList list=findDirect(RecentSwipeList.class);
+                ready[0]=list!=null&&list.getCount()>0;
+            });return ready[0];},"All apps catalogue did not populate");
+        }
         Rect field=bounds(find(EditText.class));shell("input tap "+field.centerX()+" "+field.centerY());
         setSearch("Profile application");
         final SidebarService.Entry[] first={null},last={null};
-        await(()->{
+        awaitFor(120000,()->{
             runOnMainSync(()->{
                 RecentSwipeList list=findDirect(RecentSwipeList.class);
                 if(list==null||list.getCount()<2)return;
@@ -196,8 +211,9 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
         SystemClock.sleep(500);
     }
     private interface Query{boolean yes() throws Exception;}
-    private void await(Query q,String why)throws Exception{
-        long end=SystemClock.elapsedRealtime()+30000;
+    private void await(Query q,String why)throws Exception{awaitFor(30000,q,why);}
+    private void awaitFor(long millis,Query q,String why)throws Exception{
+        long end=SystemClock.elapsedRealtime()+millis;
         do{if(q.yes())return;SystemClock.sleep(200);}while(SystemClock.elapsedRealtime()<end);
         throw new AssertionError(why);
     }
