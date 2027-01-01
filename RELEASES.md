@@ -1,3 +1,9 @@
+## 1.0.121
+
+- Ordinary Accessibility Keep Alive: when a selected, previously Android-authorized and connected service retains its exact authorization while its package is genuinely frozen, a continuously observed in-memory restart-only witness can queue the existing optional one-time reconnect after actual thaw. Revoke-on-freeze and exact launch rules are not required, still optional and off unless configured.
+- No automatic first-time grant, no service-only package thaw, no global accessibility toggle, no extra polling while frozen and no recovery for deliberately paused, changed, unverified or restricted authorization. Existing engine, freezer exceptions, optional explicit disable/enable and scoped rules remain. Android controls service binding; a sole service may not be safely cycleable without another authorized connected service. Physical OEM testing is separate from emulator evidence.
+
+
 
 ## 1.0.119
 

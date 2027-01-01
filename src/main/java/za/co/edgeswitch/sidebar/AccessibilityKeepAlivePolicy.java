@@ -42,6 +42,16 @@ final class AccessibilityKeepAlivePolicy {
         if(loss(last,current,pkg,selected)==null)return null;
         return loss(original,current,pkg,selected);
     }
+    /** Restart-only witness: exact original authorization formatting and
+     * complete unchanged authorized target list. Never use this for a missing
+     * authorization or after a global-off event. */
+    static boolean unchangedRetained(String before,String current,String pkg,Set<String> selected){
+        if(before==null||!before.equals(current)||selected==null||selected.isEmpty())return false;
+        Map<String,String> names=parse(current);
+        if(names==null||!names.keySet().containsAll(selected))return false;
+        for(String id:selected)if(!pkg.equals(pkg(id)))return false;
+        return true;
+    }
     /** Remove one selected disconnected service only if another authorized
      * service remains connected. Never disable the global accessibility switch. */
     static String restartRemoval(String expected,String target,Set<String> bound){

@@ -44,6 +44,11 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.121".equals(version)){
+            heading("Accessibility Keep Alive after ordinary thaw",19);
+            info("Previously selected, authorized and connected services can keep their Android authorization while frozen. If the app genuinely thaws and the authorization is still unchanged, the existing opt-in one-time restart can reconnect a disconnected service; no separate revoke toggle or exact launch rule is required. Manual revocation, changed identity, unverified state and global accessibility off remain protected. Android controls actual binding; a sole or restricted service may still need manual reconnect.");
+            button("Accessibility Keep Alive",false,()->startActivity(new Intent(this,AccessibilityKeepAliveActivity.class)));
+        }
         if("1.0.120".equals(version)){
             heading("More reliable authorized engine on older Android",19);
             info("When Android removes the isolated engine manager process while its authorized built-in shell engine stays running, EdgeSwitch checks the existing manager identity and prepares only its existing binder for an approved user-service launch. No new permission, polling, or force-stop bypass.");
