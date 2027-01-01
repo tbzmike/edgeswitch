@@ -1653,6 +1653,7 @@ public final class FreeformOverlayService extends Service {
                         next = wanted; wanted = null; end = finished;
                     }
                     NativeTaskClient.Task observed = pipe.send(next, end);
+                    if ("za.co.edgeswitch.testfixture".equals(task.pkg)) android.util.Log.i("EdgeChildTrace","gesture send desired="+next+" end="+end+" observed="+(observed==null?"null":observed.bounds+":"+observed.frame));
                     if (observed == null || observed.id != task.id || !task.component.equals(observed.component)) break;
                     Rect frame = new Rect(observed.frame);
                     main.post(() -> {
@@ -1666,6 +1667,7 @@ public final class FreeformOverlayService extends Service {
                 }
             } catch (Exception failure) { /* Report only after reconciling actual task state. */ }
             final boolean ok = success;
+            if ("za.co.edgeswitch.testfixture".equals(task.pkg)) android.util.Log.i("EdgeChildTrace","gesture finished success="+ok);
             main.post(() -> {
                 if (destroyed || activeGesture != this) return;
                 activeGesture = null;
@@ -1698,6 +1700,7 @@ public final class FreeformOverlayService extends Service {
             @Override public boolean onTouch(View view, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                        if ("za.co.edgeswitch.testfixture".equals(task.pkg)) android.util.Log.i("EdgeChildTrace","gesture down kind="+kind+" busy="+busy+" dragging="+dragging+" raw="+event.getRawX()+","+event.getRawY()+" captured="+task.bounds);
                         if (busy || stopping || destroyed || dragging > 0) return false;
                         down = true; moved = false; dx = 0; dy = 0; gesture = null;
                         downX = event.getRawX(); downY = event.getRawY();

@@ -876,6 +876,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         Rect moved = nativeWindow(start.id);
         Rect[] grip = {null};
         waitFor("native resize handle", () -> (grip[0] = frame("EdgeSwitch freeform corner " + start.id)) != null);
+        android.util.Log.i("EdgeChildTrace","test moved="+moved+" grip="+grip[0]);
         swipe(grip[0].centerX(), grip[0].centerY(), -dp(48), -dp(48));
         waitFor("native window resized", () -> {
             Rect resized = sampleNativeWindow(start.id);
