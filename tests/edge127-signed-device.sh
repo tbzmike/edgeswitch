@@ -50,7 +50,7 @@ elif [[ "$GROUP" == horizontal-payload ]]; then
   adb shell appops set za.co.edgeswitch.sidebar SYSTEM_ALERT_WINDOW allow
   adb shell wm size 1080x2400
   adb logcat -c
-  adb shell am instrument -w za.co.edgeswitch.carouseltest/za.co.edgeswitch.sidebar.HorizontalSimpleDeviceTest | tee diagnostics/horizontal-simple.txt
+  adb shell am instrument -w -r za.co.edgeswitch.carouseltest/za.co.edgeswitch.sidebar.HorizontalSimpleDeviceTest | tee diagnostics/horizontal-simple.txt
   for file in horizontal-simple.png horizontal-simple-before.png horizontal-simple-failure.png; do adb pull "/sdcard/Android/data/za.co.edgeswitch.sidebar/files/$file" "diagnostics/$file" || true; done
   grep -F 'PASS: real horizontal Simple panel, visible tabs, bottom search, actual horizontal swipe, bounded cards, horizontal search and four-mode shortcut cycle.' diagnostics/horizontal-simple.txt
   grep -F 'INSTRUMENTATION_CODE: -1' diagnostics/horizontal-simple.txt
