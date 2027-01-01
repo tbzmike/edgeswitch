@@ -2,7 +2,7 @@ name: EdgeSwitch Android build and tests
 
 on:
   push:
-    branches: [feature/1.0.125-floating-child-provenance, main, feature/0.1.10-smart-s-window-port, feature/0.1.11-keyboard-on-launch, feature/0.1.12-search-actions, feature/0.1.13-sidebar-footer, feature/0.1.14-action-recents, feature/0.1.15-shizuku-enable, feature/0.1.16-shortcut-capture]
+    branches: [feature/1.0.126-native-gesture-continuity, main, feature/0.1.10-smart-s-window-port, feature/0.1.11-keyboard-on-launch, feature/0.1.12-search-actions, feature/0.1.13-sidebar-footer, feature/0.1.14-action-recents, feature/0.1.15-shizuku-enable, feature/0.1.16-shortcut-capture]
   pull_request:
   workflow_dispatch:
 

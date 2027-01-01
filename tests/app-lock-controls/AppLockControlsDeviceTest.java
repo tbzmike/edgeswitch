@@ -137,11 +137,11 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         try(java.io.OutputStream out=context.getContentResolver().openOutputStream(media)){check(out!=null,"missing media output");out.write(bytes.toByteArray());}
         values.clear();values.put(android.provider.MediaStore.Images.Media.IS_PENDING,0);
         check(context.getContentResolver().update(media,values,null,null)==1,"fixture image not published");
-        scrollTo("Choose lock-screen background");tap("Choose lock-screen background");tap(openImage(name));authenticate();
+        scrollTo("Choose lock-screen background");tap("Choose lock-screen background");chooseExactImage(name);authenticate();
         java.io.File image=new java.io.File(context.getNoBackupFilesDir(),"app_lock_background.png");
         await(()->image.isFile()&&image.length()>0,"background not saved");
         android.graphics.Bitmap decoded=android.graphics.BitmapFactory.decodeFile(image.getAbsolutePath());
-        check(decoded!=null&&decoded.getWidth()==32&&decoded.getHeight()==24,"background is invalid");decoded.recycle();
+        check(decoded!=null&&decoded.getWidth()==32&&decoded.getHeight()==24,"background is invalid");check(decoded.getPixel(16,12)==0xff3c709a,"wrong fixture image selected");decoded.recycle();
         waitVisible("Unlock App Lock settings");tap("Unlock App Lock settings");authenticate();
         scrollTo("Remove lock-screen background");tap("Remove lock-screen background");check(!image.exists(),"background not removed");
         runOnMainSync(settings::finish);context.getContentResolver().delete(media,null,null);
@@ -158,12 +158,12 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         check(!AppLockControls.unlockedFor(context,"com.example.other")&&!AppLockControls.suspended(context),"group unlocked unrelated apps");
         shell("input keyevent KEYCODE_SLEEP");await(()->AppLockControls.groupCount(context)==0,"group did not relock at screen off");
     }
-    private String openImage(String name) throws Exception{
-        // Recents usually exposes the most recently published image. On other
-        // DocumentsUI layouts select the Images root and our unique album.
-        for(int i=0;i<15;i++){
-            String image=findImageLabel(ui.getRootInActiveWindow(),name);if(image!=null)return image;
-            if(find("EdgeSwitchTest")!=null){tap("EdgeSwitchTest");continue;}
+    private void chooseExactImage(String name) throws Exception{
+        // Use the native DocumentsUI Images root when available, then the unique synthetic
+        // media album. A mounted provider may rearrange Recents between coordinate reads.
+        for(int i=0;i<20;i++){
+            if(clickExactImage(ui.getRootInActiveWindow(),name))return;
+            if(find("EdgeSwitchTest")!=null){tap("EdgeSwitchTest");SystemClock.sleep(350);continue;}
             for(String item:new String[]{"Show roots","Open navigation drawer","Navigate up"})if(find(item)!=null){
                 tap(item);
                 if(find("Images")!=null){tap("Images");break;}
@@ -172,24 +172,33 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             }
             SystemClock.sleep(400);
         }
-        String image=findImageLabel(ui.getRootInActiveWindow(),name);
-        check(image!=null,"Exact synthetic image missing from DocumentsUI");return image;
+        throw new AssertionError("Exact synthetic image missing from DocumentsUI");
     }
-    private String findImageLabel(AccessibilityNodeInfo node,String name){
-        if(node==null)return null;
+    private boolean clickExactImage(AccessibilityNodeInfo node,String name){
+        if(node==null)return false;
         try{
-            if(node.isVisibleToUser()){
+            if(node.isVisibleToUser()&&node.getPackageName()!=null
+                    &&node.getPackageName().toString().endsWith(".documentsui")){
                 String title=node.getText()==null?"":node.getText().toString();
                 String description=node.getContentDescription()==null?"":node.getContentDescription().toString();
-                if(name.equals(title))return title;
-                // Modern DocumentsUI grid/list rows include a precise filename plus
-                // size/date metadata in the accessibility description.
-                if(name.equals(description)||description.startsWith(name+", "))return description;
+                if(name.equals(title)||name.equals(description)||description.startsWith(name+", ")){
+                    // Dispatch the exact accessibility row's action rather than a stale
+                    // coordinate; the user-facing system picker remains in charge.
+                    if(node.isClickable()&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+                    AccessibilityNodeInfo row=node.getParent();
+                    for(int depth=0;row!=null&&depth<3;depth++){
+                        AccessibilityNodeInfo parent=null;
+                        try{
+                            if(row.isVisibleToUser()&&row.isClickable()&&row.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+                            parent=row.getParent();
+                        }finally{row.recycle();}
+                        row=parent;
+                    }
+                    if(row!=null)row.recycle();
+                }
             }
-            for(int i=0;i<node.getChildCount();i++){
-                String result=findImageLabel(node.getChild(i),name);if(result!=null)return result;
-            }
-            return null;
+            for(int i=0;i<node.getChildCount();i++)if(clickExactImage(node.getChild(i),name))return true;
+            return false;
         }finally{node.recycle();}
     }
     private void verifyPassword() throws Exception{

@@ -955,21 +955,32 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             return false;
         });
 
+        // Fullscreen publication can precede its final control transition.
+        // Do not press the exposed editor while the previous operation is still committing.
+        control(live.id, R.string.freeform_close);
         Rect target = nativeWindow(live.id);
         Rect[] input = {null};
-        waitFor("fixture text field in its native window", () -> {
-            for (android.view.accessibility.AccessibilityWindowInfo window : ui.getWindows()) {
-                Rect field = editableBounds(window.getRoot(), target);
-                if (field != null) {
-                    input[0] = field;
-                    return true;
-                }
-            }
-            return false;
-        });
+        waitFor("fixture text field in its native window", () -> (input[0]=nativeEditor(target))!=null);
+        android.util.Log.i("Edge103Test","Native editor tap "+input[0]+" within "+target);
         tap(input[0].centerX(), input[0].centerY());
-        waitFor("native keyboard visible", () -> shell("dumpsys input_method")
-                .matches("(?s).*(mInputShown=true|mIsInputViewShown=true|mShowRequested=true).*"));
+        // A first tap on an inactive freeform task can be consumed by Android's focus
+        // transition. Re-observe the actual editor and make a second genuine touch
+        // only if the keyboard has not appeared; never request IME through app internals.
+        long keyboardDeadline=SystemClock.elapsedRealtime()+3500;
+        while(!nativeImeShown()&&SystemClock.elapsedRealtime()<keyboardDeadline) SystemClock.sleep(200);
+        if(!nativeImeShown()){
+            Rect secondTarget=nativeWindow(live.id);
+            waitFor("editor visible after native focus change",()->(input[0]=nativeEditor(secondTarget))!=null);
+            android.util.Log.i("Edge103Test","Retry actual native editor tap "+input[0]+" within "+secondTarget);
+            tap(input[0].centerX(),input[0].centerY());
+        }
+        try{
+            waitFor("native keyboard visible", this::nativeImeShown);
+        }catch(AssertionError failure){
+            android.util.Log.i("Edge103Test",shell("dumpsys input_method"));
+            android.util.Log.i("Edge103Test",java.util.Arrays.stream(shell("dumpsys window").split("\\n")).filter(line->line.contains("mCurrentFocus")||line.contains("mFocusedApp")||line.contains("imeInputTarget")).collect(java.util.stream.Collectors.joining("\n")));
+            throw failure;
+        }
         shell("input text EdgeSwitchKeyboard");
         waitFor("fixture received keyboard input", () ->
                 shell("logcat -d -s EdgeSwitchFixture:I").contains("typed EdgeSwitchKeyboard"));
@@ -977,6 +988,18 @@ public final class WindowEngineInstrumentation extends Instrumentation {
 
         runOnMainSync(() -> FreeformOverlayService.restoreAndStop(app));
         waitFor("recovery cleared the journal", () -> !FreeformOverlayService.hasManaged(app));
+    }
+
+    private boolean nativeImeShown(){
+        return shell("dumpsys input_method").matches("(?s).*(mInputShown=true|mIsInputViewShown=true|mShowRequested=true).*");
+    }
+
+    private Rect nativeEditor(Rect target){
+        for(android.view.accessibility.AccessibilityWindowInfo window:ui.getWindows()){
+            Rect field=editableBounds(window.getRoot(),target);
+            if(field!=null)return field;
+        }
+        return null;
     }
 
     /** The real attached control after its final render, not an intermediate task frame. */
