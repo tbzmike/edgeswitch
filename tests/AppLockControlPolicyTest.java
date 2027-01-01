@@ -20,6 +20,12 @@ public final class AppLockControlPolicyTest{
         check(AppLockControlPolicy.validPackage("za.co.edgeswitch.sidebar"),"package ID");
         check(!AppLockControlPolicy.validPackage("com.whatsapp/ChatActivity"),"activity disallowed");
         check(!AppLockControlPolicy.validPackage("private conversation"),"not arbitrary text");
+        java.util.Set<String> group=new java.util.HashSet<>(java.util.Arrays.asList("com.example.first","com.example.second"));
+        check(AppLockControlPolicy.groupAllows(group,"com.example.first"),"selected group app");
+        check(AppLockControlPolicy.groupAllows(group,"com.example.second"),"second selected group app");
+        check(!AppLockControlPolicy.groupAllows(group,"com.example.third"),"unselected stays locked");
+        check(!AppLockControlPolicy.groupAllows(group,"com.example.first/SomeActivity"),"feature separate");
+        check(!AppLockControlPolicy.groupAllows(null,"com.example.first"),"no group grant");
         check(AppLockControlPolicy.HISTORY_LIMIT==100,"bounded history");
         System.out.println("PASS: temporary suspension duration, expiry, device state, and metadata restrictions.");
     }

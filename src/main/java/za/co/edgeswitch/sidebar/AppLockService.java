@@ -42,7 +42,7 @@ public final class AppLockService extends AccessibilityService {
         }
     };
     private final BroadcastReceiver packages=new BroadcastReceiver(){
-        @Override public void onReceive(Context c,Intent i){configure(false);}
+        @Override public void onReceive(Context c,Intent i){if(AppLockControls.groupCount(c)>0)AppLockControls.clearSuspension();configure(false);}
     };
 
     static boolean ready(Context c){
@@ -218,11 +218,11 @@ public final class AppLockService extends AccessibilityService {
             if(pending!=null){AppLockGateActivity old=gate;pending=null;gate=null;generation++;if(old!=null)old.finishWithoutGrant();}
             return;
         }
-        if(AppLockTrust.trusted(this))return;
+        if(AppLockControls.unlockedFor(this,next)||AppLockTrust.trusted(this))return;
         challenge(next);
     }
     private void challenge(String next){
-        if(next==null||cancelExitGate!=null||AppLockControls.suspended(this))return;
+        if(next==null||cancelExitGate!=null||AppLockControls.suspended(this)||AppLockControls.unlockedFor(this,next))return;
         if(!AppLockConfig.eligible(this,packageOf(next),AppLockConfig.excluded(this))){invalidate(false);return;}
         if(next.equals(pending)&&gate!=null&&gate.challengeActive())return;
         if(next.equals(pending)&&gate==null)return;
@@ -251,7 +251,7 @@ public final class AppLockService extends AccessibilityService {
         if(!active||lastPkg==null||!ManualData.interactive(this)||AppLockConfig.locked(this)
                 ||AppLockControls.suspended(this))return;
         String next=evaluate(currentTarget());
-        if(next==null||AppLockTrust.trusted(this))return;
+        if(next==null||AppLockControls.unlockedFor(this,next)||AppLockTrust.trusted(this))return;
         challenge(next);
     }
     private void invalidate(boolean home){
@@ -284,7 +284,7 @@ public final class AppLockService extends AccessibilityService {
     }
     static boolean hasActiveGrant(String key){
         AppLockService s=connected;
-        return s!=null&&s.active&&s.policy.authorized(key,android.os.SystemClock.elapsedRealtime());
+        return s!=null&&s.active&&(s.policy.authorized(key,android.os.SystemClock.elapsedRealtime())||AppLockControls.unlockedFor(s,key));
     }
     static boolean preAuthorize(String key){
         AppLockService s=connected;

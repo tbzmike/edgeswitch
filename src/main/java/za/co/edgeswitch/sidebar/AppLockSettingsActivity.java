@@ -12,6 +12,7 @@ import java.util.*;
 
 /** Authenticated setup with a searchable activity browser. No target app is started or inspected. */
 public final class AppLockSettingsActivity extends Activity {
+    private static final int PICK_LOCK_BACKGROUND=892;
     private FreezerDeviceAuth auth;
     private boolean unlocked,resumed,authSuccess;
     private int page,scanEpoch;
@@ -60,7 +61,28 @@ public final class AppLockSettingsActivity extends Activity {
             if(ok&&resumed&&auth.ready()){authSuccess=false;unlocked=true;draw();}
         });
     }
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);auth.result(request,result);}
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==PICK_LOCK_BACKGROUND){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&"content".equals(data.getData().getScheme())){
+                android.net.Uri chosen=data.getData();
+                auth.start("Confirm App Lock background",ok->{
+                    if(!ok||!auth.ready())return;
+                    Context app=getApplicationContext();
+                    new Thread(()->{
+                        boolean saved=AppLockAppearance.save(app,chosen);
+                        runOnUiThread(()->{
+                            if(isDestroyed()||isFinishing())return;
+                            Toast.makeText(this,saved?"App Lock background saved locally.":"Could not save the selected image.",Toast.LENGTH_LONG).show();
+                            forget();draw();
+                        });
+                    },"AppLock-background").start();
+                });
+            }
+            return;
+        }
+        auth.result(request,result);
+    }
     @Override protected void onDestroy(){
         cancelScan();if(registered)unregisterReceiver(screenOff);auth.destroy();super.onDestroy();
     }
@@ -165,6 +187,23 @@ public final class AppLockSettingsActivity extends Activity {
             if(allowed())AppLockConfig.prefs(this).edit().putBoolean(AppLockDetection.ENABLED,value).apply();
         });
         text(layout,AppLockDetection.diagnostics(this,ready));
+        heading(layout,"Lock screen appearance");
+        action(layout,"Theme · "+AppLockAppearance.THEMES[AppLockAppearance.theme(this)],false,()->{
+            if(!allowed())return;
+            new android.app.AlertDialog.Builder(this).setTitle("App Lock theme")
+                .setSingleChoiceItems(AppLockAppearance.THEMES,AppLockAppearance.theme(this),(d,w)->{
+                    if(allowed())AppLockAppearance.setTheme(this,w);d.dismiss();draw();
+                }).setNegativeButton("Cancel",null).show();
+        });
+        action(layout,AppLockAppearance.hasPhoto(this)?"Replace lock-screen background":"Choose lock-screen background",false,()->{
+            if(!allowed())return;
+            try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),PICK_LOCK_BACKGROUND);}
+            catch(RuntimeException unavailable){Toast.makeText(this,"Android image picker unavailable",Toast.LENGTH_LONG).show();}
+        });
+        if(AppLockAppearance.hasPhoto(this))action(layout,"Remove lock-screen background",false,()->{
+            if(allowed()){AppLockAppearance.clearPhoto(this);draw();}
+        });
+        text(layout,"The background is an optional reduced local copy, used only on EdgeSwitch's clearly labelled lock screen. Android's biometric prompt keeps its native appearance. No original URI or metadata is saved; the image is visible while App Lock asks for authentication.");
         heading(layout,"Important limitations");
         text(layout,"Android third-party App Lock is best effort: it reacts after the foreground event, not before an app draws; Recents snapshots, notifications, split screen and apps that do not expose a distinct Activity can reveal content. Android Settings, administrator, installer, permissions, emergency, home, dialer and keyboard remain outside App Lock. Disabling Accessibility or force-stopping EdgeSwitch disables external-app protection. Use an app's own security for sensitive data. WhatsApp chats commonly share one Activity. The optional exact screen-header marker can distinguish only uniquely exposed headers; use WhatsApp's native Chat Lock for reliable individual chat protection.");
         action(layout,"Back",false,this::finish);

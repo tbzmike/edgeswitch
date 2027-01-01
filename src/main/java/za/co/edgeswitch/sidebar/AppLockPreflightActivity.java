@@ -31,7 +31,7 @@ public final class AppLockPreflightActivity extends Activity {
         if(Build.VERSION.SDK_INT>=33)registerReceiver(screenOff,new IntentFilter(Intent.ACTION_SCREEN_OFF),Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(screenOff,new IntentFilter(Intent.ACTION_SCREEN_OFF));
         receiverRegistered=true;
-        Ui.Palette p=new Ui.Palette(this);
+        Ui.Palette p=AppLockAppearance.palette(this);
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setBackgroundColor(p.bg);body.setFitsSystemWindows(true);
         int pad=Ui.dp(this,24);body.setPadding(pad,pad,pad,pad);
@@ -39,7 +39,7 @@ public final class AppLockPreflightActivity extends Activity {
         Ui.place(this,body,Ui.label(this,"Authenticate to open the protected destination.",16,p.sub),8);
         TextView close=Ui.action(this,"Cancel",false,p);
         close.setOnClickListener(v->cancel());Ui.place(this,body,close,8);
-        setContentView(body);
+        setContentView(AppLockAppearance.decorate(this,body,p));
         auth=new FreezerDeviceAuth(this,request.key);
         main.postDelayed(expiry,Math.max(1,request.deadline-android.os.SystemClock.elapsedRealtime()));
     }

@@ -62,11 +62,13 @@ public final class AppLockControlsActivity extends Activity {
             button("Close",false,this::finish);return;
         }
         boolean suspended=AppLockControls.suspended(this);
-        String status=suspended?"Temporarily suspended · up to "+AppLockControls.remainingMinutes(this)+" min remaining":AppLockControls.protectionAvailable()?"Protection detector available":"Protection detector unavailable or no active rules";
+        int group=AppLockControls.groupCount(this);
+        String status=group>0?group+" selected apps unlocked · up to "+AppLockControls.remainingMinutes(this)+" min remaining":suspended?"Temporarily suspended · up to "+AppLockControls.remainingMinutes(this)+" min remaining":AppLockControls.protectionAvailable()?"Protection detector available":"Protection detector unavailable or no active rules";
         section("Protection");info(status);
         info("Suspension ends when the timer expires, screen turns off, process stops or protection is turned off. It does not switch App Lock off.");
-        if(suspended)button("Resume protection now",true,()->verify("Resume App Lock",()->{AppLockControls.clearSuspension();authenticated=true;draw();}));
-        if(!suspended&&AppLockControls.protectionAvailable()){
+        if(suspended||group>0)button("Resume protection now",true,()->verify("Resume App Lock",()->{AppLockControls.clearSuspension();authenticated=true;draw();}));
+        if(!suspended&&group==0&&AppLockControls.protectionAvailable()){
+            button("Unlock selected apps together",true,this::chooseGroup);
             button("Suspend for 5 minutes",true,()->suspend(5));
             button("Suspend for 15 minutes",false,()->suspend(15));
             button("Suspend for 30 minutes",false,()->suspend(30));
@@ -99,6 +101,33 @@ public final class AppLockControlsActivity extends Activity {
     }
     private void verify(String title,Runnable action){
         if(!auth.pending())auth.start(title,ok->{if(ok&&auth.ready()&&!isFinishing()&&!isDestroyed())action.run();});
+    }
+    private void chooseGroup(){
+        java.util.Set<String> valid=AppLockConfig.validApps(this,AppLockConfig.excluded(this));
+        java.util.ArrayList<String> packages=new java.util.ArrayList<>(valid);java.util.Collections.sort(packages);
+        if(packages.isEmpty()){toast("Choose whole-app protection rules first.");return;}
+        String[] names=new String[packages.size()];for(int i=0;i<names.length;i++){
+            String pkg=packages.get(i);String title=pkg;
+            try{title=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)).toString();}catch(Exception ignored){}
+            names[i]=title+" · "+pkg;
+        }
+        boolean[] checked=new boolean[names.length];
+        new AlertDialog.Builder(this).setTitle("Unlock selected protected apps")
+            .setMultiChoiceItems(names,checked,(d,which,value)->checked[which]=value)
+            .setNegativeButton("Cancel",null).setPositiveButton("Continue",(d,w)->{
+                java.util.Set<String> chosen=new java.util.HashSet<>();for(int i=0;i<checked.length;i++)if(checked[i])chosen.add(packages.get(i));
+                if(chosen.isEmpty()){toast("No apps selected.");return;}
+                new AlertDialog.Builder(this).setTitle("Re-lock selected apps after")
+                    .setMessage("Only the selected whole-app rules are temporarily unlocked. All other protection stays active. Screen off always re-locks.")
+                    .setItems(new String[]{"5 minutes","15 minutes","30 minutes"},(a,which)->{
+                        int minutes=new int[]{5,15,30}[which];
+                        verify("Unlock "+chosen.size()+" selected apps",()->{
+                            boolean ok=AppLockControls.unlockGroup(this,minutes,chosen);
+                            if(!ok)toast("Selected apps no longer eligible; nothing unlocked.");
+                            authenticated=true;draw();
+                        });
+                    }).setNegativeButton("Cancel",null).show();
+            }).show();
     }
     private void suspend(int minutes){
         verify("Suspend App Lock for "+minutes+" minutes",()->{
