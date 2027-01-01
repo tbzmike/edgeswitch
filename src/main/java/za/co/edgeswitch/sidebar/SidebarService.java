@@ -1814,10 +1814,6 @@ public final class SidebarService extends Service {
             if(hasPanelSubpage())return;
             SettingsRollback.set(this,PanelModes.ROLLBACK,PanelModes.next(PanelModes.selected(prefs)));
         });
-        if(frame.simple)mode.setOnLongClickListener(v->{
-            if(!hasPanelSubpage())SettingsRollback.set(this,PanelModes.ROLLBACK,frame.horizontalSimple?PanelModes.SIMPLE:PanelModes.SIMPLE_HORIZONTAL);
-            return true;
-        });
         frame.modeButton=mode;
         TextView keyboard=footerAction("",R.drawable.ic_sidebar_keyboard,true);
         keyboard.setContentDescription(getString(R.string.sidebar_show_keyboard));
@@ -3234,7 +3230,7 @@ public final class SidebarService extends Service {
         Panel frame=panel;
         if(frame==null||!frame.horizontalSimple||frame.carousel==null)return;
         frame.results.setVisibility(visibility);
-        boolean show=visibility==View.VISIBLE&&searchKey.isEmpty()&&!inSplitPicker()&&filesPanel==null&&!hasViewer();
+        boolean show=visibility==View.VISIBLE&&!inSplitPicker()&&filesPanel==null&&!hasViewer();
         boolean was=frame.carousel.getVisibility()==View.VISIBLE;
         if(show==was)return;
         FrameLayout.LayoutParams dimensions=new FrameLayout.LayoutParams(show?1:-1,show?1:-1);
@@ -6054,12 +6050,14 @@ public final class SidebarService extends Service {
             if (hiddenPanel != null) gap(hiddenPanel,wide||compact?3:7);
             gap(results,panelAppearance.floatingCards()?5:compact?0:wide?2:6);
             if(!horizontalSimple)gap(footer,panelAppearance.floatingCards()?5:buttonsAtTop?0:compact?0:wide?3:6);
-            modeButton.setText(simple?R.string.sidebar_go_full:compact?R.string.sidebar_go_simple:R.string.sidebar_go_compact);
-            modeButton.setTooltipText(modeButton.getText());
-            if(simple){
-                modeButton.setText("Full");
-                modeButton.setContentDescription(getString(R.string.sidebar_go_full));
-                modeButton.setTooltipText("Full mode · Hold to switch Simple orientation");
+            if(simple&&!horizontalSimple){
+                modeButton.setText("Horizontal");
+                modeButton.setContentDescription("Horizontal Simple");
+                modeButton.setTooltipText("Horizontal Simple");
+            }else{
+                modeButton.setText(horizontalSimple?R.string.sidebar_go_full:compact?R.string.sidebar_go_simple:R.string.sidebar_go_compact);
+                modeButton.setContentDescription(modeButton.getText());
+                modeButton.setTooltipText(modeButton.getText());
             }
             updateCompactVisibility();
         }
@@ -6538,7 +6536,7 @@ public final class SidebarService extends Service {
         private final Map<Entry,Integer> runningRows=new HashMap<>();
         Rows(List<Entry> e,List<String> p,boolean split){this(e,p,split,0);}
         Rows(List<Entry> e,List<String> p,boolean split,int prefix) {
-            timeline=e; pins=p; pickingSplit=split; reversed=bottomUpSearch()&&!(panel.horizontalSimple&&searchKey.isEmpty());profilePrefix=prefix;
+            timeline=e; pins=p; pickingSplit=split; reversed=bottomUpSearch()&&!panel.horizontalSimple;profilePrefix=prefix;
             scopeSimple=panel.simple;scopeCompact=panel.compact;scopeTab=selected;
             scopeQuery=searchKey;scopeFolder=pinnedFolderId;
             rebuildRecentOrder();

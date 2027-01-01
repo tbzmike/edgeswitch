@@ -14,7 +14,7 @@ final class PanelModes {
     }
     static boolean simple(SharedPreferences prefs){return selected(prefs)>=SIMPLE;}
     static boolean horizontal(SharedPreferences prefs){return selected(prefs)==SIMPLE_HORIZONTAL;}
-    static int next(int mode){return mode>=SIMPLE?FULL:mode+1;}
+    static int next(int mode){return mode>=SIMPLE_HORIZONTAL?FULL:mode+1;}
     static boolean valid(int mode){return mode>=FULL&&mode<=SIMPLE_HORIZONTAL;}
     static void write(SharedPreferences.Editor editor,int mode){
         editor.putBoolean(Ui.COMPACT_PANEL,mode==COMPACT).putBoolean(SIMPLE_PREF,mode==SIMPLE||mode==SIMPLE_HORIZONTAL).putBoolean(HORIZONTAL_PREF,mode==SIMPLE_HORIZONTAL);
