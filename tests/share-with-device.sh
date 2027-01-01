@@ -19,7 +19,7 @@ diag(){
     a shell dumpsys window windows > diagnostics/share-with-windows.txt || true
     a shell dumpsys activity top > diagnostics/share-with-top.txt || true
     a shell dumpsys activity permissions > diagnostics/share-with-grants.txt || true
-    a shell logcat -d -s AndroidRuntime:E ActivityTaskManager:W UriGrantsManagerService:W > diagnostics/share-with-log.txt || true
+    a shell logcat -d -s AndroidRuntime:E ActivityTaskManager:W UriGrantsManagerService:W EdgeBrowserDiag:I > diagnostics/share-with-log.txt || true
 }
 trap diag ERR
 xy(){
