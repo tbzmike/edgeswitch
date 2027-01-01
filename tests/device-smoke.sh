@@ -113,6 +113,17 @@ fi
 if [[ -n $fixture ]]; then
   app='Edge Test App'
   target=$fixture_pkg
+  # All apps clears the query, and alphabetically later rows can be below the
+  # viewport. Find the exact fixture via the same visible search field before
+  # exercising its long-press and Pin action instead of assuming it is on-screen.
+  if ! xy "$app" >/dev/null 2>&1; then
+    tap 'Search apps & settings'
+    a shell input text 'Edge%sTest'
+    for _ in {1..10}; do
+      if xy "$app" >/dev/null 2>&1; then break; fi
+      sleep .4
+    done
+  fi
 elif xy 'Clock' >/dev/null 2>&1; then
   app=Clock
   target=com.android.deskclock

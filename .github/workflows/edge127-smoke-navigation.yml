@@ -1,0 +1,49 @@
+name: Verify current sidebar smoke using identical 1.0.127 APK
+on:
+  push:
+    branches: [verify/edge127-smoke-navigation]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35,36]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch exact integrated evaluation APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base=76a7734a4e45ac43c0f4aacc011123b033576507
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53168301662 --jq .head_sha)" == "$base" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53168301662/jobs --jq '.jobs[]|select(.name=="build")|.conclusion')" == success ]]
+          [[ "$(git diff --name-only "$base" "$GITHUB_SHA" | sort)" == $'.github/workflows/edge127-smoke-navigation.yml\ntests/device-smoke.sh' ]]
+          mkdir -p build
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18413305984/zip > "$RUNNER_TEMP/apks.zip"
+          unzip -oq "$RUNNER_TEMP/apks.zip" -d build
+          (cd build; sha256sum -c runtime-checksums.txt)
+      - name: Enable emulator KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: |
+            mkdir -p diagnostics
+            bash -c 'set -o pipefail; status=0; SMOKE_SCREENSHOT=diagnostics/device-smoke.png bash tests/device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/device-smoke.txt || status=1; bash tests/input-device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/input-device-smoke.txt || status=1; exit "$status"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge127-smoke-navigation-${{ matrix.api }}
+          path: diagnostics/
