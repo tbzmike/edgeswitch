@@ -137,16 +137,43 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         // Generate our own harmless fixture image; no personal photos or screen content.
         android.graphics.Bitmap sample=android.graphics.Bitmap.createBitmap(32,24,android.graphics.Bitmap.Config.ARGB_8888);
         sample.eraseColor(0xff3c709a);ByteArrayOutputStream bytes=new ByteArrayOutputStream();sample.compress(android.graphics.Bitmap.CompressFormat.PNG,100,bytes);sample.recycle();
-        String name="EdgeSwitch-lock-test.png";shell("mkdir -p /sdcard/Download");writeShellFile("/sdcard/Download/"+name,bytes.toByteArray());
-        shell("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/"+name);
-        scrollTo("Choose lock-screen background");tap("Choose lock-screen background");openDownloads(name);tap(name);authenticate();
+        String name="EdgeSwitch-lock-test.png";
+        // Register the actual synthetic image in the media provider instead of relying
+        // on delayed shell media scans of a raw file in Downloads.
+        android.content.ContentValues values=new android.content.ContentValues();
+        values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,name);
+        values.put(android.provider.MediaStore.Images.Media.MIME_TYPE,"image/png");
+        values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,"Pictures/EdgeSwitchTest");
+        values.put(android.provider.MediaStore.Images.Media.IS_PENDING,1);
+        android.net.Uri media=context.getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);
+        check(media!=null,"could not create fixture image");
+        try(java.io.OutputStream out=context.getContentResolver().openOutputStream(media)){check(out!=null,"missing media output");out.write(bytes.toByteArray());}
+        values.clear();values.put(android.provider.MediaStore.Images.Media.IS_PENDING,0);
+        check(context.getContentResolver().update(media,values,null,null)==1,"fixture image not published");
+        scrollTo("Choose lock-screen background");tap("Choose lock-screen background");openImage(name);tap(name);authenticate();
         java.io.File image=new java.io.File(context.getNoBackupFilesDir(),"app_lock_background.png");
         await(()->image.isFile()&&image.length()>0,"background not saved");
         android.graphics.Bitmap decoded=android.graphics.BitmapFactory.decodeFile(image.getAbsolutePath());
         check(decoded!=null&&decoded.getWidth()==32&&decoded.getHeight()==24,"background is invalid");decoded.recycle();
         waitVisible("Unlock App Lock settings");tap("Unlock App Lock settings");authenticate();
         scrollTo("Remove lock-screen background");tap("Remove lock-screen background");check(!image.exists(),"background not removed");
-        runOnMainSync(settings::finish);shell("rm -f /sdcard/Download/"+name);
+        runOnMainSync(settings::finish);context.getContentResolver().delete(media,null,null);
+    }
+    private void openImage(String name) throws Exception{
+        // Recents usually exposes the most recently published image. On other
+        // DocumentsUI layouts select the Images root and our unique album.
+        for(int i=0;i<15;i++){
+            if(find(name)!=null)return;
+            if(find("EdgeSwitchTest")!=null){tap("EdgeSwitchTest");continue;}
+            for(String item:new String[]{"Show roots","Open navigation drawer","Navigate up"})if(find(item)!=null){
+                tap(item);
+                if(find("Images")!=null){tap("Images");break;}
+                if(find("Recent")!=null){tap("Recent");break;}
+                shell("input keyevent KEYCODE_BACK");
+            }
+            SystemClock.sleep(400);
+        }
+        waitVisible(name);
     }
     private void verifyPassword() throws Exception{
         String separate="SeparatePass42";
