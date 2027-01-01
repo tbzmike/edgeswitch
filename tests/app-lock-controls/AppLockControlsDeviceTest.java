@@ -24,9 +24,9 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
     private static final String PIN="4826";
     private static final String PKG="za.co.edgeswitch.sidebar";
     private UiAutomation ui;
-    private boolean backupTest,backupOnly;
+    private boolean backupTest,backupOnly,passwordOnly;
     private Context context;
-    @Override public void onCreate(Bundle args){super.onCreate(args);backupTest=args!=null&&"true".equals(args.getString("backupTest"));backupOnly=args!=null&&"true".equals(args.getString("backupOnly"));start();}
+    @Override public void onCreate(Bundle args){super.onCreate(args);backupTest=args!=null&&"true".equals(args.getString("backupTest"));backupOnly=args!=null&&"true".equals(args.getString("backupOnly"));passwordOnly=args!=null&&"true".equals(args.getString("passwordOnly"));start();}
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -44,6 +44,9 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             android.app.KeyguardManager km=context.getSystemService(android.app.KeyguardManager.class);
             check(km!=null&&km.isDeviceSecure(),"emulator PIN setup failed");
             verifyComponents();
+            if(passwordOnly){
+                verifyPassword();result.putString("stream","\nPASS: custom App Lock password setup, wrong password refusal, controls authentication and return to phone credentials.\n");finish(Activity.RESULT_OK,result);return;
+            }
             if(backupOnly){
                 verifyBackup();
                 result.putString("stream","\nPASS: native-authenticated SAF export and validated merge, cancellation, invalid rules and preserved settings.\n");
@@ -108,6 +111,31 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         }finally{
             try{shell("locksettings clear --old "+PIN);}catch(Throwable ignored){}
         }
+    }
+    private void verifyPassword() throws Exception{
+        String separate="SeparatePass42";
+        Activity settings=startActivitySync(new Intent().setClassName(PKG,PKG+".AppLockSettingsActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        tap("Unlock App Lock settings");authenticate();scrollTo("Set custom App Lock password");tap("Set custom App Lock password");
+        tap("New password (6–128 characters)");shell("input text "+separate);
+        tap("Confirm password");shell("input text "+separate);
+        tap("Save");waitVisible("Unlock App Lock settings");
+        check(context.getSharedPreferences("private_app_lock",Context.MODE_PRIVATE).contains("custom_password_verifier"),"custom verifier was not stored");
+        check(!context.getSharedPreferences("private_app_lock",Context.MODE_PRIVATE).getString("custom_password_verifier","").contains(separate),"plaintext password persisted");
+        tap("Unlock App Lock settings");waitVisible("App Lock password");check(!nativeFocused(),"native credential was offered in password mode");
+        tap("App Lock password");shell("input text "+PIN);tap("Unlock");
+        waitVisible("App Lock password");check(find("Enable App Lock")==null,"phone PIN accepted as custom password");
+        SystemClock.sleep(2300);tap("App Lock password");shell("input text "+separate);tap("Unlock");
+        waitVisible("Enable App Lock");scrollTo("Return to phone authentication");
+        // Separate management entry point must use the same local password.
+        Activity controls=startActivitySync(AppLockControlsActivity.intent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        tap("Authenticate");waitVisible("App Lock password");check(!nativeFocused(),"controls fell back to phone credential");
+        tap("App Lock password");shell("input text "+separate);tap("Unlock");waitVisible("Protection");
+        runOnMainSync(controls::finish);
+        waitVisible("Unlock App Lock settings");tap("Unlock App Lock settings");waitVisible("App Lock password");
+        tap("App Lock password");shell("input text "+separate);tap("Unlock");
+        scrollTo("Return to phone authentication");tap("Return to phone authentication");tap("Remove");
+        waitVisible("Unlock App Lock settings");check(!context.getSharedPreferences("private_app_lock",Context.MODE_PRIVATE).contains("custom_password_verifier"),"custom verifier not removed");
+        tap("Unlock App Lock settings");authenticate();waitVisible("Enable App Lock");runOnMainSync(settings::finish);
     }
     private void verifyComponents() throws Exception{
         PackageManager pm=context.getPackageManager();

@@ -49,7 +49,7 @@ public final class AppLockGateActivity extends Activity {
         Ui.place(this,body,title,8);
         TextView note=Ui.label(this,label+(key.contains("/")?" · Protected feature":" · Protected app"),17,p.text);note.setGravity(Gravity.CENTER);
         Ui.place(this,body,note,12);
-        TextView unlock=Ui.action(this,"Unlock with device authentication",true,p);
+        TextView unlock=Ui.action(this,AppLockPassword.label(this),true,p);
         unlock.setOnClickListener(v->{
             if(resumed&&hasWindowFocus()&&!done){main.removeCallbacks(focusedRequest);started=true;request();}
             else scheduleFocusedRequest();
@@ -67,7 +67,8 @@ public final class AppLockGateActivity extends Activity {
         if(focused)scheduleFocusedRequest();else main.removeCallbacks(focusedRequest);
     }
     @Override protected void onStart(){super.onStart();foreground=true;}
-    @Override protected void onStop(){foreground=false;super.onStop();}
+    @Override protected void onStop(){
+        if(auth!=null)auth.cancelCustom();foreground=false;super.onStop();}
     @Override protected void onResume(){super.onResume();resumed=true;scheduleFocusedRequest();}
     @Override protected void onPause(){resumed=false;main.removeCallbacks(focusedRequest);super.onPause();}
     private void request(){

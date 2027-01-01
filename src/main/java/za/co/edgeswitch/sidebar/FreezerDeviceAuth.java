@@ -11,13 +11,15 @@ import android.os.CancellationSignal;
 import android.provider.Settings;
 import java.util.function.Consumer;
 
-/** Only the OS receives credentials; no PIN or biometric data is available to EdgeSwitch. */
+/** Phone credentials stay with Android; optional separate App Lock password uses a local verifier. */
 final class FreezerDeviceAuth {
     private static final int REQUEST=269;
     private final Activity activity;
     private final String lockRule;
     private final boolean appLock;
     private CancellationSignal signal;
+    private AlertDialog passwordDialog;
+    private boolean customAttempt;
     private Consumer<Boolean> callback;
     private String title;
 
@@ -43,7 +45,9 @@ final class FreezerDeviceAuth {
         }
         callback=done;
         title=reason;
-        if(appLock&&!AppLockConfig.useBiometrics(activity,lockRule)){credential();return;}
+        customAttempt=appLock&&AppLockPassword.configured(activity);
+        if(customAttempt){passwordDialog=AppLockPassword.verify(activity,title,this::finish);return;}
+        if(appLock&&lockRule!=null&&!AppLockConfig.useBiometrics(activity,lockRule)){credential();return;}
         if(Build.VERSION.SDK_INT>=30)try{
             BiometricManager biometrics=activity.getSystemService(BiometricManager.class);
             if(biometrics!=null&&biometrics.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
@@ -105,11 +109,13 @@ final class FreezerDeviceAuth {
     void result(int request,int result){if(request==REQUEST)finish(result==Activity.RESULT_OK);}
     private void finish(boolean ok){
         Consumer<Boolean> done=callback;
-        callback=null;signal=null;
-        if(done!=null&&!activity.isFinishing()&&!activity.isDestroyed())done.accept(ok&&ready());
+        callback=null;signal=null;passwordDialog=null;
+        if(done!=null&&!activity.isFinishing()&&!activity.isDestroyed())done.accept(ok&&ready()&&(!appLock||customAttempt==AppLockPassword.configured(activity)));
     }
+    void cancelCustom(){if(passwordDialog!=null)passwordDialog.dismiss();}
     void destroy(){
         callback=null;
+        AlertDialog dialog=passwordDialog;passwordDialog=null;if(dialog!=null)dialog.dismiss();
         CancellationSignal current=signal;
         signal=null;
         if(current!=null)current.cancel();

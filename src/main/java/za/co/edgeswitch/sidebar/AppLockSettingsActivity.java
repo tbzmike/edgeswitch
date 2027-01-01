@@ -32,7 +32,7 @@ public final class AppLockSettingsActivity extends Activity {
     }
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
-        auth=new FreezerDeviceAuth(this);
+        auth=new FreezerDeviceAuth(this,true);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if(Build.VERSION.SDK_INT>=31)getWindow().setHideOverlayWindows(true);
         if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(false);
@@ -46,6 +46,7 @@ public final class AppLockSettingsActivity extends Activity {
         draw();
     }
     @Override protected void onStop(){
+        if(auth!=null)auth.cancelCustom();
         resumed=false;
         if(!auth.pending()){forget();draw();}
         super.onStop();
@@ -82,7 +83,7 @@ public final class AppLockSettingsActivity extends Activity {
         if(isFinishing()||isDestroyed())return;
         cancelScan();frame();
         if(!unlocked){heading(layout,"App Lock settings locked");
-            text(layout,"Authenticate with your phone's enrolled biometrics or screen lock to view or change protected apps and features.");
+            text(layout,AppLockPassword.configured(this)?"Enter the separate App Lock password to view or change protection rules.":"Authenticate with your phone's enrolled biometrics or screen lock to view or change protected apps and features.");
             action(layout,"Unlock App Lock settings",true,this::unlock);action(layout,"Back",false,this::finish);
             setContentView(layout);return;}
         if(page!=0){drawBrowser();return;}
@@ -146,7 +147,20 @@ public final class AppLockSettingsActivity extends Activity {
             if(allowed())AppLockConfig.prefs(this).edit().putBoolean(AppLockConfig.USE_BIOMETRICS,value).apply();
         });
         heading(layout,"Authentication");
-        text(layout,"Android 11 and newer use your available enrolled face/fingerprint or phone PIN, pattern or password through the Android prompt. Older versions use compatible device credentials. EdgeSwitch never sees them. Long-press a selected row to choose its authentication and re-entry grace period. Screen off always re-locks.");
+        boolean custom=AppLockPassword.configured(this);
+        text(layout,custom?"Custom App Lock password is active. All App Lock authentication uses it instead of phone credentials. Existing trusted contexts and re-entry grace remain as configured.":"Use your phone's authentication or set a separate App Lock password. Android credentials are still required to use App Lock.");
+        action(layout,custom?"Change custom App Lock password":"Set custom App Lock password",true,()->{
+            if(allowed())AppLockPassword.change(this,this::allowed,()->{forget();draw();});
+        });
+        if(custom)action(layout,"Return to phone authentication",false,()->{
+            if(!allowed())return;
+            new android.app.AlertDialog.Builder(this).setTitle("Remove custom App Lock password?")
+                .setMessage("App Lock will return to your existing phone authentication preferences.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->{
+                    if(allowed()&&AppLockPassword.remove(this)){forget();draw();}
+                }).show();
+        });
+        text(layout,"When the custom password is not configured, Android 11 and newer use your available enrolled face/fingerprint or phone PIN, pattern or password through the Android prompt. Older versions use compatible device credentials. EdgeSwitch never sees them. Long-press a selected row to choose its authentication and re-entry grace period. Screen off always re-locks.");
         switchRow("Advanced detection with already-authorized Shizuku",AppLockDetection.enabled(this),value->{
             if(allowed())AppLockConfig.prefs(this).edit().putBoolean(AppLockDetection.ENABLED,value).apply();
         });
@@ -307,7 +321,7 @@ public final class AppLockSettingsActivity extends Activity {
         String[] times={"Immediately on leaving","30 seconds after leaving","1 minute after leaving","5 minutes after leaving"};
         int[] seconds={0,30,60,300};
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);int pad=Ui.dp(this,18);form.setPadding(pad,pad,pad,0);
-        form.addView(Ui.label(this,"Authentication",15,colors.text));
+        form.addView(Ui.label(this,AppLockPassword.configured(this)?"Phone-mode authentication (used after removing custom password)":"Authentication",15,colors.text));
         Spinner mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,modes));mode.setSelection(AppLockConfig.authMode(this,row.key));form.addView(mode);
         form.addView(Ui.label(this,"Re-lock on leaving",15,colors.text));
         Spinner time=new Spinner(this);time.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,times));

@@ -19,7 +19,7 @@ import android.widget.Toast;
 
 /** Tile and widget only open this screen. Native authentication protects every private action. */
 public final class AppLockControlsActivity extends Activity {
-    private final FreezerDeviceAuth auth=new FreezerDeviceAuth(this);
+    private final FreezerDeviceAuth auth=new FreezerDeviceAuth(this,true);
     private LinearLayout body;
     private Ui.Palette colors;
     private boolean authenticated;
@@ -35,6 +35,7 @@ public final class AppLockControlsActivity extends Activity {
         draw();
     }
     @Override protected void onStop(){
+        if(auth!=null)auth.cancelCustom();
         // No authorization survives leaving the controls screen or a screen-off cycle.
         if(authenticated){authenticated=false;draw();}
         super.onStop();
@@ -56,7 +57,7 @@ public final class AppLockControlsActivity extends Activity {
         scroll.addView(body);setContentView(scroll);
         title("App Lock controls");
         if(!authenticated){
-            info("Confirm your phone’s fingerprint, supported face recognition, PIN, pattern or password to manage protection.");
+            info(AppLockPassword.configured(this)?"Enter your separate App Lock password to manage protection.":"Confirm your phone’s fingerprint, supported face recognition, PIN, pattern or password to manage protection.");
             button("Authenticate",true,()->verify("Open App Lock controls",()->{authenticated=true;draw();}));
             button("Close",false,this::finish);return;
         }

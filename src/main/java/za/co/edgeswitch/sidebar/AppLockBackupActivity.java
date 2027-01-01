@@ -28,7 +28,7 @@ import java.util.TreeSet;
 public final class AppLockBackupActivity extends Activity {
     private static final int SAVE = 459, OPEN = 460;
     private static final int MAX_BYTES = 256 * 1024, MAX_RULES = 3000;
-    private final FreezerDeviceAuth auth = new FreezerDeviceAuth(this);
+    private final FreezerDeviceAuth auth = new FreezerDeviceAuth(this,true);
     private boolean busy;
     private TextView save, open;
     private static final String SCOPE = "This backup contains only protected app package and activity names and their authentication/relock choices. It is not encrypted; choose a private location. It never contains screen text, chat identifiers, credentials, biometric information, trusted locations, unlock sessions or security history. Screen-specific rules and trusted contexts must be set up again. Restoring merges valid rules for installed apps without changing your current master switch or mode.";
@@ -56,6 +56,8 @@ public final class AppLockBackupActivity extends Activity {
         Ui.place(this,body,save,12); Ui.place(this,body,open,8);
         setContentView(scroll);
     }
+
+    @Override protected void onStop(){auth.cancelCustom();super.onStop();}
 
     private void choose(int request) {
         if(busy||isFinishing()||isDestroyed()) return;

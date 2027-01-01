@@ -32,7 +32,7 @@ public final class AppLockService extends AccessibilityService {
     private final SharedPreferences.OnSharedPreferenceChangeListener changes=(p,k)->{
         if(k==null||AppLockConfig.ENABLED.equals(k)||AppLockConfig.ADVANCED.equals(k)||AppLockConfig.APPS.equals(k)
             ||AppLockConfig.FEATURES.equals(k)||AppLockScreenRules.ENABLED.equals(k)||AppLockScreenRules.RULES.equals(k)
-            ||AppLockConfig.USE_BIOMETRICS.equals(k)||AppLockDetection.ENABLED.equals(k)
+            ||AppLockPassword.RECORD.equals(k)||AppLockConfig.USE_BIOMETRICS.equals(k)||AppLockDetection.ENABLED.equals(k)
             ||k.startsWith(AppLockConfig.AUTH_PREFIX)||k.startsWith(AppLockConfig.TIMEOUT_PREFIX)){AppLockControls.clearSuspension();configure(true);}
     };
     private final BroadcastReceiver screen=new BroadcastReceiver(){

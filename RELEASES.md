@@ -1,3 +1,7 @@
+## 1.0.122
+
+- Optional separate local App Lock password, salted PBKDF2-HMAC-SHA256 verifier and bounded retry delays. It replaces biometric/device-credential prompts for selected eligible user apps and dedicated App Lock management screens when configured. Remove it from authenticated App Lock settings to restore device authentication. Existing trusted contexts and re-entry grace still apply. Phone screen lock and Android Accessibility are still required. Android Settings, package installer and administrative permission controls remain available. This is ordinary app privacy, not a device-supervision or anti-removal mechanism.
+
 ## 1.0.121
 
 - Ordinary Accessibility Keep Alive: when a selected, previously Android-authorized and connected service retains its exact authorization while its package is genuinely frozen, a continuously observed in-memory restart-only witness can queue the existing optional one-time reconnect after actual thaw. Revoke-on-freeze and exact launch rules are not required, still optional and off unless configured.

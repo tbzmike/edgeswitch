@@ -28,7 +28,7 @@ import java.util.Map;
 public final class AppLockTrustActivity extends Activity {
     private static final int LOC_PERMISSION=771, BT_PERMISSION=772;
     private final Handler main=new Handler(Looper.getMainLooper());
-    private final FreezerDeviceAuth auth=new FreezerDeviceAuth(this);
+    private final FreezerDeviceAuth auth=new FreezerDeviceAuth(this,true);
     private boolean unlocked,permissionPending,visible;
     private CancellationSignal position;
     private Ui.Palette colors;
@@ -47,6 +47,7 @@ public final class AppLockTrustActivity extends Activity {
     }
     @Override protected void onPause(){visible=false;super.onPause();}
     @Override protected void onStop(){
+        if(auth!=null)auth.cancelCustom();
         cancelPosition();if(!auth.pending())unlocked=false;
         super.onStop();
     }
@@ -84,7 +85,7 @@ public final class AppLockTrustActivity extends Activity {
         scroll.addView(body);setContentView(scroll);
         heading("Trusted devices and locations");
         if(!unlocked){
-            info("Authenticate with the phone’s screen lock before viewing or changing trusted contexts.");
+            info(AppLockPassword.configured(this)?"Enter your separate App Lock password before viewing or changing trusted contexts.":"Authenticate with the phone’s screen lock before viewing or changing trusted contexts.");
             button("Unlock trusted settings",true,this::unlock);
             button("Back",false,this::finish);return;
         }

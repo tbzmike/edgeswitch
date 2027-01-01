@@ -80,6 +80,7 @@ public final class AppLockPreflightActivity extends Activity {
         super.onPause();
     }
     @Override protected void onStop(){
+        if(auth!=null)auth.cancelCustom();
         // If Home/another task takes the foreground before authentication ever started,
         // revoke the one-shot request. Once native auth starts, the credential Activity
         // itself may stop this window; native cancellation and screen-off handle that.
