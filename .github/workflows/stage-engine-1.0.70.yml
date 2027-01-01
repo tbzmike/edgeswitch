@@ -1,0 +1,134 @@
+name: Stage EdgeSwitch 1.0.70 integrated engine
+on:
+  push:
+    branches: [stage/engine-1.0.70]
+permissions:
+  contents: read
+concurrency:
+  group: es70-engine-stage
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Prepare pinned engine and original EdgeSwitch source
+        run: python3 embedded-engine/prepare.py "$RUNNER_TEMP/engine"
+      - name: Install pinned Android SDK and native toolchain
+        run: |
+          cd "$RUNNER_TEMP/engine"
+          python3 tools/ci/install-sdk.py 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;29.0.14206865' 'cmake;3.31.6' 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Build integrated app, same-signed bridge and independent legacy Shizuku client
+        run: |
+          cd "$RUNNER_TEMP/engine"
+          ./gradlew --no-daemon --stacktrace :manager:assembleFossDebug :compat:assembleDebug :probe:assembleLegacyDebug
+          mkdir -p "$GITHUB_WORKSPACE/stage-dist"
+          cp manager/build/outputs/apk/foss/debug/*.apk "$GITHUB_WORKSPACE/stage-dist/EdgeSwitch-debug.apk"
+          cp compat/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/stage-dist/Compatibility-debug.apk"
+          cp probe/build/outputs/apk/legacy/debug/*.apk "$GITHUB_WORKSPACE/stage-dist/LegacyClient-debug.apk"
+      - name: Verify application identity, version and same-signed bridge
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/aapt2" dump badging stage-dist/EdgeSwitch-debug.apk > "$RUNNER_TEMP/engine-badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='184' versionName='1.0.70'" "$RUNNER_TEMP/engine-badging.txt"
+          "$tools/aapt2" dump badging stage-dist/Compatibility-debug.apk > "$RUNNER_TEMP/compat-badging.txt"
+          grep -F "name='moe.shizuku.privileged.api'" "$RUNNER_TEMP/compat-badging.txt"
+          a=$("$tools/apksigner" verify --print-certs stage-dist/EdgeSwitch-debug.apk | grep 'certificate SHA-256 digest:')
+          b=$("$tools/apksigner" verify --print-certs stage-dist/Compatibility-debug.apk | grep 'certificate SHA-256 digest:')
+          [[ "$a" == "$b" ]]
+      - name: Build same-signed instrumentation fixtures from unchanged candidate
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-debug.apk TEST_SAVED_ENABLE=1 TEST_HANDOFF_RULES=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
+          mapfile -t dex < <(unzip -Z1 stage-dist/EdgeSwitch-debug.apk | grep -E '^classes[0-9]*\.dex$')
+          [[ ${#dex[@]} -ge 1 ]]
+          for entry in "${dex[@]}" AndroidManifest.xml resources.arsc; do
+            cmp <(unzip -p stage-dist/EdgeSwitch-debug.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
+          done
+          cp build/emulator*.apk stage-dist/
+          curl -fsSL --retry 3 https://github.com/rushiranpise/Shizuku-Next/releases/download/v14.0.43-next/shizuku-next.apk -o stage-dist/shizuku-next.apk
+          echo '9b4745bfebc16714c14a30b2aac6639a87948a9eb8c6ac03d3afa777b512520b  stage-dist/shizuku-next.apk' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage-build-not-for-release
+          path: stage-dist
+  legacy-smoke:
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage-build-not-for-release
+          path: stage-dist
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify unchanged Shizuku client authorization and genuine shell user service
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: python3 embedded-engine/smoke.py stage-dist/EdgeSwitch-debug.apk stage-dist/Compatibility-debug.apk stage-dist/LegacyClient-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage-diagnostics
+          path: diagnostics
+  regression:
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [embedded, external]
+        group: [features, cards]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage-build-not-for-release
+          path: build
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify same candidate running real EdgeSwitch actions
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TEST_EMBEDDED_ENGINE: ${{ matrix.backend == 'embedded' && '1' || '0' }}
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
+          script: |
+            mkdir -p diagnostics
+            bash -c 'if [[ "$GROUP" == features ]]; then TEST_SWIPE_UP=1 TEST_PINNED_FOLDERS=1 TEST_HANDLE_SWIPE=1 TEST_BARCODE_SCANNER=1 TEST_RULE_CONFLICTS=1 TEST_FREEZE_PAUSE=1 TEST_SMART_FEATURES=1 TEST_BATTERY_OPTIMIZATION=1 TEST_AUTO_SITE=1 TEST_HANDOFF_RULES=1 TEST_DEFAULT_BROWSER_HANDOFF=1 bash tests/saved-enable-device.sh; else TEST_THREE_PANEL_MODES=1 TEST_CARD_RUNNING=1 TEST_FLOATING_CARDS=1 bash tests/saved-enable-device.sh; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-${{ matrix.backend }}-${{ matrix.group }}-diagnostics
+          path: diagnostics

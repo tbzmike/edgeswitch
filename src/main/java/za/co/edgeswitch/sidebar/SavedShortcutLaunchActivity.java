@@ -22,20 +22,25 @@ public final class SavedShortcutLaunchActivity extends Activity {
 
     private void launch() {
         if(handled||isFinishing()||isDestroyed()) return;
-        handled=true;
         String key=getIntent().getStringExtra(KEY);
         SearchAction shortcut=key==null?null:SavedShortcuts.find(this,key);
         if(shortcut==null) { finish();return; }
+        if(!SearchAction.frozen(this,shortcut.packageName)&&!shortcut.contact
+                &&AppLockController.intercept(this,shortcut.packageName,AppLockController.componentClass(this,shortcut),
+                        this::launch,this::finish))return;
+        handled=true;
         try {
             if(SearchAction.frozen(this,shortcut.packageName)) {
                 startActivity(EnableActivity.forShortcut(this,key,FloatActivity.NORMAL));
             } else if(shortcut.open(this)) {
                 AppLaunch.remember(this,key,shortcut.packageName);
             } else {
-                startActivity(ShortcutCaptureActivity.repairIntent(this,key));
+                ShortcutMenuRequest.openOrRepair(this,shortcut);
+                return;
             }
         } catch(RuntimeException unavailable) {
-            Toast.makeText(this,"Android could not open the shortcut. It is still saved.",Toast.LENGTH_LONG).show();
+            ShortcutMenuRequest.openOrRepair(this,shortcut);
+            return;
         }
         finish();
     }

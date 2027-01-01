@@ -1,0 +1,1 @@
+Resolve the exact original link through Android's native activity preference after enabling the selected website app. Preserve the original VIEW category when supported, fall back only to a verified exact activity, and avoid forcing a separate launcher task.

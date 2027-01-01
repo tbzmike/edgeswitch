@@ -89,13 +89,16 @@ a install -r --no-incremental build/web-recents-fixture.apk
 a shell cmd role add-role-holder --user 0 android.app.role.BROWSER za.co.edgeswitch.webrecentsfixture 0 || true
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 settings
+if xy 'Welcome to EdgeSwitch' >/dev/null; then
+ scrolltap 'Shizuku and device features'
+ from_guide=true
+else from_guide=false; fi
 waitxy 'Set up EdgeSwitch' >/dev/null
-waitxy 'Shizuku first' >/dev/null
+waitxy 'Shizuku first'  >/dev/null
 dump | grep -F 'Scan 1 complete' >/dev/null
 tap 'Rescan device features'
 dump | grep -F 'Scan 2 complete' >/dev/null
-echo 'PASS: Rescan runs again with visible completion even without a privileged helper.'
-
+echo 'PASS: Rescan reports a new run even without Shizuku authorization.'
 dump | grep -F 'No Shizuku manager installed · not connected' >/dev/null
 tap 'Download Shizuku Next on GitHub'
 if p=$(xy 'EdgeSwitch Test Browser');then a shell input tap $p;fi
@@ -122,6 +125,10 @@ for _ in {1..22};do
 done
 [[ "$allowed" == true ]]
 scrolltap 'Continue to EdgeSwitch'
+if [[ $from_guide == true ]]; then
+ a shell input swipe 500 760 500 1860 380
+ scrolltap 'Skip setup for now'
+fi
 waitxy 'Collapse all tabs' >/dev/null
 tap 'Collapse all tabs'
 waitxy 'Sidebar, collapsed' >/dev/null
@@ -138,15 +145,46 @@ echo 'PASS: Expand all opens multiple Settings tabs without closing Settings.'
 # EdgeSwitch app itself does not write this Android development setting.
 # With Shizuku active but unverified, the actual quick popup control is absent.
 settings
-tap 'Start sidebar'
-waitxy 'Stop sidebar' >/dev/null
+tap 'Start EdgeSwitch'
+waitxy 'Sidebar is on' >/dev/null
 a shell input keyevent KEYCODE_HOME
 open_from_handle
 tap 'Show keyboard'
 a shell input text Edge%sTest%sApp
 waitxy 'Edge Test App' >/dev/null
 absent 'Open Edge Test App in floating window'
-absent 'Split screen with Edge Test App'
+waitxy 'Split screen with Edge Test App' >/dev/null
+echo 'PASS: a supported phone exposes the row split shortcut before a launch is verified.'
+if [[ ${SCAN_SPLIT_ONLY:-0} == 1 ]]; then
+ a install -r --no-incremental build/emulator-split-fixture.apk
+ tap 'Split screen with Edge Test App'
+ tap 'Choose second app'
+ a shell input text Edge%sPair%sApp
+ tap 'Edge Pair App'
+ found=false
+ for _ in {1..18};do
+  a shell dumpsys activity activities > diagnostics/split-proof.txt
+  if grep -E 'Task\{.*za\.co\.edgeswitch\.testfixture.*mode=multi-window' diagnostics/split-proof.txt &&
+     grep -E 'Task\{.*za\.co\.edgeswitch\.splitfixture.*mode=multi-window' diagnostics/split-proof.txt;then
+    found=true
+    break
+  fi
+  sleep .55
+ done
+ [[ "$found" == true ]]
+ echo 'PASS: the restored sidebar split button opened both selected apps side by side.'
+ a shell am force-stop za.co.edgeswitch.testfixture
+ a shell am force-stop za.co.edgeswitch.splitfixture
+ a shell input keyevent KEYCODE_HOME
+ settings
+ tap 'Search EdgeSwitch settings'
+ a shell input text Rescan%sdevice%sfeatures
+ tap 'Rescan device features'
+ waitxy 'Set up EdgeSwitch' >/dev/null
+ dump | grep -F 'Verified on this device' >/dev/null
+ echo 'PASS: the device remains verified after rescan.'
+ exit 0
+fi
 # Validate rendered pixels on the same icon before, during and after Android disables it.
 javac -d "$out" tests/IconPixel.java
 icon_pixel(){
@@ -224,13 +262,16 @@ open_from_handle
 waitxy 'Show keyboard' >/dev/null
 tap Close
 settings
-tap 'Stop sidebar'
+tap 'Search EdgeSwitch settings'
+a shell input text stop%sedgeswitch
+a shell input keyevent KEYCODE_BACK
+tap 'Stop EdgeSwitch'
 a shell input keyevent KEYCODE_SLEEP
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 wait_handle_count 0
-echo 'PASS: the restored 0.1.90 handle detaches during sleep and comes back usable after three wakes; explicit Stop is respected.'
-tap 'Start sidebar'
+echo 'PASS: three screen-off cycles restore one usable handle; an explicit Stop is respected.'
+tap 'Start EdgeSwitch'
 wait_handle_count 1
 a shell am force-stop za.co.edgeswitch.testfixture
 a install -r --no-incremental build/emulator-split-fixture.apk

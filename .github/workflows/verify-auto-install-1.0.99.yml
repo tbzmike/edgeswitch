@@ -1,0 +1,72 @@
+name: EdgeSwitch automatic verified-file to Android installation
+on:
+  push:
+    branches: [verify/refinement-auto-install-1.0.99]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Verify production unsigned payload and build disposable same-signer fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18248663124/zip > "$RUNNER_TEMP/unsigned.zip"
+          echo '7cb5afb1203b9677226e2e26a35bafe859a7d23cbfc34d8f0ef85d3b99d69bd3  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/full"
+          echo '9199af6ceb7e0c1637017e285cf833b093817b803032e5b499a2531d5f0c0473  '"$RUNNER_TEMP/full/EdgeSwitch-unsigned.apk" | sha256sum -c
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          bash build.sh
+          bash tests/update-install-fixture.sh "$RUNNER_TEMP/full/EdgeSwitch-unsigned.apk"
+          python3 - <<'PY'
+          import zipfile,os
+          a=zipfile.ZipFile(os.environ['RUNNER_TEMP']+'/full/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-update-target.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: disposable-installer-fixtures
+          path: build/emulator-update-*.apk
+  install:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: disposable-installer-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/update-install-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: install-${{ matrix.api }}
+          path: diagnostics/

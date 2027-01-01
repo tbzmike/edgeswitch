@@ -1,0 +1,103 @@
+name: Package verified EdgeSwitch 1.0.82
+on:
+  push:
+    branches: [release/publish-1.0.82]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: es82-signed-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Verify source consistency and exact original signed evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for prior in 86f8ae07dfb4fcf8565bd6c8dee72da99e247098 03073b43471640a26312a5bd30607986968dd6f1 926ad92de28df934ba1fdb2604f3d65396e11213; do
+            git fetch --depth=1 --no-tags origin "$prior"
+            git diff --name-only "$prior" "$GITHUB_SHA" > "$RUNNER_TEMP/test-only.diff"
+            while IFS= read -r p; do
+              case "$p" in .github/workflows/verify-engine-1.0.82.yml|.github/workflows/retry-1.0.82-a.yml|.github/workflows/retry-1.0.82-b.yml|tests/shizuku-runtime/DirectTest.java|tests/semantic-search-device.sh|tests/getting-started-device.sh|tests/honor-recovery-device.sh) ;; *) echo "Unexpected source difference: $p"; exit 1;; esac
+            done < "$RUNNER_TEMP/test-only.diff"
+          done
+          [[ "$(git hash-object release-assets/1.0.82/main-signature.json)" == a27fe5f4c9a9fcacb5698889099d44ba604d7d85 ]]
+          [[ "$(git hash-object tests/shizuku-runtime/DirectTest.java)" == f48ba5b93fd50c2fb5278b53630e2684687ac088 ]]
+          [[ "$(git hash-object tests/semantic-search-device.sh)" == dadaa549c41db2d6e8e15b7effcb8e753097d13b ]]
+          [[ "$(git hash-object tests/getting-started-device.sh)" == d9d3fab49fa5a37fccbfbd563ee2bb4d85aa22f2 ]]
+          [[ "$(git hash-object tests/honor-recovery-device.sh)" == bae20d822a24a7d378f4a49ac0feca6f4cd49b2c ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51952879282 --jq .head_sha)" == 86f8ae07dfb4fcf8565bd6c8dee72da99e247098 ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/160628504613 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17913099228/zip" > "$RUNNER_TEMP/original.zip"
+          echo '44de7e108376c161c65b3b8ade27b1ac7bbb3770b48b8df49054e7ba1292de41  '"$RUNNER_TEMP/original.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/original.zip" -d "$RUNNER_TEMP/original"
+          mkdir -p dist
+          cp "$RUNNER_TEMP/original/dist/EdgeSwitch-1.0.82.apk" dist/
+          echo '60b35e9979def2b877e248377e6ada9fe07549a1b133f2916aae6568682d1f91  dist/EdgeSwitch-1.0.82.apk' | sha256sum -c
+          [[ "$(stat -c %s dist/EdgeSwitch-1.0.82.apk)" == 88647578 ]]
+          unzip -p dist/EdgeSwitch-1.0.82.apk assets/compat/porter-compat.apk > "$RUNNER_TEMP/compat.apk"
+          echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  '"$RUNNER_TEMP/compat.apk" | sha256sum -c
+      - name: Verify original signature, package and create matching source archive
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for apk in dist/EdgeSwitch-1.0.82.apk "$RUNNER_TEMP/compat.apk"; do
+            "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
+            grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227' "$RUNNER_TEMP/certs.txt"
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+          "$tools/apksigner" verify --verbose --min-sdk-version 24 --max-sdk-version 27 dist/EdgeSwitch-1.0.82.apk | grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true'
+          "$tools/apksigner" verify --verbose --min-sdk-version 28 dist/EdgeSwitch-1.0.82.apk | grep -Fx 'Verified using v3 scheme (APK Signature Scheme v3): true'
+          "$tools/aapt2" dump badging dist/EdgeSwitch-1.0.82.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='196' versionName='1.0.82'" "$RUNNER_TEMP/badging.txt"
+          mapfile -t source < <(git ls-tree --name-only HEAD | grep -vx release-assets)
+          git archive --format=zip --prefix=EdgeSwitch-1.0.82/ -o dist/EdgeSwitch-1.0.82-source.zip HEAD "${source[@]}"
+          unzip -tq dist/EdgeSwitch-1.0.82-source.zip
+          (cd dist; sha256sum EdgeSwitch-1.0.82.apk EdgeSwitch-1.0.82-source.zip > SHA256SUMS.txt)
+      - name: Verify all 47 required named groups on exact APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess
+          runs = [{"id":51952879282,"sha":"86f8ae07dfb4fcf8565bd6c8dee72da99e247098","names":["prepare","engine-dormancy","watchdog-compat (35)","watchdog-compat (30)","watchdog-compat (32)","watchdog-compat (34)","watchdog-compat (33)","watchdog-compat (31)","watchdog-compat (36)","regression (embedded-root-publisher-16)","regression (embedded-publisher-14)","regression (file-manager-16)","regression (external-publisher-16)","regression (upgrade-from-81-16)","regression (keyboard-launch-14)","regression (embedded-publisher-16)","regression (file-manager-14)","regression (keyboard-launch-11)","regression (upgrade-from-76-16)","regression (legacy)","regression (wireless)","regression (updater)","regression (upgrade-from-76-11)","regression (embedded-cards)","regression (upgrade-from-76-14)","regression (updater-install)","regression (maintenance)","regression (semantic)","regression (root)","regression (deep-settings-16)","regression (contact-avatars-14)","regression (contact-avatars-16)","regression (embedded-freezer14)","regression (embedded-root-freezer)","regression (embedded-freezer16)","regression (external-freezer14)","regression (embedded-large-freezer)","regression (service-upgrade)"]},{"id":51955277595,"sha":"03073b43471640a26312a5bd30607986968dd6f1","names":["prepare","regression (embedded-private-publisher-16)","regression (setup)","regression (embedded-features)","regression (external-cards)","regression (external-features)","regression (semantic-14)","regression (recovery)","regression (keyboard-launch-16)"]},{"id":51957190897,"sha":"926ad92de28df934ba1fdb2604f3d65396e11213","names":["prepare","regression (deep-settings-14)"]}]
+          repo=os.environ["GITHUB_REPOSITORY"]
+          verified=set()
+          for run in runs:
+              base=f"repos/{repo}/actions/runs/{run['id']}"
+              meta=json.loads(subprocess.check_output(["gh","api",base]))
+              assert meta["head_sha"]==run["sha"],meta
+              result=json.loads(subprocess.check_output(["gh","api",base+"/jobs?per_page=100"]))
+              assert result["total_count"]<=100
+              jobs={j["name"]:j for j in result["jobs"]}
+              for name in run["names"]:
+                  j=jobs.get(name)
+                  assert j and j["head_sha"]==run["sha"] and j["status"]=="completed" and j["conclusion"]=="success",(run["id"],name,j)
+                  verified.add(name)
+                  print(f"Verified {name}: run {run['id']} job {j['id']}")
+          assert len(verified)==47,verified
+          print("All 47 required verification groups passed on the exact signed candidate. Dhizuku offline reboot is excluded due to the disclosed Android system limitation.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release-files
+          path: |
+            dist/EdgeSwitch-1.0.82.apk
+            dist/EdgeSwitch-1.0.82-source.zip
+            dist/SHA256SUMS.txt

@@ -44,7 +44,7 @@ for window in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
         break
 else: sys.exit("EdgeSwitch "+sys.argv[1]+" was not found")' "$1"
 }
-tap_label 'Start sidebar'
+tap_label 'Start EdgeSwitch'
 sleep 1
 handle=$(frame handle)
 read -r l t r b <<<"$handle"

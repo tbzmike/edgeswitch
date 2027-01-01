@@ -37,7 +37,7 @@ else:
 PY2
 }
 tap(){ local pt; pt=$(xy "$1"); a shell input tap $pt; }
-tap 'Start sidebar'
+tap 'Start EdgeSwitch'
 sleep 2
 handle_position() {
  a shell dumpsys window windows | python3 -c '

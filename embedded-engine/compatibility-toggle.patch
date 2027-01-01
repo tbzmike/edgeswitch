@@ -1,0 +1,301 @@
+--- a/server/src/main/java/eu/darken/porter/privileged/ShizukuConfig.kt
++++ b/server/src/main/java/eu/darken/porter/privileged/ShizukuConfig.kt
+@@ -10,7 +10,7 @@
+     var version: Int = LATEST_VERSION
+ 
+     @SerializedName("accessPaused")
+-    var accessPaused: Boolean = false
++    var accessPaused: Boolean = true
+ 
+     /** Nullable because a stored file can lack it; the manager repairs it at load. */
+     @SerializedName("packages")
+--- a/common/src/main/java/eu/darken/porter/common/GlobalAccess.kt
++++ b/common/src/main/java/eu/darken/porter/common/GlobalAccess.kt
+@@ -3,7 +3,7 @@
+ /** Manager-only global access control; independent of the public Shizuku API. */
+ object GlobalAccess {
+     const val TRANSACTION = AppTransactions.GLOBAL_ACCESS
+-    const val VERSION = 1
++    const val VERSION = 2
+     const val READ = 0
+     const val WRITE = 1
+ }
+--- a/server/src/main/java/eu/darken/porter/privileged/ShizukuUserServiceManager.kt
++++ b/server/src/main/java/eu/darken/porter/privileged/ShizukuUserServiceManager.kt
+@@ -54,9 +54,9 @@
+         use32Bits: Boolean,
+         debug: Boolean,
+     ): String {
+-        if (accessPaused) throw SecurityException("App access is paused")
+         val identity = synchronized(this) { hostIdentities[record] }
+             ?: throw SecurityException("No recorded identity for " + packageName)
++        if (accessPaused && !isManagerHost(record, identity)) throw SecurityException("App access is paused")
+         var appProcess = "/system/bin/app_process"
+         if (use32Bits && File("/system/bin/app_process32").exists()) {
+             appProcess = "/system/bin/app_process32"
+@@ -73,9 +73,23 @@
+     fun setAccessPaused(paused: Boolean) {
+         accessPaused = paused
+         if (paused) {
+-            for (record in ArrayList(hostIdentities.keys)) record.removeSelf()
++            for ((record, identity) in ArrayList(hostIdentities.entries.map { it.key to it.value })) {
++                if (!isManagerHost(record, identity)) record.removeSelf()
++            }
+         }
+     }
++
++    private fun isManagerHost(record: UserServiceRecord, identity: PackageIdentity.Identity): Boolean =
++        identity.packageName == PorterServer.MANAGER_APPLICATION_ID &&
++            record.ownerUid == reconciler.managerBaseline.appId &&
++            identity.appId == reconciler.managerBaseline.appId &&
++            identity.signerDigests == reconciler.managerBaseline.signerDigests
++
++    @Synchronized
++    fun allowsPublish(token: String): Boolean =
++        !accessPaused || hostIdentities.any { (record, identity) ->
++            record.token == token && !record.isRemoved && isManagerHost(record, identity)
++        }
+ 
+     @Synchronized
+     override fun canReuseUserServiceRecord(record: UserServiceRecord, packageInfo: PackageInfo): Boolean {
+@@ -90,10 +104,6 @@
+ 
+     @Synchronized
+     override fun onUserServiceRecordCreated(record: UserServiceRecord, packageInfo: PackageInfo) {
+-        if (accessPaused) {
+-            record.removeSelf()
+-            throw SecurityException("App access is paused")
+-        }
+         super.onUserServiceRecordCreated(record, packageInfo)
+ 
+         // From the PackageInfo that authorised this bind: a second lookup here would run under the
+@@ -104,6 +114,10 @@
+             // against, so a bind that cannot be identified is a bind that cannot be authorised.
+             record.removeSelf()
+             throw SecurityException("Cannot identify " + packageInfo.packageName)
++        }
++        if (accessPaused && !isManagerHost(record, identity)) {
++            record.removeSelf()
++            throw SecurityException("App access is paused")
+         }
+         hostIdentities[record] = identity
+         reconciler.onHostRecordCreated()
+--- a/server/src/main/java/eu/darken/porter/privileged/PorterServer.kt
++++ b/server/src/main/java/eu/darken/porter/privileged/PorterServer.kt
+@@ -129,11 +129,11 @@
+     }
+ 
+     override fun attachUserService(binder: IBinder, token: String) {
+-        if (configManager.isAccessPaused) throw SecurityException("App access is paused")
+         // Above the monitor: reading the descriptor is a synchronous round trip to the service being
+         // attached, and Binder has no client-side timeout.
+         val interfaceDescriptor = UserServiceManager.getInterfaceDescriptor(binder)
+         synchronized(clientManager) {
++            if (!userServiceManager.allowsPublish(token)) throw SecurityException("App access is paused")
+             core.attachUserService(binder, token, interfaceDescriptor)
+         }
+     }
+@@ -269,6 +269,10 @@
+             Prompt.OPEN -> Unit
+         }
+         synchronized(clientManager) {
++            if (configManager.isAccessPaused) {
++                clientManager.findClient(requestUid, requestPid)?.dispatchRequestPermissionResult(requestCode, false)
++                return
++            }
+             var allowed = allowed
+             var onetime = onetime
+             val legacyOnly = uidUsesLegacyOnly(requestUid)
+@@ -444,6 +448,9 @@
+             if (configManager.isAccessPaused == paused) return
+             configManager.setAccessPaused(paused)
+             userServiceManager.setAccessPaused(paused)
++            if (paused) {
++                core.stopExternalProcesses(managerAppId)
++            }
+             if (!paused) {
+                 for (uid in configManager.allowedUids()) reconcileRuntimePermission(uid)
+             }
+@@ -453,6 +460,10 @@
+                 val was = record.allowed
+                 record.allowed = !paused && entry != null && entry.isAllowed() && configManager.verifiedForAttach(record.uid, record.packageName)
+                 pushPermissionState(record, entry != null && entry.isDenied(), was != record.allowed)
++            }
++            if (!paused) mainHandler.post {
++                BinderSender.resetDelivery()
++                sendBinderToClient()
+             }
+         }
+     }
+--- a/api/server-shared/src/main/java/eu/darken/porter/core/PorterCore.kt
++++ b/api/server-shared/src/main/java/eu/darken/porter/core/PorterCore.kt
+@@ -205,14 +205,30 @@
+         }
+     }
+ 
++    private val managedProcesses = ArrayList<Pair<Int, ServerProcess>>()
++
++    fun stopExternalProcesses(managerUid: Int) {
++        synchronized(clientManager) {
++            val iterator = managedProcesses.iterator()
++            while (iterator.hasNext()) {
++                val (uid, process) = iterator.next()
++                if (uid != managerUid) {
++                    runCatching { process.destroy() }
++                    iterator.remove()
++                } else if (!process.alive()) iterator.remove()
++            }
++        }
++    }
++
+     fun newServerProcess(
+         caller: CallerIdentity,
+         exemption: CallerExemption,
+         cmd: Array<String>,
+         env: Array<String>?,
+         dir: String?,
+-    ): ServerProcess {
++    ): ServerProcess = synchronized(clientManager) {
+         enforceCallingPermission("newProcess", caller, exemption)
++        managedProcesses.removeAll { !it.second.alive() }
+ 
+         if (Logger.debugEnabled()) {
+             LOGGER.d(
+@@ -230,7 +246,7 @@
+         val clientRecord = clientManager.findClient(caller.uid, caller.pid)
+         val token = clientRecord?.callback?.asBinder()
+ 
+-        return ServerProcess(process, token)
++        ServerProcess(process, token).also { managedProcesses.add(caller.uid to it) }
+     }
+ 
+     fun addUserService(
+--- a/manager/src/main/java/eu/darken/porter/manager/compatibility/CompatibilityRepository.kt
++++ b/manager/src/main/java/eu/darken/porter/manager/compatibility/CompatibilityRepository.kt
+@@ -44,6 +44,7 @@
+         val status: Status = Status.MISSING,
+         val running: Boolean = false,
+         val supported: Boolean = false,
++        val externalAccess: Boolean? = null,
+         val phase: Phase? = null,
+         val error: String? = null,
+         val completed: Boolean = false,
+@@ -138,8 +139,9 @@
+             && application != null && (application.flags and ApplicationInfo.FLAG_SYSTEM) == 0
+             && (!resolution.foreign || (resolution.companion == null && !companionElsewhere))
+         inspected = resolution
++        val externalAccess = if (running && supported) runCatching { AuthorizationManager.getGlobalAccess() }.getOrNull() else null
+         val wasCompleted = mutable.value.completed
+-        mutable.update { it.copy(status = status, running = running, supported = supported, otherUsers = otherUsers,
++        mutable.update { it.copy(status = status, running = running, supported = supported, externalAccess = externalAccess, otherUsers = otherUsers,
+             hasSnapshot = snapshot.exists,
+             installedLabel = application?.loadLabel(pm)?.toString() ?: if (resolution.foreign) resolution.target else "Shizuku",
+             installedIcon = icon(targetInfo),
+@@ -207,6 +209,29 @@
+         check(command(arrayOf("pm", "uninstall", expected.packageName), null).startsWith("Success")) { "Shizuku was not removed" }
+         check(packageInfo(pm, expected.packageName) == null) { "Shizuku was not removed" }
+         installAndActivate()
++    }
++
++    fun setCompatibilityEnabled(enabled: Boolean) = operation(Phase.ACTIVATING) {
++        inspect()
++        check(mutable.value.running && mutable.value.supported && mutable.value.externalAccess != null) {
++            "Restart EdgeSwitch Engine first."
++        }
++        if (enabled) {
++            check(primaryUser && !mutable.value.otherUsers && mutable.value.status != Status.CONFLICT) {
++                "Review the installed Shizuku app first."
++            }
++            if (mutable.value.status != Status.INSTALLED) installAndActivate()
++            inspect()
++            check(mutable.value.status == Status.INSTALLED && mutable.value.isCompanion) {
++                "Compatibility installation was not verified."
++            }
++            AuthorizationManager.setGlobalAccess(true)
++            request(CompatibilitySetup.REFRESH, null)
++        } else {
++            AuthorizationManager.setGlobalAccess(false)
++        }
++        inspect()
++        check(mutable.value.externalAccess == enabled) { "The engine did not confirm the access change." }
+     }
+ 
+     fun install() = operation(Phase.INSTALLING) {
+--- a/manager/src/main/java/eu/darken/porter/manager/compatibility/CompatibilityActivity.kt
++++ b/manager/src/main/java/eu/darken/porter/manager/compatibility/CompatibilityActivity.kt
+@@ -11,6 +11,7 @@
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.*
+ import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.selection.toggleable
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material.icons.Icons
+@@ -132,10 +133,33 @@
+             }
+         }
+         var confirmUninstall by rememberSaveable { mutableStateOf(false) }
++        var confirmInstall by rememberSaveable { mutableStateOf(false) }
+         val newer = (state.installedVersionCode ?: 0) > BuildConfig.COMPAT_VERSION_CODE
+         PorterScaffold(stringResource(R.string.compat_setup_title), onBack = { finish() }) { padding ->
+             Column(Modifier.padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
++                val installed = state.status == CompatibilityRepository.Status.INSTALLED && state.isCompanion
++                val enabled = installed && state.externalAccess == true
++                val canToggle = !busy && state.running && state.supported && state.externalAccess != null &&
++                    repository.primaryUser && !state.otherUsers && state.status != CompatibilityRepository.Status.CONFLICT
++                HomeCard("Shizuku compatibility", Icons.TwoTone.Link) {
++                    Row(Modifier.fillMaxWidth().toggleable(value = enabled, enabled = canToggle,
++                        role = Role.Switch, onValueChange = { wanted ->
++                            if (wanted && !installed) confirmInstall = true
++                            else repository.setCompatibilityEnabled(wanted)
++                        }).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
++                        Column(Modifier.weight(1f)) {
++                            Text("Allow other apps to use EdgeSwitch", style = MaterialTheme.typography.titleMedium)
++                            Text(if (enabled) "On · apps still require individual approval" else "Off · EdgeSwitch itself keeps working",
++                                style = MaterialTheme.typography.bodySmall)
++                        }
++                        Switch(checked = enabled, onCheckedChange = null, enabled = canToggle)
++                    }
++                    if (!state.running) Text("Start the built-in engine to change compatibility.")
++                    else if (state.externalAccess == null) Text("Restart the built-in engine to use this switch.")
++                    Text("Off suspends third-party access and stops their engine-hosted services. Existing app approvals are kept for when you turn it back on.",
++                        style = MaterialTheme.typography.bodySmall)
++                }
+                 if (state.status != CompatibilityRepository.Status.INSTALLED) CompatibilityExplanationCard()
+                 HomeCard(stringResource(when (state.status) {
+                     CompatibilityRepository.Status.MISSING -> R.string.compat_status_missing
+@@ -252,7 +276,7 @@
+                     } else if (state.status == CompatibilityRepository.Status.MISSING) {
+                         HomeCard(stringResource(R.string.compat_direct_title), Icons.TwoTone.Adb) {
+                             Text(stringResource(R.string.compat_direct_description))
+-                            InstallationActions(state, newer, R.string.compat_install)
++                            Text("Turn on the compatibility switch above to install the included component.")
+                         }
+                     }
+                     if (state.isCompanion) {
+@@ -282,6 +306,13 @@
+             }
+         }
+         if (!confirmUninstall) CompatibilityImportResultDialog(state, repository::dismissResult)
++        if (confirmInstall) {
++            AlertDialog(onDismissRequest = { confirmInstall = false },
++                title = { Text("Install and enable compatibility?") },
++                text = { Text("EdgeSwitch will install its included, signed compatibility component using your authorized engine. No download is needed. Other apps must still ask for permission.") },
++                confirmButton = { TextButton(onClick = { confirmInstall = false; repository.setCompatibilityEnabled(true) }) { Text("Install and enable") } },
++                dismissButton = { TextButton(onClick = { confirmInstall = false }) { Text("Cancel") } })
++        }
+         if (confirmUninstall) {
+             AlertDialog(onDismissRequest = { confirmUninstall = false },
+                 title = { Text(stringResource(R.string.compat_uninstall_title)) },
+--- a/manager/src/main/res/values/strings.xml
++++ b/manager/src/main/res/values/strings.xml
+@@ -501,7 +501,7 @@
+     <string name="compat_import_result_skipped">Skipped during import: %1$d</string>
+     <string name="compat_import_result_explanation">Existing EdgeSwitch Engine choices are kept and do not count as newly imported. Skipped counts saved import choices that could no longer be applied, for example because an app changed or EdgeSwitch Engine already had a choice. Apps excluded before the import are not counted.</string>
+     <string name="compat_summary">%1$s · %2$s</string>
+-    <string name="compat_summary_installed">Installed</string>
++    <string name="compat_summary_installed">Installed · manage access</string>
+     <string name="compat_summary_missing">Not installed</string>
+     <string name="compat_summary_conflict">Other Shizuku app installed</string>
+     <string name="compat_usage_none">Not in use</string>

@@ -90,8 +90,8 @@ echo "$home"
 grep -F 'za.co.edgeswitch.testhome/' <<<"$home"
 [[ "$home" != *com.google.android.apps.nexuslauncher* ]]
 settings
-tap "Start sidebar"
-waitxy "Stop sidebar" >/dev/null
+tap "Start EdgeSwitch"
+waitxy "Sidebar is on" >/dev/null
 a shell input keyevent KEYCODE_HOME
 pair(){
     open_from_handle
@@ -121,8 +121,8 @@ a shell 'p=$(pm path moe.shizuku.privileged.api | head -1); p=${p#package:}; "$(
 a shell dumpsys activity service SystemUIService WMShell help > diagnostics/wm-shell-help.txt
 a shell am force-stop "$pkg"
 settings
-tap "Start sidebar"
-waitxy "Stop sidebar" >/dev/null
+tap "Start EdgeSwitch"
+waitxy "Sidebar is on" >/dev/null
 tap 'Search EdgeSwitch settings'
 a shell input text set%sup%slive%srecents%swith%sshizuku
 tap 'Set up Live Recents with Shizuku'

@@ -1,0 +1,74 @@
+name: Retest same new-app freezer APK with corrected fixtures
+on:
+  push:
+    branches: [stage/auto-freezer-1.0.97-retry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  auto-enroll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { api: [34, 36] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          path: stage-dist
+          github-token: ${{ github.token }}
+          run-id: 52569378368
+      - name: Verify same exact unsigned production artifact
+        run: |
+          sha256sum -c <<'SUMS'
+          95da79e55f477db7e23918f22d4e140e226ac1a0e48667d6a3bdbd46c58d3b6b  stage-dist/EdgeSwitch-unsigned.apk
+          016f114f9cf9d72f63f3cc9ae94c5073e4f5351d3a744cf2b49c61472c3fd84a  stage-dist/LegacyClient-debug.apk
+          040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  stage-dist/Compatibility-signed.apk
+          SUMS
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build device fixtures using exact production DEX
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_SAVED_ENABLE=1 TEST_AUTO_ENROLL=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk bash tests/build-test-apks.sh
+          cp stage-dist/LegacyClient-debug.apk build/LegacyClient-debug.apk
+          for entry in $(unzip -Z1 stage-dist/EdgeSwitch-unsigned.apk | grep -E '^classes[0-9]*\.dex$|^AndroidManifest\.xml$|^resources\.arsc$'); do
+            cmp <(unzip -p stage-dist/EdgeSwitch-unsigned.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
+          done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm settle
+          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || true; sudo modprobe kvm_amd || true; sudo udevadm settle; fi
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TEST_EMBEDDED_ENGINE: '1'
+          TEST_RELEASE_ENGINE: '1'
+          TEST_COLD_REBOOT: '0'
+          TEST_AUTO_ENROLL: '1'
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/saved-enable-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: auto-enroll-${{ matrix.api }}-diagnostics
+          path: diagnostics/

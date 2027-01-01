@@ -1,0 +1,4 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="100dp" android:minHeight="88dp"
+    android:initialLayout="@layout/proof_widget" android:widgetCategory="home_screen"
+    android:configure="za.co.edgeswitch.widgetfixture.Configure" />

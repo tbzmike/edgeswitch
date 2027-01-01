@@ -1,0 +1,1 @@
+System Auto Freeze: verify actual package state, protect essential phone roles, avoid duplicate provider requests, clarify pending and rejected outcomes. Existing secure lock, freeze exceptions, Keep Alive and sidebar settings remain.

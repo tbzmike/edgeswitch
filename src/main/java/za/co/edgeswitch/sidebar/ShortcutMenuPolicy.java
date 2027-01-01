@@ -21,26 +21,25 @@ final class ShortcutMenuPolicy {
         return rows;
     }
     private static final Pattern SPACES=Pattern.compile("[\\p{Z}\\s]+");
-    private static String normalized(String label) {
+    static String normalized(String label) {
         return SPACES.matcher(label).replaceAll(" ").trim().toLowerCase(Locale.ROOT);
     }
 
-    /** A current launcher result takes priority over a local alias, and a live
-     * local action over a cached alias. Keep distinct same-source IDs intact. */
+    static String group(String pkg,String label) {return pkg+"\u0000"+normalized(label);}
+    static boolean sameName(String label,String owner){return normalized(label).equals(normalized(owner));}
+    /** Deduplicate label aliases within and between all sources. */
     @SafeVarargs
     static Set<String> merge(Map<String,String>... sources) {
         Set<String> result=new LinkedHashSet<>();
         Set<String> seenIds=new LinkedHashSet<>();
         Set<String> higherPriorityLabels=new LinkedHashSet<>();
         for(Map<String,String> source:sources) {
-            Set<String> labels=new LinkedHashSet<>();
             for(Map.Entry<String,String> row:source.entrySet()) {
                 if(row.getValue()==null||!seenIds.add(row.getKey())) continue;
                 String label=normalized(row.getValue());
                 if(!label.isEmpty()&&!higherPriorityLabels.contains(label)&&result.add(row.getKey()))
-                    labels.add(label);
+                    higherPriorityLabels.add(label);
             }
-            higherPriorityLabels.addAll(labels);
         }
         return result;
     }

@@ -25,9 +25,11 @@ final class TagRules {
     }
     static int rank(String query,List<String> tags) {
         boolean only=query.startsWith("tag ") && query.length()>4;
-        String key=only?query.substring(4):query;
+        return rank(SearchRank.query(only?query.substring(4):query),only,tags);
+    }
+    static int rank(SearchRank.Query query,boolean only,List<String> tags) {
         int best=SearchRank.NO_MATCH;
-        for(String tag:tags) best=Math.min(best,SearchRank.score(key,SearchRank.key(tag),""));
+        for(String tag:tags) best=Math.min(best,query.score(SearchRank.key(tag),""));
         if(best==SearchRank.NO_MATCH||only) return best;
         // Normal searches still prioritize exact item names; “tag ...” explicitly searches tags.
         return SearchRank.demote(best,1);

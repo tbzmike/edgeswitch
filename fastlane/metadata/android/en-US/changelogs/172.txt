@@ -1,0 +1,1 @@
+Hide Device Admin status and activation in ordinary settings. Search Device Admin to activate, manage or deactivate it; Android device-admin settings remain available.

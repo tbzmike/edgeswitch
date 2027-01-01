@@ -29,10 +29,15 @@ wait_row(){
    if dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 root=E.parse(sys.stdin)
-for row in root.iter("node"):
- children=list(row)
- if not any(c.get("content-desc")=="Split screen with Edge Test App" for c in children): continue
- for label in children:
+parents={child: parent for parent in root.iter("node") for child in parent}
+for control in root.iter("node"):
+ if control.get("content-desc")!="Split screen with Edge Test App": continue
+ row=control
+ while row in parents:
+  row=parents[row]
+  if any(n.get("content-desc")=="App icon: Edge Test App" for n in row.iter("node")):
+   break
+ for label in row.iter("node"):
   spoken=label.get("content-desc","")
   if re.fullmatch(r"Last launched (Just now|[1-9][0-9]? min ago)",spoken):
    assert label.get("text") in spoken

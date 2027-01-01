@@ -1,0 +1,1 @@
+Use once opens an app and its configured helpers temporarily. End the session to refreeze only apps it enabled, with existing protections. Undo Freeze All restores the previous state of eligible apps. Hold the green dot to see the last Auto Freeze decision.

@@ -18,7 +18,7 @@ final class LiveBubbleDisplays {
     private static final Map<Integer, Lease> active=new HashMap<>();
     private static HandlerThread buffers;
     private static int retiring;
-    private static boolean screenSuspended,keepOnScreenOff=true;
+    private static boolean screenSuspended,keepOnScreenOff;
     // The display ID is deliberately reused across transfers. Use a distinct
     // generation to reject a snapshot that started before the most recent park.
     private static long nextGeneration;

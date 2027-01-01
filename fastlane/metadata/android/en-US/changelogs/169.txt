@@ -1,0 +1,2 @@
+A frozen website app is enabled first, then EdgeSwitch waits briefly for Android's real link handler to become ready and forwards the exact original link through native dispatch when available. No separate launcher page or background watcher; Last handoff includes only the local delivery method and target activity.
+Long-press an enabled app to freeze it directly, without opening the freezer list.

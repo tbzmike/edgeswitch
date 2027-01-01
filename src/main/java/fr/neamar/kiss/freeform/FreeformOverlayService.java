@@ -1,5 +1,7 @@
 package fr.neamar.kiss.freeform;
 
+import za.co.edgeswitch.sidebar.AppIconSize;
+
 import android.annotation.SuppressLint;
 import android.app.AlertDialog;
 import android.app.KeyguardManager;
@@ -74,6 +76,20 @@ public final class FreeformOverlayService extends Service {
     private final List<View> overlays = new ArrayList<>();
     private final java.util.Map<Integer, LiveMiniWindow> miniatures = new java.util.LinkedHashMap<>();
     private final java.util.Map<Integer, NativeTaskClient.Task> hiddenMiniatures = new java.util.LinkedHashMap<>();
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener appLockChanged=(prefs,key)->{
+        redactLivePreviews();
+        signature="";
+        requestRefresh();
+    };
+    private boolean protectedPreview(NativeTaskClient.Task task){
+        return za.co.edgeswitch.sidebar.AppLockController.suppressPreview(this,task.pkg);
+    }
+    private void redactLivePreviews(){
+        for(int id:new ArrayList<>(miniatures.keySet())){
+            LiveMiniWindow window=miniatures.get(id);
+            if(window!=null&&protectedPreview(window.task))removeMiniature(id);
+        }
+    }
 
     /** A UI projection of one verified task. The task handle never leaves this process. */
     public static final class HiddenMiniature {
@@ -196,8 +212,8 @@ public final class FreeformOverlayService extends Service {
     private volatile boolean screenReady;
     private volatile long screenEpoch;
     public static final String KEEP_LIVE_SCREEN_OFF="keep_live_windows_screen_off";
-    private boolean keepLiveScreenOff(){
-        return getSharedPreferences("sidebar",Context.MODE_PRIVATE).getBoolean(KEEP_LIVE_SCREEN_OFF,true);
+    public static boolean keepLiveScreenOff(Context context){
+        return context.getSharedPreferences("sidebar",Context.MODE_PRIVATE).getBoolean(KEEP_LIVE_SCREEN_OFF,false);
     }
     private int dragging;
     private long lastOpen;
@@ -404,6 +420,7 @@ public final class FreeformOverlayService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         active = new java.lang.ref.WeakReference<>(this);
+        za.co.edgeswitch.sidebar.AppLockController.observe(this,appLockChanged);
         EdgeWindowRoot.restoreConsent(this);
         lastOpen = SystemClock.elapsedRealtime();
         NotificationManager nm = getSystemService(NotificationManager.class);
@@ -459,7 +476,7 @@ public final class FreeformOverlayService extends Service {
         if (displayManager != null) displayManager.registerDisplayListener(displayEvents, main);
         screenReady = isScreenReady();
         if(!screenReady)suspendScreenOverlays();
-        else LiveBubbleDisplays.windowScreenState(false,keepLiveScreenOff());
+        else LiveBubbleDisplays.windowScreenState(false,keepLiveScreenOff(this));
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -483,6 +500,7 @@ public final class FreeformOverlayService extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
+        za.co.edgeswitch.sidebar.AppLockController.forget(this,appLockChanged);
         if (folder != null) folder.destroy();
         main.removeCallbacksAndMessages(null);
         removeOverlays();
@@ -521,7 +539,7 @@ public final class FreeformOverlayService extends Service {
         if (ready) {
             checkingWake = false;
             if (!wasReady) {
-                LiveBubbleDisplays.windowScreenState(false, keepLiveScreenOff());
+                LiveBubbleDisplays.windowScreenState(false, keepLiveScreenOff(this));
                 framesRequired = true;
                 requestRefresh();
             }
@@ -758,7 +776,7 @@ public final class FreeformOverlayService extends Service {
     }
 
     private void suspendScreenOverlays(){
-        LiveBubbleDisplays.windowScreenState(true,keepLiveScreenOff());
+        LiveBubbleDisplays.windowScreenState(true,keepLiveScreenOff(this));
         for(LiveMiniWindow mini:miniatures.values()){
             mini.input.cancel();
             mini.screenSuspended=true;
@@ -921,6 +939,7 @@ public final class FreeformOverlayService extends Service {
     }
 
     private void render(FreeformSession.Snapshot state) {
+        redactLivePreviews();
         if (destroyed || stopping || !screenReady || wm == null || dragging > 0) return;
         Rect area;
         try { area = displayAreaFor(wm); }
@@ -1018,14 +1037,14 @@ public final class FreeformOverlayService extends Service {
             FreeformSession.Entry e = state.entries.get(task.id);
             if (e != null && !e.miniatureHidden && e.component.equals(task.component)
                     && ((e.temporarilyHidden && task.display>0) || (e.minimized && !e.liveWindow) || (e.liveWindow && task.display>0
-                    && LiveBubbleDisplays.previewSize(task)==null))) minimized.add(task);
+                    && (LiveBubbleDisplays.previewSize(task)==null||protectedPreview(task))))) minimized.add(task);
         }
         boolean grouped = folder != null && folder.show(minimized,area);
         // Individual controls keep their existing behavior in separate mode.
         for (NativeTaskClient.Task task : state.tasks) {
             FreeformSession.Entry entry = state.entries.get(task.id);
             if (grouped || entry == null || entry.miniatureHidden || !entry.component.equals(task.component)) continue;
-            boolean recoverLive=task.display>0&&(entry.temporarilyHidden||(entry.liveWindow&&LiveBubbleDisplays.previewSize(task)==null));
+            boolean recoverLive=task.display>0&&(entry.temporarilyHidden||(entry.liveWindow&&(LiveBubbleDisplays.previewSize(task)==null||protectedPreview(task))));
             if (!recoverLive && (!entry.minimized || entry.liveWindow)) continue;
             int sameApp = 0;
             for (NativeTaskClient.Task other : state.tasks) {
@@ -1062,7 +1081,7 @@ public final class FreeformOverlayService extends Service {
         java.util.Set<Integer> wanted=new java.util.HashSet<>();
         for(NativeTaskClient.Task task:state.tasks){
             FreeformSession.Entry entry=state.entries.get(task.id);
-            if(entry==null || !entry.liveWindow || task.display<=0 || !entry.component.equals(task.component))continue;
+            if(entry==null || !entry.liveWindow || task.display<=0 || !entry.component.equals(task.component)||protectedPreview(task))continue;
             android.util.Size size=LiveBubbleDisplays.previewSize(task);
             if(size==null)continue;
             wanted.add(task.id);
@@ -1090,7 +1109,7 @@ public final class FreeformOverlayService extends Service {
             // Keep its thumbnail through the journal's existing confirmation reads.
             if (present != null && entry != null && entry.liveWindow && entry.minimized
                     && entry.missingReads > 0 && entry.component.equals(present.task.component)
-                    && LiveBubbleDisplays.previewSize(present.task) != null) {
+                    && LiveBubbleDisplays.previewSize(present.task) != null&&!protectedPreview(present.task)) {
                 present.update(entry, area, occupied);
                 if (TemporaryFloatingVisibility.isShown(present.view)) occupied.add(new Rect(present.bounds));
             } else removeMiniature(id);
@@ -1124,7 +1143,8 @@ public final class FreeformOverlayService extends Service {
             bar.setBackgroundColor(0xff20252e);
             ImageView icon=new ImageView(windowContext);icon.setImageDrawable(nativeIcon(task));
             icon.setContentDescription(getString(R.string.freeform_move));
-            bar.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(36)));
+            int captionIcon=Math.min(AppIconSize.pixels(windowContext,20),dp(36));
+            bar.addView(icon,new LinearLayout.LayoutParams(captionIcon,dp(36)));
             TextView label=new TextView(windowContext);label.setText(nativeLabel(task));label.setTextColor(Color.WHITE);
             label.setSingleLine(true);label.setEllipsize(TextUtils.TruncateAt.END);
             bar.addView(label,new LinearLayout.LayoutParams(0,dp(36),1f));
@@ -1141,7 +1161,7 @@ public final class FreeformOverlayService extends Service {
             texture=new android.view.TextureView(windowContext);texture.setOpaque(true);
             texture.setSurfaceTextureListener(new android.view.TextureView.SurfaceTextureListener(){
                 public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture t,int w,int h){
-                    if(dead)return;
+                    if(dead||protectedPreview(task))return;
                     previewPlaceholder.setVisibility(View.VISIBLE);
                     t.setDefaultBufferSize(size.getWidth(),size.getHeight());
                     surface=new android.view.Surface(t);
@@ -1159,7 +1179,8 @@ public final class FreeformOverlayService extends Service {
                 }
             });
             content.addView(texture,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
-            content.addView(previewPlaceholder, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+            int placeholderSize=AppIconSize.pixels(windowContext,32);
+            content.addView(previewPlaceholder, new FrameLayout.LayoutParams(placeholderSize,placeholderSize,Gravity.CENTER));
             content.addOnLayoutChangeListener((v,left,top,right,bottom,ol,ot,or,ob)->{
                 int w=right-left,h=bottom-top;if(w<=0||h<=0)return;
                 float ratio=Math.min((float)w/size.getWidth(),(float)h/size.getHeight());
@@ -1189,7 +1210,7 @@ public final class FreeformOverlayService extends Service {
             content.setOnClickListener(v -> { if (miniature) texture.performClick(); });
             content.setOnTouchListener((v, e) -> miniature && miniatureGesture.onTouch(texture, e));
             texture.setOnTouchListener((v,e)->{
-                if(dead||stopping||(!miniature&&TemporaryFloatingVisibility.hidden())){input.cancel();return true;}
+                if(dead||stopping||protectedPreview(task)||(!miniature&&TemporaryFloatingVisibility.hidden())){input.cancel();return true;}
                 // A miniature tap can queue a restore while the drag position is saved.
                 if(miniature)return miniatureGesture.onTouch(v,e);
                 if(busy&&e.getActionMasked()==MotionEvent.ACTION_DOWN)return true;
@@ -1239,7 +1260,7 @@ public final class FreeformOverlayService extends Service {
             TemporaryFloatingVisibility.markLiveMiniature(view,small,entry.miniatureHidden,
                     TemporaryFloatingVisibility.taskKey(task));
             if(screenSuspended && screenReady){
-                if(surface!=null&&!LiveBubbleDisplays.attachPreview(task,surface))return;
+                if(protectedPreview(task)||surface!=null&&!LiveBubbleDisplays.attachPreview(task,surface))return;
                 screenSuspended=false;
                 TemporaryFloatingVisibility.suspendForScreen(view,false);
             }
@@ -1513,7 +1534,9 @@ public final class FreeformOverlayService extends Service {
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         icon.setPadding(dp(4), dp(4), dp(4), dp(4));
         int buttonWidth = Math.min(dp(40), Math.max(1, title.width() / 6));
-        bar.addView(icon, new LinearLayout.LayoutParams(Math.min(dp(30), buttonWidth), title.height()));
+        // Reserve the caption buttons and label space on narrow floating windows.
+        int captionIcon=Math.min(AppIconSize.pixels(windowContext,30),buttonWidth);
+        bar.addView(icon, new LinearLayout.LayoutParams(captionIcon,title.height()));
         TextView label = new TextView(windowContext);
         label.setText(nativeLabel(task));
         label.setTextColor(Color.WHITE);
@@ -1564,16 +1587,18 @@ public final class FreeformOverlayService extends Service {
 
     private boolean addBubble(NativeTaskClient.Task task, FreeformSession.Entry entry,
                               Rect area, int index, boolean numbered) {
-        int size = dp(54);
+        int size = Math.min(AppIconSize.pixels(windowContext,54),Math.min(area.width(),area.height()));
+        if (size <= 0) return false;
         int x = entry.bubbleX < 0 ? area.right - size - dp(6) : entry.bubbleX;
-        int y = entry.bubbleY < 0 ? area.top + dp(64 + index * 62) : entry.bubbleY;
+        int y = entry.bubbleY < 0 ? area.top + dp(64) + index * (size + dp(8)) : entry.bubbleY;
         x = FreeformTaskPolicy.clamp(x, area.left, area.right - size);
         y = FreeformTaskPolicy.clamp(y, area.top, area.bottom - size);
         FrameLayout bubble = new FrameLayout(windowContext);
         bubble.setBackground(background(true));
         ImageView image = new ImageView(windowContext);
         image.setImageDrawable(nativeIcon(task)); // Exact activity icon, then package icon; no icon pack.
-        image.setPadding(dp(7), dp(7), dp(7), dp(7));
+        int inset = Math.min(AppIconSize.pixels(windowContext,7),size/4);
+        image.setPadding(inset,inset,inset,inset);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         bubble.addView(image, new FrameLayout.LayoutParams(size, size));
         if (numbered) {
@@ -1739,7 +1764,17 @@ public final class FreeformOverlayService extends Service {
     private boolean pendingClose;
 
     private void operate(NativeTaskClient.Task task, String action, Rect bounds) {
-        if (stopping || destroyed) return;
+        if(stopping||destroyed)return;
+        if(protectedPreview(task)&&("restore".equals(action)||"showMiniature".equals(action)
+                ||"maximize".equals(action)||"nativeInput".equals(action)||"focus".equals(action))){
+            // Do not re-show a protected task on a virtual display. The actual top
+            // class is used only when already available; the foreground detector
+            // still verifies any shared-activity screen when it appears fullscreen.
+            ComponentName top=ComponentName.unflattenFromString(task.top);
+            String klass=top!=null&&task.pkg.equals(top.getPackageName())?top.getClassName():null;
+            if(za.co.edgeswitch.sidebar.AppLockController.intercept(this,task.pkg,klass,()->operate(task,"maximize",null)))return;
+            if(!"maximize".equals(action)){operate(task,"maximize",null);return;}
+        }
         if (busy) {
             boolean close = "close".equals(action);
             if (pendingClose && !close) return;

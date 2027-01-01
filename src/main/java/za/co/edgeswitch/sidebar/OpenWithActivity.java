@@ -15,28 +15,46 @@ import java.util.List;
 
 /** Receives an Android file chooser handoff, then delegates the same URI to a compatible viewer. */
 public final class OpenWithActivity extends Activity {
-    private static final int ENABLE_FILE=702;
+    private static final int ENABLE_FILE=702, VIEW_FILE=703;
     private final CancellationSignal signal=new CancellationSignal();
     private Thread loader;
     private Ui.Palette palette;
     private LinearLayout rows;
-    private boolean routing,showBroad,rememberSelection;
+    private boolean routing,rememberSelection,skipAutomaticDefault;
     private String appQuery="";
+    private String pendingComponent,pendingMime;
+    private boolean pendingRemember,thawDelivered,pendingFrozen;
+
+    private void report(HandoffReport.Outcome outcome){
+        HandoffReport.record(this,HandoffReport.Kind.FILE,outcome,
+                HandoffReport.packageFor(pendingComponent),pendingFrozen);
+    }
     private PickerWindow picker;
+    private ChooserWindows windows;
+    private int pendingWindow=ChooserWindows.NORMAL;private boolean restoredWindow;
+    private HandoffReport.Outcome problem;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         palette=new Ui.Palette(this);
         if(state!=null){
+            problem=HandoffReport.savedOutcome(state);
             appQuery=state.getString("appQuery","");
-            showBroad=state.getBoolean("showBroad");
+            pendingComponent=state.getString("pendingComponent");
+            pendingMime=state.getString("pendingMime");
+            pendingRemember=state.getBoolean("pendingRemember");
+            pendingFrozen=state.getBoolean("pendingFrozen");
+            pendingWindow=state.getInt("windowMode",ChooserWindows.NORMAL);restoredWindow=pendingWindow!=ChooserWindows.NORMAL;
+            thawDelivered=state.getBoolean("thawDelivered");
             rememberSelection=state.getBoolean("rememberSelection");
+            skipAutomaticDefault=state.getBoolean("skipAutomaticDefault");
         }
         setScreen(state!=null&&state.getBoolean("fullscreen"));
         if(state!=null&&state.getBoolean("enabling")) {
             routing=true;
             label("Opening the file…",15,palette.sub);
+            if(thawDelivered)deliverAfterThaw();
             return;
         }
         label("Finding apps that can open this file…",15,palette.sub);
@@ -46,18 +64,18 @@ public final class OpenWithActivity extends Activity {
             FilesOpener.File file=FilesOpener.inspectReceived(this,request,signal);
             if(signal.isCanceled())return;
             List<FilesOpener.Choice> choices=file==null?java.util.Collections.emptyList():FilesOpener.choices(this,file);
+            List<FilesOpener.InstalledApp> others=file==null?java.util.Collections.emptyList():FilesOpener.otherInstalled(this,choices);
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||signal.isCanceled())return;
                 if(file==null) {
+                    report(HandoffReport.Outcome.UNAVAILABLE);
                     message("EdgeSwitch couldn’t read this file. Open a single file from an app that grants read access.");
                     return;
                 }
                 FilesOpener.Choice remembered=FilesOpener.remembered(this,file,choices);
-                if(remembered!=null && route(file,remembered,true))return;
-                // A plain external VIEW intent cannot prove a chooser gesture. A disabled
-                // viewer requires a direct choice unless the user previously approved it.
-                if(choices.size()==1&&choices.get(0).match>=2&&!choices.get(0).disabled&&route(file,choices.get(0),false))return;
-                showChoices(file,choices);
+                if(!skipAutomaticDefault&&remembered!=null && route(file,remembered,true))return;
+                if(pendingComponent==null)report(choices.isEmpty()?HandoffReport.Outcome.NO_MATCH:HandoffReport.Outcome.CHOOSER);
+                showChoices(file,choices,others);
             });
         },"EdgeSwitch file routing");
         loader.start();
@@ -84,15 +102,13 @@ public final class OpenWithActivity extends Activity {
         picker.setFullscreen(fullscreen);
     }
 
-    private void showChoices(FilesOpener.File file,List<FilesOpener.Choice> choices) {
-        if(choices.isEmpty()) {
-            message("No compatible viewer is installed for "+file.mime+".");
-            return;
-        }
+    private void showChoices(FilesOpener.File file,List<FilesOpener.Choice> choices,List<FilesOpener.InstalledApp> others) {
+        if(windows==null)windows=new ChooserWindows(this);else windows.clearRows();
         rows.removeAllViews();
         rows.requestFocus();
         header();
         label(file.title+" · "+file.mime,15,palette.sub);
+        Ui.place(this,rows,windows.status(palette),4);
         CheckBox remember=new CheckBox(this);
         remember.setChecked(rememberSelection);
         remember.setOnCheckedChangeListener((button,checked)->rememberSelection=checked);
@@ -117,44 +133,116 @@ public final class OpenWithActivity extends Activity {
         TextView error=Ui.label(this,"",14,palette.sub);
         Ui.place(this,rows,error,0);
         label("Hold an app for details and optional store lookup.",13,palette.sub);
-        if(choices.stream().anyMatch(choice->choice.match<2))
-            action(showBroad?"Hide unverified matches":"Show unverified matches",
-                    ()->{showBroad=!showBroad;showChoices(file,choices);});
         PickerAppSearch appSearch=new PickerAppSearch(rows,palette,appQuery,q->appQuery=q,
                 "No installed app specifically declares support for this file.");
+        TextView compatible=Ui.label(this,"File viewers",15,palette.text);
+        Ui.place(this,rows,compatible,8);
+        PickerAppSearch.Group viewers=appSearch.group(compatible);
         for(FilesOpener.Choice choice:choices){
-            if(choice.match<2&&!showBroad)continue;
             android.view.View row=PickerViews.appRow(this,palette,choice.component,choice.label,
                     choice.explanation(),choice.disabled,()->{
-                        if(!route(file,choice,remember.isChecked()&&choice.match>=2))
+                        if(!route(file,choice,remember.isChecked()))
                             error.setText("This viewer or file is no longer available.");
                     });
+            row=windows.row(row,palette,choice.component,choice.label,true,mode->{if(!route(file,choice,remember.isChecked(),mode))error.setText("This viewer or window is no longer available.");});
             Ui.place(this,rows,row,8);
-            appSearch.add(row,choice.label,choice.component,choice.explanation(),null);
+            appSearch.add(row,choice.label,choice.component,choice.explanation(),viewers);
+        }
+        TextView all=Ui.label(this,"Other installed apps",15,palette.text);
+        Ui.place(this,rows,all,12);
+        PickerAppSearch.Group other=appSearch.group(all);
+        for(FilesOpener.InstalledApp app:others){
+            android.content.ComponentName identity=new android.content.ComponentName(app.pkg,app.pkg);
+            String support="No declared viewer for "+file.mime;
+            android.view.View row=PickerViews.appRow(this,palette,identity,app.label,support,app.disabled,
+                    ()->android.widget.Toast.makeText(this,app.label+" cannot open "+file.mime+" through Android’s file-view intent.",android.widget.Toast.LENGTH_LONG).show());
+            row=windows.row(row,palette,identity,app.label,false,mode->{});
+            Ui.place(this,rows,row,8);
+            appSearch.add(row,app.label,identity,support,other);
         }
         appSearch.finish();
+        if(problem!=null){
+            Runnable retry=null;
+            for(FilesOpener.Choice candidate:choices)
+                if(candidate.component.flattenToString().equals(pendingComponent)&&candidate.mime.equals(pendingMime)){
+                    retry=()->{if(!route(file,candidate,pendingRemember))error.setText("This viewer or file is no longer available.");};
+                    break;
+                }
+            HandoffReport.recovery(this,rows,palette,problem,retry,!choices.isEmpty());
+        }
         action("Cancel",this::finish);
     }
 
-    private boolean route(FilesOpener.File file,FilesOpener.Choice choice,boolean remember) {
-        if(routing||isFinishing()||isDestroyed())return false;
+    private boolean route(FilesOpener.File file,FilesOpener.Choice choice,boolean remember){return route(file,choice,remember,ChooserWindows.NORMAL);}
+    private boolean route(FilesOpener.File file,FilesOpener.Choice choice,boolean remember,int mode) {
+        if(routing||isFinishing()||isDestroyed()||mode!=ChooserWindows.NORMAL&&(windows==null||!windows.can(mode,choice.component,true)))return false;
+        pendingWindow=mode;restoredWindow=false;
+        pendingComponent=choice.component.flattenToString();
+        pendingFrozen=choice.disabled;
+        pendingMime=choice.mime;
+        pendingRemember=remember;
+        problem=null;
         try {
-            if(choice.disabled) {
-                if(!FilesOpener.canEnableReceived(this,file,choice))return false;
+            if(choice.disabled||EnableRules.configured(this,choice.component.getPackageName())) {
+                if(!FilesOpener.canEnableReceived(this,file,choice)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
                 Intent enable=EnableActivity.forFile(this,file,choice,remember);
                 // Keep the original inbound grant owner alive while the private activity
                 // handles Android Settings or waits for root/Shizuku authorization.
                 enable.setFlags(enable.getFlags()&~Intent.FLAG_ACTIVITY_NEW_TASK);
+                pendingComponent=choice.component.flattenToString();
+                pendingMime=choice.mime;
+                pendingRemember=remember;
+                report(HandoffReport.Outcome.WAITING);
                 startActivityForResult(enable,ENABLE_FILE);
                 routing=true;
                 return true;
             }
-            if(!FilesOpener.launch(this,file,choice))return false;
-            if(remember)FilesOpener.remember(this,file,choice);
-            routing=true;
-            finish();
-            return true;
-        } catch(RuntimeException unavailable){return false;}
+            return openViewer(file,choice,remember,mode);
+        } catch(RuntimeException unavailable){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
+    }
+
+    private boolean openViewer(FilesOpener.File file,FilesOpener.Choice choice,boolean remember,int mode){
+        if(mode!=ChooserWindows.NORMAL)return windows!=null&&windows.open(mode,choice.component,options->FilesOpener.launchWindow(this,file,choice,options),()->{
+            report(HandoffReport.Outcome.OPENED);if(remember)FilesOpener.remember(this,file,choice);finish();
+        });
+        if(!FilesOpener.launchExternal(this,file,choice,VIEW_FILE)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
+        report(HandoffReport.Outcome.OPENED);
+        thawDelivered=false;
+        routing=true;
+        if(remember)FilesOpener.remember(this,file,choice);
+        return true;
+    }
+
+    private void deliverAfterThaw(){
+        thawDelivered=true;
+        final String component=pendingComponent,mime=pendingMime;
+        final boolean remember=pendingRemember;
+        loader=new Thread(()->{
+            FilesOpener.File file=FilesOpener.inspectReceived(this,getIntent(),signal);
+            List<FilesOpener.Choice> candidates=file==null?java.util.Collections.emptyList():FilesOpener.choices(this,file);
+            FilesOpener.Choice selected=null;
+            for(FilesOpener.Choice candidate:candidates)
+                if(!candidate.disabled&&candidate.component!=null&&candidate.component.flattenToString().equals(component)
+                        &&candidate.mime.equals(mime)){selected=candidate;break;}
+            final FilesOpener.Choice ready=selected;
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed()||signal.isCanceled())return;
+                int mode=pendingWindow;pendingWindow=ChooserWindows.NORMAL;
+                if(ready!=null&&!restoredWindow&&openViewer(file,ready,remember,mode))return;
+                restoredWindow=false;
+                problem=HandoffReport.Outcome.UNAVAILABLE;
+                report(problem);
+                routing=false;
+                thawDelivered=false;
+                skipAutomaticDefault=true;
+                if(file==null)message("The original file is no longer available. Open it again from its source.");
+                else {
+                    recreate();
+                    android.widget.Toast.makeText(this,"Could not deliver the file to the selected viewer.",android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        },"EdgeSwitch deliver thawed viewer");
+        loader.start();
     }
 
     private void message(String reason) {
@@ -185,18 +273,31 @@ public final class OpenWithActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if(request==ENABLE_FILE)finish();
+        if(request==ENABLE_FILE){
+            if(result==RESULT_OK)deliverAfterThaw();
+            else {problem=HandoffReport.result(result,data);report(problem);routing=false;skipAutomaticDefault=true;recreate();}
+        }else if(request==VIEW_FILE){
+            finish();
+        }
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        HandoffReport.saveOutcome(state,problem);
         state.putBoolean("enabling",routing);
+        state.putString("pendingComponent",pendingComponent);
+        state.putString("pendingMime",pendingMime);
+        state.putInt("windowMode",pendingWindow);
+        state.putBoolean("pendingRemember",pendingRemember);
+        state.putBoolean("pendingFrozen",pendingFrozen);
+        state.putBoolean("thawDelivered",thawDelivered);
         state.putString("appQuery",appQuery);
-        state.putBoolean("showBroad",showBroad);
         state.putBoolean("rememberSelection",rememberSelection);
+        state.putBoolean("skipAutomaticDefault",skipAutomaticDefault);
         state.putBoolean("fullscreen",picker.fullscreen());
     }
     @Override protected void onDestroy() {
         signal.cancel();
+        if(windows!=null)windows.close();
         if(loader!=null)loader.interrupt();
         super.onDestroy();
     }

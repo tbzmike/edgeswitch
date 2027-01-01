@@ -21,27 +21,51 @@ final class SearchRank {
         return SEPARATORS.matcher(plain.toLowerCase(Locale.ROOT)).replaceAll(" ").trim();
     }
 
-    static int score(String query,String label,String packageName) {
-        if (query.isEmpty()) return NO_MATCH;
-        if (label.equals(query)) return 0;
-        if (label.startsWith(query)) return 1;
-        String[] terms = query.split(" ");
-        String[] words = label.split(" ");
-        boolean allWordPrefixes = true, allSubstrings = true;
-        for (String term : terms) {
-            boolean begins = false;
-            for (String word : words) if (word.startsWith(term)) { begins = true; break; }
-            allWordPrefixes &= begins;
-            allSubstrings &= label.contains(term);
+    /** Parsed once per catalog render: no repeated split or label allocation for literal matches. */
+    static final class Query {
+        final String key;
+        final String[] terms;
+        Query(String key) {
+            this.key=key;
+            terms=key.isEmpty()?new String[0]:key.split(" ");
         }
-        if (allWordPrefixes) return 2;
-        if (label.contains(query)) return 3;
-        if (allSubstrings) return 4;
-        if (packageName.equals(query)) return 5;
-        boolean packageMatch = !packageName.isEmpty();
-        for (String term : terms) packageMatch &= packageName.contains(term);
-        if (packageMatch) return LAST_LITERAL;
-        return fuzzy(terms,label,words);
+
+        int score(String label,String packageName) {
+            if (key.isEmpty()) return NO_MATCH;
+            if (label.equals(key)) return 0;
+            if (label.startsWith(key)) return 1;
+            boolean allWordPrefixes=true,allSubstrings=true;
+            for(String term:terms){
+                int occurrence=label.indexOf(term);
+                allSubstrings &= occurrence>=0;
+                if(allWordPrefixes){
+                    while(occurrence>0&&label.charAt(occurrence-1)!=' ')
+                        occurrence=label.indexOf(term,occurrence+1);
+                    allWordPrefixes=occurrence>=0;
+                }
+            }
+            if(allWordPrefixes)return 2;
+            if(label.contains(key))return 3;
+            if(allSubstrings)return 4;
+            if(packageName.equals(key))return 5;
+            boolean packageMatch=!packageName.isEmpty();
+            for(String term:terms)packageMatch &= packageName.contains(term);
+            if(packageMatch)return LAST_LITERAL;
+            for(String term:terms)if(!label.contains(term)&&!fuzzyTerm(term))return NO_MATCH;
+            return fuzzy(terms,label,label.split(" "));
+        }
+    }
+
+    static Query query(String normalized){return new Query(normalized);}
+
+    static int score(String query,String label,String packageName) {
+        return new Query(query).score(label,packageName);
+    }
+
+    private static boolean fuzzyTerm(String term){
+        if(term.length()<4||term.length()>40)return false;
+        for(int i=0;i<term.length();i++)if(!Character.isLetter(term.charAt(i)))return false;
+        return true;
     }
 
     static int demote(int rank,int amount) {
@@ -57,10 +81,7 @@ final class SearchRank {
         boolean prefix=false;
         for(String term:terms) {
             if(label.contains(term)) continue;
-            if(term.length()<4 || term.length()>40) return NO_MATCH;
-            boolean letters=true;
-            for(int i=0;i<term.length();i++) letters &= Character.isLetter(term.charAt(i));
-            if(!letters) return NO_MATCH;
+            if(!fuzzyTerm(term)) return NO_MATCH;
             boolean close=false, prefixMatch=false;
             for(String word:words) {
                 if(oneEdit(term,word,word.length())) { close=true; break; }

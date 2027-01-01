@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "bundle": "esbuild supabase/functions/screen-ai/index.ts --bundle --platform=neutral --format=esm --target=es2022 --outfile=dashboard/index.ts"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "esbuild": "0.25.12"
+  }
+}

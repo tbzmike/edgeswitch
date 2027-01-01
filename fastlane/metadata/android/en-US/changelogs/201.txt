@@ -1,0 +1,1 @@
+Refresh app shortcuts directly in Settings or hold the shortcuts button in any panel. Smart Semantic refresh also discovers and indexes published shortcuts. No model rebuild for shortcut-only refresh.

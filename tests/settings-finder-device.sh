@@ -66,7 +66,7 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell wm size 1080x2400
 settings
-waitxy "Start sidebar" >/dev/null
+waitxy "Start EdgeSwitch" >/dev/null
 waitxy "Sidebar, expanded" >/dev/null
 absent "Appearance · themes, colors & styles"
 tap "Appearance"

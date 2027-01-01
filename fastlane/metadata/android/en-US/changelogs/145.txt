@@ -1,0 +1,1 @@
+Optional event-driven enable rules for app launches outside EdgeSwitch. Open with now accepts camera/provider MIME variations with verified URI access, lists installed apps with searchable compatible viewers, and preserves read-only handoffs and defaults.

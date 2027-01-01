@@ -80,8 +80,8 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell wm size 1080x2400
 settings
-tap 'Start sidebar'
-waitxy 'Stop sidebar' >/dev/null
+tap 'Start EdgeSwitch'
+waitxy 'Sidebar is on' >/dev/null
 open_from_handle
 tap 'Refresh EdgeSwitch data'
 waitxy 'Refresh EdgeSwitch data' >/dev/null

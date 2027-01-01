@@ -44,7 +44,7 @@ scrolltap(){
 }
 settings(){
  a shell am start -W -n "$pkg/.MainActivity"
- if [[ "${1:-}" == handle ]]; then tap "Start sidebar"; fi
+ if [[ "${1:-}" == handle ]]; then tap "Start EdgeSwitch"; fi
  tap 'Appearance · themes, colors & styles'
  waitxy 'EdgeSwitch preview' >/dev/null
 }

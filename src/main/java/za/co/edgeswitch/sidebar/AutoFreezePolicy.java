@@ -19,11 +19,27 @@ final class AutoFreezePolicy {
     static boolean selectedForType(String pkg,boolean system,Set<String> user,Set<String> preinstalled) {
         return (system?preinstalled:user).contains(pkg);
     }
+    /** A finite operation budget per app, rather than a small constant for an entire batch. */
+    static long manualBudgetMs(int count){return 45_000L+5_000L*Math.max(0,count);}
+    static final class PassProgress {
+        private final Set<String> completed=new java.util.HashSet<>();
+        Set<String> remaining(Set<String> selected){
+            Set<String> pending=new TreeSet<>(selected);pending.removeAll(completed);return pending;
+        }
+        void complete(String pkg){completed.add(pkg);}
+        int size(){return completed.size();}
+    }
     enum ExceptionRule { NONE, FOREGROUND, NOTIFICATIONS }
     static ExceptionRule exceptionFor(String pkg, Set<String> foreground, Set<String> notifications) {
         if(foreground.contains(pkg))return ExceptionRule.FOREGROUND;
         if(notifications.contains(pkg))return ExceptionRule.NOTIFICATIONS;
         return ExceptionRule.NONE;
+    }
+    static boolean blocksIdle(boolean unknown, Set<String> candidates, Set<String> foreground,
+            Set<String> notifications) {
+        if(unknown)return true;
+        for(String pkg:candidates)if(exceptionFor(pkg,foreground,notifications)!=ExceptionRule.NONE)return true;
+        return false;
     }
     static boolean validDelay(int delay) {
         for(int value:MINUTES) if(delay==value)return true;

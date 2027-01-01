@@ -7,8 +7,8 @@ final class FreeformRefreshPolicy {
     static long next(boolean interactive,boolean nativeWindow,boolean livePreview,
                      boolean confirmMissing,boolean keyboard,boolean overlap) {
         if (!interactive) return 0;
-        if (nativeWindow) return keyboard ? 750 : overlap ? 1200 : 1800;
+        if (nativeWindow) return keyboard ? 750 : overlap ? 1200 : 3000;
         if (confirmMissing) return 650;
-        return livePreview ? 4000 : 0;
+        return livePreview ? 6500 : 0;
     }
 }

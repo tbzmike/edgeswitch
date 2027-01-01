@@ -1,0 +1,105 @@
+name: Verify and publish EdgeSwitch 1.0.32
+on:
+  push:
+    branches: [release/publish-1.0.32]
+permissions:
+  contents: read
+concurrency:
+  group: edgeswitch-release-1032
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Enable KVM and install tools
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+      - name: Host regression tests
+        run: |
+          bash tests/host-checks.sh
+          bash tests/backup/host-check.sh
+          bash tests/file-opener-host.sh
+          bash tests/foreground-enable-host.sh
+          bash tests/share-with-host.sh
+      - name: Reconstruct the locally signed update and verify its certificate
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          while IFS= read -r path; do
+            git show "$GITHUB_SHA:$path"
+          done < <(git ls-tree -r --name-only "$GITHUB_SHA" release-assets/1.0.32 | grep '/apk-') | gzip -d > dist/EdgeSwitch-1.0.32.apk
+          printf '%s  %s\n' 39d90006b114b6d62234c140d9394899f9af522b5c58a4c9ef0dd45c8f2a0814 dist/EdgeSwitch-1.0.32.apk | sha256sum -c
+          "$BUILD_TOOLS/apksigner" verify --print-certs dist/EdgeSwitch-1.0.32.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+          "$BUILD_TOOLS/zipalign" -c 4 dist/EdgeSwitch-1.0.32.apk
+          "$BUILD_TOOLS/aapt2" dump badging dist/EdgeSwitch-1.0.32.apk > dist/version-info.txt
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='146' versionName='1.0.32'" dist/version-info.txt
+          rm dist/version-info.txt
+          mapfile -t source < <(git ls-tree --name-only HEAD | grep -vx release-assets)
+          git archive --format=zip --prefix=EdgeSwitch-1.0.32/ -o dist/EdgeSwitch-1.0.32-source.zip HEAD "${source[@]}"
+      - name: Compile device test fixtures
+        run: |
+          TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=dist/EdgeSwitch-1.0.32.apk TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
+          curl -fsSL --retry 3 https://github.com/rushiranpise/Shizuku-Next/releases/download/v14.0.43-next/shizuku-next.apk -o build/shizuku-next.apk
+          echo '9b4745bfebc16714c14a30b2aac6639a87948a9eb8c6ac03d3afa777b512520b  build/shizuku-next.apk' | sha256sum -c
+      - name: Test external file open and helper rule execution
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: |
+            bash tests/open-with-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk
+            adb shell pm clear za.co.edgeswitch.sidebar
+            TEST_ENABLE_RULES=1 bash tests/saved-enable-device.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edgeswitch-1.0.32-release
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: edgeswitch-1.0.32-diagnostics
+          path: diagnostics/
+  publish:
+    needs: verify
+    if: github.repository == 'tbzmike/edgeswitch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: edgeswitch-1.0.32-release
+          path: dist
+      - name: Publish verified stable release and confirm updater assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.30 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/publish-1.0.32" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          (cd dist; sha256sum EdgeSwitch-1.0.32.apk EdgeSwitch-1.0.32-source.zip) >sha256.txt
+          gh release create v1.0.32 dist/EdgeSwitch-1.0.32.apk dist/EdgeSwitch-1.0.32-source.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'EdgeSwitch 1.0.32' \
+            --notes 'Optional app-launch detection for helpers outside EdgeSwitch, camera file handoff MIME and grant handling, searchable installed app picker, and preserved file defaults.'
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.0.32 ]]
+          gh release download v1.0.32 --repo "$GITHUB_REPOSITORY" --dir downloaded
+          (cd downloaded; sha256sum -c ../sha256.txt)

@@ -2,6 +2,7 @@
   package="za.co.edgeswitch.filehandler" android:versionCode="1" android:versionName="1">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
   <application android:description="@string/fixture_description" android:appCategory="game" android:label="Fixture Text Reader">
+    <activity android:name=".RedirectDestinationActivity" android:exported="false" android:resizeableActivity="true" android:taskAffinity="za.co.edgeswitch.filehandler.redirect"/>
     <activity android:name=".ShareReceiverActivity" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.SEND"/>
@@ -60,6 +61,25 @@
         <data android:scheme="https" android:host="www.jw.org" android:pathPrefix="/finder"/>
       </intent-filter>
     </activity-alias>
+    <activity-alias android:name=".AutoRouteTest" android:targetActivity=".FixtureOpenWeb"
+        android:exported="true" android:label="Fixture Store">
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="store.edgeswitch.example" android:pathPrefix="/product/"/>
+      </intent-filter>
+    </activity-alias>
+    <!-- Same verified domain, but this inbox-style exact action is not visible
+         to a query that forcibly includes BROWSABLE. Mirrors a resolver gap. -->
+    <activity-alias android:name=".AssociatedInbox" android:targetActivity=".FixtureOpenWeb"
+        android:exported="true" android:label="Fixture Associated Inbox">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:scheme="https" android:host="store.edgeswitch.example" android:pathPrefix="/mail/u/"/>
+      </intent-filter>
+    </activity-alias>
     <activity-alias android:name=".FacebookLinks" android:targetActivity=".FixtureOpenWeb"
         android:exported="true" android:label="Fixture Facebook">
       <intent-filter>
@@ -69,6 +89,26 @@
         <data android:scheme="https" android:host="www.facebook.com"/>
       </intent-filter>
     </activity-alias>
+    <activity android:name=".SocialActivity" android:label="Fixture Social" android:exported="true"
+        android:launchMode="singleTask" android:resizeableActivity="true"
+        android:taskAffinity="za.co.edgeswitch.filehandler.social">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="social.edgeswitch.example" android:pathPrefix="/post"/>
+      </intent-filter>
+    </activity>
+    <activity android:name=".FixedSocialActivity" android:label="Fixture Fixed Social" android:exported="true"
+        android:launchMode="singleTask" android:resizeableActivity="false"
+        android:taskAffinity="za.co.edgeswitch.filehandler.fixed">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="social.edgeswitch.example" android:pathPrefix="/fixed"/>
+      </intent-filter>
+    </activity>
     <activity android:name=".ReadActivity" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.VIEW"/>

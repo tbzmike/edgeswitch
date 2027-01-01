@@ -1,0 +1,1 @@
+Screen AI now offers one-step foreground reading permission setup, automatic visible-text capture on tap, and direct Summary and Ask actions. No background reading. Android 14+.

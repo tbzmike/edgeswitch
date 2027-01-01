@@ -1,0 +1,4 @@
+<TextView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/proof"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:text="Waiting for proof widget configuration"
+    android:textColor="#ffffff" android:background="#15332a" android:gravity="center" />

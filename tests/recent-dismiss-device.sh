@@ -81,8 +81,8 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell wm size 1080x2400
 settings
-tap 'Start sidebar'
-waitxy 'Stop sidebar' >/dev/null
+tap 'Start EdgeSwitch'
+waitxy 'Sidebar is on' >/dev/null
 app=$pkg
 manager=moe.shizuku.privileged.api
 [[ "$(adb shell id -u | tr -d '\r')" == 2000 ]]

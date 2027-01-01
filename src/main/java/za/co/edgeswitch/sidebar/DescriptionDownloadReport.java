@@ -14,10 +14,6 @@ final class DescriptionDownloadReport {
     static boolean onlyMissing(int missing,int attempted){
         return attempted==DescriptionStores.values().length&&missing==attempted;
     }
-    static boolean resourceOnly(int flags){
-        return (flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM)!=0
-                &&(flags & android.content.pm.ApplicationInfo.FLAG_HAS_CODE)==0;
-    }
     int done(){return rows.length();}
     String coverage(){return done()+" / "+total+" packages processed";}
     void add(String label,String pkg,int group,String info,String detail){

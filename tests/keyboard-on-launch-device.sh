@@ -61,7 +61,7 @@ ime_state(){
 }
 sleep 2
 xy 'Open keyboard on launch' false >/dev/null
-tap 'Start sidebar'
+tap 'Start EdgeSwitch'
 sleep 2
 ime_state false
 handle

@@ -96,7 +96,7 @@ public final class FloatActivity extends Activity {
             ActionLaunch action=PENDING_ACTION.get();
             if(saved!=null||action==null||!action.token.equals(token)||
                     !PENDING_ACTION.compareAndSet(action,null)||!supported(this)) { finish(); return; }
-            if(EdgeWindowRoot.restoreConsent(this)) runAction(action);
+            if(AppLockController.suppressPreview(this,action.pkg)||EdgeWindowRoot.restoreConsent(this)) runAction(action);
             else {
                 prompt=new AlertDialog.Builder(this)
                         .setTitle(action.mode==MINIATURE?"Open as a live miniature?":"Open in a floating window?")
@@ -123,11 +123,10 @@ public final class FloatActivity extends Activity {
             finish();
             return;
         }
-        if (EdgeWindowRoot.restoreConsent(this)) run(name, mode);
+        if (AppLockController.suppressPreview(this,name.getPackageName())||EdgeWindowRoot.restoreConsent(this)) run(name, mode);
         else if (mode == NORMAL) {
             // Ordinary launches do not prompt for or acquire root.
             openNormally(name);
-            finish();
         } else {
             prompt = new AlertDialog.Builder(this)
                     .setTitle(mode == MINIATURE ? "Open as a live miniature?" : "Open in a floating window?")
@@ -142,6 +141,14 @@ public final class FloatActivity extends Activity {
     }
 
     private void runAction(ActionLaunch request) {
+        if(AppLockController.suppressPreview(this,request.pkg)){
+            AppLockController.noticeWindow(this);
+            String klass=request.exact==null?null:request.exact.getComponent().getClassName();
+            if(AppLockController.intercept(this,request.pkg,klass,()->runAction(request),this::finish))return;
+            try{if(request.launch(this))AppLaunch.remember(this,request.key,request.pkg);}
+            catch(RuntimeException unavailable){notice("Could not open this protected action.");}
+            finish();return;
+        }
         KeyguardManager locked=getSystemService(KeyguardManager.class);
         if(locked!=null&&locked.isKeyguardLocked()){finish();return;}
         if(!LAUNCHING.compareAndSet(false,true)){notice("Another floating launch is in progress.");finish();return;}
@@ -177,6 +184,12 @@ public final class FloatActivity extends Activity {
     }
 
     private void run(ComponentName name, int mode) {
+        if(AppLockController.suppressPreview(this,name.getPackageName())){
+            if(mode!=NORMAL)AppLockController.noticeWindow(this);
+            if(AppLockController.intercept(this,name.getPackageName(),name.getClassName(),()->run(name,NORMAL),this::finish))return;
+            if(!FreeformOverlayService.manages(name)){openNormally(name);return;}
+            mode=NORMAL;
+        }
         KeyguardManager keyguard = getSystemService(KeyguardManager.class);
         if (keyguard != null && keyguard.isKeyguardLocked()) {
             finish();
@@ -195,26 +208,27 @@ public final class FloatActivity extends Activity {
         }
         if (mode == NORMAL) FreeformOverlayService.resumeIfNeeded(this);
         Context app = getApplicationContext();
+        final int launchMode=mode;
         new Thread(() -> {
             int result;
             try {
-                result = mode == NORMAL ? FreeformOverlayService.launcherSelected(app, name)
-                        : FreeformOverlayService.openManaged(app, name, mode == MINIATURE);
+                result = launchMode == NORMAL ? FreeformOverlayService.launcherSelected(app, name)
+                        : FreeformOverlayService.openManaged(app, name, launchMode == MINIATURE);
                 if (result == FreeformOverlayService.OPEN_VERIFIED) AppLaunch.remember(app, name);
             } catch (RuntimeException failure) {
-                result = mode == NORMAL ? -1 : FreeformOverlayService.OPEN_FAILED;
+                result = launchMode == NORMAL ? -1 : FreeformOverlayService.OPEN_FAILED;
             } finally {
                 LAUNCHING.set(false);
             }
             final int status = result;
-            runOnUiThread(() -> complete(name, mode, status));
+            runOnUiThread(() -> complete(name, launchMode, status));
         }, "EdgeSwitch window launch").start();
     }
 
     private void complete(ComponentName name, int mode, int status) {
         if (isFinishing() || isDestroyed()) return;
         if (mode == NORMAL) {
-            if (status == 0) openNormally(name);
+            if (status == 0) {openNormally(name);return;}
             else if (status < 0) notice(getString(R.string.freeform_operation_unverified));
         } else if (status != FreeformOverlayService.OPEN_VERIFIED) {
             int message = status == FreeformOverlayService.OPEN_AMBIGUOUS ? R.string.freeform_ambiguous
@@ -229,12 +243,15 @@ public final class FloatActivity extends Activity {
         try {
             Intent normal = AppLaunch.enabledIntent(getPackageManager(), name);
             if (normal != null) {
+                ComponentName target=normal.getComponent();
+                if(AppLockController.intercept(this,target.getPackageName(),target.getClassName(),()->openNormally(target),this::finish))return;
                 startActivity(normal);
-                AppLaunch.remember(this, name);
+                AppLaunch.remember(this, target);
             }
         } catch (RuntimeException blocked) {
             notice("Android could not open this app.");
         }
+        finish();
     }
 
     private void notice(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }

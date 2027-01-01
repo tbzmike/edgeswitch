@@ -1,0 +1,5 @@
+# Undeployed pilot; custom HMAC auth on every data route.
+project_id = "edgeswitch-screen-ai"
+[functions.screen-ai]
+verify_jwt = true
+

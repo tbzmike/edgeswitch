@@ -30,7 +30,7 @@ a shell am start -W -n "$p/.MainActivity"
 a shell uiautomator dump /sdcard/es-home-dismiss-ui.xml >/dev/null
 tap=$(a shell cat /sdcard/es-home-dismiss-ui.xml | python3 -c 'import re, sys, xml.etree.ElementTree as ET
 for node in ET.parse(sys.stdin).iter("node"):
-    if node.get("text") == "Start sidebar":
+    if node.get("text") == "Start EdgeSwitch":
         x,y,r,b = [int(i) for i in re.findall(r"\d+",node.get("bounds"))]
         print((x+r)//2,(y+b)//2); break
 else:

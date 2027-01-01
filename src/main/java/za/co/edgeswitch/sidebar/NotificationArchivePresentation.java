@@ -23,11 +23,27 @@ final class NotificationArchivePresentation {
     }
 
     static String searchSql(int size){
-        StringBuilder sql=new StringBuilder("SELECT posted,pkg,title,body FROM history");
+        return searchSql(size,java.util.Collections.emptySet());
+    }
+
+    static String searchSql(int size,java.util.Set<String> hidden){
+        StringBuilder list=new StringBuilder();
+        for(String pkg:hidden)if(pkg!=null&&pkg.matches("[A-Za-z0-9_.]+")){
+            if(list.length()>0)list.append(',');
+            list.append("'").append(pkg).append("'");
+        }
+        String title="title",body="body";
+        if(list.length()>0){
+            String redact="CASE WHEN pkg IN ("+list+") THEN '' ELSE ";
+            title=redact+"title END";
+            body=redact+"body END";
+        }
+        StringBuilder sql=new StringBuilder("SELECT posted,pkg,").append(title).append(",").append(body).append(" FROM history");
         for(int i=0;i<size;i++){
             // Parameters bind literally, including apostrophes, wildcard characters and emoji.
             sql.append(i==0?" WHERE ":" AND ");
-            sql.append("instr(lower(ifnull(title,'')||char(10)||ifnull(body,'')||char(10)||pkg),?)>0");
+            sql.append("instr(lower(ifnull(").append(title)
+                    .append(",'' )||char(10)||ifnull(").append(body).append(",'' )||char(10)||pkg),?)>0");
         }
         return sql.append(" ORDER BY posted DESC, id DESC LIMIT ? OFFSET ?").toString();
     }

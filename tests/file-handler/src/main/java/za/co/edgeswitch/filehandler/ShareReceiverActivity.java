@@ -13,6 +13,13 @@ import java.util.ArrayList;
 public final class ShareReceiverActivity extends Activity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        // Only ordinary launcher fixture redirects. Exact SEND/VIEW routes retain
+        // their established receiver behavior and grants.
+        if(Intent.ACTION_MAIN.equals(getIntent().getAction())&&getIntent().hasCategory(Intent.CATEGORY_LAUNCHER)){
+            startActivity(new Intent(this,RedirectDestinationActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));
+            finish();return;
+        }
         TextView title=new TextView(this);
         title.setPadding(24,110,24,24);
         title.setTextSize(18);

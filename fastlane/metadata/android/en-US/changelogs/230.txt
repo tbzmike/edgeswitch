@@ -1,0 +1,1 @@
+Explicitly consented exact-service accessibility Enable/Disable, optional revoke on actual freeze, scoped shortcut/activity launch rules, verified thaw-to-launch ordering, source task preservation. Retains removable storage. No global accessibility override. Physical-device confirmation required.

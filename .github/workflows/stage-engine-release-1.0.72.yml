@@ -1,0 +1,55 @@
+name: Stage unsigned production EdgeSwitch 1.0.72
+on:
+  push:
+    branches: [stage/engine-release-1.0.72]
+permissions:
+  contents: read
+jobs:
+  unsigned:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Prepare exact production source
+        run: python3 embedded-engine/prepare.py "$RUNNER_TEMP/engine"
+      - name: Install pinned Android toolchain
+        run: |
+          cd "$RUNNER_TEMP/engine"
+          python3 tools/ci/install-sdk.py 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;29.0.14206865' 'cmake;3.31.6' 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Reproduce and verify final signed companion
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/engine"
+          ./gradlew --no-daemon --stacktrace :compat:assembleRelease -Pporter.unsignedRelease=true
+          python3 "$GITHUB_WORKSPACE/embedded-engine/apk-signature.py" apply compat/build/outputs/apk/release/*.apk signed-compat.apk "$GITHUB_WORKSPACE/release-assets/1.0.70/compat-signature.json"
+          echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  signed-compat.apk' | sha256sum -c
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs signed-compat.apk | grep -F '1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+      - name: Build production manager with exact signed companion
+        run: |
+          cd "$RUNNER_TEMP/engine"
+          ./gradlew --no-daemon --stacktrace :manager:assembleFossRelease :probe:assembleLegacyDebug -Pporter.unsignedRelease=true -Pporter.compatSignatureFrom=signed-compat.apk
+          mkdir -p "$GITHUB_WORKSPACE/stage-dist"
+          cp manager/build/outputs/apk/foss/release/*.apk "$GITHUB_WORKSPACE/stage-dist/EdgeSwitch-unsigned.apk"
+          cp probe/build/outputs/apk/legacy/debug/*.apk "$GITHUB_WORKSPACE/stage-dist/LegacyClient-debug.apk"
+          cp signed-compat.apk "$GITHUB_WORKSPACE/stage-dist/Compatibility-signed.apk"
+      - name: Verify package, alignment and exact embedded companion
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/aapt2" dump badging stage-dist/EdgeSwitch-unsigned.apk > "$RUNNER_TEMP/main-badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='186' versionName='1.0.72'" "$RUNNER_TEMP/main-badging.txt"
+          "$tools/zipalign" -c -P 16 4 stage-dist/EdgeSwitch-unsigned.apk
+          if "$tools/apksigner" verify stage-dist/EdgeSwitch-unsigned.apk; then exit 1; fi
+          unzip -p stage-dist/EdgeSwitch-unsigned.apk assets/compat/porter-compat.apk | cmp - stage-dist/Compatibility-signed.apk
+          sha256sum stage-dist/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-production-manager
+          path: stage-dist

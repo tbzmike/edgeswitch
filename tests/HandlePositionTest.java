@@ -26,7 +26,22 @@ public final class HandlePositionTest {
         eq(HandlePosition.fit(829,570,72),498);
         eq(HandlePosition.dockX(false,400,32,9),359);
         eq(HandlePosition.dockX(true,40,44,9),0);
+        eq(HandlePosition.dockX(false,400,32,0),368);
+        feq(HandlePosition.markCenter(0,400,32,8),4);
+        feq(HandlePosition.markCenter(368,400,32,8),28);
+        feq(HandlePosition.markCenter(184,400,32,8),16);
+        feq(HandlePosition.markCenter(18,400,32,8),10);
+        feq(HandlePosition.markCenter(350,400,32,8),22);
+        feq(HandlePosition.markCenter(0,28,32,8),16);
+        feq(HandlePosition.markCenter(0,48,32,8),4);
+        feq(HandlePosition.markCenter(16,48,32,8),28);
+        eq(HandlePosition.markAlpha(255,0),0);
+        eq(HandlePosition.markAlpha(255,50),128);
+        eq(HandlePosition.markAlpha(204,50),102);
+        eq(HandlePosition.markAlpha(255,100),255);
+        eq(HandlePosition.markAlpha(255,101),255);
         System.out.println("Handle positioning: free drag fractions, legacy migration, edge snap, bottom and IME bounds passed.");
     }
+    private static void feq(float a,float b){if(Math.abs(a-b)>.01f)throw new AssertionError(a+" != "+b);}
     private static void eq(int a,int b){if(a!=b)throw new AssertionError(a+" != "+b);}
 }

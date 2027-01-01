@@ -1,0 +1,1 @@
+Faster Files with recycled rows and progressive directory loading, a cleaner toolbar and breadcrumbs, date-grouped Recents, folder counts and available file thumbnails. Retains floating and full-screen Files and Android’s authorized storage access.

@@ -1,7 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.testfixture" android:versionCode="1" android:versionName="1">
 <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <application android:label="Edge Test App" android:icon="@drawable/row_fixture_icon">
+<receiver android:name=".NotificationFixture" android:exported="true" />
 <service android:name=".FixtureBackgroundService" android:exported="true" android:foregroundServiceType="shortService" />
 <provider android:name=".FixtureDocuments" android:authorities="za.co.edgeswitch.testfixture.documents"
     android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
@@ -13,8 +15,25 @@
 </activity>
 <provider android:name=".FixtureFileProvider" android:authorities="za.co.edgeswitch.testfixture.sendfile"
     android:exported="false" android:grantUriPermissions="true"/>
+<activity android:name=".WindowSourceActivity" android:exported="true" android:resizeableActivity="true" android:taskAffinity="za.co.edgeswitch.testfixture.chooserwindow" />
+<activity-alias android:name=".SameSourceLink" android:targetActivity=".WindowSourceActivity"
+    android:label="Fixture source handler" android:exported="true">
+    <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="www.jw.org" android:pathPrefix="/finder"/>
+    </intent-filter>
+</activity-alias>
 <activity android:name=".FixtureShareSender" android:exported="true" />
     <activity android:name=".FixtureFileSender" android:exported="true"/>
+<activity android:name=".CacheProbeActivity" android:exported="true" />
+<activity android:name=".FixtureMediaActivity" android:exported="true" />
+<activity android:name=".ExactShortcutActivity" android:exported="true" />
+<activity android:name=".PrivateShortcutActivity" android:exported="false" />
+<activity android:name=".FixturePreferences" android:exported="true" android:label="Calibration options">
+    <intent-filter><action android:name="android.intent.action.APPLICATION_PREFERENCES"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+</activity>
 <activity android:name=".SecondActivity" android:exported="true" android:taskAffinity="za.co.edgeswitch.testfixture.second" />
 </application>
 </manifest>

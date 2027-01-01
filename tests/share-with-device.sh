@@ -191,3 +191,18 @@ a shell pm enable --user 0 "$reader"
 a shell input keyevent KEYCODE_BACK
 waitxy 'WEB_OPEN_OK https://www.jw.org/finder?wtlocale=E&docid=123' >/dev/null
 echo 'PASS: a frozen domain app can be re-enabled and receives the original link, not a generic app launch.'
+
+a shell am force-stop "$reader"
+a shell pm disable-user --user 0 "$reader"
+send web-link
+waitxy 'Fixture Browser, frozen' >/dev/null
+if xy 'Fixture JW Library' >/dev/null || xy 'Fixture Facebook' >/dev/null; then
+    echo 'Unrelated site app offered for the frozen browser case' >&2; exit 1
+fi
+tap_result 'Fixture Browser, frozen'
+tap 'Enable manually in Android Settings'
+waitxy 'App info' >/dev/null
+a shell pm enable --user 0 "$reader"
+a shell input keyevent KEYCODE_BACK
+waitxy 'WEB_OPEN_OK https://www.example.org/story' >/dev/null
+echo 'PASS: Share with shows a compatible frozen browser and opens the exact generic link after enabling it.'

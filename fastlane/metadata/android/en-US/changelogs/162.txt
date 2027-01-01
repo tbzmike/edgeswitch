@@ -1,0 +1,1 @@
+Create folders in the full panel’s Pinned tab. Apps and shortcuts use the usual EdgeSwitch launch rules. Add Android widgets, or optionally hide the handle in selected apps. Existing gestures and app defaults stay the same.

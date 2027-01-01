@@ -1,0 +1,1 @@
+Opt in to opening supported websites directly in remembered or Android-approved apps, including frozen apps when automatic enabling is available. Unverified app matches still ask first. The switch is in Settings and both floating-panel modes. Compact mode now shows Running only when background apps are detected.

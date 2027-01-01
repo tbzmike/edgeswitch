@@ -1,0 +1,1 @@
+Set Bluetooth panel profiles that prioritize chosen apps and restore normal order after disconnect. Preview where a web link would open, without opening it or waking apps. Undo the last supported layout, search or idle-sleep settings edit.

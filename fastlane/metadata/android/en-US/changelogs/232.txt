@@ -1,0 +1,3 @@
+Add independent Keep GPS on and Keep mobile data on guards with built-in Shizuku. Default off, event-driven, verified SIM only, no roaming or airplane changes, existing sleep rules preserved except explicit keep-data priority. Resume previously enabled sidebar automatically after app updates; manual Stop and permission restrictions preserved.
+
+Recover enabled sidebar after ordinary process death and Recents dismissal; respects Stop and Force stop.

@@ -9,7 +9,7 @@ final class ReleasePolicy {
     static final String API = "https://api.github.com/repos/tbzmike/edgeswitch/releases/latest";
     private static final String PAGE = "https://github.com/tbzmike/edgeswitch/releases/tag/";
     private static final String NUMBER = "(0|[1-9][0-9]{0,8})";
-    private static final Pattern VERSION = Pattern.compile("v?" + NUMBER + "[.]" + NUMBER + "[.]" + NUMBER);
+    private static final Pattern VERSION = Pattern.compile("v?" + NUMBER + "[.]" + NUMBER + "(?:[.]" + NUMBER + ")?");
 
     private ReleasePolicy() {}
 
@@ -17,15 +17,20 @@ final class ReleasePolicy {
         Matcher left = parsed(first);
         Matcher right = parsed(second);
         for (int i = 1; i <= 3; i++) {
-            int diff = Integer.compare(Integer.parseInt(left.group(i)), Integer.parseInt(right.group(i)));
+            int diff = Integer.compare(part(left, i), part(right, i));
             if (diff != 0) return diff;
         }
         return 0;
     }
 
+    private static int part(Matcher version, int index) {
+        String part = version.group(index);
+        return part == null ? 0 : Integer.parseInt(part);
+    }
+
     static String displayVersion(String tag) {
         Matcher match = parsed(tag);
-        return match.group(1) + "." + match.group(2) + "." + match.group(3);
+        return match.group(1) + "." + match.group(2) + (match.group(3) == null ? "" : "." + match.group(3));
     }
 
     static String releasePage(String tag) {

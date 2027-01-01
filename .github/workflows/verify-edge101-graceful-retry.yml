@@ -1,0 +1,41 @@
+name: Disposable Android graceful freezer experiment corrected bound-label evidence
+on:
+  push:
+    branches: [verify/accessibility-graceful-freezer-retry-1.0.101]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve exact previously compiled synthetic helper and fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18269666719/zip > graceful.zip
+          echo 'fe9d45fe62216a94929de8c04bad3015e01ee4e10351cac5ff69b855d6fc55b1  graceful.zip' | sha256sum -c
+          unzip -j graceful.zip -d build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/accessibility-keep-alive/graceful/device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: graceful-experiment-${{ matrix.api }}
+          path: diagnostics/

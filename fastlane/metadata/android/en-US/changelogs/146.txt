@@ -1,0 +1,1 @@
+Repair the Android 16 external file handoff after enabling a frozen viewer. The original Open with picker delivers an exact temporary read grant and revokes it after viewing.

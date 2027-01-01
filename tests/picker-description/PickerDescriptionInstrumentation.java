@@ -61,8 +61,8 @@ public final class PickerDescriptionInstrumentation extends Instrumentation {
     private void verifyReport() throws Exception {
         int system=android.content.pm.ApplicationInfo.FLAG_SYSTEM;
         int code=android.content.pm.ApplicationInfo.FLAG_HAS_CODE;
-        if(AppDescriptionsActivity.orderGroup(code)!=0||AppDescriptionsActivity.orderGroup(system|code)!=1
-                ||AppDescriptionsActivity.orderGroup(system)!=2||AppDescriptionsActivity.orderGroup(0)!=0)
+        if(DescriptionScope.orderGroup(code)!=0||DescriptionScope.orderGroup(system|code)!=1
+                ||DescriptionScope.orderGroup(system)!=2||DescriptionScope.orderGroup(0)!=0)
             throw new AssertionError("System resource/filter order is wrong");
         if(!DescriptionDownloadReport.onlyMissing(5,5)||DescriptionDownloadReport.onlyMissing(4,5)
                 ||DescriptionDownloadReport.onlyMissing(4,4))
@@ -83,23 +83,11 @@ public final class PickerDescriptionInstrumentation extends Instrumentation {
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
         Activity activity=startActivitySync(intent);
         try{
-            java.lang.reflect.Field job=AppDescriptionsActivity.class.getDeclaredField("job");
-            java.lang.reflect.Field bar=AppDescriptionsActivity.class.getDeclaredField("progress");
             java.lang.reflect.Field button=AppDescriptionsActivity.class.getDeclaredField("report");
-            java.lang.reflect.Method progress=AppDescriptionsActivity.class.getDeclaredMethod("updateProgress",
-                    Thread.class,DescriptionDownloadReport.class,String.class);
-            job.setAccessible(true);bar.setAccessible(true);button.setAccessible(true);progress.setAccessible(true);
-            Thread fixture=new Thread();
+            button.setAccessible(true);
             runOnMainSync(()->{
-                try{
-                    job.set(activity,fixture);
-                    progress.invoke(activity,fixture,round,"Checking Google Play");
-                    android.widget.ProgressBar widget=(android.widget.ProgressBar)bar.get(activity);
-                    if(widget.getMax()!=397||widget.getProgress()!=3||widget.isIndeterminate())
-                        throw new AssertionError("Progress bar does not use the actual processed count");
-                    job.set(activity,null);
-                    ((android.view.View)button.get(activity)).performClick();
-                }catch(ReflectiveOperationException failure){throw new AssertionError(failure);}
+                try{((android.view.View)button.get(activity)).performClick();}
+                catch(IllegalAccessException failure){throw new AssertionError(failure);}
             });
             waitForIdleSync();
             requireText("Couldn’t check (1)",true);

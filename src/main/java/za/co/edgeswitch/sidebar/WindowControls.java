@@ -26,35 +26,39 @@ final class WindowControls {
         String now=key();
         if(now!=null&&value>=0){cacheKey=now;verified=value;}
     }
-    private static String firmware(){return Build.FINGERPRINT+":"+Build.VERSION.SDK_INT;}
     private static final String SPLIT_VERIFIED="tested_split_firmware";
-    private static final String PIXEL_SPLIT_VERIFIED="confirmed_pixel_split_firmware";
+    private static final String SPLIT_CONFIRMED="user_confirmed_split_firmware";
+    private static String firmware(){return Build.FINGERPRINT+":"+Build.VERSION.SDK_INT;}
+    private static boolean confirmed(Context c,String preference){
+        return firmware().equals(Ui.prefs(c).getString(preference,""));
+    }
     static boolean supportsAutomaticSplit(Context c){
-        return nativeSplitVerified(c)||verifiedPixelReady(c);
+        return canCheckSplit()&&confirmed(c,SPLIT_VERIFIED);
     }
-    static boolean nativeSplitVerified(Context c){
-        return canCheckSplit()&&firmware().equals(Ui.prefs(c).getString(SPLIT_VERIFIED,""));
+    static boolean splitSupported(Context c){
+        return nativeSplitAdvertised(c)||splitProbe()==1||pixelReady(c)
+                ||confirmed(c,SPLIT_VERIFIED)||userConfirmedSplit(c);
     }
-    static boolean verifiedPixelReady(Context c){
-        return pixelReady(c)&&firmware().equals(Ui.prefs(c).getString(PIXEL_SPLIT_VERIFIED,""));
-    }
-    static void confirmPixelSplit(Context c){
-        if(pixelReady(c))Ui.prefs(c).edit().putString(PIXEL_SPLIT_VERIFIED,firmware()).apply();
+    static boolean userConfirmedSplit(Context c){return confirmed(c,SPLIT_CONFIRMED);}
+    static void confirmDeviceSplit(Context c,boolean enabled){
+        android.content.SharedPreferences.Editor p=Ui.prefs(c).edit();
+        if(enabled)p.putString(SPLIT_CONFIRMED,firmware());
+        else p.remove(SPLIT_CONFIRMED);
+        p.putLong(LAST_SCAN,System.currentTimeMillis()).apply();
     }
     static void saveSplitTest(Context c,boolean passed){
-        // A single failed pair, temporary permission loss or a rescan is not proof
-        // that a previously verified device has lost split-screen support.
-        if(passed&&canCheckSplit())Ui.prefs(c).edit().putString(SPLIT_VERIFIED,firmware()).apply();
+        if(passed&&canCheckSplit())Ui.prefs(c).edit().putString(SPLIT_VERIFIED,firmware())
+                .putLong(LAST_SCAN,System.currentTimeMillis()).apply();
     }
     static String splitSummary(Context c){
         if(supportsAutomaticSplit(c))return "Verified on this device";
-        android.content.SharedPreferences p=Ui.prefs(c);
-        if(firmware().equals(p.getString(SPLIT_VERIFIED,"")))return "Previously verified · reconnect Shizuku";
-        if(firmware().equals(p.getString(PIXEL_SPLIT_VERIFIED,"")))return "Previously confirmed · waiting for Pixel Swipe Bridge";
-        if(pixelReady(c))return "Pixel Swipe Bridge ready; test two apps";
-        if(splitProbe()==1)return "Android controls found; split screen not verified";
-        return nativeSplitAdvertised(c)?"Android reports split-screen support; EdgeSwitch launch not verified":
-                "Not verified · Android did not report split screen";
+        if(pixelReady(c))return "Pixel Swipe Bridge is ready";
+        if(confirmed(c,SPLIT_VERIFIED))return "Previously verified · reconnect Shizuku for automatic launch";
+        String support=userConfirmedSplit(c)?"Confirmed by you":nativeSplitAdvertised(c)?"Supported by Android":
+                splitProbe()==1?"Android split controls found":"Device support undetermined";
+        if(canCheckSplit())return support+(splitProbe()==0?" · automatic launch route unavailable":
+                " · automatic launch has yet to be verified");
+        return support+" · Shizuku permission needed to test automatic launch";
     }
     static boolean pixelReady(Context c){return pixelVerified&&NativeSplitRequest.compatible(c);}
     static void rememberPixel(boolean ready){pixelVerified=ready;}
@@ -88,6 +92,10 @@ final class WindowControls {
             Ui.prefs(c).edit().putString(POPUP_FIRMWARE,Build.FINGERPRINT).remove(block).apply();
         else if(result==PlatformSplitPair.FAILED)
             Ui.prefs(c).edit().putString(block,Build.FINGERPRINT).apply();
+    }
+    /** An explicitly opted-in managed session takes precedence over the OS-only popup. */
+    static boolean managedPopup(Context c){
+        return FloatActivity.supported(c)&&fr.neamar.kiss.freeform.EdgeWindowRoot.restoreConsent(c);
     }
     static boolean floating(Context c){
         return FloatActivity.supported(c)&&(fr.neamar.kiss.freeform.EdgeWindowRoot.restoreConsent(c)||rootExecutable());

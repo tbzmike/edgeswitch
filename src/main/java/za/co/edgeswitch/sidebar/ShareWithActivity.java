@@ -14,13 +14,22 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** User-confirmed share routing; never posts or sends on the user's behalf. */
-public final class ShareWithActivity extends Activity {
+public class ShareWithActivity extends Activity {
     private static final int ENABLE=804;
     private Ui.Palette palette;
     private LinearLayout screen,rows;
     private PickerWindow picker;
+    private ChooserWindows windows;
+    private int pendingWindowMode=ChooserWindows.NORMAL;private boolean pendingWindowLink,restoredWindow;
     private boolean enabling, showBroad,shareText,rememberSelection;
-    private String appQuery="";
+    private String appQuery="",attemptedPackage;
+    private boolean attemptedFrozen,retryRemember;
+    private String retryComponent;
+    private HandoffReport.Outcome problem;
+
+    private void report(HandoffReport.Outcome outcome){
+        HandoffReport.record(this,HandoffReport.Kind.SHARE,outcome,attemptedPackage,attemptedFrozen);
+    }
     private int linkIndex;
     private List<WebLinkRouting.Choice> linkOptions=java.util.Collections.emptyList();
     private ScrollView body;
@@ -32,6 +41,7 @@ public final class ShareWithActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         palette=new Ui.Palette(this);
+        windows=new ChooserWindows(this);
         body=new ScrollView(this);
         screen=new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
@@ -48,6 +58,13 @@ public final class ShareWithActivity extends Activity {
         linkIndex=state==null?0:Math.max(0,state.getInt("linkIndex"));
         if(state!=null){
             appQuery=state.getString("appQuery","");
+            attemptedPackage=state.getString("attemptedPackage");
+            attemptedFrozen=state.getBoolean("attemptedFrozen");
+            retryComponent=state.getString("retryComponent");
+            retryRemember=state.getBoolean("retryRemember");
+            pendingWindowMode=state.getInt("windowMode",ChooserWindows.NORMAL);
+            pendingWindowLink=state.getBoolean("windowLink");restoredWindow=pendingWindowMode!=ChooserWindows.NORMAL;
+            problem=HandoffReport.savedOutcome(state);
             showBroad=state.getBoolean("showBroad");
             rememberSelection=state.getBoolean("rememberSelection");
         }
@@ -57,9 +74,12 @@ public final class ShareWithActivity extends Activity {
         if(!enabling)load();
     }
 
+    protected boolean ownedSelection(){return false;}
+    protected String pickerTitle(){return "Share with EdgeSwitch";}
+
     private void load(){
         loader=new Thread(()->{
-            ShareRouting.Payload p=ShareRouting.inspect(this,getIntent());
+            ShareRouting.Payload p=ShareRouting.inspect(this,getIntent(),true,ownedSelection());
             List<ShareRouting.Choice> matches=p==null?null:ShareRouting.choices(this,p);
             int index=p==null||p.links.isEmpty()?0:Math.min(linkIndex,p.links.size()-1);
             List<WebLinkRouting.Choice> web=p==null||p.links.isEmpty()?java.util.Collections.emptyList()
@@ -70,6 +90,9 @@ public final class ShareWithActivity extends Activity {
                 options=matches;
                 linkIndex=index;
                 linkOptions=web;
+                if(attemptedPackage==null)report(p==null?HandoffReport.Outcome.UNAVAILABLE:
+                        (p.isLink()&&!shareText?web.isEmpty():matches==null||matches.isEmpty())?
+                        HandoffReport.Outcome.NO_MATCH:HandoffReport.Outcome.CHOOSER);
                 render();
             });
         },"EdgeSwitch share picker");
@@ -77,9 +100,10 @@ public final class ShareWithActivity extends Activity {
     }
 
     private void header(){
+        if(windows!=null)windows.clearRows();
         screen.removeAllViews();
         screen.requestFocus();
-        label("Share with EdgeSwitch",24,palette.text,screen);
+        label(pickerTitle(),24,palette.text,screen);
         TextView size=Ui.action(this,picker.fullscreen()?"Floating window":"Full screen",false,palette);
         size.setOnClickListener(v->{
             picker.toggle();
@@ -96,9 +120,10 @@ public final class ShareWithActivity extends Activity {
             return;
         }
         label(payload.description()+" · "+payload.type,14,palette.sub,screen);
+        if(windows!=null)Ui.place(this,screen,windows.status(palette),4);
         if(payload.isLink()){
             if(!shareText){renderLinks();return;}
-            button("Open a website instead",()->{shareText=false;body.scrollTo(0,0);render();},screen);
+            button("Open a website instead",()->{problem=null;shareText=false;body.scrollTo(0,0);render();},screen);
         }
         ComponentName remembered=ShareRouting.remembered(this,payload);
         ShareRouting.Choice preferred=null;
@@ -138,10 +163,20 @@ public final class ShareWithActivity extends Activity {
             String support=PickerMatch.explanation(true,payload.type,payload.isLink(),choice.match);
             View row=PickerViews.appRow(this,palette,choice.component,choice.label,support,choice.disabled,
                     ()->{if(!route(choice,remember.isChecked()))status.setText("That app or share is no longer available.");});
+            row=windows.row(row,palette,choice.component,choice.label,true,mode->{if(!route(choice,remember.isChecked(),mode,false))status.setText("That app or window is unavailable.");});
             Ui.place(this,rows,row,6);
             appSearch.add(row,choice.label,choice.component,support,null);
         }
         appSearch.finish();
+        if(problem!=null){
+            Runnable retry=null;
+            for(ShareRouting.Choice item:options)
+                if(item.component.flattenToString().equals(retryComponent)&&(item.match>=2||showBroad)){
+                    retry=()->{if(!route(item,retryRemember))status.setText("That app or share is no longer available.");};
+                    break;
+                }
+            HandoffReport.recovery(this,screen,palette,problem,retry,!options.isEmpty());
+        }
         button("Cancel",this::finish,screen);
     }
 
@@ -149,6 +184,7 @@ public final class ShareWithActivity extends Activity {
         java.net.URI active=payload.links.get(linkIndex);
         String host=active.getHost();
         label("Open link · "+host,17,palette.text,screen);
+        ChooserLinkPreview.add(this,screen,palette,SharedWebLinks.original(payload.text,active));
         if(payload.links.size()>1){
             button("Choose link ("+(linkIndex+1)+" of "+payload.links.size()+")",()->{
                 String[] display=new String[payload.links.size()];
@@ -160,28 +196,41 @@ public final class ShareWithActivity extends Activity {
                         .setSingleChoiceItems(display,linkIndex,(dialog,which)->{
                             dialog.dismiss();
                             if(which==linkIndex)return;
-                            linkIndex=which;linkOptions=java.util.Collections.emptyList();
+                            problem=null;linkIndex=which;linkOptions=java.util.Collections.emptyList();
                             header();label("Finding apps for this link…",14,palette.sub,screen);
                             load();
                         }).setNegativeButton("Cancel",null).show();
             },screen);
         }
-        button("Share original text",()->{shareText=true;body.scrollTo(0,0);render();},screen);
+        button("Share original text",()->{problem=null;shareText=true;body.scrollTo(0,0);render();},screen);
         TextView status=Ui.label(this,"",14,palette.sub);
         Ui.place(this,screen,status,1);
         PickerAppSearch appSearch=new PickerAppSearch(screen,palette,appQuery,q->appQuery=q,
                 "No installed app or browser can open this link.");
+        java.util.Set<String> matched=new java.util.HashSet<>();
+        for(WebLinkRouting.Choice item:linkOptions)matched.add(item.component.getPackageName());
+        new ChooserOtherApps(this,screen,palette,windows,matched);
         PickerAppSearch.Group site=null,browser=null;
         for(WebLinkRouting.Choice choice:linkOptions){
             if(choice.website&&site==null)site=appSearch.group(linkHeading("Apps for this website"));
             if(!choice.website&&browser==null)browser=appSearch.group(linkHeading("Web browsers"));
-            String support=choice.website?"Declared support for "+host:"Open this link in a browser";
+            String support=choice.frozen&&WebLinkRouting.deferred(choice.component)?"Verified site association; check exact link after enabling":choice.website?"Declared support for "+host:"Open this link in a browser";
             View row=PickerViews.appRow(this,palette,choice.component,choice.label,support,
                     choice.frozen,()->{if(!openLink(active,choice))status.setText("That app no longer handles this link.");});
+            row=windows.row(row,palette,choice.component,choice.label,true,mode->{if(!openLink(active,choice,mode,false))status.setText("That app or window is unavailable.");});
             Ui.place(this,screen,row,6);
             appSearch.add(row,choice.label,choice.component,support,choice.website?site:browser);
         }
         appSearch.finish();
+        if(problem!=null){
+            Runnable retry=null;
+            for(WebLinkRouting.Choice item:linkOptions)
+                if(item.component.flattenToString().equals(retryComponent)){
+                    retry=()->{if(!openLink(active,item))status.setText("That app no longer handles this link.");};
+                    break;
+                }
+            HandoffReport.recovery(this,screen,palette,problem,retry,!linkOptions.isEmpty());
+        }
         button("Cancel",this::finish,screen);
     }
 
@@ -192,44 +241,72 @@ public final class ShareWithActivity extends Activity {
         return heading;
     }
 
-    private boolean openLink(java.net.URI url,WebLinkRouting.Choice choice) {
-        if(enabling||isFinishing()||isDestroyed())return false;
+    private boolean openLink(java.net.URI url,WebLinkRouting.Choice choice){return openLink(url,choice,ChooserWindows.NORMAL,false);}
+    private boolean openLink(java.net.URI url,WebLinkRouting.Choice choice,int mode,boolean prepared) {
+        if(enabling||isFinishing()||isDestroyed()||mode!=ChooserWindows.NORMAL&&!windows.can(mode,choice.component,true))return false;
+        problem=null;retryComponent=choice.component.flattenToString();
+        attemptedPackage=choice.component.getPackageName();attemptedFrozen=choice.frozen;
         WebLinkRouting.Choice live=WebLinkRouting.find(this,url,choice.component);
-        if(live==null)return false;
+        if(live==null){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
         try{
-            if(live.frozen){
+            if(prepared&&live.frozen)return false;
+            if(live.frozen||!prepared&&EnableRules.configured(this,live.component.getPackageName())){
                 Intent request=WebLinkRouting.view(url).setClass(this,EnableActivity.class)
                         .putExtra(WebLinkRouting.PRIVATE_REQUEST,true)
-                        .putExtra(EnableActivity.TARGET,live.component.flattenToString());
+                        .putExtra(WebLinkRouting.REQUIRE_SITE_MATCH,live.website)
+                        .putExtra(EnableActivity.TARGET,(WebLinkRouting.deferred(choice.component)?choice.component:live.component).flattenToString());
+                if(mode!=ChooserWindows.NORMAL)request.putExtra(EnableActivity.WINDOW_THAW,true);
+                pendingWindowMode=mode;pendingWindowLink=true;restoredWindow=false;
+                report(HandoffReport.Outcome.WAITING);
                 startActivityForResult(request,ENABLE);
                 enabling=true;
                 return true;
             }
-            if(!WebLinkRouting.open(this,url,live.component))return false;
+            if(mode!=ChooserWindows.NORMAL)return windows.open(mode,live.component,options->WebLinkRouting.openWindow(this,url,choice.component,live.website,true,options),
+                    ()->{report(HandoffReport.Outcome.OPENED);finish();});
+            if(AppLockController.intercept(this,live.component.getPackageName(),live.component.getClassName(),
+                    ()->openLink(url,choice)))return true;
+            if(!WebLinkRouting.open(this,url,choice.component,live.website)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
+            report(HandoffReport.Outcome.OPENED);
             finish();return true;
-        }catch(RuntimeException unavailable){return false;}
+        }catch(RuntimeException unavailable){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
     }
 
-    private boolean route(ShareRouting.Choice choice,boolean remember){
-        if(enabling||isFinishing())return false;
+    private boolean route(ShareRouting.Choice choice,boolean remember){return route(choice,remember,ChooserWindows.NORMAL,false);}
+    private boolean route(ShareRouting.Choice choice,boolean remember,int mode,boolean prepared){
+        if(enabling||isFinishing()||mode!=ChooserWindows.NORMAL&&!windows.can(mode,choice.component,true))return false;
+        problem=null;retryComponent=choice.component.flattenToString();retryRemember=remember;
+        attemptedPackage=choice.component.getPackageName();attemptedFrozen=choice.disabled;
         ShareRouting.Choice live=ShareRouting.find(this,payload,choice.component);
-        if(live==null||live.match<2&&!showBroad)return false;
+        if(live==null||live.match<2&&!showBroad){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
         boolean save=remember&&live.match>=2;
         try{
-            if(live.disabled){
+            if(prepared&&live.disabled)return false;
+            if(live.disabled||!prepared&&EnableRules.configured(this,live.component.getPackageName())){
                 Intent keep=payload.intent().setClass(this,EnableActivity.class)
                         .putExtra(ShareRouting.PRIVATE_REQUEST,true)
+                        .putExtra(ShareRouting.INTERNAL_BATCH,payload.ownedSelection)
                         .putExtra(EnableActivity.TARGET,live.component.flattenToString())
                         .putExtra("keep_share_app",save);
+                if(mode!=ChooserWindows.NORMAL)keep.putExtra(EnableActivity.WINDOW_THAW,true);
+                pendingWindowMode=mode;pendingWindowLink=false;restoredWindow=false;
+                report(HandoffReport.Outcome.WAITING);
                 startActivityForResult(keep,ENABLE);
                 enabling=true;
                 return true;
             }
-            if(!ShareRouting.launch(this,payload,live.component))return false;
+            final ShareRouting.Payload original=payload;
+            if(mode!=ChooserWindows.NORMAL)return windows.open(mode,live.component,options->payload==original&&ShareRouting.launchWindow(this,original,live.component,options),
+                    ()->{report(HandoffReport.Outcome.OPENED);if(save)ShareRouting.remember(this,original,live.component);finish();});
+            if(AppLockController.intercept(this,live.component.getPackageName(),live.component.getClassName(),()->{
+                if(payload==original)route(choice,remember);
+            }))return true;
+            if(!ShareRouting.launch(this,payload,live.component)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
+            report(HandoffReport.Outcome.OPENED);
             if(save)ShareRouting.remember(this,payload,live.component);
             finish();
             return true;
-        }catch(RuntimeException unavailable){return false;}
+        }catch(RuntimeException unavailable){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
     }
 
     private void button(String title,Runnable action,LinearLayout parent){
@@ -245,14 +322,42 @@ public final class ShareWithActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request!=ENABLE)return;
         enabling=false;
+        problem=result==RESULT_OK?null:HandoffReport.result(result,data);
+        report(HandoffReport.result(result,data));
+        if(result==RESULT_OK&&pendingWindowMode!=ChooserWindows.NORMAL){
+            final int mode=pendingWindowMode;final boolean link=pendingWindowLink;pendingWindowMode=ChooserWindows.NORMAL;
+            screen.post(()->{
+                ComponentName component=retryComponent==null?null:ComponentName.unflattenFromString(retryComponent);
+                if(!restoredWindow&&payload!=null&&component!=null){
+                    if(link&&!payload.links.isEmpty()){
+                        java.net.URI url=payload.links.get(Math.min(linkIndex,payload.links.size()-1));
+                        WebLinkRouting.Choice current=WebLinkRouting.find(this,url,component);
+                        if(current!=null&&openLink(url,WebLinkRouting.deferred(component)?new WebLinkRouting.Choice(component,current.label,current.website,current.frozen):current,mode,true))return;
+                    }else{
+                        ShareRouting.Choice current=ShareRouting.find(this,payload,component);
+                        if(current!=null&&route(current,retryRemember,mode,true))return;
+                    }
+                }
+                restoredWindow=false;
+                if(payload!=null)render();else load();
+                android.widget.Toast.makeText(this,"App enabled. Choose its window action again.",android.widget.Toast.LENGTH_LONG).show();
+            });return;
+        }
+        pendingWindowMode=ChooserWindows.NORMAL;
         if(result==RESULT_OK){finish();return;}
         if(payload!=null)render();else load();
     }
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
         state.putBoolean("enabling",enabling);
+        state.putInt("windowMode",pendingWindowMode);state.putBoolean("windowLink",pendingWindowLink);
         state.putBoolean("shareText",shareText);
         state.putString("appQuery",appQuery);
+        state.putString("attemptedPackage",attemptedPackage);
+        state.putBoolean("attemptedFrozen",attemptedFrozen);
+        state.putString("retryComponent",retryComponent);
+        state.putBoolean("retryRemember",retryRemember);
+        HandoffReport.saveOutcome(state,problem);
         state.putBoolean("showBroad",showBroad);
         state.putBoolean("rememberSelection",rememberSelection);
         state.putInt("linkIndex",linkIndex);
@@ -260,6 +365,7 @@ public final class ShareWithActivity extends Activity {
     }
     @Override protected void onDestroy(){
         if(loader!=null)loader.interrupt();
+        if(windows!=null)windows.close();
         super.onDestroy();
     }
 }

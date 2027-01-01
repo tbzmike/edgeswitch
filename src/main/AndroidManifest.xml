@@ -1,10 +1,24 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="113" android:versionName="0.1.106">
+    package="za.co.edgeswitch.sidebar" android:versionCode="234" android:versionName="1.0.120">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <permission android:name="za.co.edgeswitch.sidebar.permission.REQUEST_SPLIT" android:protectionLevel="signature" />
     <permission android:name="za.co.edgeswitch.sidebar.permission.APP_SHORTCUT_MENU" android:protectionLevel="signature" />
     <uses-permission android:name="za.co.edgeswitch.sidebar.permission.APP_SHORTCUT_MENU" />
@@ -12,6 +26,10 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Optional platform-only battery optimization, unavailable on ordinary installations. -->
+    <uses-permission android:name="android.permission.DEVICE_POWER" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -20,6 +38,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="com.rosan.dhizuku.permission.API" />
     <queries>
+        <intent><action android:name="android.accessibilityservice.AccessibilityService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <package android:name="com.rosan.dhizuku" />
         <provider android:authorities="com.rosan.dhizuku.server.provider" />
         <intent><action android:name="com.rosan.dhizuku.action.request.permission" /></intent>
@@ -59,6 +79,7 @@
         <intent><action android:name="android.settings.DATE_SETTINGS" /></intent>
         <intent><action android:name="android.settings.DEVICE_INFO_SETTINGS" /></intent>
         <intent><action android:name="android.settings.DISPLAY_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.EMERGENCY_SETTINGS" /></intent>
         <intent><action android:name="android.settings.INPUT_METHOD_SETTINGS" /></intent>
         <intent><action android:name="android.settings.INTERNAL_STORAGE_SETTINGS" /></intent>
         <intent><action android:name="android.settings.LOCALE_SETTINGS" /></intent>
@@ -102,6 +123,12 @@
         <intent><action android:name="android.settings.action.MANAGE_OVERLAY_PERMISSION" /></intent>
         <intent><action android:name="android.settings.action.MANAGE_WRITE_SETTINGS" /></intent>
         <intent><action android:name="android.settings.APP_NOTIFICATION_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.APP_NOTIFICATION_BUBBLE_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.action.APP_USAGE_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.APP_SEARCH_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.WEBVIEW_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.VOICE_INPUT_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.REGION_SETTINGS" /></intent>
         <intent><action android:name="android.settings.APP_LOCALE_SETTINGS" /><data android:scheme="package" /></intent>
         <intent><action android:name="android.settings.APP_OPEN_BY_DEFAULT_SETTINGS" /><data android:scheme="package" /></intent>
         <intent><action android:name="org.adw.launcher.THEMES" /></intent>
@@ -123,10 +150,42 @@
     </queries>
     <application android:label="EdgeSwitch" android:icon="@drawable/ic_sidebar"
         android:theme="@style/AppTheme" android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:supportsRtl="true">
+        <receiver android:name=".EdgeSwitchAdmin" android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:label="EdgeSwitch" android:description="@string/edgeswitch_admin_description">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/edgeswitch_admin" />
+            <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent-filter>
+        </receiver>
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
+        <activity android:name=".BarcodeScannerActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity="" />
+        <activity android:name=".CalculatorActivity" android:exported="false" android:enableOnBackInvokedCallback="false"
+            android:taskAffinity="" android:excludeFromRecents="true" android:theme="@style/CalculatorFloatingTheme" />
+        <activity android:name=".HandleActionsActivity" android:exported="false"
+            android:taskAffinity="" android:excludeFromRecents="true"
+            android:theme="@style/SearchSessionTheme" />
+        <activity android:name=".HandleTorchActivity" android:exported="false" android:taskAffinity=""
+            android:excludeFromRecents="true" android:theme="@style/SearchSessionTheme" />
+        <activity android:name=".FeatureHelpActivity" android:exported="false" />
+        <activity android:name=".WhatsNewActivity" android:exported="false" />
+        <activity android:name=".ReleaseLogActivity" android:exported="false" />
+        <activity android:name=".MoreAppsActivity" android:exported="false" />
+        <receiver android:name=".WhatsNewReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
+        <activity android:name=".SidebarWidgetsActivity" android:exported="false"
+            android:launchMode="singleTask" android:taskAffinity="za.co.edgeswitch.sidebar.widgets"
+            android:excludeFromRecents="true" android:theme="@style/FilePickerTheme" />
+        <activity android:name=".GettingStartedActivity" android:exported="false" android:enableOnBackInvokedCallback="false" />
         <activity android:name=".DeviceSetupActivity" android:exported="false" />
         <activity android:name=".PopupLaunchActivity" android:exported="false" />
         <activity android:name=".PhoneWindowActivity" android:exported="false" android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
+        <activity android:name=".StartSidebarActivity" android:exported="true"
+            android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/SearchSessionTheme" />
+        <receiver android:name=".StartSidebarWidget" android:exported="false" android:label="@string/start_edgeswitch">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/start_sidebar_widget_info" />
+        </receiver>
         <activity android:name=".MainActivity" android:enableOnBackInvokedCallback="false" android:exported="true">
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/freezer_shortcuts" />
             <intent-filter>
@@ -135,7 +194,62 @@
             </intent-filter>
         </activity>
         <activity android:name=".AppearanceActivity" android:exported="false" />
+        <service android:name=".AppDescriptionDownloadService" android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <activity android:name=".UpdateActivity" android:exported="false" />
+        <service android:name=".UpdateCheckJob" android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service android:name=".UpdateAutoDownloadJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".UpdateCommandReceiver" android:exported="false" />
+        <service android:name=".UpdateDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <receiver android:name=".UpdateInstallReceiver" android:exported="false" />
         <activity android:name=".AppDescriptionsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <service android:name=".SemanticRefreshService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <activity android:name=".SemanticSetupActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <!-- Registered on supported Android versions; Android user authorization and in-app consent are both required to run. -->
+        <service android:name=".ScreenAiAccessService" android:enabled="@bool/screen_ai_access_registered" android:exported="true"
+            android:label="@string/screen_ai_accessibility_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/screen_ai_service" />
+        </service>
+        <activity android:name=".ScreenAiActivity" android:exported="false" android:excludeFromRecents="true"
+            android:theme="@style/FilePickerTheme" android:taskAffinity="" android:enableOnBackInvokedCallback="false" />
+        <activity-alias android:name=".ScreenAiShare" android:targetActivity=".ScreenAiActivity"
+            android:enabled="true" android:exported="true" android:label="Screen AI">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+        <activity android:name=".ScreenAiSettingsActivity" android:exported="false" android:enableOnBackInvokedCallback="false" />
+        <activity android:name=".ScreenAiLibraryActivity" android:exported="false" android:enableOnBackInvokedCallback="false" />
+        <service android:name=".AppLockService" android:exported="true"
+            android:label="@string/app_lock_access_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/app_lock_service"/>
+        </service>
+        <service android:name=".AppLockScreenService" android:exported="true"
+            android:label="@string/app_lock_screen_access_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/app_lock_screen_service"/>
+        </service>
+        <activity android:name=".AppLockSettingsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <activity android:name=".AppLockPreflightActivity" android:exported="false" android:excludeFromRecents="true"
+            android:enableOnBackInvokedCallback="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
+        <activity android:name=".AppLockGateActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
+            android:excludeFromRecents="true" android:launchMode="singleTask" android:taskAffinity="za.co.edgeswitch.sidebar.lock"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <service android:name=".ForegroundEnableService" android:exported="true"
+            android:label="@string/foreground_enable_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/foreground_enable_service"/>
+        </service>
         <activity android:name=".EnableRulesActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
         <activity android:name=".OpenWithActivity" android:enableOnBackInvokedCallback="false" android:exported="true"
             android:theme="@style/FilePickerTheme"
@@ -151,6 +265,8 @@
             android:theme="@style/FilePickerTheme" android:excludeFromRecents="true" android:taskAffinity="" />
         <activity android:name=".LinkSupportActivity" android:exported="false" />
         <activity android:name=".IncomingRouteActivity" android:exported="false" android:documentLaunchMode="always"
+            android:theme="@style/FilePickerTheme" android:excludeFromRecents="true" android:taskAffinity="" />
+        <activity android:name=".ScannedRouteActivity" android:exported="false"
             android:theme="@style/FilePickerTheme" android:excludeFromRecents="true" android:taskAffinity="" />
         <activity-alias android:name=".WebLinkReceiver" android:targetActivity=".IncomingRouteActivity"
             android:enabled="false" android:exported="true" android:label="EdgeSwitch">
@@ -172,6 +288,8 @@
                 <data android:scheme="mailto"/>
             </intent-filter>
         </activity-alias>
+        <activity android:name=".FileBatchShareActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/FilePickerTheme" />
         <activity android:name=".ShareWithActivity" android:enableOnBackInvokedCallback="false" android:exported="true"
             android:theme="@style/FilePickerTheme"
             android:label="EdgeSwitch" android:excludeFromRecents="true" android:taskAffinity="">
@@ -193,8 +311,11 @@
             </intent-filter>
         </activity>
         <activity android:name=".ShortcutCaptureActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
+        <!-- A saved shortcut is a transient foreground launch gateway, not
+             the settings task. Preserve the original source task underneath
+             any publisher's translucent destination. -->
         <activity android:name=".SavedShortcutLaunchActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
-            android:theme="@style/ShortcutLaunchTheme" android:excludeFromRecents="true" />
+            android:taskAffinity="" android:theme="@style/ShortcutLaunchTheme" android:excludeFromRecents="true" />
         <activity-alias android:name=".ShortcutCaptureHome" android:targetActivity=".ShortcutCaptureActivity"
             android:enabled="false" android:exported="true" android:label="EdgeSwitch Shortcut Capture">
             <intent-filter>
@@ -230,6 +351,11 @@
             android:exported="true">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>
+        <service android:name=".PanelNotifications" android:label="EdgeSwitch notification previews"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:enabled="false"
+            android:exported="true">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
         <activity android:name=".NotificationArchiveActivity" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity=""
             android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
@@ -252,6 +378,7 @@
             android:theme="@style/FloatingLaunchTheme"
             android:excludeFromRecents="true" android:taskAffinity="" />
         <activity android:name=".EnableActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
+            android:theme="@style/SearchSessionTheme"
             android:excludeFromRecents="true" android:taskAffinity=""
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <service android:name="fr.neamar.kiss.freeform.FreeformOverlayService"
@@ -261,6 +388,11 @@
         </service>
         <receiver android:name=".AutoFreeze" android:exported="false" />
         <activity android:name=".DhizukuFreezerActivity" android:exported="false" />
+        <activity android:name=".BatteryOptimizationActivity" android:exported="false" />
+        <activity android:name=".AccessibilityKeepAliveActivity" android:exported="false" />
+        <receiver android:name=".AccessibilityKeepAliveReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
         <activity android:name=".AutoFreezeActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
         <activity android:name=".FreezerQuickActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
             android:theme="@style/SearchSessionTheme" android:taskAffinity=""
@@ -270,14 +402,36 @@
             android:excludeFromRecents="true" />
         <activity android:name=".FreezeAppsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
         <activity android:name=".FreezerShortcutActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
-            android:excludeFromRecents="true" android:noHistory="true" />
-        <receiver android:name=".SidebarStartupReceiver" android:exported="false">
-            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+            android:excludeFromRecents="true" android:theme="@style/ShortcutLaunchTheme" />
+        <activity android:name=".KeepLocationActivity" android:exported="false" />
+        <service android:name=".KeepLocationService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Explicit user-visible GPS and mobile-data setting guards with independent stop controls; no location readings or data collection." />
+        </service>
+        <receiver android:name=".KeepLocationReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
         </receiver>
-        <service android:name=".SidebarService" android:exported="false"
+        <receiver android:name=".SidebarStartupReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
+        <receiver android:name=".WatchdogRecoveryReceiver" android:exported="false">
+            <intent-filter><action android:name="za.co.edgeswitch.sidebar.HONOR_WATCHDOG_RECOVERY" /></intent-filter>
+        </receiver>
+        <service android:name=".SidebarService" android:exported="false" android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="A user-started and user-stoppable visible overlay provides instant access to app switching while the service runs." />
         </service>
+        <activity android:name=".AppLockBackupActivity" android:exported="false" />
+        <activity android:name=".AppLockTrustActivity" android:exported="false" />
+        <activity android:name=".AppLockControlsActivity" android:exported="false" />
+        <service android:name=".AppLockTileService" android:label="App Lock" android:icon="@android:drawable/ic_lock_lock"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <receiver android:name=".AppLockWidget" android:label="App Lock controls" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/app_lock_widget_info" />
+        </receiver>
     </application>
 </manifest>

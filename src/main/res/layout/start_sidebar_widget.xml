@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/start_sidebar_widget"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:gravity="center"
+    android:padding="6dp" android:background="@drawable/start_widget_background"
+    android:contentDescription="@string/start_widget_accessibility">
+    <ImageView android:layout_width="28dp" android:layout_height="28dp"
+        android:src="@drawable/ic_sidebar" android:importantForAccessibility="no" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginStart="5dp" android:text="@string/start_edgeswitch"
+        android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="13sp"
+        android:gravity="center" android:maxLines="2" />
+</LinearLayout>

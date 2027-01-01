@@ -54,17 +54,27 @@ final class BackupData {
         switch (group) {
             case SIDEBAR:
                 switch (key) {
+                    case "sidebar_handle_horizontal": case "sidebar_handle_lock": case "sidebar_handle_snap":
+                    case "sidebar_handle_haptic": case "sidebar_handle_running_on_swipe_down":
                     case "left": case Ui.REDUCE_MOTION: case Ui.KEYBOARD_ON_LAUNCH: case ContactSearch.OPT_IN:
-                    case PanelPreferences.BACK_NAVIGATION:
-                    case SidebarStartupReceiver.OPT_IN: case PixelSwipePolicy.PREF: case PanelEntrance.FROM_TOP: case Ui.COMPACT_PANEL:
+                    case PanelPreferences.BACK_NAVIGATION: case PanelPreferences.SHOW_APP_SHORTCUTS: case PanelPreferences.BOTTOM_UP:
+                    case PanelPreferences.SEARCH_BOTTOM: case PanelPreferences.BUTTONS_TOP:
+                    case SidebarStartupReceiver.OPT_IN: case PixelSwipePolicy.PREF: case PanelEntrance.FROM_TOP: case Ui.COMPACT_PANEL: case PanelModes.SIMPLE_PREF:
                         return Kind.BOOLEAN;
-                    case "handle_y": case SidebarPlacement.PREF: case "tab": case RecentLimit.PREF:
+                    case "sidebar_handle_x": case "sidebar_handle_y": case "sidebar_handle_length":
+                    case "sidebar_handle_thickness": case "sidebar_handle_style": case "sidebar_handle_open":
+                    case "sidebar_handle_color": case "sidebar_handle_opacity": case HandleActionsPolicy.PREF:
+                    case "handle_y": case SidebarPlacement.PREF: case "tab": case RecentLimit.PREF: case AppIconSize.PREF: case PanelButtonSize.PREF: case PanelRowLayout.PREF: case PanelEntrance.PREF: case PanelEntrance.SPEED_PREF: case SidebarIdle.PREF:
                     case "panel_portrait_width": case "panel_portrait_height": case "panel_portrait_dock":
                     case "panel_portrait_x": case "panel_portrait_y":
                     case "panel_landscape_width": case "panel_landscape_height": case "panel_landscape_dock":
                     case "panel_landscape_x": case "panel_landscape_y":
+                    case "simple_panel_portrait_width": case "simple_panel_portrait_height": case "simple_panel_portrait_dock":
+                    case "simple_panel_portrait_x": case "simple_panel_portrait_y":
+                    case "simple_panel_landscape_width": case "simple_panel_landscape_height": case "simple_panel_landscape_dock":
+                    case "simple_panel_landscape_x": case "simple_panel_landscape_y":
                         return Kind.INTEGER;
-                    case "pins": case "recent": case SavedShortcuts.PREF: case "icon_pack": case AppearanceSpec.KEY:
+                    case PinnedFolders.PREF: case "pins": case "recent": case SavedShortcuts.PREF: case "icon_pack": case AppearanceSpec.KEY:
                         return Kind.STRING;
                     default: return PanelPreferences.isAppName(key)||RecentLaunchTime.isKey(key)?Kind.STRING:null;
                 }
@@ -157,6 +167,7 @@ final class BackupData {
                 if (group.equals(SIDEBAR) && RecentLaunchTime.isKey(key)) return RecentLaunchTime.parse(s)>0;
                 if (group.equals(TAGS)) return s.length()<=16*49 && validOrder(s,48,16);
                 if (key.equals(SavedShortcuts.PREF)) return validShortcuts(s);
+                if (key.equals(PinnedFolders.PREF)) return PinnedFolders.decode(s)!=null;
                 if (key.equals("pins")||key.equals("recent")) return validOrder(s,MAX_KEY_LENGTH,MAX_TOTAL_KEYS);
                 if (group.equals(WINDOWS)) return s.length()<=64 &&
                         s.matches("-?[0-9]{1,5}(?: -?[0-9]{1,5}){3}");
@@ -166,15 +177,32 @@ final class BackupData {
             case INTEGER:
                 if (!(value instanceof Integer)) return false;
                 int n=(Integer)value;
+                if (group.equals(SIDEBAR)) switch (key) {
+                    case "sidebar_handle_x": case "sidebar_handle_y": return n>=0&&n<=1000;
+                    case "sidebar_handle_length": return n>=20&&n<=110;
+                    case "sidebar_handle_thickness": return n>=3&&n<=22;
+                    case "sidebar_handle_style": return n>=0&&n<=3;
+                    case "sidebar_handle_open": return n>=0&&n<=2;
+                    case "sidebar_handle_color": return n==0||(n>>>24)==255;
+                    case "sidebar_handle_opacity": return n>=0&&n<=100;
+                    case HandleActionsPolicy.PREF: return HandleActionsPolicy.valid(n);
+                    default: break;
+                }
                 if (key.equals("handle_y")) return n>=-1000&&n<=1000;
                 if (key.equals(SidebarPlacement.PREF)) return n>=0&&n<=2;
-                if (group.equals(SIDEBAR)&&(key.startsWith("panel_portrait_")||key.startsWith("panel_landscape_"))) {
+                if (group.equals(SIDEBAR)&&(key.startsWith("panel_portrait_")||key.startsWith("panel_landscape_")||key.startsWith("simple_panel_portrait_")||key.startsWith("simple_panel_landscape_"))) {
                     if(key.endsWith("_dock")) return n>=0&&n<=2;
                     if(key.endsWith("_x")||key.endsWith("_y")) return n>=0&&n<=10000;
                     return n>=1&&n<=65536;
                 }
-                if (key.equals("tab")) return n>=0&&n<=4;
+                if (key.equals("tab")) return (n>=0&&n<=4)||n==7;
                 if (key.equals(RecentLimit.PREF)) return RecentLimit.valid(n);
+                if (key.equals(AppIconSize.PREF)) return AppIconSize.valid(n);
+                if (key.equals(PanelButtonSize.PREF)) return PanelButtonSize.valid(n);
+                if (key.equals(PanelRowLayout.PREF)) return PanelRowLayout.valid(n);
+                if (key.equals(PanelEntrance.PREF)) return PanelEntrance.valid(n);
+                if (key.equals(PanelEntrance.SPEED_PREF)) return PanelEntrance.validSpeed(n);
+                if (key.equals(SidebarIdle.PREF)) return SidebarIdle.index(n)>=0;
                 if (key.equals(FloatingHoldTimes.MENU_KEY)) return n>=1&&n<=9;
                 if (key.equals(FloatingHoldTimes.HIDE_KEY)) return n>=2&&n<=10;
                 return n>=-65536&&n<=65536;
@@ -370,6 +398,8 @@ final class BackupData {
                 SharedPreferences p=prefs(c,group);
                 Map<String,Object> wanted=snapshot.groups.get(group);
                 SharedPreferences.Editor e=p.edit();
+                // Import is not a user setting edit; any old undo card would describe pre-import data.
+                if(SIDEBAR.equals(group)) e.remove(SettingsRollback.RECORD);
                 for (String key:p.getAll().keySet())
                     if(kind(group,key)!=null && !wanted.containsKey(key)) e.remove(key);
                 for (Map.Entry<String,Object> row:wanted.entrySet()) {

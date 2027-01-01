@@ -61,5 +61,13 @@ final class AppDescriptions extends SQLiteOpenHelper {
         }catch(RuntimeException unavailable){}
         return index;
     }
+    java.util.Map<String,String> rawDescriptions(){
+        java.util.Map<String,String> index=new java.util.TreeMap<>();
+        try(Cursor rows=getReadableDatabase().query("descriptions",new String[]{"pkg","body"},null,null,null,null,null)){
+            while(!Thread.currentThread().isInterrupted()&&rows.moveToNext())
+                index.put(rows.getString(0),rows.getString(1));
+        }
+        return index;
+    }
     void clear(){getWritableDatabase().delete("descriptions",null,null);}
 }

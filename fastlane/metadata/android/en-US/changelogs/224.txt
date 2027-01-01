@@ -1,0 +1,2 @@
+Fix repeated helper warning after app uninstall; preserve explicit dependency checks. Coalesce repeated foreground observations, avoid redundant idle Shizuku service binds, and stop paused Keep Alive observation until resumed.
+Fix Full panel Freeze/Defrost All honoring the Freezer lock setting for user apps, retaining protected system authentication.

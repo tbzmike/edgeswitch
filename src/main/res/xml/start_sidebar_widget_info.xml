@@ -1,0 +1,10 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp" android:minHeight="48dp"
+    android:targetCellWidth="2" android:targetCellHeight="1"
+    android:initialLayout="@layout/start_sidebar_widget"
+    android:previewLayout="@layout/start_sidebar_widget"
+    android:previewImage="@drawable/ic_sidebar"
+    android:resizeMode="horizontal"
+    android:widgetCategory="home_screen"
+    android:updatePeriodMillis="0"
+    android:description="@string/start_widget_description" />

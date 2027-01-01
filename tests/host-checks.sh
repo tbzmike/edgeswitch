@@ -9,6 +9,10 @@ compile() {
  else java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$ANDROID_JAR" -d "$out" "$@"; fi
 }
 src=src/main/java/za/co/edgeswitch/sidebar
+compile "$src/ReleaseLog.java" tests/ReleaseLogTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.ReleaseLogTest docs/public-release-history.md RELEASES.md
+compile "$src/PanelProfileOrder.java" tests/PanelProfileOrderTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.PanelProfileOrderTest
 compile "$src/RecentLaunchTime.java" tests/RecentLaunchTimeTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.RecentLaunchTimeTest
 compile "$src"/{RecentSessionMatch,UsageSessions}.java tests/RecentSessionMatchTest.java
@@ -23,12 +27,16 @@ compile "$src"/{FreezerViewPolicy,PanelTones}.java tests/auto-freeze/ViewPolicyT
 java -cp "$out" za.co.edgeswitch.sidebar.ViewPolicyTest
 compile "$src/FreezerSystemPolicy.java" tests/FreezerSystemPolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.FreezerSystemPolicyTest
+compile "$src/PackageChangePolicy.java" tests/PackageChangePolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.PackageChangePolicyTest
 compile "$src/FreezeNotificationKeys.java" tests/auto-freeze/NotificationKeysTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.NotificationKeysTest
 compile "$src/RecentTaskState.java" tests/RecentTaskStateTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.RecentTaskStateTest
-compile "$src"/{RemovalUndo,AppOrder,RecentLimit,EnableCommand,SearchRank,SettingsSearch,ExpressiveMotion,HandlePosition,SearchSubmit,ContactSearchPolicy,TagRules,SidebarImePolicy,ReleasePolicy,SidebarGeometry}.java tests/{RemovalUndoTest,AppOrderTest,RecentLimitTest,EnableCommandTest,SearchRankTest,SettingsSearchTest,ExpressiveMotionTest,HandlePositionTest,SearchSubmitTest,ExtendedSearchTest,SidebarImeTest,ReleasePolicyTest}.java tests/landscape/SidebarGeometryTest.java
-for t in RemovalUndo AppOrder RecentLimit EnableCommand SearchRank SettingsSearch ExpressiveMotion HandlePosition SearchSubmit ExtendedSearch SidebarIme ReleasePolicy SidebarGeometry; do java -cp "$out" "za.co.edgeswitch.sidebar.${t}Test"; done
+compile "$src"/{RecentTaskState,GoogleCachePolicy}.java tests/auto-freeze/GoogleCachePolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.GoogleCachePolicyTest
+compile "$src"/{RemovalUndo,AppOrder,RecentLimit,EnableCommand,SearchRank,SettingsSearch,ExpressiveMotion,HandlePosition,SearchSubmit,ContactSearchPolicy,TagRules,SidebarImePolicy,ReleasePolicy,UpdateAlertPolicy,UpdateTransferPolicy,SidebarGeometry}.java tests/{RemovalUndoTest,AppOrderTest,RecentLimitTest,EnableCommandTest,SearchRankTest,SettingsSearchTest,ExpressiveMotionTest,HandlePositionTest,SearchSubmitTest,ExtendedSearchTest,SidebarImeTest,ReleasePolicyTest,UpdateAlertPolicyTest,UpdateTransferPolicyTest}.java tests/landscape/SidebarGeometryTest.java
+for t in RemovalUndo AppOrder RecentLimit EnableCommand SearchRank SettingsSearch ExpressiveMotion HandlePosition SearchSubmit ExtendedSearch SidebarIme ReleasePolicy UpdateAlertPolicy UpdateTransferPolicy SidebarGeometry; do java -cp "$out" "za.co.edgeswitch.sidebar.${t}Test"; done
 compile $(find tests/router-host -name '*.java') "$src/SearchRank.java" "$src/SettingsSearch.java" "$src/SystemPages.java" tests/SettingsResolverTest.java tests/CatalogActions.java
 java -cp "$out" za.co.edgeswitch.sidebar.SettingsResolverTest
 java -cp "$out" za.co.edgeswitch.sidebar.CatalogActions verify
@@ -69,11 +77,18 @@ compile "$src/SidebarPlacement.java" tests/SidebarPlacementTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.SidebarPlacementTest
 compile "$src/ShortcutMenuPolicy.java" tests/ShortcutMenuPolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.ShortcutMenuPolicyTest
-compile "$src/ExpressiveMotion.java" "$src/PanelEntrance.java" "$src/PanelTones.java" tests/PanelAppearanceTest.java
+compile "$src/ExpressiveMotion.java" "$src/PanelEntrance.java" "$src/PanelMotion.java" "$src/SidebarIdle.java" "$src/PanelRefreshPolicy.java" "$src/PanelTones.java" tests/PanelAppearanceTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.PanelAppearanceTest
+compile "$src/PanelPackageState.java" tests/PanelPackageStateTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.PanelPackageStateTest
 compile "$src"/{AppearanceSpec,PanelTones}.java tests/AppearanceSpecTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.AppearanceSpecTest
 compile "$src/PickerAppFilter.java" tests/PickerAppFilterTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.PickerAppFilterTest
 compile "$src"/{PickerAppFilter,DescriptionStores}.java tests/DescriptionStoresTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.DescriptionStoresTest
+compile "$src/SidebarRecoveryPolicy.java" tests/SidebarRecoveryPolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.SidebarRecoveryPolicyTest
+
+compile "$src/WatchdogExitPolicy.java" tests/WatchdogExitPolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.WatchdogExitPolicyTest

@@ -1,0 +1,1 @@
+Optional Shizuku watchdog on all models with Android 15+ and authorized non-root Shizuku. Direct Settings entry; off by default. Existing HONOR recovery and stop controls preserved.

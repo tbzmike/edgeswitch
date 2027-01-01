@@ -52,6 +52,8 @@ final class AppLaunch {
 
     static void remember(Context context,ComponentName component) {
         remember(context,component.flattenToString());
+        // Only confirmed launcher dispatches use this overload; action rows and external observers do not.
+        HelperSuggestions.launched(context,component.getPackageName());
     }
 
     static void remember(Context context,String key) { remember(context,key,null); }
@@ -62,9 +64,10 @@ final class AppLaunch {
         java.util.List<String> old=AppOrder.decode(p.getString("recent",""));
         java.util.List<String> next=RecentLimit.remember(old,key);
         android.content.SharedPreferences.Editor editor=p.edit().putString("recent",AppOrder.encode(next));
-        for(String removed:old)if(!next.contains(removed))
+        java.util.Set<String> retained=new java.util.HashSet<>(next);
+        for(String removed:old)if(!retained.contains(removed))
             editor.remove(RECENT_TARGET+removed).remove(RecentLaunchTime.key(removed));
-        if(next.contains(key))editor.putString(RecentLaunchTime.key(key),Long.toString(System.currentTimeMillis()));
+        if(retained.contains(key))editor.putString(RecentLaunchTime.key(key),Long.toString(System.currentTimeMillis()));
         if(target!=null&&target.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*"))
             editor.putString(RECENT_TARGET+key,target);
         editor.apply();

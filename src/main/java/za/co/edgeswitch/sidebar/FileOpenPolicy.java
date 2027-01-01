@@ -59,7 +59,10 @@ final class FileOpenPolicy {
     }
 
     static String receivedMime(String requested,String actual,String byExtension,String name) {
-        if(!fileMime(requested)||(actual!=null&&!fileMime(actual)))return null;
+        // Some camera apps omit the MIME or use image/* / */*. Infer from the
+        // provider or filename, but still reject known non-file MIME types.
+        requested=cleanMime(requested);
+        if((requested!=null&&!fileMime(requested))||(actual!=null&&!fileMime(actual)))return null;
         if(actual!=null&&!BINARY.equals(actual)&&!"application/x-empty".equals(actual))
             return mime(actual,byExtension,name);
         return mime(requested,byExtension,name);

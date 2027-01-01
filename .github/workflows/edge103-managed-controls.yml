@@ -1,0 +1,45 @@
+name: Exact managed chooser real floating controls 1.0.103
+on:
+  push:
+    branches: [stage/edge103-managed-repair]
+permissions:
+  contents: read
+jobs:
+  actual-controls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {case: [managed, link-copy]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Compile test-only root transport and actual chooser source
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          TEST_WINDOW_ENGINE=1 bash build.sh
+          TEST_WINDOW_ENGINE=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
+          curl -fsSL --retry 3 https://github.com/rushiranpise/Shizuku-Next/releases/download/v14.0.43-next/shizuku-next.apk -o build/shizuku-test.apk
+          echo '9b4745bfebc16714c14a30b2aac6639a87948a9eb8c6ac03d3afa777b512520b  build/shizuku-test.apk' | sha256sum -c
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: ${{ matrix.case == 'managed' && 'MANAGED_CHOOSER_ONLY=1' || 'LINK_COPY_ONLY=1' }} bash tests/window-engine/device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge103-managed-control-diagnostics-${{ matrix.case }}
+          path: diagnostics/

@@ -13,6 +13,7 @@ final class ShizukuEnable implements ServiceConnection {
     static final String OPT_IN = "enable_shizuku";
     interface Result { void completed(boolean enabled); }
     private final Shizuku.UserServiceArgs args;
+    private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Result result;
     private final java.util.List<String> packages;
@@ -29,11 +30,13 @@ final class ShizukuEnable implements ServiceConnection {
     }
 
     ShizukuEnable(Context app, java.util.List<String> packages, Result result) {
-        if(packages.isEmpty()||packages.size()>2) throw new IllegalArgumentException("One or two apps required");
+        if(packages.isEmpty()) throw new IllegalArgumentException("At least one app required");
+        context=app.getApplicationContext();
         this.packages = new java.util.ArrayList<>(packages);
         this.result = result;
+        String identity="shizuku_enable_"+Long.toHexString(android.os.SystemClock.elapsedRealtimeNanos());
         args = new Shizuku.UserServiceArgs(new ComponentName(app, ShizukuEnableService.class))
-                .processNameSuffix("shizuku_enable").version(16).daemon(false);
+                .tag(identity).processNameSuffix(identity).version(16).daemon(false);
     }
 
     static boolean available() {
@@ -46,12 +49,46 @@ final class ShizukuEnable implements ServiceConnection {
         catch (RuntimeException e) { return false; }
     }
 
+    static boolean automaticOptIn(Context context) {
+        android.content.SharedPreferences prefs=Ui.prefs(context);
+        return prefs.getBoolean(OPT_IN,prefs.getBoolean(AppLaunch.ROOT_OPT_IN,false));
+    }
+
+    static boolean automaticAllowed(Context context) {
+        return automaticOptIn(context)&&allowed();
+    }
+
+    /** An already-authorized Shizuku process, never a new root request. */
+    static boolean windowTaskAccess(){
+        try{if(!allowed())return false;int uid=Shizuku.getUid();return uid==0||uid==2000;}
+        catch(RuntimeException unavailable){return false;}
+    }
+
     static boolean shellMode() {
         try { return available() && Shizuku.getUid()==2000; }
         catch (RuntimeException e) { return false; }
     }
 
     void start() {
+        if(EmbeddedPackageAccess.ready()){
+            started=true;
+            // Built-in operation allows 3s for exact command completion and
+            // 1.8s for Android package-state publication, not a blind retry.
+            main.postDelayed(timeout,Math.min(90_000L,5000L*packages.size()+1000));
+            worker=new Thread(()->{
+                boolean success=true;
+                try{
+                    for(String pkg:packages){
+                        if(Thread.currentThread().isInterrupted())return;
+                        if(!EmbeddedPackageAccess.change(context,pkg,false))success=false;
+                    }
+                }catch(InterruptedException cancelled){Thread.currentThread().interrupt();return;}
+                final boolean enabled=success;
+                main.post(()->finish(enabled));
+            },"EdgeSwitch built-in enable");
+            worker.start();
+            return;
+        }
         try {
             bound = true;
             main.postDelayed(timeout, BIND_TIMEOUT_MS);
@@ -63,7 +100,7 @@ final class ShizukuEnable implements ServiceConnection {
         if (closed || started) return;
         started = true;
         main.removeCallbacks(timeout);
-        main.postDelayed(timeout, ENABLE_TIMEOUT_MS * packages.size());
+        main.postDelayed(timeout, Math.min(90_000L, ENABLE_TIMEOUT_MS * packages.size()));
         worker = new Thread(() -> {
             boolean success = true;
             for(String pkg:packages) {
@@ -82,6 +119,7 @@ final class ShizukuEnable implements ServiceConnection {
     private void finish(boolean enabled) {
         if (closed) return;
         close();
+        for(String pkg:packages)AccessibilityKeepAlive.packageChanged(context,pkg);
         result.completed(enabled);
     }
 

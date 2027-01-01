@@ -1,0 +1,131 @@
+name: Verify exact original signed EdgeSwitch 1.0.100
+on:
+  push:
+    branches: [verify/chooser-original-signing-1.0.100]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Reconstruct exact signed candidate from public signature only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior=c9b161b38ef6b22c8a2c2ae80f1211b1e5929859
+          git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
+          while IFS= read -r file; do
+            case "$file" in tests/chooser-windows/signed-upgrade.sh|.github/workflows/verify-edge100-signed.yml|release-assets/1.0.100/main-signature.json) ;; *) echo "Production source changed: $file"; exit 1 ;; esac
+          done < changed.txt
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52784438017 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52784438017/jobs --jq '.jobs[] | select(.name=="unsigned") | .conclusion')" == success ]]
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18255407074/zip > "$RUNNER_TEMP/unsigned.zip"
+          echo '54d180a38c7cf84f1d992a78c545ac831acf6f81fbb4b6c066e3e197f158f4ca  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/full"
+          echo 'acdcfcba4be245b6664ef6fdb48023973ab9d4d5c0785f72076851270118c964  '"$RUNNER_TEMP/full/EdgeSwitch-unsigned.apk" | sha256sum -c
+          mkdir -p dist build
+          python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/full/EdgeSwitch-unsigned.apk" dist/EdgeSwitch-1.0.100.apk release-assets/1.0.100/main-signature.json
+          echo 'bd869a043b5dd395a451a8950a75f90862f0d02f3490e5f18a879c3e0fd9d536  dist/EdgeSwitch-1.0.100.apk' | sha256sum -c
+          cp "$RUNNER_TEMP/full/Compatibility-signed.apk" dist/EdgeSwitch-Compatibility-1.0.100.apk
+          echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  dist/EdgeSwitch-Compatibility-1.0.100.apk' | sha256sum -c
+          unzip -p dist/EdgeSwitch-1.0.100.apk assets/compat/porter-compat.apk | cmp - dist/EdgeSwitch-Compatibility-1.0.100.apk
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for apk in dist/*.apk; do
+            "$tools/apksigner" verify --print-certs "$apk" | grep -E 'certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227$'
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+          "$tools/aapt2" dump badging dist/EdgeSwitch-1.0.100.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='214' versionName='1.0.100'" "$RUNNER_TEMP/badging.txt"
+          curl -fL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.99/EdgeSwitch-1.0.99.apk -o build/previous.apk
+          echo 'ac94e2dfcf95acf9df8f00e70629597e06639ce92e4a948fd0e1577006a6274a  build/previous.apk' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-original-signed-candidate
+          path: |
+            dist/*.apk
+            build/previous.apk
+  signed-upgrade:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-original-signed-candidate
+          path: .
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/chooser-windows/signed-upgrade.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-signed-upgrade-${{ matrix.api }}
+          path: diagnostics/
+  signed-chooser:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: {group: [split-36, frozen-split-36, popup-file-36, popup-share-36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-original-signed-candidate
+          path: .
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build external synthetic apps; retain original signed manager untouched
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
+          cp dist/EdgeSwitch-1.0.100.apk build/emulator-app.apk
+          echo 'bd869a043b5dd395a451a8950a75f90862f0d02f3490e5f18a879c3e0fd9d536  build/emulator-app.apk' | sha256sum -c
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/chooser-windows/run-group.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-signed-${{ matrix.group }}
+          path: diagnostics/

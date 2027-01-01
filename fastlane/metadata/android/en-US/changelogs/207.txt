@@ -1,0 +1,1 @@
+Keep 1,000 recent launches while displaying the chosen 1–100. Retain verified Tebza IR remote shortcuts across temporary unavailability and display device-specific icons from updated Tebza IR.

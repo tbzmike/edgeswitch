@@ -21,33 +21,23 @@ import java.security.MessageDigest;
 import java.util.List;
 import rikka.shizuku.Shizuku;
 
-/** Runs on first open and on demand. Only probes capabilities; it never changes privileges. */
+/** On-demand device capability checks, with an explicit Shizuku setup action. */
 public final class DeviceSetupActivity extends Activity {
     static final String NEXT_RELEASE="https://github.com/rushiranpise/Shizuku-Next/releases/latest";
     private static final String MANAGER="moe.shizuku.privileged.api";
     private static final String NEXT_SIGNER="06360bb800d1a117c3a22c91a58e638bcd37281cb4d644fcfac5d7238c654293";
     private static final int GRANT=841;
-    private static boolean firstShown;
-    private TextView manager, capabilities, grant, rescan, completed, online;
-    private int pendingChecks, scanGeneration, scanCount;
+    private TextView manager, capabilities, grant, rescan, completed, online, testSplit, confirmSplit;
     private android.widget.ProgressBar progress;
-    private TextView testSplit;
-    private long scanBegan;
-    private boolean entered;
+    private int scanCount;
+    private long scanStarted;
+    private int pendingChecks, scanGeneration;
+    private boolean entered, lastShizukuAllowed;
     private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
     static Intent rescanIntent(Context c){return new Intent(c,DeviceSetupActivity.class).putExtra("explicit_rescan",true);}
     private final Shizuku.OnRequestPermissionResultListener permission=(request,outcome)->{
         if(request==GRANT&&!isDestroyed()&&!isFinishing())runOnUiThread(()->scan(true));
     };
-    static void offerOnFirstOpen(Activity a){
-        if(firstShown||a.getSharedPreferences("edge_first_setup",MODE_PRIVATE).getBoolean("seen",false))return;
-        try{
-            PackageInfo self=a.getPackageManager().getPackageInfo(a.getPackageName(),0);
-            if(self.firstInstallTime<=0||self.firstInstallTime!=self.lastUpdateTime)return;
-            firstShown=true;
-            a.startActivity(new Intent(a,DeviceSetupActivity.class));
-        }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){}
-    }
     @Override protected void attachBaseContext(Context base){super.attachBaseContext(Ui.themedContext(base));}
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
@@ -67,14 +57,14 @@ public final class DeviceSetupActivity extends Activity {
         scroll.addView(body);
         TextView title=Ui.label(this,"Set up EdgeSwitch",29,colors.text);
         title.setAccessibilityHeading(true);Ui.emphasize(title);Ui.place(this,body,title,0);
-        rescan=Ui.action(this,"Rescan device features",false,colors);
-        rescan.setOnClickListener(v->scan(true));Ui.place(this,body,rescan,8);
-        completed=Ui.label(this,"",13,colors.sub);Ui.place(this,body,completed,4);
-        progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        progress.setIndeterminate(true);
-        progress.setVisibility(android.view.View.GONE);
-        body.addView(progress,new LinearLayout.LayoutParams(-1,Ui.dp(this,5)));
-        Ui.place(this,body,Ui.label(this,"Shizuku first",20,colors.text),10);
+        if(EmbeddedEngineEntry.included()){
+            Ui.place(this,body,Ui.label(this,"Built-in privileged engine",20,colors.text),10);
+            Ui.place(this,body,Ui.label(this,"Pair with Android Wireless debugging or start with root. Other Shizuku apps can use the optional compatibility companion and must approve access individually.",14,colors.sub),6);
+            TextView engine=Ui.action(this,"Open built-in engine",false,colors);
+            engine.setOnClickListener(v->EmbeddedEngineEntry.open(this));
+            Ui.place(this,body,engine,10);
+        }
+        Ui.place(this,body,Ui.label(this,EmbeddedEngineEntry.included()?"External Shizuku":"Shizuku first",20,colors.text),10);
         manager=Ui.label(this,"Checking Shizuku…",15,colors.sub);Ui.place(this,body,manager,6);
         TextView download=Ui.action(this,"Download Shizuku Next on GitHub",true,colors);
         download.setOnClickListener(v->download());Ui.place(this,body,download,10);
@@ -87,12 +77,38 @@ public final class DeviceSetupActivity extends Activity {
             try{if(Shizuku.pingBinder()&&!ShizukuEnable.allowed())Shizuku.requestPermission(GRANT);}
             catch(RuntimeException unavailable){note("Start Shizuku Next, then check again.");}
         });Ui.place(this,body,grant,8);
+        rescan=Ui.action(this,"Rescan device features",false,colors);
+        rescan.setOnClickListener(v->scan(true));Ui.place(this,body,rescan,8);
+        progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setVisibility(android.view.View.GONE);
+        Ui.place(this,body,progress,4);
+        completed=Ui.label(this,"",13,colors.sub);Ui.place(this,body,completed,4);
         Ui.place(this,body,Ui.label(this,"Available on this phone",20,colors.text),12);
         capabilities=Ui.label(this,"Checking Android features…",14,colors.sub);
         Ui.place(this,body,capabilities,6);
-        testSplit=Ui.action(this,"Test split screen on this phone",false,colors);
+        testSplit=Ui.action(this,"Test split screen",false,colors);
         testSplit.setOnClickListener(v->startActivity(PopupLaunchActivity.splitTest(this)));
-        Ui.place(this,body,testSplit,8);
+        Ui.place(this,body,testSplit,10);
+        TextView windowDiagnostics=Ui.action(this,"Copy window diagnostics",false,colors);
+        windowDiagnostics.setOnClickListener(v->{WindowDiagnostics.copy(this,WindowDiagnostics.latest(this));Toast.makeText(this,"Window diagnostics copied.",Toast.LENGTH_SHORT).show();});
+        Ui.place(this,body,windowDiagnostics,10);
+        confirmSplit=Ui.action(this,"Confirm split screen works on this phone",false,colors);
+        confirmSplit.setOnClickListener(v->{
+            if(WindowControls.userConfirmedSplit(this)){
+                WindowControls.confirmDeviceSplit(this,false);
+                render();
+                return;
+            }
+            new AlertDialog.Builder(this).setTitle("Confirm split-screen support")
+                    .setMessage("Have you opened two apps side by side using this phone’s own split-screen controls?")
+                    .setNegativeButton("Cancel",null)
+                    .setPositiveButton("Yes, it works",(dialog,button)->{
+                        WindowControls.confirmDeviceSplit(this,true);
+                        render();
+                    }).show();
+        });
+        Ui.place(this,body,confirmSplit,10);
         online=Ui.action(this,"Look up split-screen support online",false,colors);
         online.setOnClickListener(v->openOnline(supportUrl(),"Check device support"));
         Ui.place(this,body,online,10);
@@ -105,31 +121,28 @@ public final class DeviceSetupActivity extends Activity {
         super.onResume();
         boolean explicit=getIntent().getBooleanExtra("explicit_rescan",false);
         if(explicit)getIntent().removeExtra("explicit_rescan");
-        scan(explicit||!entered);
+        scan(explicit||!entered||lastShizukuAllowed!=ShizukuEnable.allowed());
         entered=true;
     }
     @Override protected void onDestroy(){Shizuku.removeRequestPermissionResultListener(permission);super.onDestroy();}
-    @Override public void finish(){
-        getSharedPreferences("edge_first_setup",MODE_PRIVATE).edit().putBoolean("seen",true).apply();
-        super.finish();
-    }
     private void scan(boolean force){
         boolean running=false;
         try{running=Shizuku.pingBinder();}catch(RuntimeException ignored){}
         boolean allowed=ShizukuEnable.allowed();
+        lastShizukuAllowed=allowed;
         String installed=managerName();
         manager.setText(installed+(allowed?" · connected to EdgeSwitch":running?" · grant EdgeSwitch access":" · not connected"));
         grant.setVisibility(running&&!allowed?android.view.View.VISIBLE:android.view.View.GONE);
         if(pendingChecks!=0){render();return;}
         if(!force){render();return;}
         WindowControls.resetReadOnlyProbes();
-        render();
-        int token=++scanGeneration;
         scanCount++;
-        scanBegan=android.os.SystemClock.uptimeMillis();
+        scanStarted=android.os.SystemClock.uptimeMillis();
         rescan.setEnabled(false);
         progress.setVisibility(android.view.View.VISIBLE);
-        completed.setText("Scanning this phone…");
+        completed.setText("Checking device features…");
+        render();
+        int token=++scanGeneration;
         boolean pixel=NativeSplitRequest.compatible(this);
         boolean shell=allowed&&WindowControls.canCheckSplit();
         pendingChecks=Math.max(1,(pixel?1:0)+(shell?1:0));
@@ -159,7 +172,7 @@ public final class DeviceSetupActivity extends Activity {
             if(isFinishing()||isDestroyed()||token!=scanGeneration)return;
             pendingChecks=0;
             finishedScan();
-        },Math.max(0,450-(android.os.SystemClock.uptimeMillis()-scanBegan)));
+        },Math.max(0,600-(android.os.SystemClock.uptimeMillis()-scanStarted)));
     }
     private void finishedScan(){
         long now=System.currentTimeMillis();
@@ -171,6 +184,7 @@ public final class DeviceSetupActivity extends Activity {
         render();
     }
     private String managerName(){
+        if(EmbeddedShizukuProvider.isEmbedded())return "Built-in privileged engine";
         try{
             PackageInfo info=getPackageManager().getPackageInfo(MANAGER,PackageManager.GET_SIGNING_CERTIFICATES);
             Signature[] certificates=info.signingInfo==null?new Signature[0]:info.signingInfo.getApkContentsSigners();
@@ -187,9 +201,13 @@ public final class DeviceSetupActivity extends Activity {
     private void render(){
         DevicePolicyManager dpm=getSystemService(DevicePolicyManager.class);
         boolean dhizuku=dpm!=null&&dpm.isDeviceOwnerApp(DhizukuFreezer.MANAGER);
-        online.setVisibility(WindowControls.supportsAutomaticSplit(this)?android.view.View.GONE:android.view.View.VISIBLE);
-        testSplit.setVisibility(WindowControls.canCheckSplit()||WindowControls.pixelReady(this)
+        boolean supported=WindowControls.splitSupported(this);
+        online.setVisibility(supported?android.view.View.GONE:android.view.View.VISIBLE);
+        testSplit.setVisibility(WindowControls.canCheckSplit()?android.view.View.VISIBLE:android.view.View.GONE);
+        boolean confirmed=WindowControls.userConfirmedSplit(this);
+        confirmSplit.setVisibility((!supported||confirmed)&&Build.VERSION.SDK_INT>=24
                 ?android.view.View.VISIBLE:android.view.View.GONE);
+        confirmSplit.setText(confirmed?"Forget my split-screen confirmation":"Confirm split screen works on this phone");
         capabilities.setText(
                 "Sidebar overlay: "+(Settings.canDrawOverlays(this)?"Allowed":"Needs Android overlay permission")
                 +"\nSplit screen: "+WindowControls.splitSummary(this)

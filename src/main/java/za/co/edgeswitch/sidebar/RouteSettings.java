@@ -25,8 +25,14 @@ final class RouteSettings {
         scroll.addView(page);
         TextView feedback=Ui.label(activity,"",13,colors.sub);
         Ui.place(activity,page,Ui.label(activity,
-            "Route links that Android sends to EdgeSwitch. Links kept inside Chrome are not intercepted. No link history is saved here.",
+            "Route links that Android sends to EdgeSwitch. Links kept inside Chrome are not intercepted. The last handoff result contains no link or message contents.",
             15,colors.text),8);
+        TextView tester=Ui.action(activity,"Test a web link",false,colors);
+        tester.setOnClickListener(v->WebLinkTester.show(activity));
+        Ui.place(activity,page,tester,8);
+        TextView last=Ui.action(activity,"Last handoff",false,colors);
+        last.setOnClickListener(v->HandoffReport.show(activity));
+        Ui.place(activity,page,last,8);
         Switch web=new Switch(activity);
         web.setText("Offer EdgeSwitch for web links");
         web.setTextColor(colors.text);
@@ -67,6 +73,35 @@ final class RouteSettings {
             }catch(RuntimeException unavailable){feedback.setText("Android couldn’t change the web link setting.");}
         });
         Ui.place(activity,page,defaultBrowser,8);
+        TextView clearBrowser=Ui.action(activity,"Clear default link browser",false,colors);
+        clearBrowser.setEnabled(RoutePrefs.get(activity,RoutePrefs.FALLBACK)!=null);
+        clearBrowser.setOnClickListener(v->{
+            RoutePrefs.clear(activity,RoutePrefs.FALLBACK);
+            clearBrowser.setEnabled(false);
+            feedback.setText("Link browser cleared. Android’s default is unchanged.");
+        });
+        Ui.place(activity,page,clearBrowser,8);
+        Switch direct=new Switch(activity);
+        direct.setText("Open remembered link apps directly");
+        direct.setTextColor(colors.text);
+        direct.setChecked(RoutePrefs.direct(activity));
+        direct.setOnCheckedChangeListener((v,on)->RoutePrefs.direct(activity,on));
+        Ui.place(activity,page,direct,8);
+
+        Switch autoSite=new Switch(activity);
+        autoSite.setText("Open supported sites in apps automatically");
+        autoSite.setTextColor(colors.text);
+        autoSite.setChecked(RoutePrefs.autoSite(activity));
+        autoSite.setOnCheckedChangeListener((v,on)->RoutePrefs.autoSite(activity,on));
+        Ui.place(activity,page,autoSite,8);
+        Ui.place(activity,page,Ui.label(activity,
+            "Skips the chooser for remembered apps and apps Android has verified or you’ve approved for the site. Unverified matches still ask first.",
+            14,colors.sub),6);
+
+        TextView exceptions=Ui.action(activity,"Auto links exceptions",false,colors);
+        exceptions.setOnClickListener(v->SiteRouteSettings.show(activity));
+        Ui.place(activity,page,exceptions,8);
+
         Switch mail=new Switch(activity);
         mail.setText("Offer EdgeSwitch for email links");
         mail.setTextColor(colors.text);
@@ -82,6 +117,7 @@ final class RouteSettings {
         TextView clear=Ui.action(activity,"Clear remembered link apps",false,colors);
         clear.setOnClickListener(v->{
             RoutePrefs.clear(activity);
+            clearBrowser.setEnabled(false);
             feedback.setText("Remembered site, browser and email choices cleared.");
         });
         Ui.place(activity,page,clear,8);

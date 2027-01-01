@@ -1,0 +1,1 @@
+Undo the last recorded battery optimization change. Filter phone search by frozen apps, running apps, or settings. Opt into local helper rule suggestions and choose whether to save each one.

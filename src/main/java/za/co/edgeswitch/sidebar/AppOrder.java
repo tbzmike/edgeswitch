@@ -16,7 +16,12 @@ final class AppOrder {
         List<String> result = new ArrayList<>();
         if (max <= 0 || key.isEmpty()) return result;
         result.add(key);
-        for (String old : list) if (!result.contains(old) && result.size() < max) result.add(old);
+        LinkedHashSet<String> seen=new LinkedHashSet<>();
+        seen.add(key);
+        for (String old : list) {
+            if(result.size()>=max)break;
+            if(seen.add(old))result.add(old);
+        }
         return result;
     }
     static List<String> toggle(List<String> list, String key) {

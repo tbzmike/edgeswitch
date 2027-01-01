@@ -28,14 +28,18 @@ final class AppFeaturePolicy {
     }
 
     static int rank(String query,String feature,String contract,String owner,String pkg){
-        if(query.isEmpty()||query.equals(owner)||query.equals(pkg))return SearchRank.NO_MATCH;
+        return rank(SearchRank.query(query),feature,contract,owner,pkg);
+    }
+
+    static int rank(SearchRank.Query query,String feature,String contract,String owner,String pkg){
+        if(query.key.isEmpty()||query.key.equals(owner)||query.key.equals(pkg))return SearchRank.NO_MATCH;
         String synonyms=PREFERENCES.equals(contract)?"app settings preferences options configure configuration":
                 NETWORK.equals(contract)?"data usage network settings network preferences mobile data bandwidth":
                 ACCESSIBILITY.equals(contract)?"accessibility preferences accessibility options support service": "";
-        int direct=SearchRank.score(query,feature,"");
+        int direct=query.score(feature,"");
         if(direct!=SearchRank.NO_MATCH) return direct;
-        if(SearchRank.score(query,owner,"")!=SearchRank.NO_MATCH)return SearchRank.NO_MATCH;
-        int scoped=SearchRank.score(query,feature+" "+synonyms+" "+owner+" "+pkg,"");
+        if(query.score(owner,"")!=SearchRank.NO_MATCH)return SearchRank.NO_MATCH;
+        int scoped=query.score(feature+" "+synonyms+" "+owner+" "+pkg,"");
         return scoped==SearchRank.NO_MATCH?scoped:Math.max(scoped,2);
     }
 }

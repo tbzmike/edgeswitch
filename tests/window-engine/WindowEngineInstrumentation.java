@@ -32,7 +32,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
     private static final int FIRST_COLOR = 0xffbd24d6, FIRST_PULSE = 0xffd68f24, SECOND_COLOR = 0xff106f65;
     private Context app;
     private UiAutomation ui;
-    private boolean actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly, splitThawOnly;
+    private boolean actionOnly, miniatureOnly, screenOnly, rowActionsOnly, handleOnly, splitThawOnly, managedChooserOnly, linkCopyOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
@@ -42,6 +42,8 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         rowActionsOnly=arguments!=null&&"true".equals(arguments.getString("rowActionsOnly"));
         handleOnly=arguments!=null&&"true".equals(arguments.getString("handleOnly"));
         splitThawOnly=arguments!=null&&"true".equals(arguments.getString("splitThawOnly"));
+        managedChooserOnly=arguments!=null&&"true".equals(arguments.getString("managedChooserOnly"));
+        linkCopyOnly=arguments!=null&&"true".equals(arguments.getString("linkCopyOnly"));
         start();
     }
 
@@ -56,7 +58,9 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         try {
             require("0".equals(shell("su 0 id -u").trim()), "A root-enabled emulator is required");
             installTransport();
-            if(splitThawOnly) exerciseSplitThaw();
+            if(linkCopyOnly) exerciseLinkCopy();
+            else if(managedChooserOnly) exerciseManagedChooser();
+            else if(splitThawOnly) exerciseSplitThaw();
             else if(handleOnly) exerciseHandle();
             else if(rowActionsOnly) exerciseRowActions();
             else if(screenOnly) exerciseScreenSleep();
@@ -67,7 +71,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
                 exerciseNativeChildLaunch();
                 exerciseWindows();
             }
-            result.putString("stream",splitThawOnly?"\nEdgeSwitch split picker enabled both frozen apps via Shizuku before handoff.\n":handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
+            result.putString("stream",linkCopyOnly?"\nExact original URL copied in VIEW, share and private QR choosers.\n":managedChooserOnly?"\nExact managed chooser controls and ordinary panel preference passed.\n":splitThawOnly?"\nEdgeSwitch split picker enabled both frozen apps via Shizuku before handoff.\n":handleOnly?"\nEdgeSwitch free handle and keyboard clearance passed.\n":rowActionsOnly?"\nEdgeSwitch row quick actions passed.\n":screenOnly?"\nScreen-off miniature, floating and playback checks passed.\n":miniatureOnly?"\nEdgeSwitch hidden miniature checks passed.\n":
                     actionOnly?"\nExact action miniature runtime check passed.\n":"\nEdgeSwitch live window checks passed.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -78,9 +82,143 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         }
     }
 
+    private void exerciseLinkCopy(){
+        final String direct="https://www.jw.org/finder?wtlocale=E&docid=123#section";
+        final String shared="HTTPS://www.jw.org/finder?wtlocale=E&docid=123%2F4#section!";
+        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        runOnMainSync(()->app.getPackageManager().setComponentEnabledSetting(
+                new ComponentName(app.getPackageName(),app.getPackageName()+".WebLinkReceiver"),
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,android.content.pm.PackageManager.DONT_KILL_APP));
+        shell("am start -W -n "+FIXTURE+"/.WindowSourceActivity --es page copy_page");
+        tapVisible("Open exact link");verifyCopy(direct);
+        require(findBounds("Open split screen: Fixture JW Library")==null||findBounds("Copy link")!=null,"Copy changed chooser");
+        cancelCopiedChooser();boundsFor("Original source page: copy_page");
+        tapVisible("Share exact web link");verifyCopy(shared);
+        cancelCopiedChooser();boundsFor("Original source page: copy_page");
+        Intent qr=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.jw.org/finder?wtlocale=E&docid=123%2F4#section!"))
+                .setComponent(new ComponentName(app.getPackageName(),app.getPackageName()+".ScannedRouteActivity"))
+                .putExtra("scanner_original_link",shared).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        app.startActivity(qr);verifyCopy(shared);cancelCopiedChooser();
+    }
+
+    private void cancelCopiedChooser(){
+        waitFor("chooser Cancel action",()->{
+            for(android.view.accessibility.AccessibilityWindowInfo w:ui.getWindows()){
+                if(clickChooserCancel(w.getRoot()))return true;
+            }
+            return false;
+        });
+        waitFor("chooser closed",()->findBounds("Copy link")==null);
+    }
+
+    private boolean clickChooserCancel(android.view.accessibility.AccessibilityNodeInfo node){
+        if(node==null)return false;
+        if(app.getPackageName().contentEquals(node.getPackageName()==null?"":node.getPackageName())
+                &&"Cancel".contentEquals(node.getText()==null?"":node.getText())
+                &&node.isClickable()&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))return true;
+        for(int i=0;i<node.getChildCount();i++)if(clickChooserCancel(node.getChild(i)))return true;
+        return false;
+    }
+
+    private void verifyCopy(String expected){
+        waitFor("inert exact original URL shown",()->findBounds(expected)!=null);
+        tapVisible("Copy link");
+        waitFor("clipboard contains exact original URL with sensitive marker",()->{
+            final boolean[] copied={false};
+            runOnMainSync(()->{
+                android.content.ClipboardManager manager=app.getSystemService(android.content.ClipboardManager.class);
+                android.content.ClipData clip=manager.getPrimaryClip();
+                copied[0]=clip!=null&&clip.getItemCount()==1&&expected.contentEquals(clip.getItemAt(0).getText())
+                    &&clip.getDescription().getExtras()!=null
+                    &&clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE");
+            });
+            return copied[0];
+        });
+        require(findBounds("Copy link")!=null&&findBounds(expected)!=null,"Copy dismissed or changed the chooser");
+    }
+
+    private void exerciseManagedChooser() throws Exception {
+        ComponentName target=new ComponentName("za.co.edgeswitch.filehandler","za.co.edgeswitch.filehandler.SocialActivity");
+        android.content.SharedPreferences prefs=app.getSharedPreferences("sidebar",Context.MODE_PRIVATE);
+        // Reproduce the affected preference state: native compatibility is marked
+        // verified, while the existing separate managed root consent remains on.
+        prefs.edit().putString("verified_native_popup_firmware",android.os.Build.FINGERPRINT).commit();
+        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        runOnMainSync(()->{
+            EdgeWindowRoot.saveConsent(app);
+            FreeformMinimizeStyle.set(app,true);
+            app.getPackageManager().setComponentEnabledSetting(new ComponentName(app.getPackageName(),app.getPackageName()+".WebLinkReceiver"),
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,android.content.pm.PackageManager.DONT_KILL_APP);
+        });
+        // External Shizuku on a disposable emulator, real authorization dialogue.
+        Class<?> shizuku=Class.forName("rikka.shizuku.Shizuku");
+        java.lang.reflect.Method ping=shizuku.getMethod("pingBinder"),permission=shizuku.getMethod("checkSelfPermission");
+        waitFor("external Shizuku binder",()->(Boolean)reflect(ping));
+        if((Integer)reflect(permission)!=0){
+            java.lang.reflect.Method request=shizuku.getMethod("requestPermission",int.class);
+            runOnMainSync(()->reflect(request,739));
+            waitFor("Shizuku permission granted",()->{
+                if((Integer)reflect(permission)==0)return true;
+                for(String label:new String[]{"Allow all the time","Always allow","Allow","Allow only this time"}){
+                    Rect ok=findBounds(label);if(ok!=null){tap(ok.centerX(),ok.centerY());break;}
+                }return false;
+            });
+        }
+        Class<?> controls=Class.forName("za.co.edgeswitch.sidebar.WindowControls");
+        java.lang.reflect.Method nativePopup=controls.getDeclaredMethod("popup",Context.class),managed=controls.getDeclaredMethod("managedPopup",Context.class);
+        nativePopup.setAccessible(true);managed.setAccessible(true);
+        require((Boolean)reflect(nativePopup,app)&&(Boolean)reflect(managed,app),"Both native and managed paths must really be eligible");
+        // Exercise external exact VIEW from its actual source page. Prelaunch
+        // singleTask destination so the existing Android task has to be reused.
+        shell("am start -W -n "+target.flattenToString());
+        NativeTaskClient.Task old=waitTask(target,0);
+        shell("am start -W -n "+FIXTURE+"/.WindowSourceActivity --es page controls");
+        tapVisible("Open single-task link");
+        tapVisible("Open in popup: Fixture Social");
+        waitFor("exact Social VIEW content",()->findBounds("SOCIAL_OK https://social.edgeswitch.example/post?id=84#reply")!=null);
+        Rect expanded=nativeWindow(old.id);
+        Rect display=FreeformOverlayService.displayArea(app);
+        require(expanded.width()<display.width()&&expanded.height()<display.height()&&Math.abs(expanded.centerX()-display.centerX())<=dp(25),"Managed popup is not centered: "+expanded);
+        waitFor("actual EdgeSwitch title and corner attachment",()->frame("EdgeSwitch freeform title "+old.id)!=null&&frame("EdgeSwitch freeform corner "+old.id)!=null);
+        require(FreeformSession.managedIds(app).contains(old.id),"Exact task not registered in managed journal");
+        Rect title=frame("EdgeSwitch freeform title "+old.id);
+        swipe(title.left+dp(12),title.centerY(),-dp(31),dp(60));
+        waitFor("managed exact popup dragged",()->{Rect f=sampleNativeWindow(old.id);return f!=null&&Math.abs(f.top-expanded.top)>dp(20);});
+        waitFor("previous drag fully completed",()->controlFrame(old.id,R.string.freeform_close)!=null);
+        Rect moved=nativeWindow(old.id);
+        waitFor("resize grip follows moved native window",()->{
+            Rect f=frame("EdgeSwitch freeform corner "+old.id);
+            return f!=null&&Math.abs(f.centerX()-moved.right)<dp(35)&&Math.abs(f.centerY()-moved.bottom)<dp(35);
+        });
+        Rect grip=frame("EdgeSwitch freeform corner "+old.id);
+        android.util.Log.i("Edge103Test","native before-resize="+moved+" actual grip="+grip);
+        swipe(grip.centerX(),grip.centerY(),-dp(48),-dp(48));
+        waitFor("managed exact popup resized",()->{Rect f=sampleNativeWindow(old.id);
+            if(f!=null)android.util.Log.i("Edge103Test","native resize observed="+f);
+            return f!=null&&f.height()<moved.height()-dp(10)&&f.width()<moved.width()-dp(10);
+        });
+        Rect minimize=control(old.id,R.string.freeform_miniaturize);tap(minimize.centerX(),minimize.centerY());
+        NativeTaskClient.Task live=waitTask(target,-1);
+        require(live.id==old.id,"Minimize replaced exact destination task");
+        Rect mini=window(old.id,true);tap(mini.centerX(),mini.centerY());
+        waitFor("managed exact window restored",()->frame("EdgeSwitch freeform title "+old.id)!=null);
+        Rect close=control(old.id,R.string.freeform_close);tap(close.centerX(),close.centerY());
+        waitFor("exact task closed and controls removed",()->!FreeformSession.managedIds(app).contains(old.id)&&frame("EdgeSwitch freeform title "+old.id)==null);
+        // Opening from the ordinary panel must retain the managed path even
+        // after the native compatibility preference was true before chooser.
+        app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        tapVisible("Start EdgeSwitch");openSidebarHandle();tapVisible("Show keyboard");shell("input text Edge%sTest%sApp");
+        tapVisible("Open Edge Test App in floating window");
+        ComponentName normal=new ComponentName(FIXTURE,FIXTURE+".FixtureActivity");
+        NativeTaskClient.Task t=waitTask(normal,0);
+        waitFor("ordinary panel still attaches managed title",()->frame("EdgeSwitch freeform title "+t.id)!=null);
+        require(FreeformSession.managedIds(app).contains(t.id),"Ordinary panel silently selected native-only window");
+        runOnMainSync(()->FreeformOverlayService.restoreAndStop(app));
+    }
+
     private void exerciseHandle() {
         app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        tapVisible("Start sidebar");
+        tapVisible("Start EdgeSwitch");
         Rect start=handleFrame();
         android.view.WindowManager wm=app.getSystemService(android.view.WindowManager.class);
         android.view.WindowMetrics metrics=wm.getMaximumWindowMetrics();
@@ -190,7 +328,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         shell("pm disable-user --user 0 "+FIXTURE);
         shell("pm disable-user --user 0 "+reader);
         require(packageDisabled(FIXTURE)&&packageDisabled(reader),"Both fixtures must begin frozen");
-        tapVisible("Start sidebar");
+        tapVisible("Start EdgeSwitch");
         openSidebarHandle();
         if(findBounds("Hide keyboard")==null) tapVisible("Show keyboard");
         shell("input text Edge%sTest");
@@ -277,7 +415,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
                 +"\"label\":\"Fixture quick search\",\"type\":\"shortcut\"}]").commit();
         app.startActivity(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         runOnMainSync(()->EdgeWindowRoot.saveConsent(app));
-        tapVisible("Start sidebar");
+        tapVisible("Start EdgeSwitch");
         openSidebarHandle();
         tapVisible("Show keyboard");
         shell("input text Edge%sTest");
@@ -395,7 +533,8 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         String miniInstance=instance(mini.id,mini.display,0);
         Rect miniFrame=window(mini.id,true);
         waitPixels(miniFrame,FIRST_COLOR);
-        sleepCycle(mini,miniInstance,true,true);
+        require(!FreeformOverlayService.keepLiveScreenOff(app),"Locked previews must be opt-in");
+        sleepCycle(mini,miniInstance,false,true);
         sameLiveTask(mini,first);
         Rect restoredMini=window(mini.id,true);
         require(miniFrame.equals(restoredMini),"Miniature moved after wake");
@@ -413,6 +552,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             Rect preview = frame("EdgeSwitch live window " + mini.id);
             return preview != null && !Rect.intersects(protectedArea, preview);
         });
+        settings.edit().putBoolean(FreeformOverlayService.KEEP_LIVE_SCREEN_OFF,true).commit();
         sleepCycle(mini, miniInstance, true, false);
         require(expanded.equals(nativeWindow(floating.id)), "Floating bounds changed after wake");
         sameLiveTask(mini, first);
@@ -564,7 +704,7 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         ComponentName first = new ComponentName(FIXTURE, FIXTURE + ".FixtureActivity");
         ComponentName second = new ComponentName(FIXTURE, FIXTURE + ".SecondActivity");
         app.startActivity(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        Rect startSidebar = labeledNode("Start sidebar");
+        Rect startSidebar = labeledNode("Start EdgeSwitch");
         tap(startSidebar.centerX(), startSidebar.centerY());
         waitFor("sidebar handle", () -> frame("EdgeSwitch handle") != null);
         runOnMainSync(() -> EdgeWindowRoot.saveConsent(app));

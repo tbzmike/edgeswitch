@@ -1,0 +1,323 @@
+package za.co.edgeswitch.sidebar;
+
+import android.app.Activity;
+import android.content.*;
+import android.content.pm.*;
+import android.os.*;
+import android.provider.Settings;
+import android.text.*;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+
+/** Authenticated setup with a searchable activity browser. No target app is started or inspected. */
+public final class AppLockSettingsActivity extends Activity {
+    private FreezerDeviceAuth auth;
+    private boolean unlocked,resumed,authSuccess;
+    private int page,scanEpoch;
+    private String browserPackage,browserLabel;
+    private Ui.Palette colors;
+    private LinearLayout layout;
+    private ListView list;
+    private EditText search;
+    private final ArrayList<Row> all=new ArrayList<>(),visible=new ArrayList<>();
+    private Thread scan;
+    private boolean registered;
+    private final BroadcastReceiver screenOff=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent i){forget();draw();}
+    };
+    private static final class Row {
+        final String key,label,subtitle;
+        Row(String k,String l,String s){key=k;label=l;subtitle=s;}
+    }
+    @Override protected void onCreate(Bundle b){
+        super.onCreate(b);
+        auth=new FreezerDeviceAuth(this);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if(Build.VERSION.SDK_INT>=31)getWindow().setHideOverlayWindows(true);
+        if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(false);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(screenOff,new IntentFilter(Intent.ACTION_SCREEN_OFF),Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(screenOff,new IntentFilter(Intent.ACTION_SCREEN_OFF));
+        registered=true;draw();
+    }
+    @Override protected void onResume(){
+        super.onResume();resumed=true;
+        if(authSuccess&&auth.ready()){authSuccess=false;unlocked=true;}
+        draw();
+    }
+    @Override protected void onStop(){
+        resumed=false;
+        if(!auth.pending()){forget();draw();}
+        super.onStop();
+    }
+    private boolean allowed(){return unlocked&&resumed&&auth.ready()&&!isFinishing()&&!isDestroyed();}
+    private void forget(){unlocked=false;authSuccess=false;page=0;browserPackage=null;browserLabel=null;cancelScan();}
+    private void cancelScan(){scanEpoch++;if(scan!=null){scan.interrupt();scan=null;}}
+    private void unlock(){
+        auth.start("Unlock App Lock settings",ok->{
+            authSuccess=ok;
+            if(ok&&resumed&&auth.ready()){authSuccess=false;unlocked=true;draw();}
+        });
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);auth.result(request,result);}
+    @Override protected void onDestroy(){
+        cancelScan();if(registered)unregisterReceiver(screenOff);auth.destroy();super.onDestroy();
+    }
+    private void frame(){
+        colors=new Ui.Palette(this);layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);
+        int pad=Ui.dp(this,14);layout.setPadding(pad,pad,pad,pad);layout.setBackgroundColor(colors.bg);
+        if(Build.VERSION.SDK_INT>=30)layout.setOnApplyWindowInsetsListener((v,insets)->{
+            android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            layout.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);return insets;
+        });
+    }
+    private void heading(LinearLayout target,String title){
+        TextView view=Ui.label(this,title,24,colors.text);Ui.emphasize(view);Ui.place(this,target,view,4);
+    }
+    private void action(LinearLayout target,String label,boolean primary,Runnable run){
+        TextView v=Ui.action(this,label,primary,colors);v.setOnClickListener(w->run.run());Ui.place(this,target,v,8);
+    }
+    private void text(LinearLayout target,String value){Ui.place(this,target,Ui.label(this,value,14,colors.sub),6);}
+    private void draw(){
+        if(isFinishing()||isDestroyed())return;
+        cancelScan();frame();
+        if(!unlocked){heading(layout,"App Lock settings locked");
+            text(layout,"Authenticate with your phone's enrolled biometrics or screen lock to view or change protected apps and features.");
+            action(layout,"Unlock App Lock settings",true,this::unlock);action(layout,"Back",false,this::finish);
+            setContentView(layout);return;}
+        if(page!=0){drawBrowser();return;}
+        ScrollView scroll=new ScrollView(this);scroll.addView(layout);setContentView(scroll);
+        heading(layout,"App Lock");
+        boolean on=AppLockConfig.enabled(this),ready=AppLockService.ready(this),secure=AppLockConfig.secure(this);
+        text(layout,on?(ready&&secure?"Protection active when selected apps or activities appear.":"Protection paused: device authentication or Accessibility access is unavailable.")
+                :"Protection is off. Saved rules are kept until you enable it.");
+        switchRow("Enable App Lock",on,value->{
+            if(!allowed())return;
+            if(value&&!ready){
+                new android.app.AlertDialog.Builder(this).setTitle("Allow App Lock accessibility")
+                    .setMessage("Turn on EdgeSwitch App Lock in Android Accessibility. It observes only foreground package and activity names to challenge selected apps. It never reads screen contents. Return here and enable App Lock.")
+                    .setNegativeButton("Not now",(d,w)->draw()).setPositiveButton("Open Accessibility settings",(d,w)->openAccess()).show();draw();return;
+            }
+            AppLockConfig.prefs(this).edit().putBoolean(AppLockConfig.ENABLED,value).apply();draw();
+        });
+        action(layout,ready?"Accessibility access: Connected":"Connect App Lock accessibility",false,this::openAccess);
+        text(layout,"When granted, EdgeSwitch checks foreground activity events from the launcher, Recents and app shortcuts. No screen text or messages are retrieved, saved or sent. There is no polling.");
+        switchRow("Advanced mode",AppLockConfig.advanced(this),value->{
+            if(!allowed())return;AppLockConfig.prefs(this).edit().putBoolean(AppLockConfig.ADVANCED,value).apply();draw();
+        });
+        switchRow("Automatically lock newly installed apps",AppLockConfig.newAppsEnabled(this),value->{
+            if(allowed()){AppLockConfig.setNewAppsEnabled(this,value);draw();}
+        });
+        text(layout,"Only genuinely new eligible user apps are added as whole-app rules. Existing apps and updates are not added. This setting does not enable protection by itself.");
+        action(layout,"Choose whole apps ("+AppLockConfig.apps(this).size()+")",true,()->{if(allowed()){page=1;draw();}});
+        text(layout,"Standard locks the entire selected app. Whole-app rules still apply in Advanced mode.");
+        if(AppLockConfig.advanced(this)){
+            action(layout,"Activity Browser ("+AppLockConfig.features(this).size()+" rules)",true,()->{if(allowed()){page=2;draw();}});
+            text(layout,"Pick individual declared activities from any eligible app. Only those exact activity classes are protected; other app features remain available. Turning Advanced off preserves but pauses its activity rules.");
+            switchRow("Experimental exact screen-header lock",AppLockLockHeadersOn(),value->{
+                if(!allowed())return;
+                if(value&&!AppLockScreenService.ready(this)){
+                    new android.app.AlertDialog.Builder(this).setTitle("Optional screen-header access")
+                        .setMessage("Use a second Accessibility service only if you want to mark a specific screen within a shared Activity. It queries only the header view ID you choose in that exact app/activity and saves a device-local digest, never the plaintext. Duplicate or inaccessible headers cannot be distinguished. Return here after enabling the service, then turn this switch on.")
+                        .setNegativeButton("Cancel",(d,w)->draw()).setPositiveButton("Open Accessibility settings",(d,w)->openAccess()).show();draw();return;
+                }
+                AppLockConfig.prefs(this).edit().putBoolean(AppLockScreenRules.ENABLED,value).apply();draw();
+            });
+            action(layout,AppLockScreenService.ready(this)?"Screen-header access: Connected":"Connect optional screen-header access",false,this::openAccess);
+            if(AppLockLockHeadersOn()&&!AppLockScreenService.ready(this))text(layout,"Marked screen rules are paused until optional screen-header access is connected.");
+            action(layout,"Manage marked screen rules ("+AppLockScreenRules.rules(this).size()+")",false,this::markedRules);
+            text(layout,"To mark a screen, long-press an activity in Activity Browser and choose Mark a particular screen. Open that app, navigate to the selected activity and tap Mark screen header. EdgeSwitch suggests only visible header resource names (not their contents); choose one if several are offered. Headers that are identical, hidden or changed by an app update cannot be guaranteed unique.");
+
+        }
+        switchRow("Hide notifications in EdgeSwitch from protected apps",AppLockConfig.prefs(this).getBoolean(AppLockConfig.HIDE_NOTIFICATIONS,true),value->{
+            if(allowed())AppLockConfig.prefs(this).edit().putBoolean(AppLockConfig.HIDE_NOTIFICATIONS,value).apply();
+        });
+        text(layout,"Only EdgeSwitch notification archive and panel entries are hidden; Android’s own notifications cannot be reliably hidden by this control.");
+        action(layout,"Lock controls and authentication history",false,()->{
+            if(allowed())startActivity(new Intent(this,AppLockControlsActivity.class));
+        });
+        action(layout,"Trusted locations and devices",false,()->{
+            if(allowed())startActivity(new Intent(this,AppLockTrustActivity.class));
+        });
+        action(layout,"Back up or restore lock rules",false,()->{
+            if(allowed())startActivity(new Intent(this,AppLockBackupActivity.class));
+        });
+        switchRow("Use enrolled biometrics when available",AppLockConfig.prefs(this).getBoolean(AppLockConfig.USE_BIOMETRICS,true),value->{
+            if(allowed())AppLockConfig.prefs(this).edit().putBoolean(AppLockConfig.USE_BIOMETRICS,value).apply();
+        });
+        heading(layout,"Authentication");
+        text(layout,"Android 11 and newer use your available enrolled face/fingerprint or phone PIN, pattern or password through the Android prompt. Older versions use compatible device credentials. EdgeSwitch never sees them. Long-press a selected row to choose its authentication and re-entry grace period. Screen off always re-locks.");
+        switchRow("Advanced detection with already-authorized Shizuku",AppLockDetection.enabled(this),value->{
+            if(allowed())AppLockConfig.prefs(this).edit().putBoolean(AppLockDetection.ENABLED,value).apply();
+        });
+        text(layout,AppLockDetection.diagnostics(this,ready));
+        heading(layout,"Important limitations");
+        text(layout,"Android third-party App Lock is best effort: it reacts after the foreground event, not before an app draws; Recents snapshots, notifications, split screen and apps that do not expose a distinct Activity can reveal content. System apps, dialer, home and keyboard are excluded. Disabling Accessibility or force-stopping EdgeSwitch disables external-app protection. Use an app's own security for sensitive data. WhatsApp chats commonly share one Activity. The optional exact screen-header marker can distinguish only uniquely exposed headers; use WhatsApp's native Chat Lock for reliable individual chat protection.");
+        action(layout,"Back",false,this::finish);
+    }
+    private void switchRow(String label,boolean checked,java.util.function.Consumer<Boolean> change){
+        Switch s=new Switch(this);s.setText(label);s.setTextColor(colors.text);s.setMinHeight(Ui.dp(this,48));s.setChecked(checked);
+        s.setOnCheckedChangeListener((v,on)->change.accept(on));Ui.place(this,layout,s,8);
+    }
+    private void openAccess(){
+        if(!allowed())return;
+        try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}catch(RuntimeException unavailable){Toast.makeText(this,"Open Android Accessibility in Settings",Toast.LENGTH_LONG).show();}
+    }
+    private void drawBrowser(){
+        final int viewPage=page;
+        heading(layout,page==1?"Choose whole apps":page==2?"Activity Browser · Choose app":"Activity Browser · "+browserLabel);
+        text(layout,page==3?"Select exact declared activities. Nonexported classes are listed for identification only, never launched by this browser. A class may be shared by several internal screens.":"Search installed user apps. Essential Android, launchers, keyboards and default dialer/SMS apps are excluded.");
+        search=new EditText(this);search.setSingleLine(true);search.setTextColor(colors.text);search.setHintTextColor(colors.sub);
+        search.setHint(page==3?"Search activity name or class":"Search app or package");
+        Ui.place(this,layout,search,6);
+        list=new ListView(this);list.setDividerHeight(Ui.dp(this,1));list.setAdapter(adapter);
+        layout.addView(list,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+        TextView empty=Ui.label(this,"Loading…",14,colors.sub);list.setEmptyView(empty);layout.addView(empty);
+        action(layout,"Back",false,()->{page=page==3?2:0;draw();});
+        setContentView(layout);
+        search.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){filter();}
+            public void afterTextChanged(Editable e){}
+        });
+        all.clear();visible.clear();adapter.notifyDataSetChanged();
+        final int epoch=scanEpoch;final String pkg=browserPackage;
+        scan=new Thread(()->{
+            ArrayList<Row> rows=viewPage==3?activityRows(pkg):appRows();
+            if(Thread.currentThread().isInterrupted())return;
+            runOnUiThread(()->{if(epoch==scanEpoch&&page==viewPage&&allowed()){
+                all.clear();all.addAll(rows);empty.setText("No matching eligible items.");filter();
+            }});
+        },"AppLockBrowser");scan.start();
+    }
+    private ArrayList<Row> appRows(){
+        ArrayList<Row> rows=new ArrayList<>();PackageManager pm=getPackageManager();
+        Set<String> excluded=AppLockConfig.excluded(this),seen=new HashSet<>();
+        try{for(ResolveInfo r:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),AppLaunch.MATCH_INACTIVE)){
+            if(Thread.currentThread().isInterrupted())break;
+            ActivityInfo a=r.activityInfo;if(a==null||!seen.add(a.packageName)||!AppLockConfig.eligible(this,a.packageName,excluded))continue;
+            rows.add(new Row(a.packageName,a.applicationInfo.loadLabel(pm).toString(),a.packageName));
+        }}catch(RuntimeException ignored){}
+        rows.sort(Comparator.comparing(r->r.label.toLowerCase(Locale.ROOT)));return rows;
+    }
+    private ArrayList<Row> activityRows(String pkg){
+        ArrayList<Row> rows=new ArrayList<>();PackageManager pm=getPackageManager();
+        if(!AppLockConfig.eligible(this,pkg,AppLockConfig.excluded(this)))return rows;
+        try{
+            PackageInfo info=pm.getPackageInfo(pkg,PackageManager.GET_ACTIVITIES|AppLaunch.MATCH_INACTIVE);
+            if(info.activities!=null)for(ActivityInfo a:info.activities){
+                if(Thread.currentThread().isInterrupted())break;
+                if(a.name==null)continue;
+                // Aliases resolve to their actual target, rather than pretending an alias is a distinct visible screen.
+                String klass=a.targetActivity!=null?a.targetActivity:a.name;
+                String k=AppLockPolicy.feature(pkg,klass);
+                if(k==null||rows.stream().anyMatch(x->x.key.equals(k)))continue;
+                String simple=klass.substring(klass.lastIndexOf('.')+1);
+                String name=a.nonLocalizedLabel!=null?a.nonLocalizedLabel.toString():a.labelRes!=0?a.loadLabel(pm).toString():simple;
+                rows.add(new Row(k,name,klass+(a.exported?"":" · Internal")));
+            }
+        }catch(PackageManager.NameNotFoundException|RuntimeException ignored){}
+        rows.sort(Comparator.comparing(r->r.label.toLowerCase(Locale.ROOT)));return rows;
+    }
+    private void filter(){
+        if(search==null)return;String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
+        visible.clear();for(Row row:all)if((row.label+" "+row.subtitle).toLowerCase(Locale.ROOT).contains(q))visible.add(row);
+        adapter.notifyDataSetChanged();
+    }
+    private final BaseAdapter adapter=new BaseAdapter(){
+        @Override public int getCount(){return visible.size();}
+        @Override public Row getItem(int p){return visible.get(p);}
+        @Override public long getItemId(int p){return p;}
+        @Override public View getView(int p,View old,ViewGroup parent){
+            Row row=getItem(p);LinearLayout cell=new LinearLayout(AppLockSettingsActivity.this);cell.setOrientation(LinearLayout.HORIZONTAL);cell.setGravity(Gravity.CENTER_VERTICAL);
+            int pad=Ui.dp(AppLockSettingsActivity.this,8);cell.setPadding(pad,pad,pad,pad);
+            LinearLayout labels=new LinearLayout(AppLockSettingsActivity.this);labels.setOrientation(LinearLayout.VERTICAL);
+            labels.addView(Ui.label(AppLockSettingsActivity.this,row.label,16,colors.text));
+            labels.addView(Ui.label(AppLockSettingsActivity.this,row.subtitle,12,colors.sub));cell.addView(labels,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+            if(page==2){cell.setOnClickListener(v->{if(allowed()){browserPackage=row.key;browserLabel=row.label;page=3;draw();}});}
+            else{
+                CheckBox box=new CheckBox(AppLockSettingsActivity.this);String pref=page==1?AppLockConfig.APPS:AppLockConfig.FEATURES;
+                box.setChecked((page==1?AppLockConfig.apps(AppLockSettingsActivity.this):AppLockConfig.features(AppLockSettingsActivity.this)).contains(row.key));
+                box.setContentDescription("Protect "+row.label+" "+row.subtitle);
+                box.setOnCheckedChangeListener((v,on)->{if(allowed())AppLockConfig.toggle(AppLockSettingsActivity.this,pref,row.key,on);});
+                cell.addView(box,new LinearLayout.LayoutParams(Ui.dp(AppLockSettingsActivity.this,48),Ui.dp(AppLockSettingsActivity.this,48)));
+                cell.setOnClickListener(v->box.toggle());
+                cell.setOnLongClickListener(v->{
+                    if(allowed()){
+                        if(page==3&&AppLockScreenRules.enabled(AppLockSettingsActivity.this)){
+                            ArrayList<String> entries=new ArrayList<>();
+                            if(box.isChecked())entries.add("Individual rule options");
+                            entries.add("Mark a particular screen (experimental)");
+                            new android.app.AlertDialog.Builder(AppLockSettingsActivity.this).setTitle(row.label)
+                                .setItems(entries.toArray(new String[0]),(d,w)->{
+                                    if(entries.get(w).startsWith("Mark"))markScreen(row);else options(row);
+                                }).show();
+                        }else if(box.isChecked())options(row);
+                    }
+                    return true;
+                });
+            }
+            return cell;
+        }
+    };
+    private boolean AppLockLockHeadersOn(){return AppLockConfig.prefs(this).getBoolean(AppLockScreenRules.ENABLED,false);}
+    private void markScreen(Row row){
+        if(!allowed()||!AppLockScreenService.ready(this)||!AppLockService.ready(this)||!AppLockConfig.enabled(this)){
+            Toast.makeText(this,"Enable both App Lock services and protection first.",Toast.LENGTH_LONG).show();return;
+        }
+        int slash=row.key.indexOf('/');if(slash<=0)return;
+        String pkg=row.key.substring(0,slash),cls=row.key.substring(slash+1);
+        EditText id=new EditText(this);id.setSingleLine(true);id.setHint("Optional exact resource ID");
+        new android.app.AlertDialog.Builder(this).setTitle("Mark a particular screen")
+            .setMessage("Leave the ID blank to discover visible header resource names after you press Mark, or enter a known exact ID (e.g. toolbar_title). EdgeSwitch will show a Mark button in the selected Activity. If several eligible header IDs appear, choose one. Only the selected unique header is read; no body or message text is read.")
+            .setView(id).setNegativeButton("Cancel",null).setPositiveButton("Start 2-minute marking session",(d,w)->{
+                if(!allowed())return;
+                if(!AppLockScreenService.arm(this,pkg,cls,id.getText().toString().trim())){
+                    Toast.makeText(this,"Header ID or access unavailable. No mark was started.",Toast.LENGTH_LONG).show();return;
+                }
+                Toast.makeText(this,"Open the app, navigate to the selected screen, then tap Mark screen header.",Toast.LENGTH_LONG).show();
+                finish();
+            }).show();
+    }
+    private void markedRules(){
+        if(!allowed())return;
+        ArrayList<String> keys=new ArrayList<>(AppLockScreenRules.rules(this));
+        ArrayList<String> labels=new ArrayList<>();
+        keys.removeIf(k->AppLockScreenRules.parse(k)==null);
+        for(String k:keys){
+            AppLockScreenRules.Rule r=AppLockScreenRules.parse(k);
+            labels.add(r.pkg+" · "+r.cls.substring(r.cls.lastIndexOf('.')+1)+"\n"+r.id);
+        }
+        if(keys.isEmpty()){new android.app.AlertDialog.Builder(this).setTitle("No marked screen rules").setPositiveButton("OK",null).show();return;}
+        new android.app.AlertDialog.Builder(this).setTitle("Marked screen rules").setItems(labels.toArray(new String[0]),(d,w)->{
+            if(!allowed())return;
+            String key=keys.get(w);
+            new android.app.AlertDialog.Builder(this).setTitle("Screen rule")
+                .setItems(new String[]{"Authentication and re-lock options","Remove screen rule"},(a,i)->{
+                    if(!allowed())return;
+                    if(i==0)options(new Row(key,"Marked screen",labels.get(w)));
+                    else new android.app.AlertDialog.Builder(this).setTitle("Remove this screen rule?").setNegativeButton("Cancel",null)
+                        .setPositiveButton("Remove",(x,y)->{if(allowed()){AppLockScreenRules.remove(this,key);draw();}}).show();
+                }).show();
+        }).setNegativeButton("Back",null).show();
+    }
+    private void options(Row row){
+        if(!allowed())return;
+        String[] modes={"Use global preference","Biometrics + device credential","Device PIN / pattern / password"};
+        String[] times={"Immediately on leaving","30 seconds after leaving","1 minute after leaving","5 minutes after leaving"};
+        int[] seconds={0,30,60,300};
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);int pad=Ui.dp(this,18);form.setPadding(pad,pad,pad,0);
+        form.addView(Ui.label(this,"Authentication",15,colors.text));
+        Spinner mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,modes));mode.setSelection(AppLockConfig.authMode(this,row.key));form.addView(mode);
+        form.addView(Ui.label(this,"Re-lock on leaving",15,colors.text));
+        Spinner time=new Spinner(this);time.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,times));
+        int initial=AppLockConfig.relockSeconds(this,row.key);for(int i=0;i<seconds.length;i++)if(seconds[i]==initial)time.setSelection(i);
+        form.addView(time);
+        new android.app.AlertDialog.Builder(this).setTitle(row.label+" protection").setView(form)
+            .setMessage("The re-entry grace applies only to this exact rule; screen off always clears it.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{
+                if(allowed())AppLockConfig.ruleOptions(this,row.key,mode.getSelectedItemPosition(),seconds[time.getSelectedItemPosition()]);
+            }).show();
+    }
+    @Override public void onBackPressed(){if(unlocked&&page!=0){page=page==3?2:0;draw();}else finish();}
+}

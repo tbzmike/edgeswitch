@@ -1,0 +1,151 @@
+name: Verify signed EdgeSwitch 1.0.95
+on:
+  push:
+    branches: [release/bluetooth-ui-1.0.95]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: es95-signed-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Verify unsigned production artifact and exact source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior=69cfe99128568171535979e1e14a31c2a3f58b98
+          git fetch --depth=1 --no-tags origin "$prior"
+          git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
+          while IFS= read -r p; do
+            case "$p" in .github/workflows/verify-engine-1.0.95.yml|release-assets/1.0.95/main-signature.json|tests/bluetooth-upgrade-device.sh) ;; *) echo "Unexpected source change: $p"; exit 1;; esac
+          done < changed.txt
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52501854738 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52501854738 --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18137560368/zip" > "$RUNNER_TEMP/unsigned.zip"
+          echo 'ae76884cb42aa2a252869354a65273d3dd4f18fe90d39b364e87f02fea6c9cb1  '"$RUNNER_TEMP/unsigned.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d "$RUNNER_TEMP/unsigned"
+          echo '66a80d9d96642677a2d13dbe2fbbc77425a74a2ff203440eb2e94d5e7e360253  '"$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" | sha256sum -c
+          echo '060c8e9ac9ae240d33f1934576bbd44571b51ddf3c2acc8c4a229a6daf6f6dd2  '"$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" | sha256sum -c
+          mkdir -p dist build
+          python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/unsigned/EdgeSwitch-unsigned.apk" dist/EdgeSwitch-1.0.95.apk release-assets/1.0.95/main-signature.json
+          cp "$RUNNER_TEMP/unsigned/Compatibility-signed.apk" dist/EdgeSwitch-Compatibility-1.0.95.apk
+          cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
+          echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  dist/EdgeSwitch-Compatibility-1.0.95.apk' | sha256sum -c
+          echo 'b1fe02c719505d1962fa532e375c5cfda3075a93c4801b0510bf35ac902ed4c6  dist/EdgeSwitch-1.0.95.apk' | sha256sum -c
+          unzip -p dist/EdgeSwitch-1.0.95.apk assets/compat/porter-compat.apk | cmp - dist/EdgeSwitch-Compatibility-1.0.95.apk
+      - name: Verify release signer, package and create matching archive
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for apk in dist/*.apk; do
+            "$tools/apksigner" verify --print-certs "$apk" | grep -E 'certificate SHA-256 digest: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227$'
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+          "$tools/aapt2" dump badging dist/EdgeSwitch-1.0.95.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='209' versionName='1.0.95'" "$RUNNER_TEMP/badging.txt"
+          mapfile -t source < <(git ls-tree --name-only HEAD | grep -vx release-assets)
+          git archive --format=zip --prefix=EdgeSwitch-1.0.95/ -o dist/EdgeSwitch-1.0.95-source.zip HEAD "${source[@]}"
+          unzip -tq dist/EdgeSwitch-1.0.95-source.zip
+          (cd dist; sha256sum EdgeSwitch-1.0.95.apk EdgeSwitch-1.0.95-source.zip > SHA256SUMS.txt)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Host regressions
+        run: |
+          bash tests/ai-refresh-host.sh
+          bash tests/screen-ai-host.sh
+          bash tests/screen-ai-cloud-host.sh
+      - name: Prepare identical re-signed instrumentation fixture and recovery controls
+        run: |
+          set -euo pipefail
+          bash build.sh
+          cp "$RUNNER_TEMP/unsigned/LegacyClient-debug.apk" build/LegacyClient-debug.apk
+          TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 TEST_UPDATE_ALERTS=1 TEST_UPDATER=1 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=dist/EdgeSwitch-1.0.95.apk bash tests/build-test-apks.sh
+          mapfile -t dex < <(unzip -Z1 dist/EdgeSwitch-1.0.95.apk | grep -E '^classes[0-9]*\.dex$')
+          [[ ${#dex[@]} -ge 1 ]]
+          for entry in "${dex[@]}" AndroidManifest.xml resources.arsc; do
+            cmp <(unzip -p dist/EdgeSwitch-1.0.95.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
+          done
+          curl -fL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.94/EdgeSwitch-1.0.94.apk -o build/previous.apk
+          echo '01f47ca4a33c6c69aae922a8ae20153a6ba4678b1a0ffb1663b4876556decb5f  build/previous.apk' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-signed-candidate
+          path: |
+            dist/
+            build/*.apk
+  regression:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        group: [embedded-bluetooth-14, embedded-bluetooth-16, embedded-freezer14, embedded-freezer16, upgrade-14, upgrade-16, alerts-16]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-signed-candidate
+          path: .
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          if [[ ! -c /dev/kvm ]]; then sudo modprobe kvm || true; sudo modprobe kvm_intel || true; sudo modprobe kvm_amd || true; fi
+          test -c /dev/kvm || { echo "Runner lacks KVM; retry this job on a hardware-accelerated runner."; exit 1; }
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Exercise exact signed candidate and matching instrumentation
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+          TEST_RELEASE_ENGINE: "1"
+          TEST_COLD_REBOOT: '0'
+          TEST_EMBEDDED_ENGINE: ${{ startsWith(matrix.group, 'embedded') && '1' || '0' }}
+        with:
+          api-level: ${{ matrix.group == 'dhizuku' && '36-ext19' || endsWith(matrix.group, '11') && '30' || endsWith(matrix.group, '12') && '31' || endsWith(matrix.group, '14') && '34' || '36' }}
+          disable-linux-hw-accel: false
+          target: ${{ matrix.group == 'dhizuku-14' && 'default' || 'google_apis' }}
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front none
+          script: >-
+            bash -euo pipefail -c 'mkdir -p diagnostics;
+            case "$GROUP" in
+            embedded-bluetooth-*) TEST_BLUETOOTH_RULES=1 bash tests/saved-enable-device.sh;
+            grep -F "PASS: Auto Freeze Bluetooth exception switch defaults on and toggles the connected rule only." diagnostics/saved-enable.txt;
+            grep -F "PASS: screen-off Auto Freeze protected the active Bluetooth rule only; unrelated app froze." diagnostics/saved-enable.txt;
+            grep -F "PASS: simulated paired-device events enabled, safely refroze, and enabled a different disconnect app" diagnostics/saved-enable.txt ;;
+            embedded-freezer*) TEST_FREEZE_RELIABILITY=1 TEST_FREEZE_PAUSE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh ;;
+            upgrade-*) bash tests/bluetooth-upgrade-device.sh ;;
+            alerts-*) bash tests/update-alerts-device.sh ;;
+            *) exit 2 ;;
+            esac'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-release-test-${{ matrix.group }}
+          path: diagnostics/
+          overwrite: true

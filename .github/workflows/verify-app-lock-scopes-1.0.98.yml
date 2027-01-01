@@ -1,0 +1,77 @@
+name: EdgeSwitch 1.0.98 independent App Lock scopes
+on:
+  push:
+    branches: [verify/refinement-app-lock-scopes-1.0.98]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify and isolate exact signed runtime fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=52764360215
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run --jq .head_sha)" == cea0335948e6b46c9805d9cea8988babefbf0d41 ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs --jq '.jobs[] | select(.name=="prepare") | .conclusion')" == success ]]
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18247620251/zip > "$RUNNER_TEMP/signed-fixtures.zip"
+          echo '0fc4244137293940bdeb06b521ebac44db876d76d5a98efb7e4dc9c3320588ef  '"$RUNNER_TEMP/signed-fixtures.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/signed-fixtures.zip" -d "$RUNNER_TEMP/full"
+          cd "$RUNNER_TEMP/full"
+          echo 'af1b8c3bfab6356001f287d585d0ab429e257cd014b4a78dbfe85264f95d8f61  dist/EdgeSwitch-1.0.98.apk' | sha256sum -c
+          python3 - <<'PY'
+          import zipfile
+          a=zipfile.ZipFile('dist/EdgeSwitch-1.0.98.apk')
+          b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b)
+          assert all(a.read(n)==b.read(n) for n in payload(a))
+          print('Every production payload ZIP entry matches the re-signed instrumentation fixture.')
+          PY
+          mkdir "$GITHUB_WORKSPACE/core"
+          cp build/emulator-app.apk build/emulator-app-lock-fixture.apk build/emulator-app-lock-probe.apk "$GITHUB_WORKSPACE/core/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-core-scopes
+          path: core/
+  independent:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        group: [whole-simple-11, whole-14, whole-16, advanced-11, advanced-14, advanced-16, header-11, header-14, header-16]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-core-scopes
+          path: build
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", MODE="0666", GROUP="kvm", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-edgeswitch-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group, '11') && '30' || endsWith(matrix.group, '14') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash -euo pipefail -c 'CORE_GROUP="${GROUP%-*}" bash tests/app-lock-device.sh'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independently-tested-${{ matrix.group }}
+          path: diagnostics/

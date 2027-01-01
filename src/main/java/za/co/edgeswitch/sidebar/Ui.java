@@ -91,6 +91,17 @@ final class Ui {
     static int dp(Context ctx,float px) {
         return Math.round(px * ctx.getResources().getDisplayMetrics().density);
     }
+    static int panelEntrance(Context ctx) {
+        SharedPreferences settings=prefs(ctx);
+        return PanelEntrance.selected(settings.getInt(PanelEntrance.PREF,-1),
+                settings.getBoolean(PanelEntrance.FROM_TOP,false));
+    }
+
+    static int panelEntranceSpeed(Context ctx) {
+        int speed=prefs(ctx).getInt(PanelEntrance.SPEED_PREF,PanelEntrance.NORMAL_SPEED);
+        return PanelEntrance.validSpeed(speed)?speed:PanelEntrance.NORMAL_SPEED;
+    }
+
     static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences("sidebar", Context.MODE_PRIVATE);
     }
@@ -104,6 +115,23 @@ final class Ui {
         GradientDrawable d=shape(c,fill,radius);
         if(style==2)d.setStroke(dp(c,1),stroke);
         return d;
+    }
+    static GradientDrawable panelSurface(Context c,Palette p,AppearanceSpec spec,boolean narrow) {
+        if(spec.floatingCards())return shape(c,android.graphics.Color.TRANSPARENT,0);
+        if(!spec.separateCards()&&narrow)return shape(c,p.panel,Math.min(18,spec.radius(18)));
+        int fill=spec.glassCards()?(p.panel&0x00ffffff)|0xf5000000:p.panel;
+        return bordered(c,fill,narrow?24:spec.radius(32),spec.style==2?p.outline:
+                PanelTones.blend(p.panel,p.outline,spec.glassCards()?.45:.24));
+    }
+    static GradientDrawable cardSurface(Context c,Palette p,AppearanceSpec spec) {
+        // Theme colors are deliberately unchanged; no fixed light/cream or dark palette.
+        if(spec.floatingCards()){
+            GradientDrawable card=shape(c,p.bg,20);
+            card.setStroke(dp(c,2),PanelTones.blend(p.bg,p.outline,.63));
+            return card;
+        }
+        return bordered(c,p.bg,spec.glassCards()?18:20,
+                PanelTones.blend(p.bg,p.outline,spec.glassCards()?.42:.20));
     }
     static GradientDrawable bordered(Context c,int fill,int radius,int stroke) {
         GradientDrawable d=shape(c,fill,radius);

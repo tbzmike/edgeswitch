@@ -1,0 +1,1 @@
+Optional scanner auto-open for QR links and product barcode lookup. Wakes compatible frozen defaults and can fall back to a previously remembered browser.

@@ -1,0 +1,1 @@
+Separate cards: independent, spaced control groups and compact Auto links pill in all panel modes.

@@ -1,0 +1,1 @@
+Keep the panel entrance running at the selected speed during window relayouts and repeated launcher open requests.

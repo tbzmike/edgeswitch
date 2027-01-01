@@ -70,7 +70,9 @@ tap EdgeSwitch
 waitxy 'report.pdf' >/dev/null
 waitxy 'Clear default for this type' >/dev/null
 picker_width(){
-    dump | python3 -c '
+  local width
+  for _ in {1..6};do
+    if width=$(dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
     if n.get("package")!="za.co.edgeswitch.sidebar":continue
@@ -78,7 +80,11 @@ for n in E.parse(sys.stdin).iter("node"):
     l,t,r,b=map(int,re.findall(r"\d+", n.get("bounds")))
     print(r-l)
     sys.exit(0)
-sys.exit(1)'
+sys.exit(1)' 2>/dev/null);then printf '%s\n' "$width";return;fi
+    sleep .4
+  done
+  echo 'Picker bounds not available' >&2
+  return 1
 }
 floating=$(picker_width)
 tap 'Full screen'
@@ -91,13 +97,46 @@ waitxy 'Full screen' >/dev/null
 tap 'Remember this viewer for this file type'
 tap 'Fixture Text Reader, frozen'
 manual
-a shell am force-stop "$reader"
+echo "PASS: first frozen file-viewer handoff retained the exact read-only document."
+# Finish the viewer, not just its visible task. Android must release the
+# exact read-only Activity grant when the receiving Activity finishes.
+tap 'Close fixture viewer'
+closed=false
+for _ in {1..40}; do
+    top=$(a shell dumpsys activity activities)
+    if ! grep -E 'topResumedActivity|mResumedActivity' <<<"$top" | grep -q "$reader"; then closed=true; break; fi
+    sleep .5
+done
+if [[ "$closed" != true ]]; then
+    echo "Viewer did not actually close" >&2; diag; exit 1
+fi
+for _ in {1..40}; do
+    a shell dumpsys activity permissions > diagnostics/open-with-grants.txt
+    if ! grep -F "targetPkg=$reader" diagnostics/open-with-grants.txt | grep -q "sourcePkg=$sender"; then break; fi
+    sleep .5
+done
+if grep -F "targetPkg=$reader" diagnostics/open-with-grants.txt | grep -q "sourcePkg=$sender"; then
+    echo "Temporary file viewer grant was not revoked after confirmed Activity finish" >&2; diag; exit 1
+fi
+echo "PASS: Android removed the viewer read grant when the Activity finished."
 a shell pm disable-user --user 0 "$reader"
+a shell am force-stop "$reader"
+sleep 1
 send resolved
 # Remembered disabled reader routes directly to the unexported EnableActivity, not another chooser.
 waitxy 'Enable manually in Android Settings' >/dev/null
 manual
+echo "PASS: remembered frozen viewer reopened the same document with a fresh read-only grant."
 a shell am force-stop "$reader"
+sleep 1
 send resolved
 read_ok
 echo 'PASS: chooser visibility, rejection without a read grant, exact read-only grant to disabled and enabled viewers, and remembered routing.'
+
+a shell am force-stop "$reader"
+send wildcard
+read_ok
+a shell am force-stop "$reader"
+send existing-grant
+read_ok
+echo 'PASS: wildcard MIME and pre-existing exact URI grant are routed without assuming intent flags.'

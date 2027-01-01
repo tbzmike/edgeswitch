@@ -1,0 +1,1 @@
+Show/hide shortcuts, remove duplicate and unavailable app actions, verify thaw before exact launch, floating file manager and recent files.

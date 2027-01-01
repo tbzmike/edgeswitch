@@ -16,6 +16,7 @@ import android.widget.Toast;
 
 public final class FilesActivity extends Activity {
     private static final int TREE=509, STORAGE=510;
+    static final String FLOATING="standalone_floating_files";
     private FilePanel browser;
     private LinearLayout root;
     private Ui.Palette colors;
@@ -49,10 +50,17 @@ public final class FilesActivity extends Activity {
         });
         TextView back=Ui.action(this,"Back to floating Files",false,colors);
         back.setOnClickListener(v->returnPanel());
-        Ui.place(this,root,back,5);
+        LinearLayout windowActions=new LinearLayout(this);windowActions.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        windowActions.addView(back,new LinearLayout.LayoutParams(0,Ui.dp(this,40),1));
+        TextView floating=Ui.action(this,"Floating window",false,colors);
+        floating.setOnClickListener(v->returnFiles(true));
+        LinearLayout.LayoutParams floatSize=new LinearLayout.LayoutParams(-2,Ui.dp(this,40));floatSize.setMarginStart(Ui.dp(this,6));
+        windowActions.addView(floating,floatSize);
+        Ui.place(this,root,windowActions,5);
         browser=new FilePanel(this,colors,new FilePanel.Host(){
-            @Override public void pickFolder(){
-                try {startActivityForResult(FilesFolderPickerActivity.picker(),TREE);}
+            @Override public void pickFolder(){pickFolder(null);}
+            @Override public void pickFolder(String volume){
+                try {startActivityForResult(FilesFolderPickerActivity.picker(FilesActivity.this,volume),TREE);}
                 catch(RuntimeException unavailable){Toast.makeText(FilesActivity.this,"Android’s folder picker is unavailable.",Toast.LENGTH_SHORT).show();}
             }
             @Override public void storagePermission(){
@@ -75,12 +83,13 @@ public final class FilesActivity extends Activity {
     }
     @Override public void onBackPressed(){back();}
     private void back(){if(browser==null || !browser.back())returnPanel();}
-    private void returnPanel() {
+    private void returnPanel(){returnFiles(getIntent().getBooleanExtra(FLOATING,false));}
+    private void returnFiles(boolean floating) {
         if(leaving||isFinishing())return;
         leaving=true;
         if(Settings.canDrawOverlays(this))try {
             startForegroundService(new Intent(this,SidebarService.class).setAction(SidebarService.OPEN_FILES)
-                    .putExtra(FilePanel.STATE,browser==null?null:browser.state()));
+                    .putExtra(FLOATING,floating).putExtra(FilePanel.STATE,browser==null?null:browser.state()));
         } catch(RuntimeException unavailable){ /* Handle fallback. */ }
         finish();
     }

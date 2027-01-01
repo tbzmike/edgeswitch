@@ -1,0 +1,1 @@
+Apply or remove Android battery optimization for installed user apps in one tap. Both actions include frozen apps, skip system apps, and report how many results Android verified.

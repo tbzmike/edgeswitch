@@ -1,0 +1,1 @@
+Open with uses Android’s temporary, exact read-only file access, including for frozen and remembered viewers.

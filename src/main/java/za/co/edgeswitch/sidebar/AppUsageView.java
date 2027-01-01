@@ -268,7 +268,7 @@ final class AppUsageView extends LinearLayout {
         grantAccess.setTextSize(11f);
         grantAccess.setOnClickListener(v -> host.requestUsageAccess());
         access.addView(grantAccess, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, buttonPixels(34)));
         root.addView(access);
 
         progress = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
@@ -297,7 +297,7 @@ final class AppUsageView extends LinearLayout {
         ImageButton back = toolbarButton(android.R.drawable.ic_media_previous,
                 full&&host.returnsToFloating()?"Back to floating App usage":"Back from App usage");
         back.setOnClickListener(v -> { if(!back())host.closeUsage(); });
-        bar.addView(back, new LinearLayout.LayoutParams(dp(control), dp(44)));
+        bar.addView(back, new LinearLayout.LayoutParams(buttonPixels(control), buttonPixels(44)));
 
         LinearLayout titles = new LinearLayout(context);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -325,21 +325,25 @@ final class AppUsageView extends LinearLayout {
         rangeButton.setMinimumWidth(0);
         rangeButton.setPadding(dp(3), 0, dp(3), 0);
         rangeButton.setOnClickListener(this::showRangeMenu);
-        bar.addView(rangeButton, new LinearLayout.LayoutParams(dp(full?76:57), dp(44)));
+        bar.addView(rangeButton, new LinearLayout.LayoutParams(dp(full?76:57), buttonPixels(44)));
 
         ImageButton filter = toolbarButton(android.R.drawable.ic_menu_search, "Filter usage");
         filter.setOnClickListener(v -> showFilterDialog());
-        bar.addView(filter, new LinearLayout.LayoutParams(dp(control), dp(44)));
+        bar.addView(filter, new LinearLayout.LayoutParams(buttonPixels(control), buttonPixels(44)));
 
         ImageButton refresh = toolbarButton(android.R.drawable.ic_popup_sync, "Refresh usage");
         refresh.setOnClickListener(v -> refreshUsage());
-        bar.addView(refresh, new LinearLayout.LayoutParams(dp(control), dp(44)));
+        bar.addView(refresh, new LinearLayout.LayoutParams(buttonPixels(control), buttonPixels(44)));
         if(!full) {
             ImageButton expand=toolbarButton(android.R.drawable.ic_menu_zoom,"Full screen");
             expand.setOnClickListener(v->host.fullscreenUsage(handoff()));
-            bar.addView(expand,new LayoutParams(dp(control),dp(44)));
+            bar.addView(expand,new LayoutParams(buttonPixels(control),buttonPixels(44)));
         }
         return bar;
+    }
+
+    private int buttonPixels(int usualDp) {
+        return full?dp(usualDp):PanelButtonSize.pixels(context,usualDp);
     }
 
     private ImageButton toolbarButton(int icon, String description) {
@@ -440,7 +444,7 @@ final class AppUsageView extends LinearLayout {
         Button b=new Button(context);
         b.setAllCaps(false);b.setText(label);
         b.setOnClickListener(v->action.run());
-        parent.addView(b,new LayoutParams(-1,dp(41)));
+        parent.addView(b,new LayoutParams(-1,buttonPixels(41)));
     }
 
     private void showRangeMenu(View unused) {
@@ -516,7 +520,7 @@ final class AppUsageView extends LinearLayout {
         Button b=new Button(context);
         b.setAllCaps(false);b.setText(title);b.setPadding(0,0,0,0);
         b.setOnClickListener(v->action.run());
-        row.addView(b,new LayoutParams(0,dp(42),1));
+        row.addView(b,new LayoutParams(0,buttonPixels(42),1));
     }
 
     private CheckBox check(String text, boolean checked) {
@@ -1065,7 +1069,8 @@ final class AppUsageView extends LinearLayout {
         LinearLayout row = new LinearLayout(parent.getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(64));
+        int iconSize=AppIconSize.pixels(getContext(),40);
+        row.setMinimumHeight(Math.max(dp(64),iconSize+dp(2)));
         row.setPadding(0, dp(1), dp(6), dp(1));
 
         TextView time = new TextView(parent.getContext());
@@ -1079,7 +1084,7 @@ final class AppUsageView extends LinearLayout {
         FrameLayout marker = new FrameLayout(parent.getContext());
         marker.setId(View.generateViewId());
         LinearLayout.LayoutParams markerLp = new LinearLayout.LayoutParams(
-                dp(50), ViewGroup.LayoutParams.MATCH_PARENT);
+                iconSize+dp(10), ViewGroup.LayoutParams.MATCH_PARENT);
         row.addView(marker, markerLp);
 
         View rail = new View(parent.getContext());
@@ -1092,9 +1097,10 @@ final class AppUsageView extends LinearLayout {
         icon.setId(View.generateViewId());
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         icon.setBackground(oval(Color.WHITE));
-        icon.setPadding(dp(3), dp(3), dp(3), dp(3));
+        int inset=AppIconSize.pixels(getContext(),3);
+        icon.setPadding(inset,inset,inset,inset);
         FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(
-                dp(40), dp(40), Gravity.CENTER);
+                iconSize, iconSize, Gravity.CENTER);
         marker.addView(icon, iconLp);
 
         TextView glyph = new TextView(parent.getContext());
@@ -1153,7 +1159,7 @@ final class AppUsageView extends LinearLayout {
         text.setTextColor(TEXT);
         text.setTextSize(15f);
         text.setGravity(Gravity.CENTER_VERTICAL);
-        text.setMinHeight(dp(34));
+        text.setMinHeight(buttonPixels(34));
         text.setPadding(dp(117), dp(5), dp(10), dp(5));
         text.setBackgroundColor(BG_HEADER);
         return text;
@@ -1246,7 +1252,8 @@ final class AppUsageView extends LinearLayout {
         ImageView icon = new ImageView(parent.getContext());
         icon.setId(View.generateViewId());
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        row.addView(icon, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        int iconSize=AppIconSize.pixels(getContext(),52);
+        row.addView(icon, new LinearLayout.LayoutParams(iconSize,iconSize));
 
         LinearLayout body = new LinearLayout(parent.getContext());
         body.setOrientation(LinearLayout.VERTICAL);
@@ -1365,7 +1372,8 @@ final class AppUsageView extends LinearLayout {
 
         ImageView icon = new ImageView(parent.getContext());
         icon.setId(View.generateViewId());
-        root.addView(icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        int iconSize=AppIconSize.pixels(getContext(),44);
+        root.addView(icon, new LinearLayout.LayoutParams(iconSize,iconSize));
 
         LinearLayout body = new LinearLayout(parent.getContext());
         body.setOrientation(LinearLayout.VERTICAL);

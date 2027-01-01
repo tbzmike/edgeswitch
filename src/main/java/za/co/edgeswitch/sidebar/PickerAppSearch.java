@@ -22,6 +22,9 @@ final class PickerAppSearch {
     private final String noCandidates;
     private final EditText editor;
     private Thread descriptionReader;
+    private SemanticSearchSession semantic;
+    private String semanticQuery="";
+    private java.util.Set<String> semanticHits=java.util.Collections.emptySet();
 
     static final class Group {
         final View heading;
@@ -71,6 +74,7 @@ final class PickerAppSearch {
                 String q=s.toString();
                 onQuery.accept(q);
                 filter(q);
+                requestSemantic(q);
             }
             @Override public void afterTextChanged(Editable e){}
         });
@@ -93,13 +97,14 @@ final class PickerAppSearch {
         filter(editor.getText().toString());
         if(items.stream().noneMatch(item->!item.pkg.isEmpty()))return;
         editor.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
-            @Override public void onViewAttachedToWindow(View v){loadDescriptions();}
+            @Override public void onViewAttachedToWindow(View v){loadDescriptions();requestSemantic(editor.getText().toString());}
             @Override public void onViewDetachedFromWindow(View v){
                 if(descriptionReader!=null)descriptionReader.interrupt();
                 descriptionReader=null;
+                clearSemantic();
             }
         });
-        if(editor.isAttachedToWindow())loadDescriptions();
+        if(editor.isAttachedToWindow()){loadDescriptions();requestSemantic(editor.getText().toString());}
     }
 
     private void loadDescriptions(){
@@ -129,12 +134,33 @@ final class PickerAppSearch {
         worker.start();
     }
 
+    private void clearSemantic(){
+        if(semantic!=null){semantic.close();semantic=null;}
+        semanticQuery="";semanticHits=java.util.Collections.emptySet();
+    }
+    private void requestSemantic(String q){
+        String key=SearchRank.key(q);
+        Context app=editor.getContext().getApplicationContext();
+        if(key.length()<3||!editor.isAttachedToWindow()||!new SemanticModels(app).usable(app)){
+            if(semantic!=null){clearSemantic();filter(q);}return;
+        }
+        if(key.equals(semanticQuery))return;
+        semanticQuery=key;semanticHits=java.util.Collections.emptySet();filter(q);
+        if(semantic==null)semantic=new SemanticSearchSession(app,new android.os.Handler(android.os.Looper.getMainLooper()));
+        java.util.Set<String> candidates=new java.util.HashSet<>();
+        for(Item item:items)if(!item.pkg.isEmpty())candidates.add(item.pkg);
+        if(candidates.isEmpty())return;
+        semantic.request(key,candidates,result->{
+            if(!key.equals(semanticQuery)||!editor.isAttachedToWindow())return;
+            semanticHits=new java.util.HashSet<>(result);filter(editor.getText().toString());
+        });
+    }
     private void filter(String q){
         String[] terms=PickerAppFilter.terms(q);
         boolean any=false;
         for(Group g:groups)g.visible=false;
         for(Item item:items){
-            boolean show=PickerAppFilter.matches(item.searchable,terms);
+            boolean show=PickerAppFilter.matches(item.searchable,terms)||(terms.length!=0&&SearchRank.key(q).equals(semanticQuery)&&semanticHits.contains(item.pkg));
             visibility(item.row,show);
             if(show){
                 any=true;

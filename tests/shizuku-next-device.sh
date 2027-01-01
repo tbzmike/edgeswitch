@@ -82,3 +82,7 @@ for _ in {1..22};do
 done
 [[ "$verified" == true ]]
 echo 'PASS: Shizuku Next used the existing EdgeSwitch Live Recents setup without root.'
+
+if [[ ${TEST_FREEZE_ALL_COMBINED:-0} == 1 ]]; then
+    source tests/freeze-all-combined.sh
+fi

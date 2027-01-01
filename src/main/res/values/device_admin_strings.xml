@@ -1,0 +1,3 @@
+<resources>
+    <string name="edgeswitch_admin_description">Optional protection against accidental stopping or uninstall. You can deactivate EdgeSwitch at any time. No device policies are requested.</string>
+</resources>

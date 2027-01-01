@@ -1,0 +1,1 @@
+Add optional Keep GPS on: event-driven master Location setting restoration through authorized built-in Shizuku only. Default off; no location readings or polling. Existing features unchanged.

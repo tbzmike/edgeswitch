@@ -21,16 +21,35 @@ final class SearchAction {
     final boolean contact;
     final boolean savedPin;
     final boolean appFeature;
+    private final String featureLabelKey,featureOwnerKey,featurePackageKey;
+    String publisherSource="";
+    private android.net.Uri contactPhoto;
+    private int declaredIcon;
+    private String publisherIcon="";
+    SearchAction withContactPhoto(android.net.Uri lookup){contactPhoto=lookup;return this;}
+    SearchAction withDeclaredIcon(int icon){declaredIcon=icon;return this;}
+    android.net.Uri contactPhoto(){return contactPhoto;}
+    int declaredIcon(){return declaredIcon;}
+    SearchAction withPublisherIcon(String icon){publisherIcon=PulseLinks.validIcon(icon)?icon:"";return this;}
+    String publisherIcon(){return publisherIcon;}
 
     private SearchAction(String key,String label,String owner,String detail,String packageName,
                          Intent intent,String shortcutId,UserHandle user,String exactMime,boolean contact,boolean savedPin) {
         this.key=key; this.label=label; this.owner=owner; this.detail=detail; this.packageName=packageName;
         this.intent=intent; this.shortcutId=shortcutId; this.user=user; this.exactMime=exactMime; this.contact=contact; this.savedPin=savedPin;
         this.appFeature=key.startsWith(AppFeaturePolicy.PREFIX);
+        if(appFeature){
+            String suffix=" · "+owner;
+            featureLabelKey=SearchRank.key(label.endsWith(suffix)?label.substring(0,label.length()-suffix.length()):label);
+            featureOwnerKey=SearchRank.key(owner);
+            featurePackageKey=SearchRank.key(packageName);
+        }else featureLabelKey=featureOwnerKey=featurePackageKey="";
     }
 
     static SearchAction freezer(Context c,FreezerBulkAction action){
-        return new SearchAction(action.key(),action.label,"EdgeSwitch Freezer","Selected apps only · EdgeSwitch Freezer",
+        String detail=action==FreezerBulkAction.UNDO?"Restore last manual batch · EdgeSwitch Freezer"
+                :"Selected apps only · EdgeSwitch Freezer";
+        return new SearchAction(action.key(),action.label,"EdgeSwitch Freezer",detail,
                 c.getPackageName(),AutoFreezeActivity.bulkIntent(c,action),null,null,null,false,false);
     }
     FreezerBulkAction bulkAction(){
@@ -39,11 +58,17 @@ final class SearchAction {
     }
 
     static SearchAction shortcut(String key,String label,String owner,String pkg,String id,Intent intent) {
-        return new SearchAction(key,label,owner,"App shortcut · "+owner,pkg,intent,id,null,null,false,false);
+        SearchAction a=new SearchAction(key,label,owner,"App shortcut · "+owner,pkg,intent,id,null,null,false,false);
+        a.publisherSource="public";return a;
     }
 
     static SearchAction hosted(String key,String label,String owner,String pkg,String id,UserHandle user) {
-        return new SearchAction(key,label,owner,"App shortcut · "+owner,pkg,null,id,user,null,false,false);
+        SearchAction a=new SearchAction(key,label,owner,"App shortcut · "+owner,pkg,null,id,user,null,false,false);
+        a.publisherSource="host";return a;
+    }
+
+    static SearchAction bridge(String key,String label,String owner,String pkg,String id,UserHandle user) {
+        SearchAction a=hosted(key,label,owner,pkg,id,user);a.publisherSource="bridge";return a;
     }
 
     static SearchAction saved(String key,String label,String owner,String pkg,String id,UserHandle user) {
@@ -56,10 +81,11 @@ final class SearchAction {
     }
 
     int featureRank(String query) {
-        String suffix=" · "+owner;
-        String feature=label.endsWith(suffix)?label.substring(0,label.length()-suffix.length()):label;
-        return AppFeaturePolicy.rank(query,SearchRank.key(feature),intent.getAction(),
-                SearchRank.key(owner),SearchRank.key(packageName));
+        return featureRank(SearchRank.query(query));
+    }
+
+    int featureRank(SearchRank.Query query) {
+        return AppFeaturePolicy.rank(query,featureLabelKey,intent.getAction(),featureOwnerKey,featurePackageKey);
     }
 
     static SearchAction contact(String key,String label,String action,String owner,String pkg,Intent intent,String mime) {
@@ -122,6 +148,7 @@ final class SearchAction {
 
     static boolean frozen(Context c,String pkg) {
         if(pkg==null) return false;
+        if(DhizukuFreezer.owns(c,pkg))return true;
         try {
             PackageManager pm=c.getPackageManager();
             return AppLaunch.isDisabled(pm,pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE));
@@ -134,8 +161,9 @@ final class SearchAction {
 
     private Intent route(Context c) {
         if(appFeature)return AppFeatureSearch.revalidate(c,intent);
-        return intent!=null?intent:savedPin?
-                ShortcutSearch.staticIntent(c,packageName,shortcutId):null;
+        // Always resolve the exact ID again from current publisher metadata.
+        if(shortcutId!=null)return ShortcutSearch.staticIntent(c,packageName,shortcutId);
+        return intent;
     }
 
     Intent windowIntent(Context c) {
@@ -145,11 +173,12 @@ final class SearchAction {
     }
 
     boolean open(Context c) {
-        if(intent==null) {
+        if(shortcutId!=null&&frozen(c,packageName))return false;
+        if(intent==null&&!PulseLinks.publishedId(packageName,shortcutId)) {
             LauncherApps apps=c.getSystemService(LauncherApps.class);
             try {
-                if(apps!=null&&(savedPin||apps.hasShortcutHostPermission())) {
-                    // Android independently checks whether this package owns the pin.
+                if(apps!=null&&shortcutId!=null&&user!=null&&(savedPin||apps.hasShortcutHostPermission())) {
+                    // Android independently checks the current host permission or owned pin.
                     apps.startShortcut(packageName,shortcutId,null,null,user);
                     return true;
                 }
@@ -163,6 +192,10 @@ final class SearchAction {
         ActivityInfo target=resolve(c,route,exactMime);
         if(target==null) return false;
         Intent open=new Intent(route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // Reusing an existing task can otherwise just foreground its last remote.
+        // Only the validated publisher route receives a fresh exact intent.
+        if(PulseLinks.publishedId(packageName,shortcutId))
+            open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if (packageName!=null) open.setComponent(new ComponentName(target.packageName,target.name));
         c.startActivity(open);
         return true;

@@ -22,6 +22,10 @@ public final class PhoneWindowActivity extends Activity {
         ComponentName second=getIntent().getParcelableExtra(SECOND);
         boolean popup=getIntent().getBooleanExtra(POPUP,false);
         if(!SavedAppPairs.activeLauncher(this,first)||!popup&&!SavedAppPairs.activeLauncher(this,second)){finish();return;}
+        if(AppLockController.suppressPreview(this,first.getPackageName())||
+                second!=null&&AppLockController.suppressPreview(this,second.getPackageName())){
+            AppLockController.noticeWindow(this);finish();return;
+        }
         String firstLabel=label(first);
         String message=popup?"Open "+firstLabel+", then open your phone’s Recents. Look for a floating or pop-up window option on the app card. If it’s missing, this phone or app may not offer one."
                 :"Open "+firstLabel+", then open your phone’s Recents. Choose Split screen on that app’s card (some phones put it under the app icon or menu), then select "+label(second)+". If the option is missing, this phone or app may not offer split screen.";

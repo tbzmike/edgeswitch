@@ -66,6 +66,21 @@ public final class FilesCatalogTest {
         eq(Kind.FOLDERS,FilesCatalog.classify("dir","unknown",true));
         eq("text/markdown",FilesCatalog.concreteMime("notes.MD",null));
         eq("text/plain",FilesCatalog.concreteMime("notes.txt"," Text/Plain; charset=UTF-8 "));
-        System.out.println("File catalog: read scope traversal, cycles, caps, cancellation, types, and both sort directions passed.");
+        // A large shallow directory is not a recursive search. It must
+        // make visible small snapshots before consuming all 31,831 entries.
+        List<FilesCatalog.Entry> largeRows=new ArrayList<>();
+        List<List<FilesCatalog.Entry>> snapshots=new ArrayList<>();
+        FilesCatalog.Pages pages=new FilesCatalog.Pages(snapshots::add);
+        long start=System.nanoTime();
+        boolean partial=FileWalk.walk("large",false,200000,500,()->{},
+                (id,visit)->{for(int i=0;i<31831;i++)if(!visit.visit("id"+i,"file"+i,false))break;},
+                (id,name,dir,path)->{largeRows.add(entry(name,0,1));pages.found(largeRows);});
+        eq(false,partial);eq(31831,largeRows.size());
+        if(snapshots.isEmpty()||snapshots.get(0).isEmpty()||snapshots.get(0).size()>32)
+            throw new AssertionError("No early bounded page");
+        if(snapshots.get(0).size()>=largeRows.size())throw new AssertionError("Page must be independent snapshot");
+        System.out.println("Large directory host walk: 31,831 rows, first page "+snapshots.get(0).size()
+                +", elapsed_ms="+((System.nanoTime()-start)/1_000_000));
+        System.out.println("File catalog: read scope traversal, cycles, caps, cancellation, types, both sort directions and progressive large directory passed.");
     }
 }

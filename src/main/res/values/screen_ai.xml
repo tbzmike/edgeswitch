@@ -1,0 +1,4 @@
+<resources>
+    <string name="screen_ai_accessibility_label">EdgeSwitch Screen AI (optional)</string>
+    <string name="screen_ai_accessibility_description">Only reads the explicitly allowed foreground app after you tap Screen AI and permit the temporary Android protected-window screenshot check. The buffer is immediately discarded. No background reading, screen event logging, or app control. Password, sensitive apps and protected screens are refused. Disable any time.</string>
+</resources>

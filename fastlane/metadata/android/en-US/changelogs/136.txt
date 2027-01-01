@@ -1,0 +1,1 @@
+Bluetooth rules no longer cap the number of apps to enable on connection or on disconnect. Both user-installed apps and eligible system apps can be selected. You can also save a disconnect-only rule without choosing any apps for connection.

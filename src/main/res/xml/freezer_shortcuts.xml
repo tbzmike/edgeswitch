@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="start_edgeswitch" android:enabled="true"
+        android:icon="@drawable/ic_sidebar" android:shortcutShortLabel="@string/start_edgeswitch">
+        <intent android:action="za.co.edgeswitch.sidebar.action.START_SIDEBAR"
+            android:targetPackage="za.co.edgeswitch.sidebar"
+            android:targetClass="za.co.edgeswitch.sidebar.StartSidebarActivity" />
+    </shortcut>
     <shortcut android:shortcutId="freeze_all" android:enabled="true"
         android:icon="@drawable/ic_sidebar_freeze" android:shortcutShortLabel="@string/freezer_freeze_all">
         <intent android:action="za.co.edgeswitch.sidebar.action.FREEZE_ALL"

@@ -1,0 +1,71 @@
+name: Verify exact staged 1.0.100 chooser actions and normal regressions
+on:
+  push:
+    branches: [verify/chooser-open-1.0.100-final-retry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix: {group: [open-34]}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for exact production build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: tbzmike/edgeswitch
+        run: |
+          for n in $(seq 1 120); do
+            s=$(gh api repos/$GH_REPO/actions/runs/52784438017/jobs --jq '.jobs[]|select(.name=="unsigned")|.conclusion')
+            [[ "$s" == success ]] && exit 0
+            [[ "$s" == failure || "$s" == cancelled ]] && exit 1
+            sleep 10
+          done
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52784438017
+          name: unsigned-production-manager
+          path: stage-dist
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build same-payload disposable fixtures
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_FILE_HANDLER=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk bash tests/build-test-apks.sh
+          for entry in $(unzip -Z1 stage-dist/EdgeSwitch-unsigned.apk | grep -E '^classes[0-9]*\.dex$|^AndroidManifest\.xml$|^resources\.arsc$'); do
+            cmp <(unzip -p stage-dist/EdgeSwitch-unsigned.apk "$entry") <(unzip -p build/emulator-app.apk "$entry")
+          done
+      - name: Enable KVM
+        run: |
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group, '34') && '34' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/chooser-windows/run-group.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge100-${{ matrix.group }}
+          path: diagnostics/
