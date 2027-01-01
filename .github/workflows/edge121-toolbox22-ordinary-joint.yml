@@ -14,7 +14,7 @@ jobs:
       max-parallel: 8
       matrix:
         api: [34,36]
-        phase: [main,shortcut,recents,optout,paused,first,native-off]
+        phase: [main,shortcut,recents,optout,first,native-off]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

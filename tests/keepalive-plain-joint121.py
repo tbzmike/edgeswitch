@@ -117,7 +117,7 @@ def diag():
 phase=os.environ.get("KEEP_PHASE","shortcut")
 assert phase in ("main","shortcut","recents","optout","paused","first","native-off")
 negative=phase in ("paused","first","native-off","optout")
-UNRELATED="za.co.edgeswitch.filehandler"
+UNRELATED="za.co.edgeswitch.testfixture"
 def bound():
  x=sh("dumpsys","accessibility")
  return bool(re.search(r"Bound services:\{[^}]*Toolbox Smart Select \(optional\)",x,re.DOTALL))
