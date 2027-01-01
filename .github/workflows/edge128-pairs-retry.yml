@@ -1,0 +1,40 @@
+name: EdgeSwitch 1.0.128 exact regression App Pairs retry
+on:
+  push:
+    branches: [verify/edge128-original-signed]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pairs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore exact integrated test payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53176472796 --jq .head_sha)" == 18c36215b00e8000174171696d4f97147ecf3e51 ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53176472796/jobs --jq '.jobs[]|select(.name=="build")|.conclusion')" == success ]]
+          mkdir -p build
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18416657179/zip > "$RUNNER_TEMP/runtime.zip"
+          unzip -oq "$RUNNER_TEMP/runtime.zip" -d build
+          (cd build;sha256sum -c runtime-checksums.txt)
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash -euo pipefail -c 'mkdir -p diagnostics; bash tests/app-pairs-device.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/app-pairs.txt'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-pairs-exact-retry
+          path: diagnostics/
