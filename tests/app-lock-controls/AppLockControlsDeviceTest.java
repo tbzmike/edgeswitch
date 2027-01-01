@@ -321,9 +321,11 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         final String fixtureActivity=fixture+".FixtureActivity",vault=fixture+".ExactShortcutActivity",alias=fixture+".SameSourceLink";
         Activity settings=startActivitySync(new Intent().setClassName(PKG,PKG+".AppLockSettingsActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try{
+            check((settings.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"locked setup lost screenshot protection");
             tap("Unlock App Lock settings");authenticate();
             scrollTo("Advanced mode");tap("Advanced mode");
             scrollTo("Choose whole apps (0)");tap("Choose whole apps (0)");
+            check((settings.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)==0,"authenticated own catalogue cannot be captured");
             PackageManager pm=context.getPackageManager();
             queryCatalogue("Search app or package",settingsPkg);
             String protectedSubtitle=settingsPkg+" · Built-in app · Enabled · Read-only · System-managed or protected";
@@ -355,7 +357,14 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             queryCatalogue("Search activity name or class",found.name);
             String protectedActivity=settingsPkg+" · "+found.name+(found.exported?" · Exported":" · Internal")+" · Read-only · Package not eligible for protection";
             check(!rowHasCheckbox(protectedActivity),"protected Settings feature exposed selector");
-            tap(protectedActivity);check(!AppLockConfig.features(context).contains(settingsPkg+"/"+found.name),"protected feature rule saved");
+            java.util.concurrent.atomic.AtomicInteger warningToasts=new java.util.concurrent.atomic.AtomicInteger();
+            ui.setOnAccessibilityEventListener(event->{
+                if(event.getEventType()==android.view.accessibility.AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED&&event.getText().toString().contains("This entry cannot be protected"))warningToasts.incrementAndGet();
+            });
+            try{tap(protectedActivity);hold(protectedActivity);SystemClock.sleep(1200);}
+            finally{ui.setOnAccessibilityEventListener(null);}
+            check(warningToasts.get()==0,"read-only warning toast still appeared");
+            check(!AppLockConfig.features(context).contains(settingsPkg+"/"+found.name),"protected feature rule saved");
             tap("Back");queryCatalogue("Search app or package",fixture);
             String disabledSubtitle=fixture+" · User app · Disabled/frozen";
             check(rowHasCheckbox(disabledSubtitle),"parent app lacks checkmark in Activity Browser");
@@ -400,6 +409,8 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             tap("Device admin apps");hold("Device admin apps");
             waitVisible("Activity Browser · Choose app");
             check(!AppLockConfig.apps(context).contains("@system-managed-device-admin"),"admin entry stored a rule");
+            tap("Back");
+            check((settings.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"main App Lock settings lost screenshot protection");
         }finally{
             shell("pm enable --user 0 "+fixture);
             runOnMainSync(settings::finish);

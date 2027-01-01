@@ -1,3 +1,8 @@
+## 1.0.130
+
+- Remove repeated read-only warning toasts in the Advanced App Lock Activity Browser. Read-only entries keep their inline status, and expandable entries remain browsable. Selection and authentication behavior remain unchanged. Permit ordinary screenshots of the authenticated activity/app catalogue only; credential prompts and recovery screens retain their protections.
+- Extend opt-in eligibility to known ordinary built-in YouTube, YouTube Music, Calendar and Notes apps, with the same critical-role and supported-activity checks.
+
 ## 1.0.129
 
 - Fix Enter submission in Horizontal Simple when the retained vertical search preference is bottom-up. Use the actual current ranked result adapter across all four modes; refuse stale query results.

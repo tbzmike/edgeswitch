@@ -55,6 +55,8 @@ public final class AppLockSettingsActivity extends Activity {
     @Override protected void onStop(){
         if(auth!=null)auth.cancelCustom();
         resumed=false;
+        // Protect the settings window again before it leaves the foreground.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if(!auth.pending()){forget();draw();}
         super.onStop();
     }
@@ -109,6 +111,12 @@ public final class AppLockSettingsActivity extends Activity {
     private void text(LinearLayout target,String value){Ui.place(this,target,Ui.label(this,value,14,colors.sub),6);}
     private void draw(){
         if(isFinishing()||isDestroyed())return;
+        // This is our own authenticated catalogue, not another app's screen.
+        // Its rows and checkmarks can be captured for support and review.
+        // Authentication, settings, recents thumbnails, and any custom password dialog
+        // keep their independent protections.
+        if(allowed()&&page!=0)getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         cancelScan();frame();
         if(!unlocked){heading(layout,"App Lock settings locked");
             text(layout,AppLockPassword.configured(this)?"Enter the separate App Lock password to view or change protection rules.":"Authenticate with your phone's enrolled biometrics or screen lock to view or change protected apps and features.");
@@ -374,12 +382,11 @@ public final class AppLockSettingsActivity extends Activity {
                     }
                     return true;
                 });
-            }else{
-                cell.setOnClickListener(v->{if(allowed()&&page==rowPage){
-                    if(expandable)expand(row);else readOnly();
-                }});
-                cell.setOnLongClickListener(v->{if(allowed()&&page==rowPage)readOnly();return true;});
-            }
+            }else if(expandable){
+                // Browsing remains available; the inline row status is enough.
+                cell.setOnClickListener(v->{if(allowed()&&page==rowPage)expand(row);});
+                cell.setOnLongClickListener(v->true);
+            } // Non-selectable leaves have no action or warning popup.
             return cell;
         }
     };
@@ -402,9 +409,6 @@ public final class AppLockSettingsActivity extends Activity {
             if(!AppLockConfig.eligible(this,pkg,AppLockConfig.excluded(this)))return false;
         }
         AppLockConfig.toggle(this,pref,row.key,on);return true;
-    }
-    private void readOnly(){
-        Toast.makeText(this,"Read-only · This entry cannot be protected.",Toast.LENGTH_SHORT).show();
     }
     private void expand(Row row){
         if(!allowed()||page!=2||!row.hasChildren)return;
