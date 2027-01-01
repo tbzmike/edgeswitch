@@ -52,7 +52,8 @@ elif [[ "$GROUP" == horizontal-payload ]]; then
   adb logcat -c
   adb shell am instrument -w za.co.edgeswitch.carouseltest/za.co.edgeswitch.sidebar.HorizontalSimpleDeviceTest | tee diagnostics/horizontal-simple.txt
   for file in horizontal-simple.png horizontal-simple-before.png horizontal-simple-failure.png; do adb pull "/sdcard/Android/data/za.co.edgeswitch.sidebar/files/$file" "diagnostics/$file" || true; done
-  grep -F 'PASS: real horizontal Simple panel, visible tabs, bottom search, actual horizontal swipe, bounded cards, search and original Simple orientation.' diagnostics/horizontal-simple.txt
+  grep -F 'PASS: real horizontal Simple panel, visible tabs, bottom search, actual horizontal swipe, bounded cards, horizontal search and four-mode shortcut cycle.' diagnostics/horizontal-simple.txt
+  grep -F 'INSTRUMENTATION_CODE: -1' diagnostics/horizontal-simple.txt
 elif [[ "$GROUP" == catalogue-payload ]]; then
   adb install --no-streaming build/emulator-app.apk
   adb install --no-streaming build/emulator-app-lock-controls.apk

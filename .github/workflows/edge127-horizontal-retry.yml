@@ -1,0 +1,54 @@
+name: Verify corrected horizontal test gate on exact 1.0.127 production payload
+on:
+  push:
+    branches: [verify/edge127-original-signed]
+permissions:
+  contents: read
+  actions: read
+env:
+  APK_SHA: 893d60a875c8944e382f96bd67c4aabc24fe463c1ed8d6ef9bcd554146c63ee1
+  GROUP: horizontal-payload
+jobs:
+  horizontal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34,36]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch identical signed and instrumentation APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base=7007383c638fc4291cda24e8c9e0bca307ec35e2
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53169949150 --jq .head_sha)" == "$base" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53169949150/jobs --jq '.jobs[]|select(.name=="prepare")|.conclusion')" == success ]]
+          [[ "$(git diff --name-only "$base" "$GITHUB_SHA" | sort)" == $'.github/workflows/edge127-horizontal-retry.yml\n.github/workflows/edge127-signed-verify.yml\ntests/edge127-signed-device.sh' ]]
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18414545494/zip > "$RUNNER_TEMP/signed.zip"
+          unzip -oq "$RUNNER_TEMP/signed.zip"
+          echo "$APK_SHA  dist/EdgeSwitch-1.0.127.apk"|sha256sum -c
+          python3 - <<'PYCODE'
+          import zipfile
+          a=zipfile.ZipFile('dist/EdgeSwitch-1.0.127.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {n for n in z.namelist() if not n.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          PYCODE
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/edge127-signed-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: horizontal-retry-${{ matrix.api }}
+          path: diagnostics/

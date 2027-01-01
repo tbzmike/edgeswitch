@@ -1,7 +1,6 @@
 name: Verify exact original-signed EdgeSwitch 1.0.127
 on:
-  push:
-    branches: [verify/edge127-original-signed]
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read
