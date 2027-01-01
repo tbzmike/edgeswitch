@@ -1,3 +1,7 @@
+## 1.0.126
+
+- Keep an already-attached single native floating window’s controls when Android confirms the same task and final gesture geometry. A following drag starts from the latest observed bounds; topology changes and uncertain states still rebuild controls. Avoids losing a resize gesture during redundant overlay recreation.
+
 ## 1.0.125
 
 - Correct the recent exact floating-child launch provenance parser for Android history records whose numbering is aligned with spaces. Caller UID, package, task, user, age and existing visibility/focus checks remain required.

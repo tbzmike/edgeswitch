@@ -218,6 +218,7 @@ public final class FreeformOverlayService extends Service {
     private int dragging;
     private long lastOpen;
     private String signature = "";
+    private int reuseCompletedGestureTask = -1;
     // Some builds report screen-on before keyguard is dismissed, then do not
     // deliver USER_PRESENT promptly. Follow only that wake, never poll asleep.
     private static final long[] WAKE_CHECK_DELAYS = {150, 250, 500, 1000, 2000, 4000, 4000};
@@ -801,6 +802,7 @@ public final class FreeformOverlayService extends Service {
         }
         overlays.removeIf(view -> miniatures.values().stream().noneMatch(mini -> mini.view == view));
         decorations.clear();
+        reuseCompletedGestureTask = -1;
         hasOverlappingNativeWindows = false;
         overlayOrigins.keySet().retainAll(overlays);
         if (activeGesture != null) activeGesture.cancel();
@@ -984,6 +986,10 @@ public final class FreeformOverlayService extends Service {
         }
         String next = key.toString();
         if (next.equals(signature) && overlays.stream().allMatch(View::isAttachedToWindow)) return;
+        if (reuseCompletedGesture(state, area, freeformCount)) {
+            signature = next;
+            return;
+        }
         removeWindowControls();
         signature = next;
         occluders.clear();
@@ -1019,7 +1025,7 @@ public final class FreeformOverlayService extends Service {
             }
             Rect title = FreeformGeometry.caption(frame, area, dp(40));
             Rect handle = FreeformGeometry.corner(frame, dp(30));
-            Decoration decor = new Decoration();
+            Decoration decor = new Decoration(task, area);
             decorations.put(task.id, decor);
             decor.frame.set(frame);
             decor.focused = task.focused;
@@ -1330,6 +1336,15 @@ public final class FreeformOverlayService extends Service {
 
     private static final class Decoration {
         final Rect frame = new Rect();
+        final Rect nativeBounds, area;
+        final String component;
+        final int user;
+        Decoration(NativeTaskClient.Task task, Rect area) {
+            nativeBounds = new Rect(task.bounds);
+            this.area = new Rect(area);
+            component = task.component;
+            user = task.user;
+        }
         final java.util.List<View> borders = new java.util.ArrayList<>();
         int order, layer;
         boolean focused;
@@ -1490,12 +1505,38 @@ public final class FreeformOverlayService extends Service {
         view.post(() -> { if (!destroyed && overlays.contains(view)) align(view, lp, target); });
     }
 
-    private void alignDecoration(int id, Rect frame, Rect area) {
+    private boolean reuseCompletedGesture(FreeformSession.Snapshot state, Rect area, int freeformCount) {
+        int id = reuseCompletedGestureTask;
+        reuseCompletedGestureTask = -1;
+        if (id < 0 || freeformCount != 1 || state.entries.size() != 1
+                || decorations.size() != 1 || !miniatures.isEmpty() || occluders.size() != 1
+                || TemporaryFloatingVisibility.hidden()) return false;
+        Decoration d = decorations.get(id);
+        FreeformSession.Entry entry = state.entries.get(id);
+        if (d == null || entry == null || entry.minimized || entry.liveWindow || entry.temporarilyHidden
+                || !d.area.equals(area) || !d.component.equals(entry.component) || d.title == null || d.corner == null
+                || d.borders.size() != 4 || overlays.size() != 6
+                || !overlays.stream().allMatch(View::isAttachedToWindow)) return false;
+        for (NativeTaskClient.Task task : state.tasks) {
+            if (task.id != id || task.user != d.user || !d.component.equals(task.component)
+                    || task.display != 0 || task.mode != 5 || !task.visible || task.focused != d.focused
+                    || task.layerOrder != d.layer || !d.nativeBounds.equals(task.bounds)) continue;
+            Rect actual = new Rect(task.frame.isEmpty() ? task.bounds : task.frame);
+            return actual.intersect(area) && d.frame.equals(actual) && entry.popup.equals(task.bounds);
+        }
+        return false;
+    }
+
+    private void alignDecoration(NativeTaskClient.Task observed, Rect area) {
+        int id = observed.id;
         Decoration decor = decorations.get(id);
-        if (decor == null || frame.isEmpty()) return;
-        Rect shown = new Rect(frame);
+        if (decor == null || !decor.component.equals(observed.component) || decor.user != observed.user
+                || observed.mode != 5 || observed.display != 0 || observed.frame.isEmpty()
+                || observed.bounds.isEmpty()) return;
+        Rect shown = new Rect(observed.frame);
         if (!shown.intersect(area)) return;
         decor.frame.set(shown);
+        decor.nativeBounds.set(observed.bounds);
         for (Occluder occluder : occluders) {
             if (occluder.order == decor.order) {
                 occluder.frame.set(shown);
@@ -1654,10 +1695,9 @@ public final class FreeformOverlayService extends Service {
                     }
                     NativeTaskClient.Task observed = pipe.send(next, end);
                     if (observed == null || observed.id != task.id || !task.component.equals(observed.component)) break;
-                    Rect frame = new Rect(observed.frame);
                     main.post(() -> {
                         if (!destroyed && screenReady && activeGesture == this)
-                            alignDecoration(task.id, frame, area);
+                            alignDecoration(observed, area);
                     });
                     if (end) {
                         success = FreeformSession.finishGesture(FreeformOverlayService.this, observed, next);
@@ -1670,6 +1710,7 @@ public final class FreeformOverlayService extends Service {
                 if (destroyed || activeGesture != this) return;
                 activeGesture = null;
                 dragging = 0;
+                reuseCompletedGestureTask = ok ? task.id : -1;
                 complete(ok);
             });
         }
@@ -1682,9 +1723,10 @@ public final class FreeformOverlayService extends Service {
             int initialX, initialY, dx, dy;
             boolean moved, down;
             GestureRun gesture;
+            Rect startBounds;
             final int slop = ViewConfiguration.get(windowContext).getScaledTouchSlop();
             Rect desired() {
-                Rect next = new Rect(task.bounds);
+                Rect next = new Rect(startBounds);
                 Rect safe = FreeformGeometry.contentArea(area, dp(40));
                 if (kind == 0) next.offset(dx, dy);
                 else {
@@ -1699,6 +1741,14 @@ public final class FreeformOverlayService extends Service {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         if (busy || stopping || destroyed || dragging > 0) return false;
+                        if (kind != 2) {
+                            Decoration current = decorations.get(task.id);
+                            if (current == null || !current.component.equals(task.component)
+                                    || current.user != task.user || current.nativeBounds.isEmpty()) return false;
+                            // The previous move/resize may have updated these attached controls
+                            // without replacing their listeners. Start from verified Android bounds.
+                            startBounds = new Rect(current.nativeBounds);
+                        }
                         down = true; moved = false; dx = 0; dy = 0; gesture = null;
                         downX = event.getRawX(); downY = event.getRawY();
                         int[] actual = new int[2]; window.getLocationOnScreen(actual);
@@ -1788,6 +1838,7 @@ public final class FreeformOverlayService extends Service {
         catch (RuntimeException unavailable) { return; }
         if (area.isEmpty()) return;
         busy = true;
+        reuseCompletedGestureTask = -1;
         previousWindowState = null;
         if ("maximize".equals(action)) maximizing = task;
         LiveMiniWindow live=miniatures.get(task.id);

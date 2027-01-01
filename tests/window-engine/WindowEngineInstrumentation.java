@@ -871,6 +871,8 @@ public final class WindowEngineInstrumentation extends Instrumentation {
 
         Rect[] title = {null};
         waitFor("native title bar", () -> (title[0] = frame("EdgeSwitch freeform title " + start.id)) != null);
+        android.view.View[] retainedGrip={null};
+        waitFor("initial attached native resize control",()->(retainedGrip[0]=settledNativeGrip(start.id))!=null);
         swipe(title[0].left + dp(12), title[0].centerY(), -dp(31), dp(60));
         waitFor("native window moved", () -> {
             Rect moved = sampleNativeWindow(start.id);
@@ -889,6 +891,9 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             grip[0] = actual;
             return true;
         });
+        android.view.View[] afterMove={null};
+        waitFor("completed move reconciled its controls",()->(afterMove[0]=settledNativeGrip(start.id))!=null);
+        require(afterMove[0]==retainedGrip[0], "Verified single-window move recreated its resize control");
         swipe(grip[0].centerX(), grip[0].centerY(), -dp(48), -dp(48));
         waitFor("native window resized", () -> {
             Rect resized = sampleNativeWindow(start.id);
@@ -897,6 +902,9 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         });
         control(start.id, R.string.freeform_close);
         Rect resized = nativeWindow(start.id);
+        android.view.View[] afterResize={null};
+        waitFor("completed resize reconciled its controls",()->(afterResize[0]=settledNativeGrip(start.id))!=null);
+        require(afterResize[0]==retainedGrip[0], "Verified single-window resize recreated its control");
         Rect minimize = control(start.id, R.string.freeform_miniaturize);
         tap(minimize.centerX(), minimize.centerY());
         NativeTaskClient.Task live = waitTask(first, -1);
@@ -969,6 +977,32 @@ public final class WindowEngineInstrumentation extends Instrumentation {
 
         runOnMainSync(() -> FreeformOverlayService.restoreAndStop(app));
         waitFor("recovery cleared the journal", () -> !FreeformOverlayService.hasManaged(app));
+    }
+
+    /** The real attached control after its final render, not an intermediate task frame. */
+    private android.view.View settledNativeGrip(int task) {
+        android.view.View[] found={null};
+        runOnMainSync(()->{
+            try {
+                java.lang.reflect.Field active=FreeformOverlayService.class.getDeclaredField("active");
+                active.setAccessible(true);
+                Object service=((java.lang.ref.Reference<?>)active.get(null)).get();
+                if(service==null)return;
+                java.lang.reflect.Field busy=service.getClass().getDeclaredField("busy");
+                java.lang.reflect.Field refreshing=service.getClass().getDeclaredField("refreshing");
+                java.lang.reflect.Field signature=service.getClass().getDeclaredField("signature");
+                java.lang.reflect.Field decorations=service.getClass().getDeclaredField("decorations");
+                for(java.lang.reflect.Field f:new java.lang.reflect.Field[]{busy,refreshing,signature,decorations})f.setAccessible(true);
+                if(busy.getBoolean(service)||refreshing.getBoolean(service)||((String)signature.get(service)).isEmpty())return;
+                Object d=((java.util.Map<?,?>)decorations.get(service)).get(task);
+                if(d==null)return;
+                java.lang.reflect.Field corner=d.getClass().getDeclaredField("corner");
+                corner.setAccessible(true);
+                android.view.View v=(android.view.View)corner.get(d);
+                if(v!=null&&v.isAttachedToWindow()&&v.isShown()&&v.isLaidOut())found[0]=v;
+            }catch(ReflectiveOperationException e){throw new AssertionError("Native control observation failed",e);}
+        });
+        return found[0];
     }
 
     private Rect sampleNativeWindow(int id) {

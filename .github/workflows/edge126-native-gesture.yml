@@ -1,0 +1,48 @@
+name: Verify floating child provenance and native window regression
+on:
+  push:
+    branches: [feature/1.0.126-native-gesture-continuity]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Verify exact launch provenance parser and compile native fixtures
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p "$RUNNER_TEMP/origin"
+          javac -d "$RUNNER_TEMP/origin" src/main/java/fr/neamar/kiss/freeform/FloatingLaunchOrigin.java tests/FloatingLaunchOriginTest.java
+          java -cp "$RUNNER_TEMP/origin" fr.neamar.kiss.freeform.FloatingLaunchOriginTest
+          TEST_WINDOW_ENGINE=1 bash build.sh
+          TEST_WINDOW_ENGINE=1 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
+      - name: Enable emulator KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/window-engine/device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge126-window-diagnostics-${{ matrix.api }}
+          path: diagnostics/
