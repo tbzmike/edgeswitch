@@ -1,7 +1,7 @@
 name: Exact EdgeSwitch .121 corrected previously verified radio regression fixtures
 on:
   push:
-    branches: [verify/edge121-radio-corrected]
+    branches: [verify/edge121-radio-additional]
 permissions:
   contents: read
   actions: read
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 20
-      matrix: {group: [gps-authorized-30,gps-denied-30,legacy-data-31,legacy-data-32,data-35]}
+      matrix: {group: [gps-denied-31,gps-denied-32,data-33]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
