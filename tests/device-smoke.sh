@@ -113,6 +113,17 @@ fi
 if [[ -n $fixture ]]; then
   app='Edge Test App'
   target=$fixture_pkg
+  # All apps clears the query, and alphabetically later rows can be below the
+  # viewport. Find the exact fixture via the same visible search field before
+  # exercising its long-press and Pin action instead of assuming it is on-screen.
+  if ! xy "$app" >/dev/null 2>&1; then
+    tap 'Search apps & settings'
+    a shell input text 'Edge%sTest'
+    for _ in {1..10}; do
+      if xy "$app" >/dev/null 2>&1; then break; fi
+      sleep .4
+    done
+  fi
 elif xy 'Clock' >/dev/null 2>&1; then
   app=Clock
   target=com.android.deskclock
@@ -126,9 +137,34 @@ fi
 app_position=$(xy "$app")
 read -r px py <<<"$app_position"
 a shell input swipe "$px" "$py" "$px" "$py" 1100
-xy 'Open in floating window'
-xy 'Open as miniature'
-tap 'Pin'
+# The current action tray is a bounded ScrollView. Read real visible rows as
+# it scrolls; the six first actions may fill the viewport before window/pin.
+menu_float=false
+menu_mini=false
+menu_pin=false
+dump >/dev/null
+read -r mx my1 my2 <<<"$(python3 - "$tmp" <<'PYMENU'
+import xml.etree.ElementTree as E,sys,re
+for n in E.parse(sys.argv[1]).iter('node'):
+    if n.get('scrollable')=='true' and any(c.get('text') in ('Freeze app','Rename app','Create app pair') for c in n.iter('node')):
+        x,y,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+        print((x+r)//2,y+(b-y)*4//5,y+(b-y)//5)
+        break
+else:
+    # If the whole tray fits, no scroll is needed; use the action rows only.
+    print('0 0 0')
+PYMENU
+)"
+for _ in {1..12}; do
+    if xy 'Open in floating window' >/dev/null 2>&1; then menu_float=true; fi
+    if xy 'Open as miniature' >/dev/null 2>&1; then menu_mini=true; fi
+    if xy 'Pin' >/dev/null 2>&1; then menu_pin=true; tap 'Pin'; break; fi
+    [[ "$mx" != 0 ]]
+    a shell input swipe "$mx" "$my1" "$mx" "$my2" 400
+    sleep .35
+done
+[[ "$menu_pin" == true ]]
+echo "Observed action tray: floating=$menu_float miniature=$menu_mini; exact Pin selected."
 tap 'Pinned'
 xy "$app"
 tap "$app"
@@ -153,17 +189,68 @@ if [[ -n $fixture ]]; then
   scroll_sidebar_tabs forward
   tap 'Disabled'
   tap 'Edge Test App'
+  # Wait for the newly launched EnableActivity to be focused before touching it.
+  for _ in {1..20}; do
+    if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$pkg/.EnableActivity"; then break; fi
+    sleep .5
+  done
   tap 'Enable manually in Android Settings'
-  # The app-info screen must be for the fixture, never another package.
-  a shell dumpsys activity activities | grep 'topResumedActivity' | grep -F 'com.android.settings'
+  # Android's Settings transition is asynchronous. Await the actual fixture's
+  # app-info page; retry the visible manual control only if still on its page.
+  opened=false
+  for attempt in 1 2; do
+    for _ in {1..20}; do
+      if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F 'com.android.settings' >/dev/null; then
+        if xy 'Edge Test App' >/dev/null 2>&1 && xy 'Enable' >/dev/null 2>&1; then opened=true; break; fi
+      fi
+      sleep .5
+    done
+    [[ "$opened" == true ]] && break
+    [[ "$attempt" == 1 ]] || break
+    if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$pkg/.EnableActivity" >/dev/null; then
+      tap 'Enable manually in Android Settings'
+    else
+      break
+    fi
+  done
+  [[ "$opened" == true ]]
   tap 'Enable'
+  for _ in {1..20}; do
+    if ! a shell pm list packages -d --user 0 | grep -Fx "package:$fixture_pkg"; then break; fi
+    sleep .5
+  done
+  ! a shell pm list packages -d --user 0 | grep -Fx "package:$fixture_pkg"
   a shell input keyevent KEYCODE_BACK
-  sleep 3
-  a shell dumpsys activity activities | grep 'topResumedActivity' | grep -F "$fixture_pkg"
+  for _ in {1..30}; do
+    if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$fixture_pkg"; then break; fi
+    sleep .5
+  done
+  a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$fixture_pkg"
   check_window panel 0
   echo 'Android runtime smoke passed: disabled app listed, manually enabled, and automatically opened.'
 fi
 a shell am start -W -n "$pkg/.MainActivity"
+# Check the actual platform capability status, not a presumed root grant.
+# If custom windows are available the menu must show both controls;
+# if unavailable it must correctly hide them (native window tests separately
+# verify the real authorized popup and miniature operations).
+tap 'Search EdgeSwitch settings'
+a shell input text 'Window%ssupport'
+a shell input keyevent KEYCODE_BACK
+xy 'Window support' 'android.widget.EditText' >/dev/null
+tap 'Window support' 'android.widget.TextView'
+dump >/dev/null
+if grep -Fq 'Custom EdgeSwitch windows are available with root.' "$tmp"; then
+    [[ "$menu_float" == true && "$menu_mini" == true ]]
+elif grep -Fq 'This device has opened a native pop-up through Shizuku.' "$tmp"; then
+    [[ "$menu_float" == true ]]
+elif grep -Fq 'The pop-up button stays hidden until EdgeSwitch verifies a real floating launch.' "$tmp"; then
+    [[ "$menu_float" == false && "$menu_mini" == false ]]
+else
+    echo 'Unrecognized real Window support status'; exit 1
+fi
+tap 'Done'
+a shell input keyevent KEYCODE_BACK
 tap 'Search EdgeSwitch settings'
 a shell input text stop%sedgeswitch
 a shell input keyevent KEYCODE_BACK

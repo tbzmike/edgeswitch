@@ -244,6 +244,43 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         check(entry!=null&&entry.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args),"cannot set catalogue search text");
         entry.recycle();SystemClock.sleep(400);
     }
+    private android.widget.ListView catalogueList(android.view.View v){
+        if(v instanceof android.widget.ListView)return (android.widget.ListView)v;
+        if(v instanceof android.view.ViewGroup){
+            android.view.ViewGroup g=(android.view.ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++){android.widget.ListView child=catalogueList(g.getChildAt(i));if(child!=null)return child;}
+        }
+        return null;
+    }
+    private boolean exactRowText(android.view.View v,String caption){
+        if(v instanceof android.widget.TextView&&caption.contentEquals(((android.widget.TextView)v).getText()))return true;
+        if(v instanceof android.view.ViewGroup){
+            android.view.ViewGroup g=(android.view.ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++)if(exactRowText(g.getChildAt(i),caption))return true;
+        }
+        return false;
+    }
+    private void exposeCatalogueRow(Activity activity,String subtitle){
+        // Broad queries can produce more matches than one screen. Inspect actual
+        // rendered adapter rows, then scroll the real ListView to the exact match.
+        final java.util.concurrent.atomic.AtomicBoolean present=new java.util.concurrent.atomic.AtomicBoolean();
+        final AtomicInteger count=new AtomicInteger();
+        await(()->{
+            runOnMainSync(()->{
+                android.widget.ListView list=catalogueList(activity.getWindow().getDecorView());
+                if(list==null)return;
+                android.widget.ListAdapter adapter=list.getAdapter();
+                if(adapter==null)return;
+                count.set(adapter.getCount());
+                for(int i=0;i<adapter.getCount();i++){
+                    android.view.View row=adapter.getView(i,null,list);
+                    if(exactRowText(row,subtitle)){list.setSelection(i);present.set(true);break;}
+                }
+            });
+            return present.get();
+        },"Filtered catalogue lacks "+subtitle+" (check matched list, not viewport)");
+        waitVisible(subtitle);
+    }
     private boolean rowHasCheckbox(String subtitle) throws Exception{
         waitVisible(subtitle);
         AccessibilityNodeInfo node=find(subtitle),parent=null;
@@ -285,7 +322,7 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             check(rowHasCheckbox(fixture+" · User app · Disabled/frozen"),"disabled ordinary package missing or not selectable");
             tap("Back");
             scrollTo("Activity Browser (0 rules)");tap("Activity Browser (0 rules)");
-            queryCatalogue("Search app or package","Accessibility");waitVisible(protectedSubtitle);
+            queryCatalogue("Search app or package","Accessibility");exposeCatalogueRow(settings,protectedSubtitle);
             // Searching an activity name also discovers its parent Settings package.
             // Exact narrowing by package is then used for reliable UI inspection.
             queryCatalogue("Search app or package",settingsPkg);tap(protectedSubtitle);
