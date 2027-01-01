@@ -189,13 +189,43 @@ if [[ -n $fixture ]]; then
   scroll_sidebar_tabs forward
   tap 'Disabled'
   tap 'Edge Test App'
+  # Wait for the newly launched EnableActivity to be focused before touching it.
+  for _ in {1..20}; do
+    if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$pkg/.EnableActivity"; then break; fi
+    sleep .5
+  done
   tap 'Enable manually in Android Settings'
-  # The app-info screen must be for the fixture, never another package.
-  a shell dumpsys activity activities | grep 'topResumedActivity' | grep -F 'com.android.settings'
+  # Android's Settings transition is asynchronous. Await the actual fixture's
+  # app-info page; retry the visible manual control only if still on its page.
+  opened=false
+  for attempt in 1 2; do
+    for _ in {1..20}; do
+      if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F 'com.android.settings' >/dev/null; then
+        if xy 'Edge Test App' >/dev/null 2>&1 && xy 'Enable' >/dev/null 2>&1; then opened=true; break; fi
+      fi
+      sleep .5
+    done
+    [[ "$opened" == true ]] && break
+    [[ "$attempt" == 1 ]] || break
+    if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$pkg/.EnableActivity" >/dev/null; then
+      tap 'Enable manually in Android Settings'
+    else
+      break
+    fi
+  done
+  [[ "$opened" == true ]]
   tap 'Enable'
+  for _ in {1..20}; do
+    if ! a shell pm list packages -d --user 0 | grep -Fx "package:$fixture_pkg"; then break; fi
+    sleep .5
+  done
+  ! a shell pm list packages -d --user 0 | grep -Fx "package:$fixture_pkg"
   a shell input keyevent KEYCODE_BACK
-  sleep 3
-  a shell dumpsys activity activities | grep 'topResumedActivity' | grep -F "$fixture_pkg"
+  for _ in {1..30}; do
+    if a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$fixture_pkg"; then break; fi
+    sleep .5
+  done
+  a shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$fixture_pkg"
   check_window panel 0
   echo 'Android runtime smoke passed: disabled app listed, manually enabled, and automatically opened.'
 fi
