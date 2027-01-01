@@ -64,6 +64,7 @@ fi
 if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     if [[ ${TEST_ACCESSIBILITY_DEMAND:-0} == 1 ]]; then instrument_args+=(-e accessibilityDemandTest true); fi
     if [[ ${TEST_COLD_DEMAND:-0} == 1 ]]; then instrument_args+=(-e coldDemandTest true); fi
+    if [[ ${TEST_LEGACY_WARM:-0} == 1 ]]; then instrument_args+=(-e legacyWarmDemand true); fi
     if [[ ${TEST_ACCESSIBILITY_TOOLBOX:-0} == 1 ]]; then
       a install --no-incremental -r build/toolbox-test-exact.apk
       a install --no-incremental -r build/toolbox-smart-fixture.apk
@@ -355,6 +356,7 @@ if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     else grep -F "PASS: actual Toolbox search aliases, exact service-scoped launch, timed revoke, and exact frozen Recents route." diagnostics/saved-enable.txt; fi
   elif [[ ${TEST_ACCESSIBILITY_DEMAND:-0} == 1 ]]; then
     if [[ ${TEST_COLD_DEMAND:-0} == 1 ]]; then grep -F 'PASS: actual authorized cold manager direct service UI' diagnostics/saved-enable.txt;
+    elif [[ ${TEST_LEGACY_WARM:-0} == 1 ]]; then grep -F 'PASS: legacy warm direct exact service rebind.' diagnostics/saved-enable.txt;
     else grep -F 'PASS: selected accessibility action and confirmed-freeze safeguards.' diagnostics/saved-enable.txt; fi
   elif [[ ${TEST_ACCESSIBILITY_REBIND_DIAGNOSTIC:-0} == 1 ]]; then
     grep -F 'PASS: authorization lifecycle verified; leave restored services untouched for post-UiAutomation binding check.' diagnostics/saved-enable.txt

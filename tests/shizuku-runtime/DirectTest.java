@@ -38,7 +38,7 @@ public final class DirectTest extends Instrumentation {
     private boolean profileShortcutRows;
     private boolean keyboardLaunchTest,publisherShortcutTest,panelPerformanceTest,iconSizingTest,strictIconSizing,panelTabSwipeTest;
     private boolean systemAutoFreezeTest,freezerManyAppsTest,autoEnrollTest,autoEnrollCatchup,independentEnrollTest,accessibilityKeepAliveTest,accessibilityRebindDiagnostic,accessibilityRuleTest,accessibilityAutoFreezeTest,accessibilityManualUiTest,accessibilityStagedLossTest,accessibilityRestartTest,accessibilityRestartRevokedTest;
-    private boolean accessibilityDemandTest,accessibilityToolboxTest,coldManagerBinderTest,coldDemandTest;
+    private boolean accessibilityDemandTest,accessibilityToolboxTest,coldManagerBinderTest,coldDemandTest,legacyWarmDemand;
     private String accessibilityToolboxPhase;
     private boolean freezePauseTest,ruleConflictsTest,barcodeScannerTest,handleSwipeTest,pinnedFoldersTest,freezeReliabilityTest,rootEngineTest;
     private boolean idleAuditTest,quickFreezerLockTest,passiveRuleBudgetTest,browserTest,rulesTest,bluetoothTest,bluetoothManyApps,appShortcutsTest,sleepRadiosTest,keepDataSleepTest,searchPriorityTest;
@@ -48,6 +48,7 @@ public final class DirectTest extends Instrumentation {
         super.onCreate(args);
         coldManagerBinderTest=args!=null&&"true".equals(args.getString("coldManagerBinderTest"));
         coldDemandTest=args!=null&&"true".equals(args.getString("coldDemandTest"));
+        legacyWarmDemand=args!=null&&"true".equals(args.getString("legacyWarmDemand"));
         accessibilityDemandTest=args!=null&&"true".equals(args.getString("accessibilityDemandTest"));
         accessibilityToolboxTest=args!=null&&"true".equals(args.getString("accessibilityToolboxTest"));
         accessibilityToolboxPhase=args==null?null:args.getString("accessibilityToolboxPhase");
@@ -6503,12 +6504,12 @@ public final class DirectTest extends Instrumentation {
                 if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)queue.add(g.getChildAt(i));}}
         });
         require(kp.getBoolean("master",false),"Master was not enabled from UI");
-        if(coldDemandTest)awaitDemandUiIdle(a);
-        actualClick(a,"First test service");require(coldDemandTest?tapDialogButton(android.R.id.button1,"Allow"):tapConsent(),"Missing Keep Alive consent");
+        if(coldDemandTest||legacyWarmDemand)awaitDemandUiIdle(a);
+        actualClick(a,"First test service");require((coldDemandTest||legacyWarmDemand)?tapDialogButton(android.R.id.button1,"Allow"):tapConsent(),"Missing Keep Alive consent");
         awaitRadio("Selected and armed",()->kp.getString("s:"+FIRST,"").endsWith("|1"),12000);
         awaitRadio("On-demand grant control",()->hasActualView(a,"Allow on-demand controls for First test service"),12000);
-        if(coldDemandTest)awaitDemandUiIdle(a);
-        actualClick(a,"Allow on-demand controls for First test service");require(coldDemandTest?tapDialogButton(android.R.id.button1,"Allow"):tapConsent(),"Missing demand consent");
+        if(coldDemandTest||legacyWarmDemand)awaitDemandUiIdle(a);
+        actualClick(a,"Allow on-demand controls for First test service");require((coldDemandTest||legacyWarmDemand)?tapDialogButton(android.R.id.button1,"Allow"):tapConsent(),"Missing demand consent");
         awaitRadio("Exact grant recorded",()->dp.contains("grant:"+FIRST),12000);
         awaitDemandUiIdle(a);
         String signer=dp.getString("grant:"+FIRST,"");
@@ -6532,14 +6533,14 @@ public final class DirectTest extends Instrumentation {
         }
         actualClick(a,"Disable accessibility now: First test service");require(tapDialogButton(android.R.id.button1,"Disable"),"Missing exact stop confirmation");
         awaitRadio("Actually stopped selected service",()->!a11yContains(FIRST)&&a11yContains(SECOND,OTHER,KEEPER),16000);
-        if(coldDemandTest)awaitRadio("Exact selected service unbound",()->{try{java.util.Set<?> bound=(java.util.Set<?>)invokeKeepAlive(keep,"boundSnapshot",new Class<?>[]{ctx},c);return bound!=null&&!bound.contains(FIRST)&&bound.containsAll(java.util.Arrays.asList(SECOND,OTHER,KEEPER));}catch(Exception e){return false;}},45000);
+        if(coldDemandTest||legacyWarmDemand)awaitRadio("Exact selected service unbound",()->{try{java.util.Set<?> bound=(java.util.Set<?>)invokeKeepAlive(keep,"boundSnapshot",new Class<?>[]{ctx},c);return bound!=null&&!bound.contains(FIRST)&&bound.containsAll(java.util.Arrays.asList(SECOND,OTHER,KEEPER));}catch(Exception e){return false;}},45000);
         awaitRadio("Keep Alive intentionally paused",()->kp.getString("s:"+FIRST,"").endsWith("|0"),10000);
         invokeKeepAlive(keep,"verifyNow",new Class<?>[]{ctx},c);
         require(!a11yContains(FIRST)&&!packageDisabled(A11Y),"Keep Alive regranted explicit stop or changed package");
         awaitDemandUiIdle(a);
         awaitRadio("Direct enable control",()->hasActualView(a,"Enable accessibility now: First test service"),12000);
         actualClick(a,"Enable accessibility now: First test service");require(tapDialogButton(android.R.id.button1,"Enable"),"Missing exact start confirmation");
-        if(coldDemandTest){
+        if(coldDemandTest||legacyWarmDemand){
             try{
                 awaitRadio("Exact native settings re-enabled",()->a11yContains(FIRST,SECOND,OTHER,KEEPER),25000);
                 awaitRadio("Actual native rebound and new callback",()->{try{java.util.Set<?> bound=(java.util.Set<?>)invokeKeepAlive(keep,"boundSnapshot",new Class<?>[]{ctx},c);return bound!=null&&bound.containsAll(java.util.Arrays.asList(FIRST,SECOND,OTHER,KEEPER))&&serviceConnections(FIRST)>initial;}catch(Exception e){return false;}},45000);
@@ -6548,6 +6549,7 @@ public final class DirectTest extends Instrumentation {
         awaitRadio("Selected service rearmed",()->kp.getString("s:"+FIRST,"").endsWith("|1"),12000);
         awaitDemandUiIdle(a);
         status("PASS: actual on-demand stop/start UI, exact prior consent, unrelated services intact and real rebind.");
+        if(legacyWarmDemand){status("PASS: legacy warm direct exact service rebind.");return;}
         if(coldDemandTest){
             String nowManager=shell("pidof "+EDGE+":engine").trim();
             require(nowManager.matches("[0-9]+")&&(previousManager.isEmpty()||!nowManager.equals(previousManager)),"Cold manager did not recreate for actual user action");
