@@ -25,7 +25,7 @@ jobs:
           base=76a7734a4e45ac43c0f4aacc011123b033576507
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53168301662 --jq .head_sha)" == "$base" ]]
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53168301662/jobs --jq '.jobs[]|select(.name=="build")|.conclusion')" == success ]]
-          [[ "$(git diff --name-only "$base" "$GITHUB_SHA" | sort)" == $'.github/workflows/edge127-smoke-navigation.yml\ntests/device-smoke.sh' ]]
+          [[ "$(git diff --name-only "$base" "$GITHUB_SHA" | sort)" == $'.github/workflows/edge127-smoke-navigation.yml\ntests/device-smoke.sh\ntests/input-device-smoke.sh' ]]
           mkdir -p build
           gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18413305984/zip > "$RUNNER_TEMP/apks.zip"
           unzip -oq "$RUNNER_TEMP/apks.zip" -d build

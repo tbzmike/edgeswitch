@@ -137,9 +137,34 @@ fi
 app_position=$(xy "$app")
 read -r px py <<<"$app_position"
 a shell input swipe "$px" "$py" "$px" "$py" 1100
-xy 'Open in floating window'
-xy 'Open as miniature'
-tap 'Pin'
+# The current action tray is a bounded ScrollView. Read real visible rows as
+# it scrolls; the six first actions may fill the viewport before window/pin.
+menu_float=false
+menu_mini=false
+menu_pin=false
+dump >/dev/null
+read -r mx my1 my2 <<<"$(python3 - "$tmp" <<'PYMENU'
+import xml.etree.ElementTree as E,sys,re
+for n in E.parse(sys.argv[1]).iter('node'):
+    if n.get('scrollable')=='true' and any(c.get('text') in ('Freeze app','Rename app','Create app pair') for c in n.iter('node')):
+        x,y,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+        print((x+r)//2,y+(b-y)*4//5,y+(b-y)//5)
+        break
+else:
+    # If the whole tray fits, no scroll is needed; use the action rows only.
+    print('0 0 0')
+PYMENU
+)"
+for _ in {1..12}; do
+    if xy 'Open in floating window' >/dev/null 2>&1; then menu_float=true; fi
+    if xy 'Open as miniature' >/dev/null 2>&1; then menu_mini=true; fi
+    if xy 'Pin' >/dev/null 2>&1; then menu_pin=true; tap 'Pin'; break; fi
+    [[ "$mx" != 0 ]]
+    a shell input swipe "$mx" "$my1" "$mx" "$my2" 400
+    sleep .35
+done
+[[ "$menu_pin" == true ]]
+echo "Observed action tray: floating=$menu_float miniature=$menu_mini; exact Pin selected."
 tap 'Pinned'
 xy "$app"
 tap "$app"
@@ -175,6 +200,27 @@ if [[ -n $fixture ]]; then
   echo 'Android runtime smoke passed: disabled app listed, manually enabled, and automatically opened.'
 fi
 a shell am start -W -n "$pkg/.MainActivity"
+# Check the actual platform capability status, not a presumed root grant.
+# If custom windows are available the menu must show both controls;
+# if unavailable it must correctly hide them (native window tests separately
+# verify the real authorized popup and miniature operations).
+tap 'Search EdgeSwitch settings'
+a shell input text 'Window%ssupport'
+a shell input keyevent KEYCODE_BACK
+xy 'Window support' 'android.widget.EditText' >/dev/null
+tap 'Window support' 'android.widget.TextView'
+dump >/dev/null
+if grep -Fq 'Custom EdgeSwitch windows are available with root.' "$tmp"; then
+    [[ "$menu_float" == true && "$menu_mini" == true ]]
+elif grep -Fq 'This device has opened a native pop-up through Shizuku.' "$tmp"; then
+    [[ "$menu_float" == true ]]
+elif grep -Fq 'The pop-up button stays hidden until EdgeSwitch verifies a real floating launch.' "$tmp"; then
+    [[ "$menu_float" == false && "$menu_mini" == false ]]
+else
+    echo 'Unrecognized real Window support status'; exit 1
+fi
+tap 'Done'
+a shell input keyevent KEYCODE_BACK
 tap 'Search EdgeSwitch settings'
 a shell input text stop%sedgeswitch
 a shell input keyevent KEYCODE_BACK

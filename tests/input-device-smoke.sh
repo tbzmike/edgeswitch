@@ -14,7 +14,10 @@ a shell pm enable --user 0 "$fixture"
 a shell pm clear "$pkg"
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell settings put global development_settings_enabled 1
-a shell am start -n "$pkg/.MainActivity"
+a shell am force-stop "$pkg"
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
+a shell am start -W -n "$pkg/.MainActivity"
 source "$(dirname "$0")/finish-whats-new-guide.sh"
 finish_whats_new_guide a
 scratch=$(mktemp)
@@ -39,7 +42,13 @@ else:
 PY2
 }
 tap(){ local pt; pt=$(xy "$1"); a shell input tap $pt; }
-if xy 'Start EdgeSwitch' >/dev/null 2>&1; then tap 'Start EdgeSwitch'; else xy 'Sidebar is on' >/dev/null; fi
+ready=false
+for _ in {1..10}; do
+    if xy 'Start EdgeSwitch' >/dev/null 2>&1; then tap 'Start EdgeSwitch'; ready=true; break; fi
+    if xy 'Sidebar is on' >/dev/null 2>&1; then ready=true; break; fi
+    sleep .5
+done
+[[ "$ready" == true ]]
 sleep 2
 handle_position() {
  a shell dumpsys window windows | python3 -c '
