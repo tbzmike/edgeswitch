@@ -78,7 +78,7 @@ jobs:
           gh api repos/$GITHUB_REPOSITORY/actions/runs/53168301662/jobs --jq '.jobs' > "$RUNNER_TEMP/broad.json"
           jq -e 'length==9 and ([.[]|select(.conclusion=="success")]|length)==7 and all(.[]|select(.name|contains("windows")|not); .conclusion=="success")' "$RUNNER_TEMP/broad.json" >/dev/null
           for id in 164644803527 164644803570; do
-            gh api repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs > "$RUNNER_TEMP/$id.log"
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$RUNNER_TEMP/$id.log"
             for edge in left right top bottom top-left top-right bottom-left bottom-right; do grep -F "$edge resized correctly:" "$RUNNER_TEMP/$id.log"; done
             grep -F 'Panel resize persisted after close/reopen; handle unchanged.' "$RUNNER_TEMP/$id.log"
             grep -F 'EdgeSwitch live window checks passed.' "$RUNNER_TEMP/$id.log"
