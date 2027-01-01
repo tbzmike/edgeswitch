@@ -20,7 +20,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: joint-edge121-ordinary-fixtures
-          run-id: 53065885093
+          run-id: 53067027324
           github-token: ${{ github.token }}
           path: .
       - uses: actions/download-artifact@v4
@@ -33,6 +33,7 @@ jobs:
       - name: Verify exact Toolbox candidate and native fixture preparation
         run: |
           set -euo pipefail
+          grep -F 'UNRELATED="za.co.edgeswitch.testfixture"' tests/keepalive-plain-joint121.py
           echo '8b313e372e5b31948b9ea0cc121cdbcbe362e223da710dad51ed4fe703d0d218  toolbox/out/ready.apk' | sha256sum -c
           echo 'f3bd7bea1e3f99b61f79cdae9046e8f961fc90522618db578a18cad5473d29a4  toolbox/out/TebzaToolbox.apk' | sha256sum -c
           cp toolbox/out/TebzaToolbox.apk build/toolbox-test-exact.apk

@@ -6089,10 +6089,11 @@ public final class DirectTest extends Instrumentation {
         if(root.getText()!=null)status("Synthetic consent node: "+root.getPackageName()+" · "+root.getText());
         for(int i=0;i<root.getChildCount();i++)logConsentNodes(root.getChild(i));
     }
-    private boolean tapConsent(){
+    private boolean tapConsent(){return tapConsentLabel("Allow");}
+    private boolean tapConsentLabel(String label){
         long until=SystemClock.elapsedRealtime()+12000;
         while(SystemClock.elapsedRealtime()<until){
-            AccessibilityNodeInfo found=consentNode(ui.getRootInActiveWindow(),"Allow");
+            AccessibilityNodeInfo found=consentNode(ui.getRootInActiveWindow(),label);
             for(int j=0;found!=null&&j<5;j++,found=found.getParent())if(found.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
             SystemClock.sleep(250);
         }
@@ -6389,7 +6390,7 @@ public final class DirectTest extends Instrumentation {
             }else require(!kp.contains("restart:"+TOOLBOX_SERVICE),"Unexpected restart opt-in");
             if(plainPaused){
                 actualClick(a,"Disable accessibility now: "+TOOLBOX_LABEL);
-                require(tapText("Disable"),"Actual explicit Disable confirmation missing");
+                require(tapConsentLabel("Disable"),"Actual explicit Disable confirmation missing");
                 awaitRadio("Actual native paused and unarmed service",()->!a11yContains(TOOLBOX_SERVICE)&&kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|0"),20000);
                 awaitDemandUiIdle(a);status("PASS: actual explicit user-directed EdgeSwitch Disable paused selected service.");
             }
