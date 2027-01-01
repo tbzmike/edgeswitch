@@ -265,6 +265,11 @@ a shell am start -W -n "$pkg/.MainActivity"
 # If custom windows are available the menu must show both controls;
 # if unavailable it must correctly hide them (native window tests separately
 # verify the real authorized popup and miniature operations).
+# A hot return preserves the actual Sidebar handle settings query.
+# Clear it through the visible settings search control, not Back from an
+# unrelated activity, then verify the real empty field before typing.
+if xy 'Clear settings search' >/dev/null 2>&1; then tap 'Clear settings search'; fi
+xy 'Search EdgeSwitch settings' 'android.widget.EditText' >/dev/null
 tap 'Search EdgeSwitch settings'
 a shell input text 'Window%ssupport'
 a shell input keyevent KEYCODE_BACK
@@ -281,7 +286,8 @@ else
     echo 'Unrecognized real Window support status'; exit 1
 fi
 tap 'Done'
-a shell input keyevent KEYCODE_BACK
+if xy 'Clear settings search' >/dev/null 2>&1; then tap 'Clear settings search'; fi
+xy 'Search EdgeSwitch settings' 'android.widget.EditText' >/dev/null
 tap 'Search EdgeSwitch settings'
 a shell input text stop%sedgeswitch
 a shell input keyevent KEYCODE_BACK
