@@ -56,17 +56,17 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
             check(stripChildCount()<=10,"whole app catalog inflated");
             screenshot(app,"horizontal-simple.png");
             // Search is still the real adapter, mounted inside the horizontal strip.
-            runOnMainSync(()->findDirect(EditText.class).setText("Edge Test App"));
+            setSearch("Edge Test App");
             await(()->stripText("Edge Test App")!=null,"fixture search missing from horizontal strip");
             check(find(HorizontalSimpleStrip.class)!=null&&stripChildCount()>0,"search changed to vertical");
-            runOnMainSync(()->findDirect(EditText.class).setText("Profile application"));
+            setSearch("Profile application");
             await(()->stripTextPrefix("Profile application")&&scrollRange()>100,"multiple matching search cards did not overflow horizontally");
             int searchOffset=scrollX();
             swipe(bounds(find(HorizontalSimpleStrip.class)));
             await(()->scrollX()>searchOffset,"matched search cards did not scroll horizontally");
             check(stripChildCount()<=10,"search mounted all cards");
             screenshot(app,"horizontal-simple-search.png");
-            runOnMainSync(()->findDirect(EditText.class).setText(""));
+            setSearch("");
             await(()->find(HorizontalSimpleStrip.class)!=null&&stripChildCount()>=2,"horizontal cards not restored after search");
             // Tap the actual panel shortcut four times; no orientation long-press.
             click(resource(app,"sidebar_go_full"));
@@ -79,6 +79,7 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
             click("Horizontal Simple");
             await(()->PanelModes.selected(prefs)==PanelModes.SIMPLE_HORIZONTAL&&find(HorizontalSimpleStrip.class)!=null,"Horizontal Simple shortcut missing");
             check(find(SidebarTabStrip.class)!=null,"horizontal tabs missing after cycle");
+            Bundle cycle=new Bundle();cycle.putString("stream","PASS: horizontal panel and four-mode cycle before Enter tests.\n");sendStatus(1,cycle);
             // Exercise physical Enter in every mode with both vertical placement
             // preferences. The old bug appeared only with horizontal + bottom-up.
             click("Close EdgeSwitch panel");
@@ -100,7 +101,7 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
         shell("am start -W -a "+OpenSearchActivity.ACTION+" -n "+app.getPackageName()+"/.OpenSearchActivity");
         await(()->find(EditText.class)!=null,"search field missing for mode "+mode);
         Rect field=bounds(find(EditText.class));shell("input tap "+field.centerX()+" "+field.centerY());
-        runOnMainSync(()->findDirect(EditText.class).setText("Profile application"));
+        setSearch("Profile application");
         final SidebarService.Entry[] first={null},last={null};
         await(()->{
             runOnMainSync(()->{
@@ -131,7 +132,7 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
             return false;
         },"Enter opened another app instead of "+expected+" mode="+mode+" bottom="+bottom);
         await(()->find(EditText.class)==null,"search did not close after correct Enter");
-        System.out.println("ENTER_PASS mode="+mode+" bottomUp="+bottom+" expected="+expected+" not="+last[0].name.getPackageName());
+        Bundle checkpoint=new Bundle();checkpoint.putString("stream","ENTER_PASS mode="+mode+" bottomUp="+bottom+" expected="+expected+" not="+last[0].name.getPackageName()+"\n");sendStatus(1,checkpoint);
         shell("input keyevent KEYCODE_HOME");SystemClock.sleep(500);
     }
     private interface Query{boolean yes() throws Exception;}
@@ -185,11 +186,18 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
             if(strip!=null)out[0]=text(strip,label);});return out[0];
     }
     private View findText(String label){final View[] out={null};runOnMainSync(()->out[0]=textDirect(label));return out[0];}
-    private void click(String label)throws Exception{await(()->findText(label)!=null,"missing "+label);runOnMainSync(()->{View v=textDirect(label);check(v.performClick(),"cannot click "+label);});}
-    private Rect bounds(View view){Rect rect=new Rect();runOnMainSync(()->{
-        check(view!=null&&view.getLocalVisibleRect(rect),"view not visible");
-        int[] screen=new int[2];view.getLocationOnScreen(screen);rect.offset(screen[0],screen[1]);
-    });return rect;}
+    private void click(String label)throws Exception{
+        final boolean[] clicked={false};
+        await(()->{runOnMainSync(()->{View v=textDirect(label);if(v!=null&&v.isShown())clicked[0]=v.performClick();});return clicked[0];},"cannot click "+label);
+    }
+    private void setSearch(String query)throws Exception{
+        final boolean[] done={false};
+        await(()->{runOnMainSync(()->{EditText box=findDirect(EditText.class);if(box!=null){box.setText(query);done[0]=true;}});return done[0];},"search field vanished");
+    }
+    private Rect bounds(View view){Rect rect=new Rect();final boolean[] visible={false};runOnMainSync(()->{
+        if(view==null||!view.getLocalVisibleRect(rect))return;
+        int[] screen=new int[2];view.getLocationOnScreen(screen);rect.offset(screen[0],screen[1]);visible[0]=true;
+    });check(visible[0],"view not visible");return rect;}
     private int scrollRange(){int[] range={0};runOnMainSync(()->{
         HorizontalSimpleStrip strip=findDirect(HorizontalSimpleStrip.class);
         if(strip!=null)range[0]=Math.max(0,strip.getChildAt(0).getWidth()-strip.getWidth());
