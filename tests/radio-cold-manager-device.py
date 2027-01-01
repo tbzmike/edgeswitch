@@ -60,10 +60,27 @@ try:
   assert not pid(pkg) and not pid(pkg+":engine"),"App force-stop unexpectedly revoked by binder prep"
   print("PASS: true Android Force stop left both app and manager process stopped, no native radio write.",flush=True)
  elif mode=="disable":
-  g.select_setting("Disable built-in engine")
-  n=g.wait("Visible user disable-engine confirmation",lambda:exact_dialog("Disable"),30)
+  disable_label="Disable built-in engine"
+  g.select_setting(disable_label)
+  n=None
+  for attempt in range(4):
+   n=exact_dialog("Disable")
+   if n:break
+   # Exact result label, not the equally-named EditText query box.
+   # On Android 16 the first automated search gesture focused the query;
+   # dismiss IME and require a visible true TextView result before clicking.
+   g.shell("input","keyevent","KEYCODE_BACK")
+   matches=g.nodes(disable_label,"android.widget.TextView")
+   if not matches:
+    g.select_setting(disable_label)
+    matches=g.wait("Actual visible disable engine search result",lambda:g.nodes(disable_label,"android.widget.TextView"),12)
+   g.shell("input","tap",*g.bounds(matches[0]))
+   try:n=g.wait("Visible user disable-engine confirmation",lambda:exact_dialog("Disable"),8);break
+   except AssertionError:pass
+  assert n,"Actual disable-engine confirmation not visible"
   g.shell("input","tap",*g.bounds(n[0]))
   g.wait("Actual shell engine stopped after explicit engine disable",lambda:not pid("edgeswitch_engine_server"),45)
+  print("PASS: explicit user confirmation stopped exact authorized shell engine.",flush=True)
   g.settings(label);assert g.toggle_value(label)
   set_data(False);stays_off(15)
   g.wait("Guard reports lack of previously authorized built-in engine",lambda:g.label_contains("Waiting for authorized built-in Shizuku"),30)
