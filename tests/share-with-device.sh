@@ -195,7 +195,8 @@ echo 'PASS: a frozen domain app can be re-enabled and receives the original link
 a shell am force-stop "$reader"
 a shell pm disable-user --user 0 "$reader"
 send web-link
-waitxy 'Fixture Browser, frozen' >/dev/null
+waitxy 'Web browsers' >/dev/null
+# The lower browser row may be offscreen in the floating picker; tap_result scrolls to its exact accessible label.
 if xy 'Fixture JW Library' >/dev/null || xy 'Fixture Facebook' >/dev/null; then
     echo 'Unrelated site app offered for the frozen browser case' >&2; exit 1
 fi
