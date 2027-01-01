@@ -55,7 +55,9 @@ jobs:
       - name: Compile test probes from same source and verify disposable payload
         run: |
           export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mv build/previous.apk "$RUNNER_TEMP/previous.apk"
           bash build.sh
+          cp "$RUNNER_TEMP/previous.apk" build/previous.apk
           TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_LOCK_CONTROLS=1 bash tests/build-test-apks.sh
           python3 - <<'PY'
           import zipfile
