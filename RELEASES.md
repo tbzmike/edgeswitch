@@ -1,3 +1,7 @@
+## 1.0.128
+
+- Make Advanced App Lock Activity Browser a protection picker only. Tap a package to browse its declared activities, long-press to select an eligible package or activity, use checkboxes to select multiple independent rules, and use Options for individual rule configuration and optional screen-header marking. Read-only protected entries never launch from this browser or create rules.
+
 ## 1.0.127
 
 - Horizontal Simple keeps ordinary search results in the same scrollable horizontal strip, preserving their actions and ranking. The panel shortcut cycles through Full, Compact, Simple and Horizontal Simple directly.

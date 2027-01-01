@@ -45,7 +45,7 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             check(km!=null&&km.isDeviceSecure(),"emulator PIN setup failed");
             verifyComponents();
             if(catalogueOnly){
-                verifyCatalogue();result.putString("stream","\nPASS: Advanced installed package and declared activity catalogue, search, disabled apps, protected read-only, ordinary rule selection.\n");finish(Activity.RESULT_OK,result);return;
+                verifyCatalogue();result.putString("stream","\nPASS: Advanced installed package and declared activity catalogue, search, disabled apps, protected read-only, ordinary rule selection.\nPASS: parent expansion, long-press and checkbox multi-selection, no target launch, actual exact selected activity authentication and cancellation.\n");finish(Activity.RESULT_OK,result);return;
             }
             if(styleGroupOnly){
                 verifyStyleAndGroup();result.putString("stream","\nPASS: local lock-screen theme and user-selected background, authenticated exact group unlock and screen-off relock.\n");finish(Activity.RESULT_OK,result);return;
@@ -296,9 +296,29 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             return false;
         }finally{node.recycle();if(parent!=null)parent.recycle();}
     }
+    private void hold(String label)throws Exception{
+        waitVisible(label);AccessibilityNodeInfo n=find(label);Rect b=new Rect();n.getBoundsInScreen(b);n.recycle();
+        shell("input swipe "+b.centerX()+" "+b.centerY()+" "+b.centerX()+" "+b.centerY()+" 1000");
+        SystemClock.sleep(500);
+    }
+    private void exactCheck(String subtitle,boolean checked)throws Exception{
+        waitVisible(subtitle);AccessibilityNodeInfo label=find(subtitle),parent=label.getParent(),row=parent.getParent();
+        boolean matched=false;
+        try{
+            for(int i=0;i<row.getChildCount();i++){
+                AccessibilityNodeInfo child=row.getChild(i);
+                if(child!=null){try{
+                    if("android.widget.CheckBox".contentEquals(child.getClassName())){
+                        check(child.isChecked()==checked,"Checkmark did not reflect persisted rule: "+subtitle);matched=true;
+                    }
+                }finally{child.recycle();}}
+            }
+        }finally{row.recycle();parent.recycle();label.recycle();}
+        check(matched,"No checkbox for "+subtitle);
+    }
     private void verifyCatalogue() throws Exception{
         final String fixture="za.co.edgeswitch.testfixture",settingsPkg="com.android.settings";
-        final String fixtureActivity=fixture+".FixtureActivity",alias=fixture+".SameSourceLink";
+        final String fixtureActivity=fixture+".FixtureActivity",vault=fixture+".ExactShortcutActivity",alias=fixture+".SameSourceLink";
         Activity settings=startActivitySync(new Intent().setClassName(PKG,PKG+".AppLockSettingsActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try{
             tap("Unlock App Lock settings");authenticate();
@@ -336,12 +356,29 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             String protectedActivity=settingsPkg+" · "+found.name+(found.exported?" · Exported":" · Internal")+" · Read-only · Package not eligible for protection";
             check(!rowHasCheckbox(protectedActivity),"protected Settings feature exposed selector");
             tap(protectedActivity);check(!AppLockConfig.features(context).contains(settingsPkg+"/"+found.name),"protected feature rule saved");
-            tap("Back");queryCatalogue("Search app or package",fixture);tap(fixture+" · User app · Disabled/frozen");
+            tap("Back");queryCatalogue("Search app or package",fixture);
+            String disabledSubtitle=fixture+" · User app · Disabled/frozen";
+            check(rowHasCheckbox(disabledSubtitle),"parent app lacks checkmark in Activity Browser");
+            hold(disabledSubtitle);
+            check(AppLockConfig.apps(context).contains(fixture),"parent long press did not save whole-app rule");
+            exactCheck(disabledSubtitle,true);hold(disabledSubtitle);exactCheck(disabledSubtitle,true);
+            tap("Protect Edge Test App "+disabledSubtitle);
+            check(!AppLockConfig.apps(context).contains(fixture),"parent checkbox failed to remove protection");
+            tap(disabledSubtitle);
+            check(!AppLockConfig.apps(context).contains(fixture),"single parent tap selected rather than expanded");
             queryCatalogue("Search activity name or class",fixtureActivity);
             String activitySubtitle=fixture+" · "+fixtureActivity+" · Exported";
             check(rowHasCheckbox(activitySubtitle),"declared activity in disabled app missing selector");
-            tap(activitySubtitle);check(AppLockConfig.features(context).contains(fixture+"/"+fixtureActivity),"ordinary exact rule not saved");
-            tap(activitySubtitle);check(!AppLockConfig.features(context).contains(fixture+"/"+fixtureActivity),"ordinary exact rule not removed");
+            hold(activitySubtitle);check(AppLockConfig.features(context).contains(fixture+"/"+fixtureActivity),"leaf long press did not save exact rule");
+            exactCheck(activitySubtitle,true);
+            queryCatalogue("Search activity name or class",vault);
+            android.content.pm.ActivityInfo va=pm.getActivityInfo(new ComponentName(fixture,vault),AppLaunch.MATCH_INACTIVE);
+            String vaultSubtitle=fixture+" · "+vault+(va.exported?" · Exported":" · Internal");
+            tap(vaultSubtitle);exactCheck(vaultSubtitle,true);
+            check(AppLockConfig.features(context).containsAll(java.util.Arrays.asList(fixture+"/"+fixtureActivity,fixture+"/"+vault)),"multiple selected activities did not persist");
+            queryCatalogue("Search activity name or class",fixtureActivity);exactCheck(activitySubtitle,true);
+            tap(activitySubtitle);exactCheck(activitySubtitle,false);
+            check(!AppLockConfig.features(context).contains(fixture+"/"+fixtureActivity)&&AppLockConfig.features(context).contains(fixture+"/"+vault),"removing one leaf changed another rule");
             queryCatalogue("Search activity name or class",alias);
             String aliasSubtitle=fixture+" · "+alias+" · Exported · Read-only · Alias of "+fixture+".WindowSourceActivity";
             check(!rowHasCheckbox(aliasSubtitle),"alias exposed an ambiguous selector");
@@ -357,9 +394,41 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             check(nonLauncher!=null,"emulator lacks non-launcher package");
             queryCatalogue("Search app or package",nonLauncher);
             waitVisible(nonLauncher+" · Built-in app · Enabled · No launcher · Read-only · System-managed or protected");
+            queryCatalogue("Search app or package","Device admin");
+            waitVisible("Android security · System-managed, not lockable");
+            check(!rowHasCheckbox("Android security · System-managed, not lockable"),"admin entry acquired a checkbox");
+            tap("Device admin apps");hold("Device admin apps");
+            waitVisible("Activity Browser · Choose app");
+            check(!AppLockConfig.apps(context).contains("@system-managed-device-admin"),"admin entry stored a rule");
         }finally{
             shell("pm enable --user 0 "+fixture);
             runOnMainSync(settings::finish);
+        }
+        // The actual rule above came from authenticated UI selection, not injected prefs.
+        // Grant only the disposable emulator's App Lock detector and test the real
+        // known static shortcut route, cancellation and PIN challenge.
+        try{
+            runOnMainSync(()->AppLockConfig.prefs(context).edit()
+                .putBoolean(AppLockConfig.ENABLED,true).putBoolean(AppLockConfig.USE_BIOMETRICS,false).commit());
+            shell("settings put secure enabled_accessibility_services "+PKG+"/.AppLockService");
+            shell("settings put secure accessibility_enabled 1");
+            await(()->AppLockService.ready(context)&&AppLockControls.protectionAvailable(),"detector not ready");
+            check(AppLockConfig.match(context,fixture,fixtureActivity)==null,"unselected launcher protected");
+            check(AppLockConfig.match(context,fixture,vault)!=null,"selected activity not protected");
+            SearchAction route=ShortcutSearch.staticAction(context,fixture,"fixture-vault",false);
+            check(route!=null,"fixture exact static shortcut unavailable");
+            runOnMainSync(()->SavedShortcuts.rememberDurable(context,java.util.Collections.singletonMap(route.key,route)));
+            startActivitySync(SavedShortcutLaunchActivity.intent(context,route.key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            awaitCredential();
+            check(find("EXACT SHORTCUT: static-exact")==null,"selected activity exposed before authentication");
+            cancelNative();SystemClock.sleep(800);
+            check(find("EXACT SHORTCUT: static-exact")==null,"cancelled authentication opened protected activity");
+            shell("input keyevent KEYCODE_HOME");SystemClock.sleep(1000);
+            startActivitySync(SavedShortcutLaunchActivity.intent(context,route.key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            authenticate();waitVisible("EXACT SHORTCUT: static-exact");
+            check(AppLockService.hasActiveGrant(fixture+"/"+vault)&&!AppLockService.hasActiveGrant(fixture),"exact activity authentication scope wrong");
+        }finally{
+            runOnMainSync(()->AppLockConfig.prefs(context).edit().putBoolean(AppLockConfig.ENABLED,false).commit());
         }
     }
     private void verifyAdvancedBrowser() throws Exception{
@@ -378,20 +447,14 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         }
         if(found!=null){
             tap("Search app or package");shell("input text "+found);waitVisible(found+" · Built-in app · Enabled");tap(found+" · Built-in app · Enabled");
-            waitVisible("Search activity name or class");tap("Back");waitVisible("Search app or package");
+            waitVisible("Search activity name or class");tap("Back");
         }else android.util.Log.i("EdgeSwitchTest","No supported built-in app present in this emulator image.");
-        tap("Search app or package");shell("input text Device%sadmin");waitVisible("Device admin apps");
+        queryCatalogue("Search app or package","Device admin");
+        waitVisible("Device admin apps");
         check(find("Protect Device admin apps Android security · System-managed, not lockable")==null,"device admin presented as a lock rule");
         waitVisible("Android security · System-managed, not lockable");tap("Device admin apps");
-        boolean nativePage=false;
-        for(int i=0;i<30&&!nativePage;i++){
-            String windows=shell("dumpsys window");
-            for(String line:windows.split("\\n"))if(line.contains("mCurrentFocus=")&&line.contains("com.android.settings")&&(line.contains("DeviceAdmin")||line.contains("Security")))nativePage=true;
-            if(!nativePage)SystemClock.sleep(300);
-        }
-        check(nativePage,"Android device-admin or security page did not open");
+        waitVisible("Activity Browser · Choose app");
         check(!context.getSharedPreferences("private_app_lock",Context.MODE_PRIVATE).getStringSet("whole_apps",java.util.Collections.emptySet()).contains("@system-managed-device-admin"),"device-admin sentinel saved as a rule");
-        shell("input keyevent KEYCODE_BACK");
     }
     private void verifyComponents() throws Exception{
         PackageManager pm=context.getPackageManager();
