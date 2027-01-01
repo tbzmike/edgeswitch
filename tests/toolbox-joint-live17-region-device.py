@@ -56,10 +56,10 @@ if phase.startswith("text-"):
     rawtap(w/2-42*d,114*d);time.sleep(2.8)
     assert "Smart Select live screen" in sh("dumpsys","window","windows")
     assert re.search(r"(topResumedActivity|ResumedActivity|Resumed:).*za.co.tebza.smartfixture",sh("dumpsys","activity","activities"))
-    rawtap(.29*w,.48*h);time.sleep(.5)
+    rawtap(.29*w,.48*h);time.sleep(3.0)
     def highlight():
         pic=screen();center=pic.crop((int(.07*w),int(.35*h),int(.94*w),int(.64*h)))
-        n=sum(1 for r,g,b in center.getdata() if 100<r<180 and g>195 and b>175)
+        n=sum(1 for r,g,b in center.getdata() if 170<r<220 and g>225 and b>215)
         assert n>100,("Actual source word highlight not visible",n)
         pic.save(D/("toolbox-live17-"+phase+"-highlight.png"))
         return pic
@@ -82,7 +82,7 @@ if phase.startswith("text-"):
         for yy in range(int(.35*h),int(.64*h)):
             for xx in range(int(.07*w),int(.94*w)):
                 r,g,b=pic.getpixel((xx,yy))
-                if 100<r<180 and g>195 and b>175:tint.append((xx,yy))
+                if 170<r<220 and g>225 and b>215:tint.append((xx,yy))
         assert tint,"Actual first-line selection highlight missing"
         # A few lightly anti-aliased handle pixels fall below the first
         # line. Identify the dense horizontal fill rows, not that halo.

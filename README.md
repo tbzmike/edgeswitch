@@ -6,6 +6,8 @@
 - Ordinary Accessibility Keep Alive: when a selected, previously Android-authorized and connected service retains its exact authorization while its package is genuinely frozen, a continuously observed in-memory restart-only witness can queue the existing optional one-time reconnect after actual thaw. Revoke-on-freeze and exact launch rules are not required, still optional and off unless configured.
 - No automatic first-time grant, no service-only package thaw, no global accessibility toggle, no extra polling while frozen and no recovery for deliberately paused, changed, unverified or restricted authorization. Existing engine, freezer exceptions, optional explicit disable/enable and scoped rules remain. Android controls service binding; a sole service may not be safely cycleable without another authorized connected service. Physical OEM testing is separate from emulator evidence.
 
+See [1.0.121 native verification and limitations](EDGE_1_0_121_VERIFICATION.md).
+
 ## New in 1.0.120
 
 - The existing authorized built-in Shizuku-compatible engine now prepares its native manager binder for an already-approved live user-service start if Android removed its separate manager process. It rechecks the manager/client identities and live record first. The original token and permission checks remain required; no new permission, polling, temporary whitelist or force-stop override.
