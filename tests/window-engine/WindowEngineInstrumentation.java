@@ -838,6 +838,9 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         tap(miniature.centerX(), miniature.centerY());
         nativeWindow(original.id);
         waitFor("miniature overlay removed after native restore", () -> previewObject(original.id) == null);
+        // Android may publish the native task before its managed controls finish returning.
+        // Wait for the attached and operable parent, just as the other gesture tests do.
+        control(original.id, R.string.freeform_close);
         tapVisible("Open child window");
         waitFor("child opened as a separate floating task", () -> {
             List<NativeTaskClient.Task> rows = new NativeTaskClient(app).list(false);
@@ -873,15 +876,27 @@ public final class WindowEngineInstrumentation extends Instrumentation {
             Rect moved = sampleNativeWindow(start.id);
             return moved != null && Math.abs(moved.top - expanded.top) > dp(20);
         });
+        // The native surface can move before the final gesture has been acknowledged
+        // and saved. Wait for the actual visible, operable control and its current frame.
+        // A prior gesture in flight rejects new input; do not inject into a stale grip.
+        control(start.id, R.string.freeform_close);
         Rect moved = nativeWindow(start.id);
         Rect[] grip = {null};
-        waitFor("native resize handle", () -> (grip[0] = frame("EdgeSwitch freeform corner " + start.id)) != null);
+        waitFor("native resize handle follows completed move", () -> {
+            Rect actual = frame("EdgeSwitch freeform corner " + start.id);
+            if (actual == null || Math.abs(actual.centerX() - moved.right) >= dp(35)
+                    || Math.abs(actual.centerY() - moved.bottom) >= dp(35)) return false;
+            grip[0] = actual;
+            return true;
+        });
         android.util.Log.i("EdgeChildTrace","test moved="+moved+" grip="+grip[0]);
         swipe(grip[0].centerX(), grip[0].centerY(), -dp(48), -dp(48));
         waitFor("native window resized", () -> {
             Rect resized = sampleNativeWindow(start.id);
-            return resized != null && resized.height() < moved.height() - dp(10);
+            return resized != null && resized.height() < moved.height() - dp(10)
+                    && resized.width() < moved.width() - dp(10);
         });
+        control(start.id, R.string.freeform_close);
         Rect resized = nativeWindow(start.id);
         Rect minimize = control(start.id, R.string.freeform_miniaturize);
         tap(minimize.centerX(), minimize.centerY());
