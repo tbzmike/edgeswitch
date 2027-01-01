@@ -1,0 +1,111 @@
+name: Verify exact original-signed EdgeSwitch 1.0.126
+on:
+  push:
+    branches: [verify/edge126-original-signed]
+permissions:
+  contents: read
+  actions: read
+env:
+  SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
+  APK_SHA: cb76ad98494032466d5978ba235430cbfb131b7c13b32639ef898b9bb326b234
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Reconstruct verified production candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior=86a8a6f0b452cb57e30cea4a1d21b7864b7affc8
+          git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
+          while IFS= read -r file; do
+            case "$file" in .github/workflows/android.yml|.github/workflows/edge122-app-lock-password.yml|.github/workflows/edge123-lock-appearance-group.yml|.github/workflows/edge124-horizontal-simple.yml|.github/workflows/edge126-production-stage.yml|.github/workflows/edge126-signed-verify.yml|release-assets/1.0.126/main-signature.json|tests/edge126-signed-device.sh|tests/app-inventory-device.sh|tests/app-lock-controls/AppLockControlsDeviceTest.java|tests/app-pairs-device.sh|tests/device-smoke.sh|tests/finish-whats-new-guide.sh|tests/freezer-system-device.sh|tests/horizontal-simple/HorizontalSimpleDeviceTest.java|tests/input-device-smoke.sh|tests/keyboard-layout-device.sh|tests/share-with-device.sh|tests/sidebar-resize-device.sh|tests/window-engine/WindowEngineInstrumentation.java) ;; *) echo "Production source changed: $file";exit 1;; esac
+          done <changed.txt
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53161234255 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53161234255/jobs --jq '.jobs[]|select(.name=="unsigned")|.conclusion')" == success ]]
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18410207852/zip > "$RUNNER_TEMP/unsigned.zip"
+          mkdir -p stage-dist dist build
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d stage-dist
+          echo 'ab2102647d6d6f905b24e6ab789b6cc2b09095dd1967e023f382486942512609  stage-dist/EdgeSwitch-unsigned.apk'|sha256sum -c
+          python3 embedded-engine/apk-signature.py apply stage-dist/EdgeSwitch-unsigned.apk dist/EdgeSwitch-1.0.126.apk release-assets/1.0.126/main-signature.json
+          echo "$APK_SHA  dist/EdgeSwitch-1.0.126.apk"|sha256sum -c
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for apk in dist/*.apk stage-dist/Compatibility-signed.apk; do
+            "$tools/apksigner" verify --print-certs "$apk"|grep -F "Signer #1 certificate SHA-256 digest: $SIGNER"
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+          unzip -p dist/EdgeSwitch-1.0.126.apk assets/compat/porter-compat.apk|cmp - stage-dist/Compatibility-signed.apk
+          "$tools/aapt2" dump badging dist/EdgeSwitch-1.0.126.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='240' versionName='1.0.126'" "$RUNNER_TEMP/badging.txt"
+          curl -fL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.121/EdgeSwitch-1.0.121.apk -o build/previous.apk
+          "$tools/apksigner" verify --print-certs build/previous.apk|grep -F "Signer #1 certificate SHA-256 digest: $SIGNER"
+      - name: Compile test probes from same source and verify disposable payload
+        run: |
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mv build/previous.apk "$RUNNER_TEMP/previous.apk"
+          bash build.sh
+          cp "$RUNNER_TEMP/previous.apk" build/previous.apk
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_LOCK_CONTROLS=1 TEST_HORIZONTAL_SIMPLE=1 TEST_EDGE_FRAME_PROFILE=1 bash tests/build-test-apks.sh
+          python3 - <<'PY'
+          import zipfile
+          a=zipfile.ZipFile('dist/EdgeSwitch-1.0.126.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          print('PASS same production payload (disposable instrumentation signer only).')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edge126-original-and-payload
+          path: |
+            dist/EdgeSwitch-1.0.126.apk
+            build/previous.apk
+            build/emulator-app.apk
+            build/emulator-app-lock-controls.apk
+            build/emulator-horizontal-simple.apk
+            build/emulator-fixture.apk
+            build/profile-fixtures/*.apk
+  runtime:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+        group: [signed-upgrade, password-payload, style-group-payload, horizontal-payload]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: edge126-original-and-payload
+          path: .
+      - name: Enable emulator KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/edge126-signed-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge126-exact-${{ matrix.group }}-${{ matrix.api }}
+          path: diagnostics/
