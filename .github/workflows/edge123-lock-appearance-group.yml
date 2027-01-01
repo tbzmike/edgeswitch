@@ -1,5 +1,7 @@
 name: EdgeSwitch lock customization and group validation
 on:
+  push:
+    branches: [feature/1.0.125-floating-child-provenance]
   pull_request:
     branches: [main, feature/1.0.122-custom-app-lock-password]
     paths:

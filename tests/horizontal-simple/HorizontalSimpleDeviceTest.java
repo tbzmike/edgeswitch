@@ -59,9 +59,14 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
             runOnMainSync(()->findDirect(EditText.class).setText(""));
             await(()->find(HorizontalSimpleStrip.class)!=null&&stripChildCount()>=2,"horizontal cards not restored after search");
             // Hold the mode control to switch orientations, preserving the normal mode cycle.
-            runOnMainSync(()->{
-                View v=textDirect(app.getString(R.string.sidebar_go_full));if(v==null||!v.performLongClick())throw new AssertionError("mode orientation toggle absent");
-            });
+            // Resolve the live production resource by name; evaluation and
+            // merged Gradle R tables may allocate different numeric IDs.
+            int fullId=app.getResources().getIdentifier("sidebar_go_full","string",app.getPackageName());
+            check(fullId!=0,"live Full control string absent");
+            String fullLabel=app.getString(fullId);
+            boolean[] toggled={false};
+            runOnMainSync(()->{View v=textDirect(fullLabel);toggled[0]=v!=null&&v.performLongClick();});
+            check(toggled[0],"mode orientation toggle absent");
             await(()->PanelModes.selected(prefs)==PanelModes.SIMPLE&&find(HorizontalSimpleStrip.class)==null,"original Simple orientation not restored");
             check(find(SidebarTabStrip.class)==null,"vertical Simple tabs changed");
             result.putString("stream","PASS: real horizontal Simple panel, visible tabs, bottom search, actual horizontal swipe, bounded cards, search and original Simple orientation.\n");

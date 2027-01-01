@@ -15,6 +15,8 @@ a shell pm clear "$pkg"
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell settings put global development_settings_enabled 1
 a shell am start -n "$pkg/.MainActivity"
+source "$(dirname "$0")/finish-whats-new-guide.sh"
+finish_whats_new_guide a
 scratch=$(mktemp)
 trap 'rm -f "$scratch"' EXIT
 xy(){

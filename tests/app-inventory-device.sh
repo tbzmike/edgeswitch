@@ -15,20 +15,28 @@ trap 'dump > diagnostics/app-inventory-ui.xml || true; a shell logcat -d -s Andr
 xy(){ dump | python3 -c '
 import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
+  if len(sys.argv)>2 and n.get("class")!=sys.argv[2]: continue
   if sys.argv[1].casefold() in ((n.get("text") or "").casefold(),(n.get("content-desc") or "").casefold()):
     x,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
     if r>x and b>t: print((x+r)//2,(t+b)//2); break
 else: sys.exit(1)
-' "$1";}
-tap(){ local p; for _ in {1..6}; do if p=$(xy "$1"); then a shell input tap $p; return; fi; sleep .45; done; return 1; }
+' "$@";}
+tap(){ local p; for _ in {1..6}; do if p=$(xy "$@"); then a shell input tap $p; return; fi; sleep .45; done; return 1; }
 a shell rm -f /sdcard/Download/EdgeSwitch-app-list.txt /sdcard/Documents/EdgeSwitch-app-list.txt
 a shell pm disable-user --user 0 "$fixture"
+a shell am force-stop "$pkg"
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
 a shell am start -W -n "$pkg/.MainActivity"
-for _ in {1..12}; do
-    if xy 'Export app list' >/dev/null; then break; fi
-    a shell input swipe 520 1460 520 730 430
-done
-tap 'Export app list'
+source "$(dirname "$0")/finish-whats-new-guide.sh"
+finish_whats_new_guide a
+tap 'Search EdgeSwitch settings'
+a shell input text 'Export%sapp%slist'
+a shell input keyevent KEYCODE_BACK
+xy 'Export app list' 'android.widget.EditText' >/dev/null
+tap 'Export app list' 'android.widget.TextView'
+# Settings search reveals the actual button; clicking it exports the real list.
+tap 'Export app list' 'android.widget.TextView'
 tap 'Save'
 found=
 for _ in {1..16}; do
