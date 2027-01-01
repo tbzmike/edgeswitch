@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/main/java/za/co/edgeswitch/sidebar/AppLockAppearance.java'
       - '.github/workflows/edge123-lock-appearance-group.yml'
+      - 'tests/app-lock-controls/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -53,6 +54,9 @@ jobs:
             adb install --no-streaming build/emulator-fixture.apk
             adb shell wm size 1080x2400
             adb shell am instrument -w -e styleGroupOnly true za.co.edgeswitch.app_lock_controls_test/za.co.edgeswitch.sidebar.AppLockControlsDeviceTest | tee diagnostics/style-group-ui.txt
+            adb shell uiautomator dump /sdcard/group-window.xml || true
+            adb pull /sdcard/group-window.xml diagnostics/group-window.xml || true
+            adb exec-out screencap -p > diagnostics/group-screen.png || true
             grep -F 'PASS: local lock-screen theme and user-selected background, authenticated exact group unlock and screen-off relock.' diagnostics/style-group-ui.txt
       - uses: actions/upload-artifact@v4
         if: always()
