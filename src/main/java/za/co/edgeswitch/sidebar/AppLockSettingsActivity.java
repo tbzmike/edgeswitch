@@ -89,6 +89,20 @@ public final class AppLockSettingsActivity extends Activity {
         if(page!=0){drawBrowser();return;}
         ScrollView scroll=new ScrollView(this);scroll.addView(layout);setContentView(scroll);
         heading(layout,"App Lock");
+        heading(layout,"Authentication");
+        boolean custom=AppLockPassword.configured(this);
+        text(layout,custom?"Custom App Lock password is active. All App Lock authentication uses it instead of phone credentials. Existing trusted contexts and re-entry grace remain as configured.":"Use your phone's authentication or set a separate App Lock password. Android credentials are still required to use App Lock.");
+        action(layout,custom?"Change custom App Lock password":"Set custom App Lock password",true,()->{
+            if(allowed())AppLockPassword.change(this,this::allowed,()->{forget();draw();});
+        });
+        if(custom)action(layout,"Return to phone authentication",false,()->{
+            if(!allowed())return;
+            new android.app.AlertDialog.Builder(this).setTitle("Remove custom App Lock password?")
+                .setMessage("App Lock will return to your existing phone authentication preferences.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->{
+                    if(allowed()&&AppLockPassword.remove(this)){forget();draw();}
+                }).show();
+        });
         boolean on=AppLockConfig.enabled(this),ready=AppLockService.ready(this),secure=AppLockConfig.secure(this);
         text(layout,on?(ready&&secure?"Protection active when selected apps or activities appear.":"Protection paused: device authentication or Accessibility access is unavailable.")
                 :"Protection is off. Saved rules are kept until you enable it.");
@@ -111,10 +125,10 @@ public final class AppLockSettingsActivity extends Activity {
         });
         text(layout,"Only genuinely new eligible user apps are added as whole-app rules. Existing apps and updates are not added. This setting does not enable protection by itself.");
         action(layout,"Choose whole apps ("+AppLockConfig.apps(this).size()+")",true,()->{if(allowed()){page=1;draw();}});
-        text(layout,"Standard locks the entire selected app. Whole-app rules still apply in Advanced mode.");
+        text(layout,"Standard locks eligible downloaded apps. Advanced also includes supported ordinary preinstalled apps.");
         if(AppLockConfig.advanced(this)){
             action(layout,"Activity Browser ("+AppLockConfig.features(this).size()+" rules)",true,()->{if(allowed()){page=2;draw();}});
-            text(layout,"Pick individual declared activities from any eligible app. Only those exact activity classes are protected; other app features remain available. Turning Advanced off preserves but pauses its activity rules.");
+            text(layout,"Pick individual declared activities from eligible apps, including supported built-in gallery, calculator and music apps. Turning Advanced off pauses these system-app and activity rules without deleting them.");
             switchRow("Experimental exact screen-header lock",AppLockLockHeadersOn(),value->{
                 if(!allowed())return;
                 if(value&&!AppLockScreenService.ready(this)){
@@ -146,27 +160,13 @@ public final class AppLockSettingsActivity extends Activity {
         switchRow("Use enrolled biometrics when available",AppLockConfig.prefs(this).getBoolean(AppLockConfig.USE_BIOMETRICS,true),value->{
             if(allowed())AppLockConfig.prefs(this).edit().putBoolean(AppLockConfig.USE_BIOMETRICS,value).apply();
         });
-        heading(layout,"Authentication");
-        boolean custom=AppLockPassword.configured(this);
-        text(layout,custom?"Custom App Lock password is active. All App Lock authentication uses it instead of phone credentials. Existing trusted contexts and re-entry grace remain as configured.":"Use your phone's authentication or set a separate App Lock password. Android credentials are still required to use App Lock.");
-        action(layout,custom?"Change custom App Lock password":"Set custom App Lock password",true,()->{
-            if(allowed())AppLockPassword.change(this,this::allowed,()->{forget();draw();});
-        });
-        if(custom)action(layout,"Return to phone authentication",false,()->{
-            if(!allowed())return;
-            new android.app.AlertDialog.Builder(this).setTitle("Remove custom App Lock password?")
-                .setMessage("App Lock will return to your existing phone authentication preferences.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->{
-                    if(allowed()&&AppLockPassword.remove(this)){forget();draw();}
-                }).show();
-        });
         text(layout,"When the custom password is not configured, Android 11 and newer use your available enrolled face/fingerprint or phone PIN, pattern or password through the Android prompt. Older versions use compatible device credentials. EdgeSwitch never sees them. Long-press a selected row to choose its authentication and re-entry grace period. Screen off always re-locks.");
         switchRow("Advanced detection with already-authorized Shizuku",AppLockDetection.enabled(this),value->{
             if(allowed())AppLockConfig.prefs(this).edit().putBoolean(AppLockDetection.ENABLED,value).apply();
         });
         text(layout,AppLockDetection.diagnostics(this,ready));
         heading(layout,"Important limitations");
-        text(layout,"Android third-party App Lock is best effort: it reacts after the foreground event, not before an app draws; Recents snapshots, notifications, split screen and apps that do not expose a distinct Activity can reveal content. System apps, dialer, home and keyboard are excluded. Disabling Accessibility or force-stopping EdgeSwitch disables external-app protection. Use an app's own security for sensitive data. WhatsApp chats commonly share one Activity. The optional exact screen-header marker can distinguish only uniquely exposed headers; use WhatsApp's native Chat Lock for reliable individual chat protection.");
+        text(layout,"Android third-party App Lock is best effort: it reacts after the foreground event, not before an app draws; Recents snapshots, notifications, split screen and apps that do not expose a distinct Activity can reveal content. Android Settings, administrator, installer, permissions, emergency, home, dialer and keyboard remain outside App Lock. Disabling Accessibility or force-stopping EdgeSwitch disables external-app protection. Use an app's own security for sensitive data. WhatsApp chats commonly share one Activity. The optional exact screen-header marker can distinguish only uniquely exposed headers; use WhatsApp's native Chat Lock for reliable individual chat protection.");
         action(layout,"Back",false,this::finish);
     }
     private void switchRow(String label,boolean checked,java.util.function.Consumer<Boolean> change){
@@ -180,9 +180,10 @@ public final class AppLockSettingsActivity extends Activity {
     private void drawBrowser(){
         final int viewPage=page;
         heading(layout,page==1?"Choose whole apps":page==2?"Activity Browser · Choose app":"Activity Browser · "+browserLabel);
-        text(layout,page==3?"Select exact declared activities. Nonexported classes are listed for identification only, never launched by this browser. A class may be shared by several internal screens.":"Search installed user apps. Essential Android, launchers, keyboards and default dialer/SMS apps are excluded.");
+        text(layout,page==3?"Select exact declared activities. Nonexported classes are listed for identification only, never launched by this browser. A class may be shared by several internal screens.":"Search eligible installed apps. Advanced includes supported ordinary built-in apps. System-managed controls are identifiable but not lockable.");
         search=new EditText(this);search.setSingleLine(true);search.setTextColor(colors.text);search.setHintTextColor(colors.sub);
         search.setHint(page==3?"Search activity name or class":"Search app or package");
+        search.setContentDescription(page==3?"Search activity name or class":"Search app or package");
         Ui.place(this,layout,search,6);
         list=new ListView(this);list.setDividerHeight(Ui.dp(this,1));list.setAdapter(adapter);
         layout.addView(list,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
@@ -204,14 +205,16 @@ public final class AppLockSettingsActivity extends Activity {
             }});
         },"AppLockBrowser");scan.start();
     }
+    private static final String ADMIN_INFO="@system-managed-device-admin";
     private ArrayList<Row> appRows(){
         ArrayList<Row> rows=new ArrayList<>();PackageManager pm=getPackageManager();
         Set<String> excluded=AppLockConfig.excluded(this),seen=new HashSet<>();
         try{for(ResolveInfo r:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),AppLaunch.MATCH_INACTIVE)){
             if(Thread.currentThread().isInterrupted())break;
             ActivityInfo a=r.activityInfo;if(a==null||!seen.add(a.packageName)||!AppLockConfig.eligible(this,a.packageName,excluded))continue;
-            rows.add(new Row(a.packageName,a.applicationInfo.loadLabel(pm).toString(),a.packageName));
+            rows.add(new Row(a.packageName,a.applicationInfo.loadLabel(pm).toString(),a.packageName+(AppLockConfig.preinstalled(a.applicationInfo)?" · Built-in app":"")));
         }}catch(RuntimeException ignored){}
+        if(AppLockConfig.advanced(this))rows.add(new Row(ADMIN_INFO,"Device admin apps","Android security · System-managed, not lockable"));
         rows.sort(Comparator.comparing(r->r.label.toLowerCase(Locale.ROOT)));return rows;
     }
     private ArrayList<Row> activityRows(String pkg){
@@ -248,7 +251,16 @@ public final class AppLockSettingsActivity extends Activity {
             LinearLayout labels=new LinearLayout(AppLockSettingsActivity.this);labels.setOrientation(LinearLayout.VERTICAL);
             labels.addView(Ui.label(AppLockSettingsActivity.this,row.label,16,colors.text));
             labels.addView(Ui.label(AppLockSettingsActivity.this,row.subtitle,12,colors.sub));cell.addView(labels,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-            if(page==2){cell.setOnClickListener(v->{if(allowed()){browserPackage=row.key;browserLabel=row.label;page=3;draw();}});}
+            if(ADMIN_INFO.equals(row.key)){
+                cell.setOnClickListener(v->{
+                    if(!allowed())return;
+                    try{
+                        Intent target=SystemPages.deviceAdmin(AppLockSettingsActivity.this);
+                        if(target!=null)startActivity(target);
+                        else Toast.makeText(AppLockSettingsActivity.this,"Open Android Security settings to manage device admins.",Toast.LENGTH_LONG).show();
+                    }catch(RuntimeException e){Toast.makeText(AppLockSettingsActivity.this,"Open Android Security settings to manage device admins.",Toast.LENGTH_LONG).show();}
+                });
+            }else if(page==2){cell.setOnClickListener(v->{if(allowed()){browserPackage=row.key;browserLabel=row.label;page=3;draw();}});}
             else{
                 CheckBox box=new CheckBox(AppLockSettingsActivity.this);String pref=page==1?AppLockConfig.APPS:AppLockConfig.FEATURES;
                 box.setChecked((page==1?AppLockConfig.apps(AppLockSettingsActivity.this):AppLockConfig.features(AppLockSettingsActivity.this)).contains(row.key));

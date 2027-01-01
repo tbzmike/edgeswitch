@@ -25,7 +25,7 @@ final class AppLockConfig {
     static boolean hideNotifications(Context c){return enabled(c)&&prefs(c).getBoolean(HIDE_NOTIFICATIONS,true);}
     static boolean protectedPackage(Context c,String pkg){
         if(!enabled(c)||pkg==null)return false;
-        if(apps(c).contains(pkg))return true;
+        if(apps(c).contains(pkg))return advanced(c)||!isPreinstalled(c,pkg);
         if(advanced(c))for(String key:features(c))if(key.startsWith(pkg+"/"))return true;
         return AppLockScreenRules.protectedPackage(c,pkg);
     }
@@ -78,7 +78,7 @@ final class AppLockConfig {
             if(pkg==null)continue;
             boolean newInstall=NewAppEnrollmentPolicy.newlyInstalled(pkg,candidate.firstInstallTime,since,seen,added.contains(pkg));
             seen.add(NewAppEnrollmentPolicy.identity(pkg,candidate.firstInstallTime));
-            if(newInstall&&eligible(c,pkg,excluded))next.add(pkg);
+            if(newInstall&&candidate.applicationInfo!=null&&!preinstalled(candidate.applicationInfo)&&eligible(c,pkg,excluded))next.add(pkg);
         }
         if(newAppsEnabled(c)&&p.getLong(AUTO_SINCE,0)==since)
             p.edit().putStringSet(AUTO_SEEN,seen).putStringSet(APPS,next).apply();
@@ -90,7 +90,7 @@ final class AppLockConfig {
         if(on)s.add(key);else s.remove(key);
         prefs(c).edit().putStringSet(pref,s).apply();
     }
-    /** Exclude Android/system, current/alternate launchers, IMEs and default phone/SMS apps. */
+    /** Exclude Android, current/alternate launchers, IMEs and default phone/SMS apps. */
     static Set<String> excluded(Context c){
         HashSet<String> set=new HashSet<>();
         set.add(c.getPackageName());
@@ -103,13 +103,25 @@ final class AppLockConfig {
         try{InputMethodManager m=c.getSystemService(InputMethodManager.class);if(m!=null)m.getInputMethodList().forEach(i->set.add(i.getPackageName()));}catch(RuntimeException ignored){}
         return set;
     }
+    static boolean preinstalled(ApplicationInfo info){
+        return info!=null&&(info.flags&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0;
+    }
+    static boolean isPreinstalled(Context c,String pkg){
+        try{return preinstalled(c.getPackageManager().getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE));}
+        catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return false;}
+    }
     static boolean eligible(Context c,String pkg,Set<String> excluded){
         if(pkg==null||excluded.contains(pkg))return false;
         try{
             PackageManager pm=c.getPackageManager();
             ApplicationInfo info=pm.getApplicationInfo(pkg,AppLaunch.MATCH_INACTIVE);
-            return (info.flags&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))==0
-                && !pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg),AppLaunch.MATCH_INACTIVE).isEmpty();
+            if(preinstalled(info)){
+                if(!AppLockPreinstalledPolicy.eligible(pkg,advanced(c),true,false))return false;
+                // Fail closed if the platform cannot establish the current critical-role state.
+                PackageInfo details=pm.getPackageInfo(pkg,AppLaunch.MATCH_INACTIVE);
+                if(FreezerSystemTargets.protectedPackage(info,FreezerSystemTargets.apex(details),FreezerSystemTargets.active(c)))return false;
+            }
+            return !pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg),AppLaunch.MATCH_INACTIVE).isEmpty();
         }catch(PackageManager.NameNotFoundException|RuntimeException absent){return false;}
     }
     static boolean declared(Context c,String pkg,String cls){

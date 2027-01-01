@@ -23,6 +23,9 @@ public final class SettingsResolverTest {
         check(wifiRoute.getComponent().getPackageName().equals("com.android.settings"));
         check((wifiRoute.getFlags()&0x10000000)!=0);
         check((context.pm.lastFlags&0x00100000)!=0);
+        SystemPages.Page admin=Arrays.stream(SystemPages.ALL).filter(p->"device-admin".equals(p.id)).findFirst().get();
+        check(SystemPages.resolve(context,admin).getAction().equals("android.settings.SECURITY_SETTINGS"));
+        check(Arrays.asList(admin.aliases).contains("device admin"));
         SystemPages.Page history=Arrays.stream(SystemPages.ALL)
                 .filter(p -> "notification-history".equals(p.id)).findFirst().get();
         check(history.parent.equals("Notifications"));
@@ -64,7 +67,7 @@ public final class SettingsResolverTest {
         context.pm.feature=true;
         context.pm.choices=Arrays.asList(fake,protectedPage,hidden);
         check(SystemPages.resolve(context,wifi)==null);
-        System.out.println("Settings resolver: 24 checks passed");
+        System.out.println("Settings resolver: 26 checks passed");
     }
     private static ResolveInfo handler(String name,int flags,String permission){
         ResolveInfo result=new ResolveInfo();

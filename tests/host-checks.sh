@@ -11,6 +11,8 @@ compile() {
 src=src/main/java/za/co/edgeswitch/sidebar
 compile "$src/AppLockPasswordPolicy.java" tests/AppLockPasswordPolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.AppLockPasswordPolicyTest
+compile "$src/AppLockPreinstalledPolicy.java" tests/AppLockPreinstalledPolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.AppLockPreinstalledPolicyTest
 compile "$src/ReleaseLog.java" tests/ReleaseLogTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.ReleaseLogTest docs/public-release-history.md RELEASES.md
 compile "$src/PanelProfileOrder.java" tests/PanelProfileOrderTest.java

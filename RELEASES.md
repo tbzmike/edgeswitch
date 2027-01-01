@@ -1,6 +1,7 @@
 ## 1.0.122
 
 - Optional separate local App Lock password, salted PBKDF2-HMAC-SHA256 verifier and bounded retry delays. It replaces biometric/device-credential prompts for selected eligible user apps and dedicated App Lock management screens when configured. Remove it from authenticated App Lock settings to restore device authentication. Existing trusted contexts and re-entry grace still apply. Phone screen lock and Android Accessibility are still required. Android Settings, package installer and administrative permission controls remain available. This is ordinary app privacy, not a device-supervision or anti-removal mechanism.
+- Advanced App Lock now permits selected ordinary built-in calculator, gallery and music packages where Android reports them as noncritical. System-managed Device admin apps can be found in the Activity Browser and general settings search for navigation only. Android settings, installer and permission/admin controls remain accessible.
 
 ## 1.0.121
 

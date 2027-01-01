@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 python - <<'PY'
 from pathlib import Path
+import re
 p=Path('src/main/java/za/co/edgeswitch/sidebar')
 a=(p/'NotificationArchiveActivity.java').read_text()
 s=(p/'SidebarService.java').read_text()
@@ -22,7 +23,7 @@ assert 'setAction(SidebarService.OPEN_FROM_ARCHIVE).putExtra(EXTRA_VIEW_STATE,st
 assert 'archive.setOnClickListener(v->openFloatingViewer(SidebarService.OPEN_FROM_ARCHIVE))' in m
 assert 'if ((fromArchive||fromFiles||fromUsage) && (running || searchOnly))' in s
 assert 'searchOnly = openSearch || fromArchive || fromFiles || fromUsage;' in s
-assert 'if(fromArchive) showArchive(archiveState);' in s
+assert re.search(r'if\s*\(fromArchive\)\s*\{?\s*showArchive\(archiveState\);', s)
 assert 'panel.addView(archiveViewer,' in s
 assert 'current.flags|=WindowManager.LayoutParams.FLAG_SECURE;' in s
 assert 'archiveViewer.consumeBack()' in s and 'running = !searchOnly;' in s

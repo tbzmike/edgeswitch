@@ -81,6 +81,7 @@ final class SystemPages {
         page("storage","Storage",null,Settings.ACTION_INTERNAL_STORAGE_SETTINGS,"internal storage","space","disk"),
         page("location","Location",null,Settings.ACTION_LOCATION_SOURCE_SETTINGS,"gps","location settings"),
         page("security","Security",null,Settings.ACTION_SECURITY_SETTINGS,"security settings"),
+        page("device-admin","Device admin apps",null,Settings.ACTION_SECURITY_SETTINGS,"device admin","device administrator","device administration","admin apps"),
         page("emergency","Safety and emergency",null,"android.settings.EMERGENCY_SETTINGS","emergency settings","sos","safety settings"),
         page("privacy","Privacy",null,Settings.ACTION_PRIVACY_SETTINGS,"privacy settings"),
         page("accessibility","Accessibility",null,Settings.ACTION_ACCESSIBILITY_SETTINGS,"accessibility settings"),
@@ -181,11 +182,27 @@ final class SystemPages {
     static Intent resolve(Context context,Page page) {
         if(!available(context,page)) return null;
         if(page.indexRoute!=null) return SystemSettingsIndex.resolve(context,page);
+        if("device-admin".equals(page.id))return deviceAdmin(context);
         for(String action:page.actions) {
             Intent result=systemActivity(context,new Intent(action));
             if(result!=null) return result;
         }
         return null;
+    }
+
+    /** Open Android's genuine exported device-admin UI; no permission or policy changes. */
+    static Intent deviceAdmin(Context context){
+        for(String klass:new String[]{"com.android.settings.Settings$DeviceAdminSettingsActivity","com.android.settings.DeviceAdminSettings"}){
+            try{
+                ComponentName component=new ComponentName("com.android.settings",klass);
+                ResolveInfo target=new ResolveInfo();
+                target.activityInfo=context.getPackageManager().getActivityInfo(component,0);
+                if(canOpen(context,target)&&"com.android.settings".equals(target.activityInfo.packageName)
+                    &&klass.equals(target.activityInfo.name))
+                    return explicit(new Intent("android.intent.action.MAIN"),target.activityInfo);
+            }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){}
+        }
+        return systemActivity(context,new Intent(Settings.ACTION_SECURITY_SETTINGS));
     }
 
     static Intent appInfo(Context context,String application) {

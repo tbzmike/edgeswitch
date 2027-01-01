@@ -45,7 +45,7 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             check(km!=null&&km.isDeviceSecure(),"emulator PIN setup failed");
             verifyComponents();
             if(passwordOnly){
-                verifyPassword();result.putString("stream","\nPASS: custom App Lock password setup, wrong password refusal, controls authentication and return to phone credentials.\n");finish(Activity.RESULT_OK,result);return;
+                verifyPassword();result.putString("stream","\nPASS: custom App Lock password setup, wrong password refusal, controls authentication and return to phone credentials; Advanced browser navigation verified.\n");finish(Activity.RESULT_OK,result);return;
             }
             if(backupOnly){
                 verifyBackup();
@@ -133,9 +133,42 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         runOnMainSync(controls::finish);
         waitVisible("Unlock App Lock settings");tap("Unlock App Lock settings");waitVisible("App Lock password");
         tap("App Lock password");shell("input text "+separate);tap("Unlock");
-        scrollTo("Return to phone authentication");tap("Return to phone authentication");tap("Remove");
+        waitVisible("Enable App Lock");scrollTo("Return to phone authentication");tap("Return to phone authentication");tap("Remove");
         waitVisible("Unlock App Lock settings");check(!context.getSharedPreferences("private_app_lock",Context.MODE_PRIVATE).contains("custom_password_verifier"),"custom verifier not removed");
-        tap("Unlock App Lock settings");authenticate();waitVisible("Enable App Lock");runOnMainSync(settings::finish);
+        tap("Unlock App Lock settings");authenticate();waitVisible("Enable App Lock");
+        verifyAdvancedBrowser();
+        runOnMainSync(settings::finish);
+    }
+    private void verifyAdvancedBrowser() throws Exception{
+        scrollTo("Advanced mode");tap("Advanced mode");
+        scrollTo("Activity Browser (0 rules)");tap("Activity Browser (0 rules)");
+        waitVisible("Search app or package");
+        // Verify an ordinary built-in app when the emulator ships one. No synthetic system package is installed.
+        String found=null;
+        PackageManager pm=context.getPackageManager();
+        for(String pkg:new String[]{"com.android.calculator2","com.google.android.calculator","com.google.android.apps.photos","com.android.gallery3d"}){
+            try{
+                android.content.pm.ApplicationInfo info=pm.getApplicationInfo(pkg,0);
+                if((info.flags&(android.content.pm.ApplicationInfo.FLAG_SYSTEM|android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0
+                    &&pm.getLaunchIntentForPackage(pkg)!=null){found=pkg;break;}
+            }catch(PackageManager.NameNotFoundException unavailable){}
+        }
+        if(found!=null){
+            tap("Search app or package");shell("input text "+found);waitVisible(found+" · Built-in app");tap(found+" · Built-in app");
+            waitVisible("Search activity name or class");tap("Back");waitVisible("Search app or package");
+        }else android.util.Log.i("EdgeSwitchTest","No supported built-in app present in this emulator image.");
+        tap("Search app or package");shell("input text Device%sadmin");waitVisible("Device admin apps");
+        check(find("Protect Device admin apps Android security · System-managed, not lockable")==null,"device admin presented as a lock rule");
+        waitVisible("Android security · System-managed, not lockable");tap("Device admin apps");
+        boolean nativePage=false;
+        for(int i=0;i<30&&!nativePage;i++){
+            String windows=shell("dumpsys window");
+            for(String line:windows.split("\\n"))if(line.contains("mCurrentFocus=")&&line.contains("com.android.settings")&&(line.contains("DeviceAdmin")||line.contains("Security")))nativePage=true;
+            if(!nativePage)SystemClock.sleep(300);
+        }
+        check(nativePage,"Android device-admin or security page did not open");
+        check(!context.getSharedPreferences("private_app_lock",Context.MODE_PRIVATE).getStringSet("whole_apps",java.util.Collections.emptySet()).contains("@system-managed-device-admin"),"device-admin sentinel saved as a rule");
+        shell("input keyevent KEYCODE_BACK");
     }
     private void verifyComponents() throws Exception{
         PackageManager pm=context.getPackageManager();
