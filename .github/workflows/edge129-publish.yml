@@ -11,7 +11,7 @@ concurrency:
 env:
   EXPECTED_MAIN: 88a431e15d9714ba1ad177e692e08b53c227a7af
   TESTED_SOURCE: 796d567b57bf22f6fb5fb9e6286becf45d4285ea
-  EXACT_SIGNED_SOURCE: e4a71526aaeb487ef4efd65eb6dfbe0b4b681b2c
+  EXACT_SIGNED_SOURCE: 26ebf3643fd8a40ea5d4b339ef82648d7eb5d929
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
   APK_SHA: a19fd036dca7f0ded6f8b3508b809a19d90e8b9cfde9fcdbbf64eabe96eb356b
   TAG: v1.0.129
@@ -38,8 +38,8 @@ jobs:
           [[ "$GITHUB_REPOSITORY" == tbzmike/edgeswitch ]]
           git merge-base --is-ancestor "$EXPECTED_MAIN" "$TESTED_SOURCE"
           git merge-base --is-ancestor "$TESTED_SOURCE" "$GITHUB_SHA"
-          [[ "$(git diff --name-only "$TESTED_SOURCE" "$GITHUB_SHA" | sort)" == $'.github/workflows/edge129-publish.yml\nrelease-assets/1.0.129/main-signature.json\ntests/edge129-signed-device.sh\ntests/horizontal-simple/HorizontalSimpleDeviceTest.java' ]]
-          for file in release-assets/1.0.129/main-signature.json tests/edge129-signed-device.sh tests/horizontal-simple/HorizontalSimpleDeviceTest.java; do
+          [[ "$(git diff --name-only "$TESTED_SOURCE" "$GITHUB_SHA" | sort)" == $'.github/workflows/edge129-publish.yml\nrelease-assets/1.0.129/main-signature.json\ntests/edge129-enter-single-device.sh\ntests/edge129-signed-device.sh\ntests/horizontal-simple/HorizontalSimpleDeviceTest.java' ]]
+          for file in release-assets/1.0.129/main-signature.json tests/edge129-enter-single-device.sh tests/edge129-signed-device.sh tests/horizontal-simple/HorizontalSimpleDeviceTest.java; do
             git show "$EXACT_SIGNED_SOURCE:$file" | cmp - "$file"
           done
           while IFS= read -r file; do
@@ -70,7 +70,7 @@ jobs:
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53180436398 --jq .head_sha)" == 0e1b4ac0d3dcdfe6eb2c571b9fef49b550cc9706 ]]
           gh api repos/$GITHUB_REPOSITORY/actions/runs/53180436398/jobs --jq '.jobs' > "$RUNNER_TEMP/signed.json"
           jq -e 'length==11 and ([.[]|select(.conclusion=="success")]|length)==10 and all(.[]|select(.name!="runtime (36, horizontal-payload)"); .conclusion=="success")' "$RUNNER_TEMP/signed.json" >/dev/null
-          wait_gate 53182826159 "$EXACT_SIGNED_SOURCE" 2
+          wait_gate 53183775190 "$EXACT_SIGNED_SOURCE" 9
       - name: Assemble exact tested APK and matching clean release source ZIP
         env:
           GH_TOKEN: ${{ github.token }}

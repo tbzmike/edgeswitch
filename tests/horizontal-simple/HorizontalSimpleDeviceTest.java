@@ -21,7 +21,16 @@ import java.io.FileOutputStream;
 
 /** Test the genuine overlay using the same app, mode, tabs and touch path as the user. */
 public final class HorizontalSimpleDeviceTest extends Instrumentation {
-    @Override public void onCreate(Bundle args){super.onCreate(args);start();}
+    private int singleMode=-1;
+    private boolean singleBottom;
+    @Override public void onCreate(Bundle args){
+        super.onCreate(args);
+        if(args!=null&&args.getString("singleMode")!=null){
+            singleMode=Integer.parseInt(args.getString("singleMode"));
+            singleBottom="true".equals(args.getString("singleBottom"));
+        }
+        start();
+    }
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -32,6 +41,21 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
                     &&PanelModes.next(PanelModes.SIMPLE)==PanelModes.SIMPLE_HORIZONTAL
                     &&PanelModes.next(PanelModes.SIMPLE_HORIZONTAL)==PanelModes.FULL,"four-mode cycle");
             android.content.SharedPreferences prefs=Ui.prefs(app);
+            if(singleMode>=0){
+                check(PanelModes.valid(singleMode),"invalid requested mode");
+                android.content.SharedPreferences.Editor setup=prefs.edit();
+                PanelModes.write(setup,singleMode);
+                setup.putBoolean(PanelPreferences.BOTTOM_UP,singleBottom).putInt("tab",2).putBoolean(Ui.KEYBOARD_ON_LAUNCH,false).commit();
+                startActivitySync(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                final Throwable[] error={null};
+                runOnMainSync(()->{try{app.startForegroundService(new Intent(app,SidebarService.class));}
+                    catch(RuntimeException e){error[0]=e;}});
+                check(error[0]==null,"ordinary service failed to start "+error[0]);
+                await(()->find(HandleSettings.Mark.class)!=null,"ordinary handle missing");
+                verifyEnter(app,prefs,singleMode,singleBottom);
+                result.putString("stream","PASS: independent physical Enter mode="+singleMode+" bottomUp="+singleBottom+".\n");
+                finish(Activity.RESULT_OK,result);return;
+            }
             android.content.SharedPreferences.Editor editor=prefs.edit();
             PanelModes.write(editor,PanelModes.SIMPLE_HORIZONTAL);
             editor.putInt("tab",2).putBoolean(Ui.KEYBOARD_ON_LAUNCH,false).commit();
