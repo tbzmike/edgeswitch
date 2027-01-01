@@ -226,3 +226,7 @@ if [[ "${TEST_PORTABLE_SPLIT:-0}" == 1 ]]; then
     build_test tests/split-portable-fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-split-fixture.apk \
         tests/split-portable-fixture/Second.java
 fi
+
+if [[ "${TEST_HORIZONTAL_SIMPLE:-0}" == 1 ]]; then
+    TEST_D8_MIN_API=28 build_test tests/horizontal-simple/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-horizontal-simple.apk tests/horizontal-simple/HorizontalSimpleDeviceTest.java
+fi

@@ -59,7 +59,7 @@ final class BackupData {
                     case "left": case Ui.REDUCE_MOTION: case Ui.KEYBOARD_ON_LAUNCH: case ContactSearch.OPT_IN:
                     case PanelPreferences.BACK_NAVIGATION: case PanelPreferences.SHOW_APP_SHORTCUTS: case PanelPreferences.BOTTOM_UP:
                     case PanelPreferences.SEARCH_BOTTOM: case PanelPreferences.BUTTONS_TOP:
-                    case SidebarStartupReceiver.OPT_IN: case PixelSwipePolicy.PREF: case PanelEntrance.FROM_TOP: case Ui.COMPACT_PANEL: case PanelModes.SIMPLE_PREF:
+                    case SidebarStartupReceiver.OPT_IN: case PixelSwipePolicy.PREF: case PanelEntrance.FROM_TOP: case Ui.COMPACT_PANEL: case PanelModes.SIMPLE_PREF: case PanelModes.HORIZONTAL_PREF:
                         return Kind.BOOLEAN;
                     case "sidebar_handle_x": case "sidebar_handle_y": case "sidebar_handle_length":
                     case "sidebar_handle_thickness": case "sidebar_handle_style": case "sidebar_handle_open":
@@ -73,6 +73,10 @@ final class BackupData {
                     case "simple_panel_portrait_x": case "simple_panel_portrait_y":
                     case "simple_panel_landscape_width": case "simple_panel_landscape_height": case "simple_panel_landscape_dock":
                     case "simple_panel_landscape_x": case "simple_panel_landscape_y":
+                    case "horizontal_panel_portrait_width": case "horizontal_panel_portrait_height": case "horizontal_panel_portrait_dock":
+                    case "horizontal_panel_portrait_x": case "horizontal_panel_portrait_y":
+                    case "horizontal_panel_landscape_width": case "horizontal_panel_landscape_height": case "horizontal_panel_landscape_dock":
+                    case "horizontal_panel_landscape_x": case "horizontal_panel_landscape_y":
                         return Kind.INTEGER;
                     case PinnedFolders.PREF: case "pins": case "recent": case SavedShortcuts.PREF: case "icon_pack": case AppearanceSpec.KEY:
                         return Kind.STRING;
@@ -190,7 +194,7 @@ final class BackupData {
                 }
                 if (key.equals("handle_y")) return n>=-1000&&n<=1000;
                 if (key.equals(SidebarPlacement.PREF)) return n>=0&&n<=2;
-                if (group.equals(SIDEBAR)&&(key.startsWith("panel_portrait_")||key.startsWith("panel_landscape_")||key.startsWith("simple_panel_portrait_")||key.startsWith("simple_panel_landscape_"))) {
+                if (group.equals(SIDEBAR)&&(key.startsWith("panel_portrait_")||key.startsWith("panel_landscape_")||key.startsWith("simple_panel_portrait_")||key.startsWith("simple_panel_landscape_")||key.startsWith("horizontal_panel_portrait_")||key.startsWith("horizontal_panel_landscape_"))) {
                     if(key.endsWith("_dock")) return n>=0&&n<=2;
                     if(key.endsWith("_x")||key.endsWith("_y")) return n>=0&&n<=10000;
                     return n>=1&&n<=65536;

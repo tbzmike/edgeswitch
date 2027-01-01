@@ -1,3 +1,8 @@
+## 1.0.124
+
+- Simple · Horizontal is selectable beside Full, Compact and original Simple. A wide, independently resizable panel uses the existing Simple app cards in a virtualized left/right scrolling strip, with larger icons, actual running status, launch times/durations, app shortcuts, visible scrollable tabs and bottom search/controls. Search results use the existing vertical list while typing; files and other subpages remain unchanged.
+- Horizontal swipes scroll the cards. Eligible green-dot background apps retain the explicit Close background app action on long press, rather than accidentally closing during carousel scrolling. Full, Compact and vertical Simple gesture behavior is unchanged.
+
 ## 1.0.123
 
 - Optional separate App Lock themes and a user-selected favorite image behind the clearly labelled lock screen. The image is reduced locally to a maximum 1080-pixel side, metadata is discarded, and no storage URI, cloud upload or background camera access is retained.
