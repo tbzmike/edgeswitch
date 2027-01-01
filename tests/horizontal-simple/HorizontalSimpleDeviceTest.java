@@ -37,14 +37,19 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
                 .putExtra(OpenSearchActivity.SHOW_RECENTS,true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             await(()->find(HorizontalSimpleStrip.class)!=null,"horizontal panel missing");
             click("All apps");
-            await(()->stripChildCount()>=2,"cards did not populate");
+            await(()->stripChildCount()>=2&&scrollRange()>100,"cards did not populate with horizontal overflow");
+            System.out.println("CAROUSEL_BEFORE "+stripMetrics());
             check(find(SidebarTabStrip.class)!=null,"tabs are missing");
             Rect cards=bounds(find(HorizontalSimpleStrip.class));
             Rect tabs=bounds(find(SidebarTabStrip.class));
             Rect search=bounds(find(EditText.class));
             check(tabs.top<cards.top&&search.top>=cards.bottom-4,"tab/card/search vertical placement");
-            int initial=scrollX();swipe(cards);
-            await(()->scrollX()>initial,"horizontal app cards did not scroll");
+            int initial=scrollX();
+            screenshot(app,"horizontal-simple-before.png");
+            System.out.println("SWIPE_SCREEN_RECT "+cards);
+            swipe(cards);
+            await(()->scrollX()>initial,"horizontal app cards did not scroll; "+stripMetrics());
+            System.out.println("CAROUSEL_AFTER "+stripMetrics());
             check(stripChildCount()<=10,"whole app catalog inflated");
             screenshot(app,"horizontal-simple.png");
             // Search uses the existing real results and returns to horizontal on clearing.
@@ -62,7 +67,8 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
             result.putString("stream","PASS: real horizontal Simple panel, visible tabs, bottom search, actual horizontal swipe, bounded cards, search and original Simple orientation.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable e){
-            result.putString("stream","ERROR: "+android.util.Log.getStackTraceString(e)+"\n");finish(Activity.RESULT_CANCELED,result);
+            try{screenshot(getTargetContext(),"horizontal-simple-failure.png");}catch(Exception ignored){}
+            result.putString("stream","ERROR: "+android.util.Log.getStackTraceString(e)+"\n"+stripMetrics()+"\n");finish(Activity.RESULT_CANCELED,result);
         }
     }
     private interface Query{boolean yes() throws Exception;}
@@ -99,11 +105,22 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
     }
     private View findText(String label){final View[] out={null};runOnMainSync(()->out[0]=textDirect(label));return out[0];}
     private void click(String label)throws Exception{await(()->findText(label)!=null,"missing "+label);runOnMainSync(()->{View v=textDirect(label);check(v.performClick(),"cannot click "+label);});}
-    private Rect bounds(View view){Rect rect=new Rect();runOnMainSync(()->check(view!=null&&view.getGlobalVisibleRect(rect),"view not visible"));return rect;}
+    private Rect bounds(View view){Rect rect=new Rect();runOnMainSync(()->{
+        check(view!=null&&view.getLocalVisibleRect(rect),"view not visible");
+        int[] screen=new int[2];view.getLocationOnScreen(screen);rect.offset(screen[0],screen[1]);
+    });return rect;}
+    private int scrollRange(){int[] range={0};runOnMainSync(()->{
+        HorizontalSimpleStrip strip=findDirect(HorizontalSimpleStrip.class);
+        if(strip!=null)range[0]=Math.max(0,strip.getChildAt(0).getWidth()-strip.getWidth());
+    });return range[0];}
+    private String stripMetrics(){String[] out={"strip not visible"};runOnMainSync(()->{
+        HorizontalSimpleStrip strip=findDirect(HorizontalSimpleStrip.class);
+        if(strip!=null){View t=strip.getChildAt(0);out[0]="viewport="+strip.getWidth()+" track="+t.getWidth()+" scroll="+strip.getScrollX()+" mounted="+((ViewGroup)t).getChildCount()+" canScrollRight="+strip.canScrollHorizontally(1);}
+    });return out[0];}
     private int stripChildCount(){int[] count={0};runOnMainSync(()->{HorizontalSimpleStrip strip=findDirect(HorizontalSimpleStrip.class);if(strip!=null)count[0]=((ViewGroup)strip.getChildAt(0)).getChildCount();});return count[0];}
     private int scrollX(){int[] offset={0};runOnMainSync(()->{HorizontalSimpleStrip strip=findDirect(HorizontalSimpleStrip.class);if(strip!=null)offset[0]=strip.getScrollX();});return offset[0];}
     private void swipe(Rect rect){
-        UiAutomation ui=getUiAutomation();long down=SystemClock.uptimeMillis();float start=rect.left+rect.width()*.82f,end=rect.left+rect.width()*.15f,y=rect.top+rect.height()*.3f;
+        UiAutomation ui=getUiAutomation();long down=SystemClock.uptimeMillis();float start=rect.left+rect.width()*.76f,end=rect.left+rect.width()*.24f,y=rect.top+rect.height()*.35f;
         send(ui,down,MotionEvent.ACTION_DOWN,start,y);
         for(int i=1;i<=12;i++){SystemClock.sleep(32);send(ui,down,MotionEvent.ACTION_MOVE,start+(end-start)*i/12f,y);}
         send(ui,down,MotionEvent.ACTION_UP,end,y);
