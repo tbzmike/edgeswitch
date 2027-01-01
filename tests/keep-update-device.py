@@ -16,12 +16,13 @@ def top():
 def check_background():
     assert pkg not in top(),"Update unexpectedly opened an EdgeSwitch Activity: "+top()
 try:
-    # Exact previous .119 and .120 production payloads are signed with the
+    # Exact previous .120 and .121 production payloads are signed with the
     # same disposable fixture key, not an actual user's key.
     if mode=="engine":
         g.sp.run(["python3","embedded-engine/smoke.py","build/emulator-perf-baseline.apk","unused","unused","--own-only","--release"],check=True,timeout=200)
         assert g.shell("pidof","edgeswitch_engine_server")
     else:g.adb("install","--no-incremental","build/emulator-perf-baseline.apk",timeout=150)
+    assert "versionName=1.0.120" in g.shell("dumpsys","package",pkg)
     g.launch()
     g.shell("appops","set",pkg,"SYSTEM_ALERT_WINDOW","allow")
     g.shell("am","start","-W","-a",pkg+".action.START_SIDEBAR","-n",pkg+"/.StartSidebarActivity")
@@ -36,14 +37,14 @@ try:
     g.wait("Original launcher remains visible",lambda:pkg not in top(),15)
     g.adb("install","--no-incremental","-r","build/emulator-app.apk",timeout=150)
     version=g.shell("dumpsys","package",pkg)
-    assert "versionName=1.0.120" in version
+    assert "versionName=1.0.121" in version
     if mode in ("on","engine"):
         g.wait("Prior enabled sidebar resumes after real signed-compatible update",running,40)
         g.wait("Restored sidebar without Settings activity",lambda:pkg not in top(),15)
         state=g.shell("dumpsys","activity","services",pkg)
         assert len(re.findall(r"ServiceRecord[^\n]*"+re.escape(pkg)+r"/\.SidebarService",state))==1
         check_background()
-        print("PASS: .119→.120 actual package update restores previously enabled persistent sidebar, no Settings UI, one service.",flush=True)
+        print("PASS: .120→.121 actual package update restores previously enabled persistent sidebar, no Settings UI, one service.",flush=True)
         if mode=="engine":
             # Only after background resume has been proved, reopen settings to
             # exercise the already authorized server through a real guard.
@@ -56,7 +57,7 @@ try:
         while time.monotonic()<end:
             assert not running(),"Previously deliberately stopped sidebar started after update"
             check_background();time.sleep(.5)
-        print("PASS: .119→.120 actual package update respects "+mode+" sidebar. No UI auto-open.",flush=True)
+        print("PASS: .120→.121 actual package update respects "+mode+" sidebar. No UI auto-open.",flush=True)
 finally:
     Path("diagnostics/post-update-tasks.txt").write_text(g.shell("dumpsys","activity","activities",check=False))
     Path("diagnostics/post-update-services.txt").write_text(g.shell("dumpsys","activity","services",pkg,check=False))
