@@ -150,9 +150,11 @@ final class ApkLinkManifest {
                             if(filter.unknown||filter.exactUnknown||activityName==null
                                     ||"?".equals(activityName)||"?".equals(activityEnabled)
                                     ||out.declarations.size()>=MAX_HOSTS)out.exactComplete=false;
-                            else if(!filter.hosts.isEmpty())
-                                out.declarations.add(new Declaration(activityName,!"false".equals(activityEnabled),
-                                        filter.browsable,filter.data));
+                            else {
+                                Declaration declaration=new Declaration(activityName,!"false".equals(activityEnabled),filter.browsable,filter.data);
+                                if(!filter.hosts.isEmpty()||declaration.genericWeb("http")||declaration.genericWeb("https"))
+                                    out.declarations.add(declaration);
+                            }
                         }
                     }
                     filter=null;filterDepth=0;
@@ -172,6 +174,20 @@ final class ApkLinkManifest {
         final List<Map<String,String>> data;
         Declaration(String activity,boolean enabled,boolean browsable,List<Map<String,String>> data){
             this.activity=activity;this.enabled=enabled;this.browsable=browsable;this.data=data;
+        }
+        // Only exact unrestricted ACTION_VIEW/DEFAULT/BROWSABLE web scheme
+        // declarations qualify. A URI authority, path, MIME or unknown attribute
+        // never becomes a generic browser merely because the app also handles links.
+        boolean genericWeb(String scheme){
+            if(!enabled||!browsable||(!"http".equals(scheme)&&!"https".equals(scheme)))return false;
+            boolean matches=false;
+            for(Map<String,String> spec:data){
+                if(spec.size()!=1||!spec.containsKey("scheme"))return false;
+                String declared=spec.get("scheme");
+                if(!"http".equals(declared)&&!"https".equals(declared))return false;
+                matches|=scheme.equals(declared);
+            }
+            return matches;
         }
     }
 

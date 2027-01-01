@@ -136,7 +136,9 @@ final class WebLinkRouting {
             ComponentName component=FrozenWebDeclarations.component(app.packageName,declaration.activity);
             Choice old=found.get(component);
             if(old!=null&&old.website)continue;
-            if(!declaration.browsable||!FrozenWebDeclarations.matches(declaration,link))continue;
+            boolean site=declaration.browsable&&FrozenWebDeclarations.matches(declaration,link);
+            boolean browser=declaration.genericWeb(link.getScheme());
+            if(!site&&!browser||old!=null&&!site)continue;
             try{
                 ActivityInfo activity=pm.getActivityInfo(component,INACTIVE);
                 if(!activity.exported||activity.applicationInfo==null
@@ -148,7 +150,7 @@ final class WebLinkRouting {
                         "[\\p{Cntrl}\u202a-\u202e\u2066-\u2069]"," ").trim();
                 if(label.isEmpty())label=app.packageName;
                 if(label.length()>100)label=label.substring(0,100);
-                found.put(component,new Choice(component,label,true,true));
+                found.put(component,new Choice(component,label,site,true));
             }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){/* Removed or no longer accessible. */}
         }
     }

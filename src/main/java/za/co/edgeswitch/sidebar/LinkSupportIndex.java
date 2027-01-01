@@ -153,7 +153,7 @@ final class LinkSupportIndex {
         ApplicationInfo app=info.applicationInfo;
         Row cached=index.rows.get(app.packageName);
         return cached==null||!cached.links.complete||cached.update!=info.lastUpdateTime
-                ||!cached.path.equals(paths(app))||cached.links.supports(scheme,host);
+                ||!cached.path.equals(paths(app))||cached.links.generic||cached.links.supports(scheme,host);
     }
 
     static boolean needsExactLookup(Snapshot index,ApplicationInfo app,String scheme,String host){

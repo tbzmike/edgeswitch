@@ -13,7 +13,12 @@ final class ApkLinkManifestTest {
         must(!links.supports("https","private.example"));
         must(!links.supports("https","missing-category.example"));
         must(!links.supports("https","mime.example"));
-        must(links.declarations.size()==2);
+        must(links.declarations.size()==3);
+        must(links.declarations.stream().filter(d->d.genericWeb("https")||d.genericWeb("http")).count()==1);
+        must(!new ApkLinkManifest.Declaration(".Private",false,true,java.util.Collections.singletonList(java.util.Collections.singletonMap("scheme","https"))).genericWeb("https"));
+        java.util.Map<String,String> constrained=new java.util.HashMap<>();constrained.put("scheme","https");constrained.put("host","only.example");
+        must(!new ApkLinkManifest.Declaration(".SpecificSite",true,true,java.util.Collections.singletonList(constrained)).genericWeb("https"));
+        must(!new ApkLinkManifest.Declaration(".NoBrowsable",true,false,java.util.Collections.singletonList(java.util.Collections.singletonMap("scheme","https"))).genericWeb("https"));
         ApkLinkManifest.Declaration exact=links.declarations.get(0);
         must(exact.activity.equals(".Web")&&exact.enabled&&exact.browsable);
         must(links.declarations.stream().anyMatch(d->!d.browsable&&d.data.stream().anyMatch(x->"missing-category.example".equals(x.get("host")))));

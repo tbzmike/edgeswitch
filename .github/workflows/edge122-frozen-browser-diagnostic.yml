@@ -1,0 +1,46 @@
+name: Verify frozen generic browser baseline repair
+on:
+  push:
+    branches: [verify/edge122-frozen-browser]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Compile app, actual manifest parser and fixtures
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          bash tests/link-manifest-host.sh
+          bash tests/route-host.sh
+          bash build.sh
+          TEST_D8_MIN_API=28 TEST_FILE_HANDLER=1 bash tests/build-test-apks.sh
+      - name: Enable emulator KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/share-with-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frozen-browser-API-${{ matrix.api }}
+          path: diagnostics/
