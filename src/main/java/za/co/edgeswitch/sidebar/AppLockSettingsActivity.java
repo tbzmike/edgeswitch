@@ -28,8 +28,10 @@ public final class AppLockSettingsActivity extends Activity {
         @Override public void onReceive(Context c,Intent i){forget();draw();}
     };
     private static final class Row {
-        final String key,label,subtitle;
-        Row(String k,String l,String s){key=k;label=l;subtitle=s;}
+        final String key,label,subtitle,searchTerms;
+        final boolean selectable;
+        Row(String k,String l,String s){this(k,l,s,true,"");}
+        Row(String k,String l,String s,boolean selectable,String terms){key=k;label=l;subtitle=s;this.selectable=selectable;searchTerms=searchForm(l+" "+k+" "+s+" "+terms);}
     }
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
@@ -219,7 +221,7 @@ public final class AppLockSettingsActivity extends Activity {
     private void drawBrowser(){
         final int viewPage=page;
         heading(layout,page==1?"Choose whole apps":page==2?"Activity Browser · Choose app":"Activity Browser · "+browserLabel);
-        text(layout,page==3?"Select exact declared activities. Nonexported classes are listed for identification only, never launched by this browser. A class may be shared by several internal screens.":"Search eligible installed apps. Advanced includes supported ordinary built-in apps. System-managed controls are identifiable but not lockable.");
+        text(layout,page==3?"Browse exact declared activities and aliases. Select only eligible exact foreground activities; read-only entries cannot be protected. No activity is launched by this browser. A class may be shared by several internal screens. Only metadata reported by Android is shown.":"Search apps or packages. Advanced displays all discoverable installed packages and declared activities, including disabled and system packages. Protected entries are read-only. Only metadata exposed by Android for this profile is available.");
         search=new EditText(this);search.setSingleLine(true);search.setTextColor(colors.text);search.setHintTextColor(colors.sub);
         search.setHint(page==3?"Search activity name or class":"Search app or package");
         search.setContentDescription(page==3?"Search activity name or class":"Search app or package");
@@ -240,44 +242,81 @@ public final class AppLockSettingsActivity extends Activity {
             ArrayList<Row> rows=viewPage==3?activityRows(pkg):appRows();
             if(Thread.currentThread().isInterrupted())return;
             runOnUiThread(()->{if(epoch==scanEpoch&&page==viewPage&&allowed()){
-                all.clear();all.addAll(rows);empty.setText("No matching eligible items.");filter();
+                all.clear();all.addAll(rows);empty.setText("No matching items.");filter();
             }});
         },"AppLockBrowser");scan.start();
     }
     private static final String ADMIN_INFO="@system-managed-device-admin";
+    private static String safeLabel(PackageItemInfo item,PackageManager pm,String fallback){
+        try{
+            CharSequence label=item.loadLabel(pm);
+            if(label!=null){String clean=label.toString().replaceAll("[\\p{Cntrl}\\u202a-\\u202e\\u2066-\\u2069]"," ").trim();if(!clean.isEmpty())return clean;}
+        }catch(RuntimeException ignored){}
+        return fallback;
+    }
+    private static String activityLabel(ActivityInfo a,PackageManager pm){
+        String simple=a.name.substring(a.name.lastIndexOf('.')+1);
+        return a.nonLocalizedLabel!=null||a.labelRes!=0?safeLabel(a,pm,simple):simple;
+    }
     private ArrayList<Row> appRows(){
         ArrayList<Row> rows=new ArrayList<>();PackageManager pm=getPackageManager();
-        Set<String> excluded=AppLockConfig.excluded(this),seen=new HashSet<>();
+        Set<String> excluded=AppLockConfig.excluded(this),launchers=new HashSet<>(),seen=new HashSet<>();
+        boolean advanced=AppLockConfig.advanced(this);
         try{for(ResolveInfo r:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),AppLaunch.MATCH_INACTIVE)){
-            if(Thread.currentThread().isInterrupted())break;
-            ActivityInfo a=r.activityInfo;if(a==null||!seen.add(a.packageName)||!AppLockConfig.eligible(this,a.packageName,excluded))continue;
-            rows.add(new Row(a.packageName,a.applicationInfo.loadLabel(pm).toString(),a.packageName+(AppLockConfig.preinstalled(a.applicationInfo)?" · Built-in app":"")));
+            if(r.activityInfo!=null)launchers.add(r.activityInfo.packageName);
         }}catch(RuntimeException ignored){}
-        if(AppLockConfig.advanced(this))rows.add(new Row(ADMIN_INFO,"Device admin apps","Android security · System-managed, not lockable"));
-        rows.sort(Comparator.comparing(r->r.label.toLowerCase(Locale.ROOT)));return rows;
+        // Use the same installed-package visibility as the launcher and existing inventory.
+        // No extra shell queries, privilege changes, target starts, or enforcement changes.
+        try{
+            for(PackageInfo info:pm.getInstalledPackages(AppLaunch.MATCH_INACTIVE|(advanced?PackageManager.GET_ACTIVITIES:0))){
+                if(Thread.currentThread().isInterrupted())break;
+                String pkg=info.packageName;ApplicationInfo a=info.applicationInfo;
+                if(pkg==null||!seen.add(pkg)||a==null||(a.flags&ApplicationInfo.FLAG_INSTALLED)==0)continue;
+                boolean launcher=launchers.contains(pkg),eligible=launcher&&AppLockConfig.eligible(this,pkg,excluded);
+                if(!advanced&&!eligible)continue;
+                boolean system=AppLockConfig.preinstalled(a),disabled=false;
+                try{disabled=AppLaunch.isDisabled(pm,a);}catch(RuntimeException ignored){}
+                String reason=eligible?"":excluded.contains(pkg)||system?" · Read-only · System-managed or protected":!launcher?" · Read-only · No launcher activity":" · Read-only · Not eligible for protection";
+                String subtitle=pkg+(system?" · Built-in app":" · User app")+(disabled?" · Disabled/frozen":" · Enabled")+(!launcher?" · No launcher":"")+reason;
+                StringBuilder terms=new StringBuilder();
+                if(advanced&&info.activities!=null)for(ActivityInfo activity:info.activities){
+                    if(Thread.currentThread().isInterrupted())break;
+                    if(activity.name!=null)terms.append(' ').append(activity.name).append(' ').append(activityLabel(activity,pm));
+                }
+                rows.add(new Row(pkg,safeLabel(a,pm,pkg),subtitle,eligible,terms.toString()));
+            }
+        }catch(RuntimeException ignored){}
+        if(advanced)rows.add(new Row(ADMIN_INFO,"Device admin apps","Android security · System-managed, not lockable",false,"device administration"));
+        rows.sort(Comparator.comparing((Row r)->r.label.toLowerCase(Locale.ROOT)).thenComparing(r->r.key));return rows;
     }
     private ArrayList<Row> activityRows(String pkg){
         ArrayList<Row> rows=new ArrayList<>();PackageManager pm=getPackageManager();
-        if(!AppLockConfig.eligible(this,pkg,AppLockConfig.excluded(this)))return rows;
+        boolean eligible=AppLockConfig.eligible(this,pkg,AppLockConfig.excluded(this));
+        Set<String> seen=new HashSet<>();
         try{
             PackageInfo info=pm.getPackageInfo(pkg,PackageManager.GET_ACTIVITIES|AppLaunch.MATCH_INACTIVE);
             if(info.activities!=null)for(ActivityInfo a:info.activities){
                 if(Thread.currentThread().isInterrupted())break;
                 if(a.name==null)continue;
-                // Aliases resolve to their actual target, rather than pretending an alias is a distinct visible screen.
-                String klass=a.targetActivity!=null?a.targetActivity:a.name;
-                String k=AppLockPolicy.feature(pkg,klass);
-                if(k==null||rows.stream().anyMatch(x->x.key.equals(k)))continue;
-                String simple=klass.substring(klass.lastIndexOf('.')+1);
-                String name=a.nonLocalizedLabel!=null?a.nonLocalizedLabel.toString():a.labelRes!=0?a.loadLabel(pm).toString():simple;
-                rows.add(new Row(k,name,klass+(a.exported?"":" · Internal")));
+                String k=AppLockPolicy.feature(pkg,a.name);
+                if(k==null||!seen.add(k))continue;
+                boolean alias=a.targetActivity!=null,enabled=false;
+                try{enabled=AppLaunch.isLauncherComponentEnabled(pm,a);}catch(RuntimeException ignored){}
+                boolean selectable=eligible&&!alias&&enabled;
+                String reason=!eligible?" · Read-only · Package not eligible for protection":alias?" · Read-only · Alias of "+a.targetActivity:!enabled?" · Read-only · Disabled activity":"";
+                rows.add(new Row(k,activityLabel(a,pm),pkg+" · "+a.name+(a.exported?" · Exported":" · Internal")+(enabled?"":" · Disabled")+reason,selectable,a.targetActivity==null?"":a.targetActivity));
             }
         }catch(PackageManager.NameNotFoundException|RuntimeException ignored){}
-        rows.sort(Comparator.comparing(r->r.label.toLowerCase(Locale.ROOT)));return rows;
+        rows.sort(Comparator.comparing((Row r)->r.label.toLowerCase(Locale.ROOT)).thenComparing(r->r.key));return rows;
+    }
+    private static String searchForm(String value){
+        // Match labels and class names such as ConnectedDevices, AppInfo, and
+        // AccessibilitySettings even when the query includes spaces or punctuation.
+        return value.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");
     }
     private void filter(){
-        if(search==null)return;String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
-        visible.clear();for(Row row:all)if((row.label+" "+row.subtitle).toLowerCase(Locale.ROOT).contains(q))visible.add(row);
+        if(search==null)return;String q=searchForm(search.getText().toString());
+        visible.clear();for(Row row:all)if(row.searchTerms.contains(q))visible.add(row);
         adapter.notifyDataSetChanged();
     }
     private final BaseAdapter adapter=new BaseAdapter(){
@@ -299,12 +338,19 @@ public final class AppLockSettingsActivity extends Activity {
                         else Toast.makeText(AppLockSettingsActivity.this,"Open Android Security settings to manage device admins.",Toast.LENGTH_LONG).show();
                     }catch(RuntimeException e){Toast.makeText(AppLockSettingsActivity.this,"Open Android Security settings to manage device admins.",Toast.LENGTH_LONG).show();}
                 });
-            }else if(page==2){cell.setOnClickListener(v->{if(allowed()){browserPackage=row.key;browserLabel=row.label;page=3;draw();}});}
-            else{
+            }else if(page==2){cell.setOnClickListener(v->{if(allowed()){
+                String query=search==null?"":search.getText().toString();
+                boolean activityMatch=!searchForm(row.label+" "+row.key+" "+row.subtitle).contains(searchForm(query));
+                browserPackage=row.key;browserLabel=row.label;page=3;draw();
+                if(activityMatch&&search!=null)search.setText(query);
+            }});}
+            else if(!row.selectable){
+                cell.setOnClickListener(v->{if(allowed())Toast.makeText(AppLockSettingsActivity.this,"Read-only · This entry cannot be protected.",Toast.LENGTH_SHORT).show();});
+            }else{
                 CheckBox box=new CheckBox(AppLockSettingsActivity.this);String pref=page==1?AppLockConfig.APPS:AppLockConfig.FEATURES;
                 box.setChecked((page==1?AppLockConfig.apps(AppLockSettingsActivity.this):AppLockConfig.features(AppLockSettingsActivity.this)).contains(row.key));
                 box.setContentDescription("Protect "+row.label+" "+row.subtitle);
-                box.setOnCheckedChangeListener((v,on)->{if(allowed())AppLockConfig.toggle(AppLockSettingsActivity.this,pref,row.key,on);});
+                box.setOnCheckedChangeListener((v,on)->{if(allowed()){AppLockConfig.toggle(AppLockSettingsActivity.this,pref,row.key,on);}});
                 cell.addView(box,new LinearLayout.LayoutParams(Ui.dp(AppLockSettingsActivity.this,48),Ui.dp(AppLockSettingsActivity.this,48)));
                 cell.setOnClickListener(v->box.toggle());
                 cell.setOnLongClickListener(v->{
