@@ -1,0 +1,85 @@
+name: Verify legacy cold actual accessibility UI on unchanged EdgeSwitch 1.0.120
+on:
+  push:
+    branches: [stage/edge120-legacy-consent-retry-two]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          github-token: ${{ github.token }}
+          run-id: 53056441680
+          path: stage-dist
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build same-signer disposable emulator fixtures
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          echo 'dbb639b29ea4e36d5e4e2dde23ebfc8294180eff58a5ca4462626dc713aed328  stage-dist/EdgeSwitch-unsigned.apk' | sha256sum -c
+          cp stage-dist/LegacyClient-debug.apk build/LegacyClient-debug.apk
+          curl -fL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.119/EdgeSwitch-1.0.119.apk -o build/previous.apk
+          echo '653b1b3848c1c6c78b88d06626ae6ee28c428fcaeb16bc429c8f8d4649126a79  build/previous.apk' | sha256sum -c
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_PERF_BASELINE=build/previous.apk TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_SAVED_ENABLE=1 bash tests/build-test-apks.sh
+          python3 - <<'PYCODE'
+          import zipfile,hashlib
+          a=zipfile.ZipFile('stage-dist/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          old=zipfile.ZipFile('build/previous.apk'); old_test=zipfile.ZipFile('build/emulator-perf-baseline.apk')
+          assert payload(old)==payload(old_test) and all(old.read(n)==old_test.read(n) for n in payload(old))
+          print('Exact candidate unsigned SHA256:',hashlib.sha256(open('stage-dist/EdgeSwitch-unsigned.apk','rb').read()).hexdigest())
+          print('PASS: exact baseline and candidate APK payloads verified.')
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          path: |
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+            build/profile-fixtures/*.apk
+            build/freezer-fixtures/*.apk
+            build/bluetooth-fixture-*.apk
+  native:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: {api: [31,32]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_DEMAND=1 TEST_COLD_DEMAND=1 bash tests/saved-enable-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-legacy-cold-ui-${{ matrix.api }}
+          path: diagnostics
