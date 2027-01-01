@@ -59,6 +59,12 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
             runOnMainSync(()->findDirect(EditText.class).setText("Edge Test App"));
             await(()->stripText("Edge Test App")!=null,"fixture search missing from horizontal strip");
             check(find(HorizontalSimpleStrip.class)!=null&&stripChildCount()>0,"search changed to vertical");
+            runOnMainSync(()->findDirect(EditText.class).setText("Profile application"));
+            await(()->stripTextPrefix("Profile application")&&scrollRange()>100,"multiple matching search cards did not overflow horizontally");
+            int searchOffset=scrollX();
+            swipe(bounds(find(HorizontalSimpleStrip.class)));
+            await(()->scrollX()>searchOffset,"matched search cards did not scroll horizontally");
+            check(stripChildCount()<=10,"search mounted all cards");
             screenshot(app,"horizontal-simple-search.png");
             runOnMainSync(()->findDirect(EditText.class).setText(""));
             await(()->find(HorizontalSimpleStrip.class)!=null&&stripChildCount()>=2,"horizontal cards not restored after search");
@@ -115,6 +121,16 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
     private String resource(Context app,String name){
         int id=app.getResources().getIdentifier(name,"string",app.getPackageName());
         check(id!=0,"missing resource "+name);return app.getString(id);
+    }
+    private boolean stripTextPrefix(String prefix) {
+        final boolean[] out={false};runOnMainSync(()->{HorizontalSimpleStrip strip=findDirect(HorizontalSimpleStrip.class);
+            if(strip!=null)out[0]=textPrefix(strip,prefix);});return out[0];
+    }
+    private boolean textPrefix(View v,String prefix) {
+        if(!v.isShown())return false;
+        if(v instanceof TextView&&((TextView)v).getText().toString().startsWith(prefix))return true;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(textPrefix(g.getChildAt(i),prefix))return true;}
+        return false;
     }
     private View stripText(String label){
         final View[] out={null};runOnMainSync(()->{HorizontalSimpleStrip strip=findDirect(HorizontalSimpleStrip.class);

@@ -6058,6 +6058,7 @@ public final class SidebarService extends Service {
                 modeButton.setText(horizontalSimple?R.string.sidebar_go_full:compact?R.string.sidebar_go_simple:R.string.sidebar_go_compact);
                 modeButton.setContentDescription(modeButton.getText());
                 modeButton.setTooltipText(modeButton.getText());
+                if(horizontalSimple)modeButton.setText("Full");
             }
             updateCompactVisibility();
         }
