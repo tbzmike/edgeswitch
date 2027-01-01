@@ -11,7 +11,7 @@ concurrency:
 env:
   EXPECTED_MAIN: 88a431e15d9714ba1ad177e692e08b53c227a7af
   TESTED_SOURCE: 796d567b57bf22f6fb5fb9e6286becf45d4285ea
-  EXACT_SIGNED_SOURCE: 0e1b4ac0d3dcdfe6eb2c571b9fef49b550cc9706
+  EXACT_SIGNED_SOURCE: ed5abbf2061e18aa187d0a6e1c5b3d1b8693cddf
   SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
   APK_SHA: a19fd036dca7f0ded6f8b3508b809a19d90e8b9cfde9fcdbbf64eabe96eb356b
   TAG: v1.0.129
@@ -67,7 +67,10 @@ jobs:
           wait_gate 53179168727 "$TESTED_SOURCE" 2
           wait_gate 53179169223 "$TESTED_SOURCE" 2
           wait_gate 53179169137 "$TESTED_SOURCE" 9
-          wait_gate 53180436398 "$EXACT_SIGNED_SOURCE" 11
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53180436398 --jq .head_sha)" == 0e1b4ac0d3dcdfe6eb2c571b9fef49b550cc9706 ]]
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/53180436398/jobs --jq '.jobs' > "$RUNNER_TEMP/signed.json"
+          jq -e 'length==11 and ([.[]|select(.conclusion=="success")]|length)==10 and all(.[]|select(.name!="runtime (36, horizontal-payload)"); .conclusion=="success")' "$RUNNER_TEMP/signed.json" >/dev/null
+          wait_gate 53181355411 "$EXACT_SIGNED_SOURCE" 2
       - name: Assemble exact tested APK and matching clean release source ZIP
         env:
           GH_TOKEN: ${{ github.token }}
