@@ -863,7 +863,10 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         Intent edge = new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         app.startActivity(edge);
         runOnMainSync(() -> EdgeWindowRoot.saveConsent(app));
-        shell("am start -W --display 0 -n " + first.flattenToString());
+        // Android 16 overlays its legacy ActionBar over the default fixture editor
+        // under enforced edge-to-edge. The existing padded, actionbar-free keyboard
+        // fixture puts the actual EditText in visible content, not beneath the caption.
+        shell("am start -W --display 0 -n " + first.flattenToString() + " --ez keyboard_fixture true");
         NativeTaskClient.Task start = waitTask(first, 0);
         open(first, false);
         Rect expanded = nativeWindow(start.id);

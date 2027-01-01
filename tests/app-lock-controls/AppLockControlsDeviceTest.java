@@ -162,8 +162,22 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         // Use the native DocumentsUI Images root when available, then the unique synthetic
         // media album. A mounted provider may rearrange Recents between coordinate reads.
         for(int i=0;i<20;i++){
-            if(clickExactImage(ui.getRootInActiveWindow(),name))return;
-            if(find("EdgeSwitchTest")!=null){tap("EdgeSwitchTest");SystemClock.sleep(350);continue;}
+            // DocumentsUI grid rows may deliberately be marked non-clickable even
+            // though a touch selects them. Only touch a validated file rectangle
+            // in the uniquely named media album, stable across two observations.
+            if(find("EdgeSwitchTest")!=null){
+                Rect first=imageBounds(ui.getRootInActiveWindow(),name);
+                if(first!=null){
+                    SystemClock.sleep(450);
+                    Rect current=imageBounds(ui.getRootInActiveWindow(),name);
+                    if(current!=null&&current.equals(first)){
+                        shell("input tap "+current.centerX()+" "+current.centerY());
+                        return;
+                    }
+                    continue;
+                }
+                tap("EdgeSwitchTest");SystemClock.sleep(350);continue;
+            }
             for(String item:new String[]{"Show roots","Open navigation drawer","Navigate up"})if(find(item)!=null){
                 tap(item);
                 if(find("Images")!=null){tap("Images");break;}
@@ -174,31 +188,23 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         }
         throw new AssertionError("Exact synthetic image missing from DocumentsUI");
     }
-    private boolean clickExactImage(AccessibilityNodeInfo node,String name){
-        if(node==null)return false;
+    private Rect imageBounds(AccessibilityNodeInfo node,String name){
+        if(node==null)return null;
         try{
             if(node.isVisibleToUser()&&node.getPackageName()!=null
                     &&node.getPackageName().toString().endsWith(".documentsui")){
                 String title=node.getText()==null?"":node.getText().toString();
                 String description=node.getContentDescription()==null?"":node.getContentDescription().toString();
                 if(name.equals(title)||name.equals(description)||description.startsWith(name+", ")){
-                    // Dispatch the exact accessibility row's action rather than a stale
-                    // coordinate; the user-facing system picker remains in charge.
-                    if(node.isClickable()&&node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
-                    AccessibilityNodeInfo row=node.getParent();
-                    for(int depth=0;row!=null&&depth<3;depth++){
-                        AccessibilityNodeInfo parent=null;
-                        try{
-                            if(row.isVisibleToUser()&&row.isClickable()&&row.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
-                            parent=row.getParent();
-                        }finally{row.recycle();}
-                        row=parent;
-                    }
-                    if(row!=null)row.recycle();
+                    Rect bounds=new Rect();node.getBoundsInScreen(bounds);
+                    if(!bounds.isEmpty())return bounds;
                 }
             }
-            for(int i=0;i<node.getChildCount();i++)if(clickExactImage(node.getChild(i),name))return true;
-            return false;
+            for(int i=0;i<node.getChildCount();i++){
+                Rect result=imageBounds(node.getChild(i),name);
+                if(result!=null)return result;
+            }
+            return null;
         }finally{node.recycle();}
     }
     private void verifyPassword() throws Exception{

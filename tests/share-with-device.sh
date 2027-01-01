@@ -74,6 +74,19 @@ a shell pm disable-user --user 0 "$reader"
 send no-grant
 waitxy 'couldn’t read this share' >/dev/null
 tap Close
+# A close may return before Android destroys the outgoing fixture task.
+# Wait for the actual rejection sheet to go, then start a fresh synthetic sender
+# (not the old top-most share Activity which can swallow the new launch).
+closed=false
+for _ in {1..12}; do
+    focus=$(a shell dumpsys window | grep 'mCurrentFocus=' | head -1 || true)
+    if [[ -n "$focus" && "$focus" != *ShareWithActivity* ]] && ! xy 'couldn’t read this share' >/dev/null; then
+        closed=true; break
+    fi
+    sleep .5
+done
+[[ $closed == true ]]
+a shell am force-stop "$sender"
 send chooser
 for _ in {1..8}; do
     if xy 'Share with EdgeSwitch' >/dev/null; then break; fi
