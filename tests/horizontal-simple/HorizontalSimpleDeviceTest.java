@@ -84,6 +84,17 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
             // preferences. The old bug appeared only with horizontal + bottom-up.
             click("Close EdgeSwitch panel");
             await(()->find(EditText.class)==null,"panel did not close before Enter tests");
+            // Test the user's ordinary sidebar handle, not the independent
+            // transparent launcher-search lifetime. Start the genuine normal
+            // foreground service from the fixture's own foreground app.
+            goHomeStable(app);
+            startActivitySync(new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Throwable[] startError={null};
+            runOnMainSync(()->{try{app.startForegroundService(new Intent(app,SidebarService.class));}
+                catch(RuntimeException e){startError[0]=e;}});
+            check(startError[0]==null,"normal sidebar service failed to start: "+startError[0]);
+            await(()->find(HandleSettings.Mark.class)!=null,"ordinary sidebar handle did not appear");
+            goHomeStable(app);
             for(boolean bottom:new boolean[]{false,true})
                 for(int mode:new int[]{PanelModes.FULL,PanelModes.COMPACT,PanelModes.SIMPLE,PanelModes.SIMPLE_HORIZONTAL})
                     verifyEnter(app,prefs,mode,bottom);
@@ -102,17 +113,11 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
         android.content.SharedPreferences.Editor edit=prefs.edit();
         PanelModes.write(edit,mode);
         edit.putBoolean(PanelPreferences.BOTTOM_UP,bottom).putInt("tab",2).putBoolean(Ui.KEYBOARD_ON_LAUNCH,false).commit();
-        String launch="am start -W -a "+OpenSearchActivity.ACTION+" -n "+app.getPackageName()+"/.OpenSearchActivity --ez "+OpenSearchActivity.SHOW_RECENTS+" true";
-        String firstLaunch=shell(launch);
-        try{await(()->find(EditText.class)!=null,"search field missing after first launch");}
-        catch(AssertionError missing){
-            // Native diagnostic confirmed Home, not a wrongly opened app or crash.
-            // Retry the same user entry point once after rechecking actual Home.
-            check(find(EditText.class)==null,"unexpected visible search field");
-            goHomeStable(app);
-            String secondLaunch=shell(launch);
-            await(()->find(EditText.class)!=null,"search field missing mode "+mode+" first="+firstLaunch+" second="+secondLaunch);
-        }
+        await(()->find(HandleSettings.Mark.class)!=null,"ordinary handle missing for mode "+mode);
+        Rect handle=bounds(find(HandleSettings.Mark.class));
+        shell("input tap "+handle.centerX()+" "+handle.centerY());
+        await(()->find(EditText.class)!=null,"ordinary sidebar did not open for mode "+mode);
+        check((find(HorizontalSimpleStrip.class)!=null)==(mode==PanelModes.SIMPLE_HORIZONTAL),"wrong panel mode");
         Rect field=bounds(find(EditText.class));shell("input tap "+field.centerX()+" "+field.centerY());
         setSearch("Profile application");
         final SidebarService.Entry[] first={null},last={null};
