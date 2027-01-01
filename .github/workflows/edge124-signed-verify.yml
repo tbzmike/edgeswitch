@@ -1,0 +1,114 @@
+name: Verify exact original-signed EdgeSwitch 1.0.124
+on:
+  push:
+    branches: [verify/edge124-original-signed]
+permissions:
+  contents: read
+  actions: read
+env:
+  SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
+  APK_SHA: 1e731788e99429f9c5936cbd07b274f74446a0f53cd22706c635b78b90c46ec7
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Reconstruct verified production candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior=2f440f2bedac2ab985753f0c8558ab38c9a0d3f3
+          git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
+          while IFS= read -r file; do
+            case "$file" in .github/workflows/edge124-signed-verify.yml|release-assets/1.0.124/main-signature.json|tests/edge124-signed-device.sh|release-assets/1.0.123/main-signature.json) ;; *) echo "Production source changed: $file";exit 1;; esac
+          done <changed.txt
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53135048611 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53135048611/jobs --jq '.jobs[]|select(.name=="unsigned")|.conclusion')" == success ]]
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18398924441/zip > "$RUNNER_TEMP/unsigned.zip"
+          mkdir -p stage-dist dist build
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d stage-dist
+          echo 'bc156ff5835b765c51feea4f6910462b9fd9a593c363dd8b822ccb157e9c4af1  stage-dist/EdgeSwitch-unsigned.apk'|sha256sum -c
+          python3 embedded-engine/apk-signature.py apply stage-dist/EdgeSwitch-unsigned.apk dist/EdgeSwitch-1.0.124.apk release-assets/1.0.124/main-signature.json
+          echo "$APK_SHA  dist/EdgeSwitch-1.0.124.apk"|sha256sum -c
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for apk in dist/*.apk stage-dist/Compatibility-signed.apk; do
+            "$tools/apksigner" verify --print-certs "$apk"|grep -F "Signer #1 certificate SHA-256 digest: $SIGNER"
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+          unzip -p dist/EdgeSwitch-1.0.124.apk assets/compat/porter-compat.apk|cmp - stage-dist/Compatibility-signed.apk
+          "$tools/aapt2" dump badging dist/EdgeSwitch-1.0.124.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='238' versionName='1.0.124'" "$RUNNER_TEMP/badging.txt"
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18400336602/zip > "$RUNNER_TEMP/previous-unsigned.zip"
+          mkdir -p "$RUNNER_TEMP/previous-unsigned"
+          unzip -q "$RUNNER_TEMP/previous-unsigned.zip" -d "$RUNNER_TEMP/previous-unsigned"
+          python3 embedded-engine/apk-signature.py apply "$RUNNER_TEMP/previous-unsigned/EdgeSwitch-unsigned.apk" build/previous.apk release-assets/1.0.123/main-signature.json
+          echo 'c51e012313889b4332f47f7646f9f741034e74554f8d457664bfb5e97527061c  build/previous.apk'|sha256sum -c
+          "$tools/apksigner" verify --print-certs build/previous.apk|grep -F "Signer #1 certificate SHA-256 digest: $SIGNER"
+      - name: Compile test probes from same source and verify disposable payload
+        run: |
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mv build/previous.apk "$RUNNER_TEMP/previous.apk"
+          bash build.sh
+          cp "$RUNNER_TEMP/previous.apk" build/previous.apk
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_HORIZONTAL_SIMPLE=1 TEST_EDGE_FRAME_PROFILE=1 bash tests/build-test-apks.sh
+          python3 - <<'PY'
+          import zipfile
+          a=zipfile.ZipFile('dist/EdgeSwitch-1.0.124.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          print('PASS same production payload (disposable instrumentation signer only).')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edge124-original-and-payload
+          path: |
+            dist/EdgeSwitch-1.0.124.apk
+            build/previous.apk
+            build/emulator-app.apk
+            build/emulator-horizontal-simple.apk
+            build/emulator-fixture.apk
+            build/profile-fixtures/*.apk
+  runtime:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+        group: [signed-upgrade, horizontal-payload]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: edge124-original-and-payload
+          path: .
+      - name: Enable emulator KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/edge124-signed-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge124-exact-${{ matrix.group }}-${{ matrix.api }}
+          path: diagnostics/
