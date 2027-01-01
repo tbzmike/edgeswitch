@@ -47,9 +47,10 @@ dump() {
 }
 xy() {
   dump > /dev/null
-  python3 - "$tmp" "$1" <<'PY'
+  python3 - "$tmp" "$1" "${2:-}" <<'PY'
 import xml.etree.ElementTree as E, sys, re
 for n in E.parse(sys.argv[1]).iter('node'):
+    if sys.argv[3] and n.get('class')!=sys.argv[3]:continue
     if (n.get('text','').casefold() == sys.argv[2].casefold() or n.get('content-desc','').casefold() == sys.argv[2].casefold()):
         x,y,X,Y=map(int,re.findall(r'\d+',n.get('bounds')))
         if X>x and Y>y:
@@ -58,7 +59,7 @@ for n in E.parse(sys.argv[1]).iter('node'):
 else: sys.exit('Not visible: ' + sys.argv[2])
 PY
 }
-tap() { local p x y; p="$(xy "$1")"; read -r x y <<<"$p"; a shell input tap "$x" "$y"; }
+tap() { local p x y; p="$(xy "$@")"; read -r x y <<<"$p"; a shell input tap "$x" "$y"; }
 windows() { a shell dumpsys window windows | grep -E 'Window #[0-9]+ Window\{.*EdgeSwitch (handle|panel)\}' || true; }
 check_window() { local name="$1" expected="$2" got; got="$(windows | grep -c "EdgeSwitch $name}" || true)"; [[ "$got" == "$expected" ]] || { windows; echo "Expected $expected $name window, got $got"; return 1; }; }
 for attempt in 1 2 3; do
@@ -71,18 +72,33 @@ a shell am start -W -n "$pkg/.MainActivity"
 for attempt in 1 2 3; do
   if xy "System UI isn't responding" >/dev/null 2>&1; then tap 'Wait'; sleep 4; else break; fi
 done
-tap 'Start EdgeSwitch'
+if xy 'Start EdgeSwitch' >/dev/null 2>&1; then tap 'Start EdgeSwitch'; else xy 'Sidebar is on' >/dev/null; fi
 sleep 2
 check_window handle 1
 check_window panel 0
-tap 'Handle: Right  •  Tap for left'
+# The old toggle is now the actual Sidebar handle configuration dialog.
+tap 'Search EdgeSwitch settings'
+a shell input text 'Sidebar%shandle'
+a shell input keyevent KEYCODE_BACK
+xy 'Sidebar handle' 'android.widget.EditText' >/dev/null
+tap 'Sidebar handle' 'android.widget.TextView'
+tap 'Keep current position'
+tap 'Middle left'
+tap 'Save'
 sleep 1
 check_window handle 1
 a shell input keyevent KEYCODE_HOME
 read -r w h <<<"$(a shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x ' ')"
-read -r density <<<"$(a shell wm density | tail -1 | grep -oE '[0-9]+$')"
-left_x=$((25*density/160))
-mid_y=$((h/2))
+# Verify the real window moved to the left and use its current centre.
+read -r left_x mid_y <<<"$(a shell dumpsys window windows | python3 -c '
+import re,sys
+for part in re.split(r"\n\s*Window #\d+",sys.stdin.read()):
+    if not part.splitlines() or "EdgeSwitch handle}" not in part.splitlines()[0]:continue
+    m=re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",part)
+    if m:
+        x,y,r,b=map(int,m.groups()); print((x+r)//2,(y+b)//2);sys.exit(0)
+sys.exit("No actual handle window")')"
+[[ "$left_x" -lt "$((w/2))" ]]
 a shell input tap "$left_x" "$mid_y"
 sleep 3
 check_window panel 1
@@ -151,7 +167,8 @@ a shell am start -W -n "$pkg/.MainActivity"
 tap 'Search EdgeSwitch settings'
 a shell input text stop%sedgeswitch
 a shell input keyevent KEYCODE_BACK
-tap 'Stop EdgeSwitch'
+xy 'stop edgeswitch' 'android.widget.EditText' >/dev/null
+tap 'Stop EdgeSwitch' 'android.widget.TextView'
 sleep 2
 check_window handle 0
 check_window panel 0

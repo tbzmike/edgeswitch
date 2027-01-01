@@ -1,0 +1,47 @@
+name: Verify current settings and input smoke navigation
+on:
+  push:
+    branches: [verify/edge126-smoke-navigation]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35,36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Compile current evaluation and test fixture
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          bash build.sh
+          bash tests/build-test-apks.sh
+          bash -n tests/device-smoke.sh tests/input-device-smoke.sh
+      - name: Enable emulator KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: |
+            mkdir -p diagnostics
+            bash -c 'set -o pipefail; status=0; SMOKE_SCREENSHOT=diagnostics/device-smoke.png bash tests/device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/device-smoke.txt || status=1; bash tests/input-device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/input-device-smoke.txt || status=1; exit "$status"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge126-smoke-navigation-${{ matrix.api }}
+          path: diagnostics/

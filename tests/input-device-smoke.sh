@@ -39,7 +39,7 @@ else:
 PY2
 }
 tap(){ local pt; pt=$(xy "$1"); a shell input tap $pt; }
-tap 'Start EdgeSwitch'
+if xy 'Start EdgeSwitch' >/dev/null 2>&1; then tap 'Start EdgeSwitch'; else xy 'Sidebar is on' >/dev/null; fi
 sleep 2
 handle_position() {
  a shell dumpsys window windows | python3 -c '
