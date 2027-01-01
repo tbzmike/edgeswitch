@@ -95,11 +95,24 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
         }
     }
     private void verifyEnter(Context app,android.content.SharedPreferences prefs,int mode,boolean bottom)throws Exception{
+        // Home transitions and the previous transparent launch session can
+        // finish after KEYCODE_HOME returns. Wait for the actual home activity
+        // and focused window to settle before issuing another real launch.
+        goHomeStable(app);
         android.content.SharedPreferences.Editor edit=prefs.edit();
         PanelModes.write(edit,mode);
         edit.putBoolean(PanelPreferences.BOTTOM_UP,bottom).putInt("tab",2).putBoolean(Ui.KEYBOARD_ON_LAUNCH,false).commit();
-        shell("am start -W -a "+OpenSearchActivity.ACTION+" -n "+app.getPackageName()+"/.OpenSearchActivity");
-        await(()->find(EditText.class)!=null,"search field missing for mode "+mode);
+        String launch="am start -W -a "+OpenSearchActivity.ACTION+" -n "+app.getPackageName()+"/.OpenSearchActivity --ez "+OpenSearchActivity.SHOW_RECENTS+" true";
+        String firstLaunch=shell(launch);
+        try{await(()->find(EditText.class)!=null,"search field missing after first launch");}
+        catch(AssertionError missing){
+            // Native diagnostic confirmed Home, not a wrongly opened app or crash.
+            // Retry the same user entry point once after rechecking actual Home.
+            check(find(EditText.class)==null,"unexpected visible search field");
+            goHomeStable(app);
+            String secondLaunch=shell(launch);
+            await(()->find(EditText.class)!=null,"search field missing mode "+mode+" first="+firstLaunch+" second="+secondLaunch);
+        }
         Rect field=bounds(find(EditText.class));shell("input tap "+field.centerX()+" "+field.centerY());
         setSearch("Profile application");
         final SidebarService.Entry[] first={null},last={null};
@@ -133,7 +146,25 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
         },"Enter opened another app instead of "+expected+" mode="+mode+" bottom="+bottom);
         await(()->find(EditText.class)==null,"search did not close after correct Enter");
         Bundle checkpoint=new Bundle();checkpoint.putString("stream","ENTER_PASS mode="+mode+" bottomUp="+bottom+" expected="+expected+" not="+last[0].name.getPackageName()+"\n");sendStatus(1,checkpoint);
-        shell("input keyevent KEYCODE_HOME");SystemClock.sleep(500);
+        goHomeStable(app);
+    }
+    private void goHomeStable(Context app)throws Exception{
+        android.content.pm.ResolveInfo home=app.getPackageManager().resolveActivity(
+            new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),0);
+        check(home!=null&&home.activityInfo!=null,"could not resolve emulator Home");
+        String pkg=home.activityInfo.packageName+"/";
+        shell("input keyevent KEYCODE_HOME");
+        final int[] stable={0};
+        await(()->{
+            boolean resumed=false,focused=false;
+            for(String line:shell("dumpsys activity activities").split("\\n"))
+                if((line.contains("topResumedActivity")||line.contains("mResumedActivity"))&&line.contains(pkg))resumed=true;
+            for(String line:shell("dumpsys window").split("\\n"))
+                if(line.contains("mCurrentFocus=")&&line.contains(pkg))focused=true;
+            stable[0]=resumed&&focused&&find(EditText.class)==null?stable[0]+1:0;
+            return stable[0]>=3;
+        },"actual Home did not settle");
+        SystemClock.sleep(500);
     }
     private interface Query{boolean yes() throws Exception;}
     private void await(Query q,String why)throws Exception{
