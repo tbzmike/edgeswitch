@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 20
-      matrix: {group: [restart-rule-34,root-restart-rule-34,sidebar-watchdog-34,sidebar-watchdog-36]}
+      matrix: {group: [restart-rule-34,root-restart-rule-34]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

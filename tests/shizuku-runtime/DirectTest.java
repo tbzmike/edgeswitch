@@ -6942,7 +6942,7 @@ public final class DirectTest extends Instrumentation {
             status("Frozen fixture prior-authorized selected count "+((frozen.contains(FIRST)?1:0)+(frozen.contains(SECOND)?1:0)));
             status("Frozen selected fixture diagnostics: "+keepDiagnostic(keep,c).replace('\n','|'));
             if(accessibilityRestartTest&&frozen.contains(FIRST)){
-                require(keepDiagnostic(keep,c).contains("retained authorization witnessed during actual freeze"),"No continuous retained-authorization witness for actually frozen selected service");
+                awaitRadio("continuous retained-authorization witness for actually frozen selected service",()->packageDisabled(A11Y)&&a11yContains(FIRST)&&keepDiagnostic(keep,c).contains("retained authorization witnessed during actual freeze"),12000);
                 Set<?> actualBound=(Set<?>)invokeKeepAlive(keep,"bound",new Class<?>[]{ctx},c);
                 require(!actualBound.contains(FIRST),"Actually frozen selected service remained bound");
                 status("PASS: actual frozen package retains prior selected authorization but service is unbound; exercise bounded retained recovery.");
