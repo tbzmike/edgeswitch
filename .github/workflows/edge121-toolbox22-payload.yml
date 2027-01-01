@@ -1,0 +1,35 @@
+name: Retrieve exact Toolbox .22 public CI candidate for joint native verification
+on:
+  push:
+    branches: [verify/edge121-toolbox22-payload]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cross:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          repository: tbzmike/TebzaToolbox
+          name: toolbox22-exact-payload
+          run-id: 53064925710
+          github-token: ${{ github.token }}
+      - run: |
+          echo '0b490fdf10164a9585d49a4e3d8ffdc28b3d968019adf13a39350ef0ccecfefd  out/ready.apk' | sha256sum -c
+          echo 'cdcdd331805d4cf7ab0c895d4ac113023d8bd27ba89f7560a56f84ac41316073  out/TebzaToolbox.apk' | sha256sum -c
+          python - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile('out/ready.apk') as a,ZipFile('out/TebzaToolbox.apk') as b:
+           names={n for n in a.namelist() if not n.startswith('META-INF/')}
+           assert names=={n for n in b.namelist() if not n.startswith('META-INF/')} and all(a.read(n)==b.read(n) for n in names)
+          print('Identical candidate payload')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-toolbox22-joint-payload
+          path: |
+            out/ready.apk
+            out/TebzaToolbox.apk
+            fixture/smart-fixture.apk
