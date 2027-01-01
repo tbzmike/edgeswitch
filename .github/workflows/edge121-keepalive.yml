@@ -1,0 +1,321 @@
+name: EdgeSwitch 1.0.121 exact retained authorization and broad native regression gates
+on:
+  push:
+    branches: [verify/edge121-keepalive]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  unsigned:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Prepare exact production source
+        run: python3 embedded-engine/prepare.py "$RUNNER_TEMP/engine"
+      - name: Install pinned Android toolchain
+        run: |
+          cd "$RUNNER_TEMP/engine"
+          python3 tools/ci/install-sdk.py 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;29.0.14206865' 'cmake;3.31.6' 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify Screen AI and shortcut regression tests
+        run: |
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" bash tests/host-checks.sh
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" bash tests/enable-rules-host.sh
+          bash tests/foreground-enable-host.sh
+          tmp="$(mktemp -d)"
+          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/BluetoothRulePolicy.java tests/BluetoothRulePolicyTest.java
+          java -cp "$tmp" za.co.edgeswitch.sidebar.BluetoothRulePolicyTest
+          bash tests/bluetooth-panel-profile-host.sh
+          bash tests/rule-conflicts-host.sh
+          bash tests/ai-refresh-host.sh
+          bash tests/screen-ai-host.sh
+          bash tests/screen-ai-cloud-host.sh
+          bash tests/refinement-1098-host.sh
+          bash tests/route-host.sh
+          bash tests/file-opener-host.sh
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" bash tests/file-catalog-host.sh
+          bash tests/files-selection-host.sh
+          bash tests/share-with-host.sh
+          bash tests/app-lock-controls-host.sh
+          bash tests/app-lock-host.sh
+          bash tests/applock-integration-host.sh
+          tmp="$(mktemp -d)"
+          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/ChooserOriginRecord.java src/main/java/za/co/edgeswitch/sidebar/RecentDismissPolicy.java tests/ChooserOriginRecordTest.java
+          java -cp "$tmp" za.co.edgeswitch.sidebar.ChooserOriginRecordTest
+          tmp="$(mktemp -d)"
+          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/AccessibilityKeepAlivePolicy.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityRestrictionPolicy.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityRecoveryOutcome.java tests/accessibility-keep-alive/PolicyTest.java tests/accessibility-keep-alive/RestrictionPolicyTest.java src/main/java/za/co/edgeswitch/sidebar/AccessibilityRuleScope.java tests/accessibility-keep-alive/ScopeTest.java
+          java -cp "$tmp" za.co.edgeswitch.sidebar.ScopeTest
+          java -cp "$tmp" za.co.edgeswitch.sidebar.PolicyTest
+          java -cp "$tmp" za.co.edgeswitch.sidebar.RestrictionPolicyTest
+          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/FreezeObservationGuard.java tests/accessibility-keep-alive/FreezeObservationGuardTest.java
+          java -cp "$tmp" za.co.edgeswitch.sidebar.FreezeObservationGuardTest
+          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/PanelTabSwipePolicy.java tests/PanelTabSwipePolicyTest.java
+          java -cp "$tmp" za.co.edgeswitch.sidebar.PanelTabSwipePolicyTest
+          bash tests/recent-dismiss-host.sh
+          tmp="$(mktemp -d)"
+          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/KeepDataPolicy.java tests/KeepDataPolicyTest.java
+          java -cp "$tmp" za.co.edgeswitch.sidebar.KeepDataPolicyTest
+          tmp="$(mktemp -d)"
+          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/AppLockFocusedRecord.java tests/AppLockFocusedRecordTest.java
+          java -cp "$tmp" za.co.edgeswitch.sidebar.AppLockFocusedRecordTest
+          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/NewAppEnrollmentPolicy.java tests/auto-freeze/NewAppEnrollmentPolicyTest.java
+          java -cp "$tmp" za.co.edgeswitch.sidebar.NewAppEnrollmentPolicyTest
+          java -m jdk.compiler/com.sun.tools.javac.Main -d "$tmp" src/main/java/za/co/edgeswitch/sidebar/AppLockTrustPolicy.java tests/app-lock-trust/AppLockTrustPolicyTest.java
+          java -cp "$tmp" za.co.edgeswitch.sidebar.AppLockTrustPolicyTest
+      - name: Reproduce and verify final signed companion
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/engine"
+          ./gradlew --no-daemon --stacktrace :compat:assembleRelease -Pporter.unsignedRelease=true
+          python3 "$GITHUB_WORKSPACE/embedded-engine/apk-signature.py" apply compat/build/outputs/apk/release/*.apk signed-compat.apk "$GITHUB_WORKSPACE/release-assets/1.0.70/compat-signature.json"
+          echo '040b9fcf484b57f2c4b6406a3302391b40f5ca607f4f48d47a7932086c7b61b7  signed-compat.apk' | sha256sum -c
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs signed-compat.apk | grep -F '1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227'
+      - name: Build production manager with exact signed companion
+        run: |
+          cd "$RUNNER_TEMP/engine"
+          ./gradlew --no-daemon --stacktrace :manager:assembleFossRelease :probe:assembleLegacyDebug :probe:assemblePorterDebug -Pporter.unsignedRelease=true -Pporter.compatSignatureFrom=signed-compat.apk
+          mkdir -p "$GITHUB_WORKSPACE/stage-dist"
+          cp manager/build/outputs/apk/foss/release/*.apk "$GITHUB_WORKSPACE/stage-dist/EdgeSwitch-unsigned.apk"
+          cp probe/build/outputs/apk/legacy/debug/*.apk "$GITHUB_WORKSPACE/stage-dist/LegacyClient-debug.apk"
+          cp probe/build/outputs/apk/porter/debug/*.apk "$GITHUB_WORKSPACE/stage-dist/NativeClient-debug.apk"
+          cp signed-compat.apk "$GITHUB_WORKSPACE/stage-dist/Compatibility-signed.apk"
+      - name: Verify package, alignment and exact embedded companion
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/aapt2" dump badging stage-dist/EdgeSwitch-unsigned.apk > "$RUNNER_TEMP/main-badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='235' versionName='1.0.121'" "$RUNNER_TEMP/main-badging.txt"
+          "$tools/zipalign" -c -P 16 4 stage-dist/EdgeSwitch-unsigned.apk
+          if "$tools/apksigner" verify stage-dist/EdgeSwitch-unsigned.apk; then exit 1; fi
+          unzip -p stage-dist/EdgeSwitch-unsigned.apk assets/compat/porter-compat.apk | cmp - stage-dist/Compatibility-signed.apk
+          sha256sum stage-dist/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-production-manager
+          path: stage-dist
+      - name: Prepare exact unsigned transfer package
+        run: |
+          set -euo pipefail
+          mkdir -p transfer
+          (cd stage-dist; zip -0 ../transfer/unsigned.zip *.apk)
+          cd transfer
+          sha256sum unsigned.zip > manifest.txt
+          split -b 28M -d -a 2 unsigned.zip part
+          sha256sum part* >> manifest.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-transfer-manifest
+          path: transfer/manifest.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-transfer-part00
+          path: transfer/part00
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-transfer-part01
+          path: transfer/part01
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-transfer-part02
+          path: transfer/part02
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-transfer-part03
+          path: transfer/part03
+          if-no-files-found: ignore
+  fixtures:
+    needs: unsigned
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          path: stage-dist
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build same-signer disposable emulator fixtures
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          cp stage-dist/LegacyClient-debug.apk build/LegacyClient-debug.apk
+          curl -fL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.120/EdgeSwitch-1.0.120.apk -o build/previous.apk
+          echo '5cba78af1646a4a53950f139e549015acccae02db51f2b63856d4991f4a69cc2  build/previous.apk' | sha256sum -c
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_PERF_BASELINE=build/previous.apk TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_SAVED_ENABLE=1 TEST_FILE_HANDLER=1 TEST_EDGE_FRAME_PROFILE=1 TEST_DRAG_FREEZE=1 TEST_FREEZER_MANY_APPS=1 TEST_BLUETOOTH_MANY_APPS=1 bash tests/build-test-apks.sh
+          python3 - <<'PYCODE'
+          import zipfile,hashlib
+          a=zipfile.ZipFile('stage-dist/EdgeSwitch-unsigned.apk');b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          old=zipfile.ZipFile('build/previous.apk'); old_test=zipfile.ZipFile('build/emulator-perf-baseline.apk')
+          assert payload(old)==payload(old_test) and all(old.read(n)==old_test.read(n) for n in payload(old))
+          print('Exact candidate unsigned SHA256:',hashlib.sha256(open('stage-dist/EdgeSwitch-unsigned.apk','rb').read()).hexdigest())
+          print('PASS: exact baseline and candidate APK payloads verified.')
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          path: |
+            build/emulator-*.apk
+            build/LegacyClient-debug.apk
+            build/profile-fixtures/*.apk
+            build/freezer-fixtures/*.apk
+            build/bluetooth-fixture-*.apk
+  system-runtime:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: {api: [34,36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          path: build
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -writable-system -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: timeout 1700 bash tests/system-freezer-native-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnostics-system-freeze-${{ matrix.api }}
+          path: diagnostics
+  runtime:
+    needs: fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: {group: [gps-authorized-30,gps-authorized-31,gps-authorized-32,gps-authorized-33,gps-authorized-34,gps-authorized-35,gps-denied-30,gps-denied-31,gps-denied-32,gps-denied-33,gps-denied-34,gps-denied-35,gps-denied-36,legacy-data-31,legacy-data-32,data-33,data-35,data-36,data-sleep-34,data-sleep-36,demand-34,root-demand-34,panel-34,panel-36,freeze-basic-34,freeze-basic-36,freeze-root-34,freeze-root-36,freeze-pause-34,freeze-pause-36,auto-rule-keepalive-34,auto-rule-keepalive-36,quick-freezer-lock-34,quick-freezer-lock-36,update-on-34,update-on-36,update-off-34,update-off-36,update-engine-34,update-engine-36,update-force-stop-34,update-force-stop-36,sidebar-recents-34,sidebar-recents-36,sidebar-watchdog-34,sidebar-watchdog-36,files-saf-34,files-saf-36,toolbox-lifecycle-34,toolbox-lifecycle-36,keepalive-34,keepalive-36,restart-rule-34,restart-rule-36,restart-revocation-34,restart-revocation-36,manual-ui-rule-keepalive-34,manual-ui-rule-keepalive-36,staged-loss-34,staged-loss-36,root-restart-rule-34,root-restart-rule-36]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          path: build
+      - name: Download exact previous Smart Select fixture
+        if: startsWith(matrix.group, 'toolbox-')
+        uses: actions/download-artifact@v4
+        with:
+          name: exact-edge116-toolbox17-stable-payload
+          github-token: ${{ github.token }}
+          run-id: 52999302487
+          path: toolbox-previous
+      - uses: actions/setup-python@v5
+        if: startsWith(matrix.group, 'toolbox-')
+        with:
+          python-version: '3.12'
+      - name: Verify exact Smart Select fixture and prepare image checks
+        if: startsWith(matrix.group, 'toolbox-')
+        run: |
+          echo '3ef2852a8089602a723527000b6ff631aa44aa7479a97023c32fd03a60092498  toolbox-previous/toolbox-test-exact.apk' | sha256sum -c
+          cp toolbox-previous/toolbox*.apk build/
+          python3 -m pip install --quiet Pillow
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group,'30') && '30' || endsWith(matrix.group,'31') && '31' || endsWith(matrix.group,'32') && '32' || endsWith(matrix.group,'33') && '33' || endsWith(matrix.group,'34') && '34' || endsWith(matrix.group,'35') && '35' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'if [[ "$GROUP" =~ ^gps-(authorized|denied)-(30|31|32|33|34|35|36)$ ]]; then mode="${GROUP#gps-}"; GPS_PHASE="${mode%-*}" timeout 1500 bash tests/keep-location-device.sh;
+            elif [[ "$GROUP" =~ ^cold-manager- ]]; then python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; adb install --no-incremental -r build/emulator-saved-enable.apk; adb shell am instrument -w -r -e coldManagerBinderTest true za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/cold-manager.txt; grep -F "PASS: actual cold authorized manager" diagnostics/cold-manager.txt;
+            elif [[ "$GROUP" =~ ^legacy-data- ]]; then python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; python3 tests/radio-legacy-unavailable-device.py;
+            elif [[ "$GROUP" =~ ^freeze-basic- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_FREEZE_RELIABILITY=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^freeze-root- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_ROOT_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_FREEZE_RELIABILITY=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^freeze-many- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_FREEZER_MANY_APPS=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^freeze-pause- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_FREEZE_PAUSE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^use-once- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^bluetooth- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_BLUETOOTH_RULES=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^data-sleep- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_KEEP_DATA_SLEEP=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^data- ]]; then python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; python3 tests/keep-data-device.py;
+            elif [[ "$GROUP" =~ ^update-(on|off|force-stop|engine)-(34|36)$ ]]; then mode="${GROUP#update-}"; python3 tests/keep-update-device.py "${mode%-*}";
+            elif [[ "$GROUP" =~ ^toolbox-lifecycle- ]]; then bash tests/toolbox-joint-lifecycle-device.sh;
+            elif [[ "$GROUP" =~ ^toolbox-direct- ]]; then bash tests/toolbox-joint-directtext-device.sh;
+            elif [[ "$GROUP" =~ ^sidebar-(recents|kill|watchdog)- ]]; then mode="${GROUP#sidebar-}"; python3 tests/sidebar-recovery-device.py "${mode%-*}";
+            elif [[ "$GROUP" =~ ^gps-extra- ]]; then python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; python3 tests/keep-location-extra-device.py;
+            elif [[ "$GROUP" =~ ^sd-(operations|denied|removal)-(34|36)$ ]]; then mode="${GROUP#sd-}"; SD_PHASE="${mode%-*}" timeout 1500 bash tests/removable-storage-device.sh;
+            elif [[ "$GROUP" == root-demand-* ]]; then TEST_EMBEDDED_ENGINE=1 TEST_ROOT_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_DEMAND=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == demand-* ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_DEMAND=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^files-(scope-basic|recents|share|archive|mutate|floating)-(34|36)$ ]]; then mode="${GROUP#files-}"; FILE_SELECTION_PHASE="${mode%-*}" timeout 1500 bash tests/files-selection-device.sh;
+            elif [[ "$GROUP" == files-saf-* ]]; then FILE_SELECTION_SAF=1 bash tests/files-selection-device.sh;
+            elif [[ "$GROUP" == files-favorites-* ]]; then bash tests/file-favorites-device.sh build/emulator-app.apk build/emulator-fixture.apk;
+            elif [[ "$GROUP" == files-existing-* ]]; then bash tests/files-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk;
+            elif [[ "$GROUP" == dense-card-* ]]; then bash tests/dense-card-tab-swipe-device.sh;
+            elif [[ "$GROUP" == dense-*-36 ]]; then mode="${GROUP#dense-}"; DENSE_CARD_MODE="${mode%-36}" timeout 1200 bash tests/dense-card-tab-swipe-device.sh;
+            elif [[ "$GROUP" == shortcut-recycle-* ]]; then EDGE_PROFILE_SHORTCUT_ROWS=true EDGE_PROFILE_REPEAT=1 bash tests/panel-frame-profile-device.sh;
+            elif [[ "$GROUP" == package-state-* ]]; then bash tests/panel-package-state-device.sh;
+            elif [[ "$GROUP" == idle-resource-* ]]; then bash tests/panel-idle-resource-profile-device.sh;
+            elif [[ "$GROUP" == quick-freezer-lock-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_QUICK_FREEZER_LOCK=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == passive-rule-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_PASSIVE_RULE_BUDGET=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == enable-rules-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ENABLE_RULES=1 TEST_RULE_DIAGNOSTICS=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == restart-revocation-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_RESTART=1 TEST_ACCESSIBILITY_RESTART_REVOKED=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == restart-rule-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_RESTART=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == root-restart-rule-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_ROOT_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_RESTART=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == staged-loss-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_STAGED_LOSS=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == auto-rule-keepalive-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_AUTO_FREEZE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == manual-ui-rule-keepalive-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_MANUAL_UI=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == root-rule-keepalive-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_ROOT_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == rule-keepalive-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == keepalive-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == ordinary-* ]]; then WINDOW_NATIVE=1 WINDOW_CASE="${GROUP%-36}" bash tests/chooser-windows/device.sh;
+            elif [[ "$GROUP" == panel-tab-swipe-* ]]; then bash tests/panel-tab-swipe-device.sh;
+            elif [[ "$GROUP" == panel-icon-* ]]; then bash tests/panel-icon-sizing-device.sh;
+            elif [[ "$GROUP" == panel-* ]]; then bash tests/panel-performance-device.sh;
+            elif [[ "$GROUP" == normal-* ]]; then WINDOW_NATIVE=0 bash tests/chooser-windows/device.sh;
+            elif [[ "$GROUP" == root-* ]]; then native="${GROUP#root-}"; WINDOW_NATIVE=1 WINDOW_ROOT=1 WINDOW_CASE="${native%-36}" bash tests/chooser-windows/device.sh;
+            else WINDOW_NATIVE=1 WINDOW_CASE="${GROUP%-36}" bash tests/chooser-windows/device.sh; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chooser-origin-tests-${{ matrix.group }}
+          path: diagnostics/
+
