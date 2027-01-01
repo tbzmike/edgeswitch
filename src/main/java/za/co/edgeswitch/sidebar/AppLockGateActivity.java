@@ -39,7 +39,7 @@ public final class AppLockGateActivity extends Activity {
         key=AppLockService.attach(this,token);
         if(key==null){finishWithoutGrant();return;}
         auth=new FreezerDeviceAuth(this,key);
-        Ui.Palette p=new Ui.Palette(this);
+        Ui.Palette p=AppLockAppearance.palette(this);
         String pkg=key.contains("/")?key.substring(0,key.indexOf('/')):key,label=pkg;
         try{label=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)).toString();}catch(Exception ignored){}
         LinearLayout body=new LinearLayout(this);
@@ -56,7 +56,7 @@ public final class AppLockGateActivity extends Activity {
         });Ui.place(this,body,unlock,18);
         TextView home=Ui.action(this,"Cancel and go Home",false,p);
         home.setOnClickListener(v->cancel());Ui.place(this,body,home,8);
-        setContentView(body);scheduleFocusedRequest();
+        setContentView(AppLockAppearance.decorate(this,body,p));scheduleFocusedRequest();
     }
     private void scheduleFocusedRequest(){
         main.removeCallbacks(focusedRequest);

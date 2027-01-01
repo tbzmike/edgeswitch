@@ -14,6 +14,9 @@ final class AppLockControlPolicy {
     static boolean active(long deadline,long now,boolean available,boolean interactive,boolean deviceSecure){
         return available&&interactive&&deviceSecure&&deadline>0&&now>=0&&deadline>now&&deadline-now<=MAX_MS;
     }
+    static boolean groupAllows(java.util.Set<String> group,String key){
+        return group!=null&&validPackage(key)&&group.contains(key);
+    }
     static boolean allowedOutcome(String value){
         return "success".equals(value)||"cancel".equals(value)||"unavailable".equals(value)
             ||"failed".equals(value)||"suspended".equals(value)||"resumed".equals(value);

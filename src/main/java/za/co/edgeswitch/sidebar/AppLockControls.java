@@ -26,6 +26,8 @@ final class AppLockControls {
     private static final String HISTORY="private_app_lock_history";
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static volatile long until;
+    // null means an explicitly authenticated all-app suspension; otherwise exact whole-app packages.
+    private static volatile java.util.Set<String> group;
     private static volatile boolean available;
     private static Runnable listener;
     private static Context receiverContext;
@@ -56,18 +58,32 @@ final class AppLockControls {
         KeyguardManager kg=c.getSystemService(KeyguardManager.class);
         return kg!=null&&kg.isDeviceSecure()&&!kg.isDeviceLocked();
     }
-    static boolean suspended(Context c){
+    static boolean sessionActive(Context c){
         long d=until;
         if(d==0)return false;
         boolean active=AppLockControlPolicy.active(d,SystemClock.elapsedRealtime(),available,interactive(c),unlockedSecure(c));
         if(!active)clearSuspension();
         return active;
     }
+    static boolean suspended(Context c){return sessionActive(c)&&group==null;}
+    static boolean unlockedFor(Context c,String key){
+        java.util.Set<String> exact=group;
+        return exact!=null&&sessionActive(c)&&group==exact&&AppLockControlPolicy.groupAllows(exact,key);
+    }
+    static int groupCount(Context c){java.util.Set<String> exact=group;return exact!=null&&sessionActive(c)?exact.size():0;}
     static int remainingMinutes(Context c){
-        return suspended(c)?(int)Math.max(1,(until-SystemClock.elapsedRealtime()+59_999L)/60_000L):0;
+        return sessionActive(c)?(int)Math.max(1,(until-SystemClock.elapsedRealtime()+59_999L)/60_000L):0;
     }
     /** Main-thread only. Call after the OS successfully authenticated the owner. */
-    static boolean suspend(Context c,int minutes){
+    static boolean suspend(Context c,int minutes){return begin(c,minutes,null);}
+    static boolean unlockGroup(Context c,int minutes,java.util.Set<String> requested){
+        if(requested==null||requested.isEmpty())return false;
+        java.util.Set<String> valid=AppLockConfig.validApps(c,AppLockConfig.excluded(c));
+        java.util.Set<String> selected=new java.util.HashSet<>(requested);selected.retainAll(valid);
+        if(selected.isEmpty()||selected.size()!=requested.size())return false;
+        return begin(c,minutes,java.util.Collections.unmodifiableSet(selected));
+    }
+    private static boolean begin(Context c,int minutes,java.util.Set<String> exact){
         if(Looper.myLooper()!=Looper.getMainLooper()||!available||!interactive(c)||!unlockedSecure(c))return false;
         long now=SystemClock.elapsedRealtime(), deadline=AppLockControlPolicy.deadline(now,minutes);
         if(deadline==0)return false;
@@ -82,9 +98,9 @@ final class AppLockControls {
             }catch(RuntimeException e){return false;}
         }
         if(!interactive(app)||!unlockedSecure(app)||!available){
-            until=0;cleanUp();return false;
+            until=0;group=null;cleanUp();return false;
         }
-        until=deadline;
+        group=exact;until=deadline;
         MAIN.removeCallbacks(EXPIRY);
         MAIN.postDelayed(EXPIRY,Math.max(1,deadline-SystemClock.elapsedRealtime()));
         record(app,app.getPackageName(),"suspended");
@@ -96,7 +112,7 @@ final class AppLockControls {
             MAIN.post(AppLockControls::clearSuspension);return;
         }
         long old=until;
-        until=0;
+        until=0;group=null;
         Context app=receiverContext;
         cleanUp();
         if(old>0){

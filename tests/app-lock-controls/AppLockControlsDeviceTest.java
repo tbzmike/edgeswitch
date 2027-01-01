@@ -24,9 +24,9 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
     private static final String PIN="4826";
     private static final String PKG="za.co.edgeswitch.sidebar";
     private UiAutomation ui;
-    private boolean backupTest,backupOnly,passwordOnly;
+    private boolean backupTest,backupOnly,passwordOnly,styleGroupOnly;
     private Context context;
-    @Override public void onCreate(Bundle args){super.onCreate(args);backupTest=args!=null&&"true".equals(args.getString("backupTest"));backupOnly=args!=null&&"true".equals(args.getString("backupOnly"));passwordOnly=args!=null&&"true".equals(args.getString("passwordOnly"));start();}
+    @Override public void onCreate(Bundle args){super.onCreate(args);backupTest=args!=null&&"true".equals(args.getString("backupTest"));backupOnly=args!=null&&"true".equals(args.getString("backupOnly"));passwordOnly=args!=null&&"true".equals(args.getString("passwordOnly"));styleGroupOnly=args!=null&&"true".equals(args.getString("styleGroupOnly"));start();}
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -44,6 +44,9 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             android.app.KeyguardManager km=context.getSystemService(android.app.KeyguardManager.class);
             check(km!=null&&km.isDeviceSecure(),"emulator PIN setup failed");
             verifyComponents();
+            if(styleGroupOnly){
+                verifyStyleAndGroup();result.putString("stream","\nPASS: local lock-screen theme and user-selected background, authenticated exact group unlock and screen-off relock.\n");finish(Activity.RESULT_OK,result);return;
+            }
             if(passwordOnly){
                 verifyPassword();result.putString("stream","\nPASS: custom App Lock password setup, wrong password refusal, controls authentication and return to phone credentials; Advanced browser navigation verified.\n");finish(Activity.RESULT_OK,result);return;
             }
@@ -111,6 +114,83 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         }finally{
             try{shell("locksettings clear --old "+PIN);}catch(Throwable ignored){}
         }
+    }
+    private void verifyStyleAndGroup() throws Exception{
+        final String fixture="za.co.edgeswitch.testfixture";
+        android.content.SharedPreferences prefs=context.getSharedPreferences("private_app_lock",Context.MODE_PRIVATE);
+        Activity settings=startActivitySync(new Intent().setClassName(PKG,PKG+".AppLockSettingsActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        tap("Unlock App Lock settings");authenticate();scrollTo("Theme · Follow EdgeSwitch");tap("Theme · Follow EdgeSwitch");tap("Ocean");
+        check(prefs.getInt("lock_screen_theme",0)==2,"theme was not saved");
+        // Generate our own harmless fixture image; no personal photos or screen content.
+        android.graphics.Bitmap sample=android.graphics.Bitmap.createBitmap(32,24,android.graphics.Bitmap.Config.ARGB_8888);
+        sample.eraseColor(0xff3c709a);ByteArrayOutputStream bytes=new ByteArrayOutputStream();sample.compress(android.graphics.Bitmap.CompressFormat.PNG,100,bytes);sample.recycle();
+        String name="EdgeSwitch-lock-test.png";
+        // Register the actual synthetic image in the media provider instead of relying
+        // on delayed shell media scans of a raw file in Downloads.
+        android.content.ContentValues values=new android.content.ContentValues();
+        values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,name);
+        values.put(android.provider.MediaStore.Images.Media.MIME_TYPE,"image/png");
+        values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,"Pictures/EdgeSwitchTest");
+        values.put(android.provider.MediaStore.Images.Media.IS_PENDING,1);
+        android.net.Uri media=context.getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);
+        check(media!=null,"could not create fixture image");
+        try(java.io.OutputStream out=context.getContentResolver().openOutputStream(media)){check(out!=null,"missing media output");out.write(bytes.toByteArray());}
+        values.clear();values.put(android.provider.MediaStore.Images.Media.IS_PENDING,0);
+        check(context.getContentResolver().update(media,values,null,null)==1,"fixture image not published");
+        scrollTo("Choose lock-screen background");tap("Choose lock-screen background");tap(openImage(name));authenticate();
+        java.io.File image=new java.io.File(context.getNoBackupFilesDir(),"app_lock_background.png");
+        await(()->image.isFile()&&image.length()>0,"background not saved");
+        android.graphics.Bitmap decoded=android.graphics.BitmapFactory.decodeFile(image.getAbsolutePath());
+        check(decoded!=null&&decoded.getWidth()==32&&decoded.getHeight()==24,"background is invalid");decoded.recycle();
+        waitVisible("Unlock App Lock settings");tap("Unlock App Lock settings");authenticate();
+        scrollTo("Remove lock-screen background");tap("Remove lock-screen background");check(!image.exists(),"background not removed");
+        runOnMainSync(settings::finish);context.getContentResolver().delete(media,null,null);
+        // Exercise group relock last so no subsequent test relies on unlocking the sleeping emulator.
+        prefs.edit().putStringSet("whole_apps",new java.util.HashSet<>(java.util.Collections.singleton(fixture))).commit();
+        runOnMainSync(()->AppLockControls.setProtectionAvailable(true));
+        Activity controls=startActivitySync(AppLockControlsActivity.intent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        tap("Authenticate");authenticate();waitVisible("Unlock selected apps together");tap("Unlock selected apps together");
+        String label=context.getPackageManager().getApplicationLabel(context.getPackageManager().getApplicationInfo(fixture,0)).toString();
+        tap(label+" · "+fixture);tap("Continue");tap("5 minutes");authenticate();
+        waitVisible("Resume protection now");
+        check(AppLockControls.groupCount(context)==1,"group was not granted");
+        check(AppLockControls.unlockedFor(context,fixture),"selected app remained locked");
+        check(!AppLockControls.unlockedFor(context,"com.example.other")&&!AppLockControls.suspended(context),"group unlocked unrelated apps");
+        shell("input keyevent KEYCODE_SLEEP");await(()->AppLockControls.groupCount(context)==0,"group did not relock at screen off");
+    }
+    private String openImage(String name) throws Exception{
+        // Recents usually exposes the most recently published image. On other
+        // DocumentsUI layouts select the Images root and our unique album.
+        for(int i=0;i<15;i++){
+            String image=findImageLabel(ui.getRootInActiveWindow(),name);if(image!=null)return image;
+            if(find("EdgeSwitchTest")!=null){tap("EdgeSwitchTest");continue;}
+            for(String item:new String[]{"Show roots","Open navigation drawer","Navigate up"})if(find(item)!=null){
+                tap(item);
+                if(find("Images")!=null){tap("Images");break;}
+                if(find("Recent")!=null){tap("Recent");break;}
+                shell("input keyevent KEYCODE_BACK");
+            }
+            SystemClock.sleep(400);
+        }
+        String image=findImageLabel(ui.getRootInActiveWindow(),name);
+        check(image!=null,"Exact synthetic image missing from DocumentsUI");return image;
+    }
+    private String findImageLabel(AccessibilityNodeInfo node,String name){
+        if(node==null)return null;
+        try{
+            if(node.isVisibleToUser()){
+                String title=node.getText()==null?"":node.getText().toString();
+                String description=node.getContentDescription()==null?"":node.getContentDescription().toString();
+                if(name.equals(title))return title;
+                // Modern DocumentsUI grid/list rows include a precise filename plus
+                // size/date metadata in the accessibility description.
+                if(name.equals(description)||description.startsWith(name+", "))return description;
+            }
+            for(int i=0;i<node.getChildCount();i++){
+                String result=findImageLabel(node.getChild(i),name);if(result!=null)return result;
+            }
+            return null;
+        }finally{node.recycle();}
     }
     private void verifyPassword() throws Exception{
         String separate="SeparatePass42";
@@ -358,17 +438,52 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
     }
     private void authenticate() throws Exception{
         awaitCredential();
-        SystemClock.sleep(750);
-        if(find("Use PIN")!=null){tap("Use PIN");SystemClock.sleep(400);}
-        else if(find("Use screen lock")!=null){tap("Use screen lock");SystemClock.sleep(400);}
-        AccessibilityNodeInfo area=find("PIN area");
-        if(area!=null){Rect b=new Rect();area.getBoundsInScreen(b);shell("input tap "+b.centerX()+" "+b.centerY());area.recycle();}
-        shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");
-        SystemClock.sleep(650);
+        // Wait for Android's native PIN field to be ready, not merely for the
+        // first transient credential window. Use the emulator-only test PIN.
+        for(int i=0;i<30;i++){
+            if(find("Use PIN")!=null){tap("Use PIN");SystemClock.sleep(400);}
+            else if(find("Use screen lock")!=null){tap("Use screen lock");SystemClock.sleep(400);}
+            AccessibilityNodeInfo area=find("PIN area");
+            if(area!=null){
+                Rect b=new Rect();area.getBoundsInScreen(b);area.recycle();
+                shell("input tap "+b.centerX()+" "+b.centerY());SystemClock.sleep(900);
+                break;
+            }
+            if(find("Confirm your PIN")!=null||find("Enter PIN")!=null)break;
+            SystemClock.sleep(400);
+        }
+        shell("input text "+PIN);SystemClock.sleep(350);shell("input keyevent KEYCODE_ENTER");
+        for(int i=0;i<35;i++){if(!nativeFocused()){SystemClock.sleep(700);return;}SystemClock.sleep(350);}
+        throw new AssertionError("Native authentication did not complete");
     }
     private void unlockDevice() throws Exception{
-        shell("input swipe 540 1800 540 400 400");
-        SystemClock.sleep(500);shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");SystemClock.sleep(500);
+        android.app.KeyguardManager kg=context.getSystemService(android.app.KeyguardManager.class);
+        check(kg!=null,"keyguard unavailable");
+        shell("input keyevent KEYCODE_WAKEUP");SystemClock.sleep(1200);
+        if(!kg.isDeviceLocked())return;
+        shell("wm dismiss-keyguard");SystemClock.sleep(900);
+        // A secure keyguard still requires the genuine, known emulator PIN.
+        if(kg.isDeviceLocked()){
+            android.util.DisplayMetrics dm=new android.util.DisplayMetrics();
+            ((android.view.WindowManager)context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+            if(find("PIN area")==null&&find("Enter PIN")==null&&find("Confirm your PIN")==null){
+                shell("input swipe "+(dm.widthPixels/2)+" "+(dm.heightPixels*4/5)+" "+(dm.widthPixels/2)+" "+(dm.heightPixels/4)+" 500");
+                SystemClock.sleep(1200);
+            }
+            for(int i=0;i<15&&find("PIN area")==null&&find("Enter PIN")==null&&kg.isDeviceLocked();i++)SystemClock.sleep(350);
+            if(kg.isDeviceLocked()){
+                AccessibilityNodeInfo area=find("PIN area");
+                if(area!=null){Rect r=new Rect();area.getBoundsInScreen(r);area.recycle();shell("input tap "+r.centerX()+" "+r.centerY());SystemClock.sleep(400);}
+                shell("input text "+PIN);SystemClock.sleep(350);shell("input keyevent KEYCODE_ENTER");
+                await(()->!kg.isDeviceLocked(),"Emulator keyguard did not unlock");
+            }
+        }
+        SystemClock.sleep(800);
+        String focus=shell("dumpsys window");
+        boolean shade=false;for(String line:focus.split("\n"))if(line.contains("mCurrentFocus=")&&line.contains("NotificationShade"))shade=true;
+        if(shade){
+            shell("input keyevent KEYCODE_BACK");SystemClock.sleep(600);
+        }
     }
     private interface Condition{boolean ready();}
     private void await(Condition condition,String message){

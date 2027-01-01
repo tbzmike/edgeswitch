@@ -9,6 +9,8 @@ compile() {
  else java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -classpath "$ANDROID_JAR" -d "$out" "$@"; fi
 }
 src=src/main/java/za/co/edgeswitch/sidebar
+compile "$src/AppLockControlPolicy.java" tests/AppLockControlPolicyTest.java
+java -cp "$out" za.co.edgeswitch.sidebar.AppLockControlPolicyTest
 compile "$src/AppLockPasswordPolicy.java" tests/AppLockPasswordPolicyTest.java
 java -cp "$out" za.co.edgeswitch.sidebar.AppLockPasswordPolicyTest
 compile "$src/AppLockPreinstalledPolicy.java" tests/AppLockPreinstalledPolicyTest.java

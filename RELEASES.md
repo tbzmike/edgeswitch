@@ -1,3 +1,8 @@
+## 1.0.123
+
+- Optional separate App Lock themes and a user-selected favorite image behind the clearly labelled lock screen. The image is reduced locally to a maximum 1080-pixel side, metadata is discarded, and no storage URI, cloud upload or background camera access is retained.
+- Authenticate once to temporarily unlock a chosen set of existing eligible whole-app rules for 5, 15 or 30 minutes. Other rules remain in force; screen off, timeout, process death, detector loss and protection changes clear the in-memory session. No Android settings, permission or administrative control lockout.
+
 ## 1.0.122
 
 - Optional separate local App Lock password, salted PBKDF2-HMAC-SHA256 verifier and bounded retry delays. It replaces biometric/device-credential prompts for selected eligible user apps and dedicated App Lock management screens when configured. Remove it from authenticated App Lock settings to restore device authentication. Existing trusted contexts and re-entry grace still apply. Phone screen lock and Android Accessibility are still required. Android Settings, package installer and administrative permission controls remain available. This is ordinary app privacy, not a device-supervision or anti-removal mechanism.
