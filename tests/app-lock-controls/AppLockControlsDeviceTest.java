@@ -421,8 +421,23 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             startActivitySync(SavedShortcutLaunchActivity.intent(context,route.key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             awaitCredential();
             check(find("EXACT SHORTCUT: static-exact")==null,"selected activity exposed before authentication");
-            cancelNative();SystemClock.sleep(800);
-            check(find("EXACT SHORTCUT: static-exact")==null,"cancelled authentication opened protected activity");
+            // A cancelled launch returns to the previous system launcher, not
+            // the App Lock settings owner UI. Require real cancellation history,
+            // dismissed native challenge, no foreground fixture and no grant.
+            SystemClock.sleep(1000);
+            shell("input keyevent KEYCODE_BACK");
+            for(int i=0;i<20&&nativeFocused();i++)SystemClock.sleep(350);
+            if(nativeFocused()){
+                // On Android 14 the first Back can dismiss the input panel.
+                // Only send another while the native credential still has focus.
+                if(find("Cancel")!=null)tap("Cancel");
+                else shell("input keyevent KEYCODE_BACK");
+            }
+            await(()->AppLockControls.history(context).stream().anyMatch(e->fixture.equals(e.pkg)&&"cancel".equals(e.outcome)),
+                    "preflight cancellation not recorded");
+            check(!nativeFocused(),"credential still focused after cancellation");
+            check(find("EXACT SHORTCUT: static-exact")==null&&!AppLockService.hasActiveGrant(fixture+"/"+vault),
+                    "cancelled authentication opened or authorized protected activity");
             shell("input keyevent KEYCODE_HOME");SystemClock.sleep(1000);
             startActivitySync(SavedShortcutLaunchActivity.intent(context,route.key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             authenticate();waitVisible("EXACT SHORTCUT: static-exact");
