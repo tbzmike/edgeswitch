@@ -1,0 +1,51 @@
+name: Prepare exact EdgeSwitch .121 ordinary Keep Alive native joint fixtures
+on:
+  push:
+    branches: [verify/edge121-ordinary-fixtures]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-production-manager
+          run-id: 53064496966
+          github-token: ${{ github.token }}
+          path: stage-dist
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Prepare real ordinary Keep Alive native fixtures using exact .121 APK
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          echo 'a556e1fd53d664a02bda4955c3e1b46a6eed3461a2b5fd21e5dbddef1a2a5c1e  stage-dist/EdgeSwitch-unsigned.apk' | sha256sum -c
+          mkdir -p build
+          cp stage-dist/LegacyClient-debug.apk build/LegacyClient-debug.apk
+          cp stage-dist/NativeClient-debug.apk build/NativeClient-debug.apk
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_SAVED_ENABLE=1 bash tests/build-test-apks.sh
+          python - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile('stage-dist/EdgeSwitch-unsigned.apk') as a,ZipFile('build/emulator-app.apk') as b:
+           names={n for n in a.namelist() if not n.startswith('META-INF/')}
+           assert names=={n for n in b.namelist() if not n.startswith('META-INF/')} and all(a.read(n)==b.read(n) for n in names)
+          print('Exact .121 production payload preserved')
+          PY
+          python -m py_compile tests/keepalive-plain-joint121.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: joint-edge121-ordinary-fixtures
+          path: |
+            build/*.apk
+            tests/**
+            embedded-engine/**

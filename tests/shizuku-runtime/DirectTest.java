@@ -6335,6 +6335,7 @@ public final class DirectTest extends Instrumentation {
         Class<?> rule=cl.loadClass(EDGE+".AccessibilityDemand$Rule"),rules=cl.loadClass(EDGE+".EnableRules");
         Class<?> freezer=cl.loadClass(EDGE+".AutoFreeze"),sessionType=cl.loadClass(EDGE+".ShizukuRecents");
         SharedPreferences kp=c.getSharedPreferences("accessibility_keep_alive",0),dp=c.getSharedPreferences("accessibility_demand",0);
+        boolean plainFirst="configure-first".equals(accessibilityToolboxPhase),plainPaused="configure-paused".equals(accessibilityToolboxPhase),plainOptout="configure-optout".equals(accessibilityToolboxPhase);
         if("recents".equals(accessibilityToolboxPhase)){
             require(dp.contains("scope-only:"+TOOLBOX_SERVICE)&&kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|1"),"Original user-consented scoped policy not retained across test process");
             require(c.getSharedPreferences("launch_enable_rules",0).getString(TOOLBOX,"").contains("@access on "+TOOLBOX_SERVICE),"Exact saved rule lost");
@@ -6347,6 +6348,7 @@ public final class DirectTest extends Instrumentation {
         }
         require(!a11yContains(TOOLBOX_SERVICE),"Toolbox native accessibility was granted before explicit test-owner UI authorization");
         Set<String> other=a11yAllowed();
+        if(!plainFirst){
         shell("am start -W -a android.settings.ACCESSIBILITY_SETTINGS");
         awaitRadio("Actual native Toolbox accessibility service listing",()->{
             AccessibilityNodeInfo root=ui.getRootInActiveWindow();
@@ -6360,6 +6362,7 @@ public final class DirectTest extends Instrumentation {
         require(foreignClick("com.android.settings","Allow"),"Native service authorization not explicitly accepted");
         awaitRadio("Actual native Toolbox authorization and bind",()->a11yContains(TOOLBOX_SERVICE)&&toolboxConnected(keep,c),20000);
         status("PASS: actual Toolbox Smart Select first authorized using Android Settings consent UI.");
+        }else status("PASS: native authorization intentionally never granted in first-use negative fixture.");
         // Do not send asynchronous HOME immediately before starting EdgeSwitch:
         // the launcher transition can overtake the fresh Activity and make
         // Instrumentation wait forever. Start directly above native Settings.
@@ -6375,29 +6378,30 @@ public final class DirectTest extends Instrumentation {
                 if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)queue.add(g.getChildAt(i));}}
         });
         actualClick(a,TOOLBOX_LABEL);require(tapConsent(),"Toolbox Keep Alive consent absent");
-        awaitRadio("Toolbox selected armed",()->kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|1"),12000);
+        awaitRadio("Toolbox selected expected arm",()->kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith(plainFirst?"|0":"|1"),12000);
         awaitDemandUiIdle(a);
-        actualClick(a,"Allow on-demand controls for "+TOOLBOX_LABEL);require(tapConsent(),"Toolbox exact demand consent absent");
-        awaitRadio("Toolbox exact on-demand grant",()->dp.contains("grant:"+TOOLBOX_SERVICE),12000);awaitDemandUiIdle(a);
-        actualClick(a,"Revoke "+TOOLBOX_LABEL+" when actually frozen");require(tapConsent(),"Toolbox revoke-on-freeze consent absent");
-        awaitRadio("Toolbox revoke-on-freeze configured",()->dp.contains("suspend:"+TOOLBOX_SERVICE),12000);awaitDemandUiIdle(a);
-        actualClick(a,"Restore "+TOOLBOX_LABEL+" only through matching exact rules");require(tapConsent(),"Toolbox exact scope consent absent");
-        awaitRadio("Toolbox exact scope configured",()->dp.contains("scope-only:"+TOOLBOX_SERVICE),12000);awaitDemandUiIdle(a);
-        actualClick(a,"Restart "+TOOLBOX_LABEL+" once if disconnected after verified thaw");require(tapConsent(),"Toolbox one-time verified-thaw restart consent absent");
-        awaitRadio("Toolbox one-time restart opted in",()->kp.contains("restart:"+TOOLBOX_SERVICE),12000);awaitDemandUiIdle(a);
-        String signer=dp.getString("grant:"+TOOLBOX_SERVICE,"");
-        Class<?> demand=cl.loadClass(EDGE+".AccessibilityDemand");
-        List<?> routeChoices=(List<?>)invokeKeepAlive(demand,"routes",new Class<?>[]{ctx,String.class},c,TOOLBOX);
-        boolean found=false;for(Object item:routeChoices){java.lang.reflect.Field route=item.getClass().getDeclaredField("route");route.setAccessible(true);if("shortcut:select_text_on_screen".equals(route.get(item)))found=true;}
-        require(found,"Actual published Toolbox shortcut absent from EdgeSwitch's exact-rule route picker");
-        require(Boolean.TRUE.equals(invokeKeepAlive(rules,"save",new Class<?>[]{ctx,String.class,List.class,boolean.class,List.class},c,FIXTURE,Collections.singletonList(BROWSER),false,Collections.emptyList())),"Unrelated ordinary helper rule save failed");
-        editActualToolboxRule(c,1,false);
-        status("PASS: selected exact real Toolbox shortcut in actual EdgeSwitch editor, saved and waited for durable UI confirmation.");
+        if(!plainFirst){
+            actualClick(a,"Allow on-demand controls for "+TOOLBOX_LABEL);require(tapConsent(),"Toolbox exact demand consent absent");
+            awaitRadio("Toolbox exact on-demand grant",()->dp.contains("grant:"+TOOLBOX_SERVICE),12000);awaitDemandUiIdle(a);
+            if(!plainOptout){
+                actualClick(a,"Restart "+TOOLBOX_LABEL+" once if disconnected after verified thaw");require(tapConsent(),"Toolbox restart consent absent");
+                awaitRadio("Toolbox one-time restart opted in",()->kp.contains("restart:"+TOOLBOX_SERVICE),12000);awaitDemandUiIdle(a);
+            }else require(!kp.contains("restart:"+TOOLBOX_SERVICE),"Unexpected restart opt-in");
+            if(plainPaused){
+                actualClick(a,"Disable accessibility now: "+TOOLBOX_LABEL);
+                require(tapText("Disable"),"Actual explicit Disable confirmation missing");
+                awaitRadio("Actual native paused and unarmed service",()->!a11yContains(TOOLBOX_SERVICE)&&kp.getString("s:"+TOOLBOX_SERVICE,"").endsWith("|0"),20000);
+                awaitDemandUiIdle(a);status("PASS: actual explicit user-directed EdgeSwitch Disable paused selected service.");
+            }
+        }
+        require(!dp.contains("suspend:"+TOOLBOX_SERVICE)&&!dp.contains("scope-only:"+TOOLBOX_SERVICE),"Plain fixture unexpectedly configured revoke/scope");
+        require(!c.getSharedPreferences("launch_enable_rules",0).getString(TOOLBOX,"").contains("@access"),"Unexpected exact rule in plain fixture");
+        status("PASS: configured ordinary Keep Alive, no explicit revoke or matching rule; original Android authorization and restart opt-in according to scenario.");
         runOnMainSync(a::finish);
         SharedPreferences fp=c.getSharedPreferences("auto_freeze",0);
         fp.edit().putString("freeze_provider","SHIZUKU").putBoolean("freezer_root_fallback",false).putStringSet("apps",Collections.singleton(TOOLBOX))
                 .putBoolean("skip_foreground_apps",false).putBoolean("skip_active_notifications",false).putBoolean("skip_charging",false).commit();
-        if("configure".equals(accessibilityToolboxPhase)){
+        if(accessibilityToolboxPhase!=null&&accessibilityToolboxPhase.startsWith("configure")){
             // Finish instrumentation BEFORE any freeze/thaw or capture. The
             // next shell-only phase uses actual published freezer/panel
             // entry points with normal UiAutomation-disconnected interaction.
@@ -6405,8 +6409,9 @@ public final class DirectTest extends Instrumentation {
             prefs.edit().putBoolean("compact_panel",false).putBoolean("simple_panel",false).putBoolean("keyboard_on_launch",false)
                     .putBoolean("enable_shizuku",true).putInt("tab",1).putInt("recent_limit",100).putBoolean("live_recents_enabled",false).commit();
             shell("appops set "+EDGE+" SYSTEM_ALERT_WINDOW allow");
-            require(a11yContains(TOOLBOX_SERVICE)&&toolboxConnected(keep,c),"Configured Toolbox already disconnected");
-            status("PASS: actual native Toolbox consent and exact scoped rule configured; finish instrumentation before normal freeze and capture.");
+            if(plainFirst||plainPaused)require(!a11yContains(TOOLBOX_SERVICE)&&!toolboxConnected(keep,c),"Unarmed synthetic service unexpectedly connected");
+            else require(a11yContains(TOOLBOX_SERVICE)&&toolboxConnected(keep,c),"Configured Toolbox prematurely disconnected");
+            status("PASS: actual plain Toolbox consent configured; finish instrumentation before normal freeze and capture.");
             return;
         }
         java.lang.reflect.Constructor<?> constructor=sessionType.getDeclaredConstructor(ctx,String.class);constructor.setAccessible(true);

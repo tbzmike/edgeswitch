@@ -63,6 +63,7 @@ if [[ ${TEST_AUTO_ENROLL:-0} == 1 ]]; then
 fi
 if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     if [[ ${TEST_ACCESSIBILITY_DEMAND:-0} == 1 ]]; then instrument_args+=(-e accessibilityDemandTest true); fi
+    if [[ ${TEST_COLD_DEMAND:-0} == 1 ]]; then instrument_args+=(-e coldDemandTest true); fi
     if [[ ${TEST_ACCESSIBILITY_TOOLBOX:-0} == 1 ]]; then
       a install --no-incremental -r build/toolbox-test-exact.apk
       a install --no-incremental -r build/toolbox-smart-fixture.apk
@@ -77,8 +78,11 @@ if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     for f in emulator-a11y-fixture emulator-a11y-keeper; do a install --no-incremental -r "build/$f.apk"; done
     # Synthetic app-only setup on disposable AOSP emulator. Owner authorization is
     # represented by the exact Android settings and restricted-appop allowance.
-    a shell appops set za.co.edgeswitch.a11yfixture ACCESS_RESTRICTED_SETTINGS allow
-    a shell appops set za.co.edgeswitch.a11ykeeper ACCESS_RESTRICTED_SETTINGS allow
+    # Synthetic test setup only: this app-op did not exist before Android 13.
+    if [[ "$(a shell getprop ro.build.version.sdk | tr -d '\r')" -ge 33 ]]; then
+      a shell appops set za.co.edgeswitch.a11yfixture ACCESS_RESTRICTED_SETTINGS allow
+      a shell appops set za.co.edgeswitch.a11ykeeper ACCESS_RESTRICTED_SETTINGS allow
+    fi
     # Package-added processing and service binding are asynchronous. Give the
     # disposable fixtures time to be indexed; require real callbacks and the
     # exact initial authorizations before launching instrumentation. This setup
@@ -88,7 +92,9 @@ if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
     if [[ ${TEST_ACCESSIBILITY_RULE:-0} == 1 ]]; then
       # The fixture will authorize the EdgeSwitch foreground service after
       # instrumentation starts, before Keep Alive records any consent.
-      a shell appops set za.co.edgeswitch.sidebar ACCESS_RESTRICTED_SETTINGS allow
+      if [[ "$(a shell getprop ro.build.version.sdk | tr -d '\r')" -ge 33 ]]; then
+        a shell appops set za.co.edgeswitch.sidebar ACCESS_RESTRICTED_SETTINGS allow
+      fi
       instrument_args+=(-e accessibilityRuleTest true)
     fi
     ready=false
@@ -345,10 +351,11 @@ fi
 if [[ ${TEST_ACCESSIBILITY_KEEPALIVE:-0} == 1 ]]; then
   if [[ ${TEST_ACCESSIBILITY_TOOLBOX:-0} == 1 ]]; then
     if [[ ${TEST_TOOLBOX_PHASE:-} == search ]];then grep -F "PASS: actual Toolbox scoped search connected and exact native target resumed; shell result verification next." diagnostics/saved-enable.txt
-    elif [[ ${TEST_TOOLBOX_PHASE:-} == configure ]];then grep -F "PASS: actual native Toolbox consent and exact scoped rule configured; finish instrumentation before normal freeze and capture." diagnostics/saved-enable.txt
+    elif [[ ${TEST_TOOLBOX_PHASE:-} == configure* ]];then grep -F "PASS: actual plain Toolbox consent configured; finish instrumentation before normal freeze and capture." diagnostics/saved-enable.txt
     else grep -F "PASS: actual Toolbox search aliases, exact service-scoped launch, timed revoke, and exact frozen Recents route." diagnostics/saved-enable.txt; fi
   elif [[ ${TEST_ACCESSIBILITY_DEMAND:-0} == 1 ]]; then
-    grep -F 'PASS: selected accessibility action and confirmed-freeze safeguards.' diagnostics/saved-enable.txt
+    if [[ ${TEST_COLD_DEMAND:-0} == 1 ]]; then grep -F 'PASS: actual authorized cold manager direct service UI' diagnostics/saved-enable.txt;
+    else grep -F 'PASS: selected accessibility action and confirmed-freeze safeguards.' diagnostics/saved-enable.txt; fi
   elif [[ ${TEST_ACCESSIBILITY_REBIND_DIAGNOSTIC:-0} == 1 ]]; then
     grep -F 'PASS: authorization lifecycle verified; leave restored services untouched for post-UiAutomation binding check.' diagnostics/saved-enable.txt
     # Instrumentation UiAutomation has disconnected. Do not start or toggle the target!
