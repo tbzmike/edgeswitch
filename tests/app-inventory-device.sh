@@ -24,6 +24,9 @@ else: sys.exit(1)
 tap(){ local p; for _ in {1..6}; do if p=$(xy "$@"); then a shell input tap $p; return; fi; sleep .45; done; return 1; }
 a shell rm -f /sdcard/Download/EdgeSwitch-app-list.txt /sdcard/Documents/EdgeSwitch-app-list.txt
 a shell pm disable-user --user 0 "$fixture"
+a shell am force-stop "$pkg"
+a shell input keyevent KEYCODE_WAKEUP
+a shell wm dismiss-keyguard
 a shell am start -W -n "$pkg/.MainActivity"
 source "$(dirname "$0")/finish-whats-new-guide.sh"
 finish_whats_new_guide a

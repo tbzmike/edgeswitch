@@ -69,7 +69,11 @@ done
 grep -Ei 'topResumedActivity.*(ConfirmDeviceCredential|ConfirmLock|Biometric)' diagnostics/freezer-system-activities.txt >/dev/null
 sleep 3
 if pos '^Use PIN$' >/dev/null; then tap '^Use PIN$'; fi
-tap '^PIN area$' 'class=android.widget.EditText'
+if pos '^PIN area$' 'class=android.widget.EditText' >/dev/null; then
+  tap '^PIN area$' 'class=android.widget.EditText'
+else
+  tap '^$' 'class=android.widget.EditText' 'resource-id=com.android.systemui:id/lockPassword' 'package=com.android.systemui'
+fi
 adb shell input text 4826
 sleep .5
 adb shell input keyevent KEYCODE_ENTER
@@ -97,6 +101,21 @@ echo "PASS: PIN gate, protected System UI, non-core system selection, and select
 adb shell input keyevent KEYCODE_BACK
 adb shell appops set "$pkg" GET_USAGE_STATS allow
 pos '^Choose user apps to freeze \(0\)$' >/dev/null
+# The delay button is below the initial scroll viewport on smaller screens.
+for _ in {1..8}; do
+  if pos '^Screen-off delay: Off$' >/dev/null; then break; fi
+  path=$(python3 - <<'PYSCROLL'
+import re,xml.etree.ElementTree as E
+for n in E.parse("diagnostics/freezer-system.xml").iter("node"):
+    if n.get("class")=="android.widget.ScrollView" and n.get("scrollable")=="true":
+        x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+        print((x+r)//2,y+(b-y)*4//5,(x+r)//2,y+(b-y)//4)
+        break
+else: raise SystemExit(1)
+PYSCROLL
+)
+  adb shell input swipe $path 400
+done
 tap '^Screen-off delay: Off$'
 tap '^30 minutes$'
 pos '^Enable Auto Freeze\?$' >/dev/null
