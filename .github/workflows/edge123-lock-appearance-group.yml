@@ -1,7 +1,7 @@
 name: EdgeSwitch lock customization and group validation
 on:
   push:
-    branches: [feature/1.0.126-native-gesture-continuity]
+    branches: [feature/1.0.127-user-feedback, feature/1.0.126-native-gesture-continuity]
   pull_request:
     branches: [main, feature/1.0.122-custom-app-lock-password]
     paths:

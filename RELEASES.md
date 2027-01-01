@@ -1,3 +1,8 @@
+## 1.0.127
+
+- Horizontal Simple keeps ordinary search results in the same scrollable horizontal strip, preserving their actions and ranking. The panel shortcut cycles through Full, Compact, Simple and Horizontal Simple directly.
+- Advanced App Lock broadens its searchable catalogue to Android-discoverable installed packages and declared activities, including non-launcher, disabled and ROM entries. Existing eligible apps and exact supported activities remain selectable; non-launchable and protected system/control entries remain discoverable but read-only. Security and recovery controls are not locked out.
+
 ## 1.0.126
 
 - Keep an already-attached single native floating window’s controls when Android confirms the same task and final gesture geometry. A following drag starts from the latest observed bounds; topology changes and uncertain states still rebuild controls. Avoids losing a resize gesture during redundant overlay recreation.

@@ -1,0 +1,108 @@
+name: EdgeSwitch 1.0.127 complete parallel regression
+
+on:
+  push:
+    branches: [feature/1.0.127-user-feedback]
+
+permissions:
+  contents: read
+
+env:
+  SIGNER_SHA256: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Install Android toolchain
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+          version=$(python -c 'import xml.etree.ElementTree as E; print(E.parse("src/main/AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          echo "EDGESWITCH_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Run host regression tests
+        run: |
+          bash tests/host-checks.sh
+          bash tests/backup/host-check.sh
+          bash tests/notification-archive-navigation-host.sh
+          bash tests/notification-archive-interaction-host.sh
+          bash tests/notification-archive-schedule-host.sh
+          bash tests/deep-search-refresh-host.sh
+          bash tests/sidebar-resize-host.sh
+          bash tests/app-usage-host.sh
+          bash tests/file-catalog-host.sh
+          bash tests/file-opener-host.sh
+          bash tests/share-with-host.sh
+          bash tests/app-pairs-host.sh
+          bash tests/app-feature-search/host.sh
+          junit="$RUNNER_TEMP/junit.jar"
+          curl --fail --silent --show-error --location \
+            https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar \
+            --output "$junit"
+          engine=src/main/java/fr/neamar/kiss/freeform
+          javac -cp "$junit" -d "$RUNNER_TEMP/unit-tests" \
+            "$engine"/{FreeformTaskPolicy,WindowFrameLookup,MiniatureVisibilityPolicy}.java tests/window-engine/*Test.java
+          java -jar "$junit" execute --class-path "$RUNNER_TEMP/unit-tests" --scan-class-path --fail-if-no-tests
+      - name: Compile a single identical evaluation APK and fixture set
+        run: |
+          TEST_WINDOW_ENGINE=1 bash build.sh
+          TEST_FILE_HANDLER=1 TEST_WINDOW_ENGINE=1 bash tests/build-test-apks.sh
+          "$BUILD_TOOLS/zipalign" -c 4 build/unsigned.apk
+          "$BUILD_TOOLS/aapt" dump badging build/unsigned.apk | head -1
+          (cd build; sha256sum emulator-app.apk emulator-fixture.apk emulator-file-handler.apk emulator-window-test.apk > runtime-checksums.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-apks
+          path: |
+            build/emulator-app.apk
+            build/emulator-fixture.apk
+            build/emulator-file-handler.apk
+            build/emulator-window-test.apk
+            build/runtime-checksums.txt
+          if-no-files-found: error
+
+  android-runtime:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+        group: [files, navigation, windows, freezer]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-apks
+          path: build
+      - name: Verify exact shared test APKs
+        run: (cd build; sha256sum -c runtime-checksums.txt)
+      - name: Enable emulator KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/device-ci-shards.sh "$GROUP"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-${{ matrix.group }}-api-${{ matrix.api }}
+          path: diagnostics/

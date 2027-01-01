@@ -27,7 +27,10 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
         try{
             Context app=getTargetContext();
             check("1".equals(shell("getprop ro.kernel.qemu").trim())||"1".equals(shell("getprop ro.boot.qemu").trim()),"emulator only");
-            check(PanelModes.next(PanelModes.SIMPLE)==PanelModes.FULL,"original cycle changed");
+            check(PanelModes.next(PanelModes.FULL)==PanelModes.COMPACT
+                    &&PanelModes.next(PanelModes.COMPACT)==PanelModes.SIMPLE
+                    &&PanelModes.next(PanelModes.SIMPLE)==PanelModes.SIMPLE_HORIZONTAL
+                    &&PanelModes.next(PanelModes.SIMPLE_HORIZONTAL)==PanelModes.FULL,"four-mode cycle");
             android.content.SharedPreferences prefs=Ui.prefs(app);
             android.content.SharedPreferences.Editor editor=prefs.edit();
             PanelModes.write(editor,PanelModes.SIMPLE_HORIZONTAL);
@@ -52,24 +55,31 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
             System.out.println("CAROUSEL_AFTER "+stripMetrics());
             check(stripChildCount()<=10,"whole app catalog inflated");
             screenshot(app,"horizontal-simple.png");
-            // Search uses the existing real results and returns to horizontal on clearing.
+            // Search is still the real adapter, mounted inside the horizontal strip.
             runOnMainSync(()->findDirect(EditText.class).setText("Edge Test App"));
-            await(()->find(HorizontalSimpleStrip.class)==null,"search did not switch to normal results");
-            await(()->findText("Edge Test App")!=null,"fixture search not found");
+            await(()->stripText("Edge Test App")!=null,"fixture search missing from horizontal strip");
+            check(find(HorizontalSimpleStrip.class)!=null&&stripChildCount()>0,"search changed to vertical");
+            runOnMainSync(()->findDirect(EditText.class).setText("Profile application"));
+            await(()->stripTextPrefix("Profile application")&&scrollRange()>100,"multiple matching search cards did not overflow horizontally");
+            int searchOffset=scrollX();
+            swipe(bounds(find(HorizontalSimpleStrip.class)));
+            await(()->scrollX()>searchOffset,"matched search cards did not scroll horizontally");
+            check(stripChildCount()<=10,"search mounted all cards");
+            screenshot(app,"horizontal-simple-search.png");
             runOnMainSync(()->findDirect(EditText.class).setText(""));
             await(()->find(HorizontalSimpleStrip.class)!=null&&stripChildCount()>=2,"horizontal cards not restored after search");
-            // Hold the mode control to switch orientations, preserving the normal mode cycle.
-            // Resolve the live production resource by name; evaluation and
-            // merged Gradle R tables may allocate different numeric IDs.
-            int fullId=app.getResources().getIdentifier("sidebar_go_full","string",app.getPackageName());
-            check(fullId!=0,"live Full control string absent");
-            String fullLabel=app.getString(fullId);
-            boolean[] toggled={false};
-            runOnMainSync(()->{View v=textDirect(fullLabel);toggled[0]=v!=null&&v.performLongClick();});
-            check(toggled[0],"mode orientation toggle absent");
-            await(()->PanelModes.selected(prefs)==PanelModes.SIMPLE&&find(HorizontalSimpleStrip.class)==null,"original Simple orientation not restored");
+            // Tap the actual panel shortcut four times; no orientation long-press.
+            click(resource(app,"sidebar_go_full"));
+            await(()->PanelModes.selected(prefs)==PanelModes.FULL&&find(HorizontalSimpleStrip.class)==null,"Full mode missing");
+            click(resource(app,"sidebar_go_compact"));
+            await(()->PanelModes.selected(prefs)==PanelModes.COMPACT&&find(HorizontalSimpleStrip.class)==null,"Compact mode missing");
+            click(resource(app,"sidebar_go_simple"));
+            await(()->PanelModes.selected(prefs)==PanelModes.SIMPLE&&find(HorizontalSimpleStrip.class)==null,"Simple mode missing");
             check(find(SidebarTabStrip.class)==null,"vertical Simple tabs changed");
-            result.putString("stream","PASS: real horizontal Simple panel, visible tabs, bottom search, actual horizontal swipe, bounded cards, search and original Simple orientation.\n");
+            click("Horizontal Simple");
+            await(()->PanelModes.selected(prefs)==PanelModes.SIMPLE_HORIZONTAL&&find(HorizontalSimpleStrip.class)!=null,"Horizontal Simple shortcut missing");
+            check(find(SidebarTabStrip.class)!=null,"horizontal tabs missing after cycle");
+            result.putString("stream","PASS: real horizontal Simple panel, visible tabs, bottom search, actual horizontal swipe, bounded cards, horizontal search and four-mode shortcut cycle.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable e){
             try{screenshot(getTargetContext(),"horizontal-simple-failure.png");}catch(Exception ignored){}
@@ -107,6 +117,24 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
         if(v instanceof TextView&&(label.contentEquals(((TextView)v).getText())||label.equals(String.valueOf(v.getContentDescription()))))return v;
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View found=text(g.getChildAt(i),label);if(found!=null)return found;}}
         return null;
+    }
+    private String resource(Context app,String name){
+        int id=app.getResources().getIdentifier(name,"string",app.getPackageName());
+        check(id!=0,"missing resource "+name);return app.getString(id);
+    }
+    private boolean stripTextPrefix(String prefix) {
+        final boolean[] out={false};runOnMainSync(()->{HorizontalSimpleStrip strip=findDirect(HorizontalSimpleStrip.class);
+            if(strip!=null)out[0]=textPrefix(strip,prefix);});return out[0];
+    }
+    private boolean textPrefix(View v,String prefix) {
+        if(!v.isShown())return false;
+        if(v instanceof TextView&&((TextView)v).getText().toString().startsWith(prefix))return true;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(textPrefix(g.getChildAt(i),prefix))return true;}
+        return false;
+    }
+    private View stripText(String label){
+        final View[] out={null};runOnMainSync(()->{HorizontalSimpleStrip strip=findDirect(HorizontalSimpleStrip.class);
+            if(strip!=null)out[0]=text(strip,label);});return out[0];
     }
     private View findText(String label){final View[] out={null};runOnMainSync(()->out[0]=textDirect(label));return out[0];}
     private void click(String label)throws Exception{await(()->findText(label)!=null,"missing "+label);runOnMainSync(()->{View v=textDirect(label);check(v.performClick(),"cannot click "+label);});}

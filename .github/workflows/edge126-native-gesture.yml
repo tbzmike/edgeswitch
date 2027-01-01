@@ -1,7 +1,7 @@
 name: Verify floating child provenance and native window regression
 on:
   push:
-    branches: [feature/1.0.126-native-gesture-continuity]
+    branches: [feature/1.0.127-user-feedback, feature/1.0.126-native-gesture-continuity]
 permissions:
   contents: read
 jobs:

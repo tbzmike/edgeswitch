@@ -17,8 +17,8 @@ if ! bash tests/window-engine/device.sh 2>&1 | tee diagnostics/live-windows.txt;
     timeout 15 adb shell dumpsys activity activities > diagnostics/activities.txt || true
     timeout 15 adb shell dumpsys window windows > diagnostics/windows.txt || true
 fi
-bash tests/device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk || status=1
-bash tests/input-device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk || status=1
+bash tests/device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/device-smoke.txt || status=1
+bash tests/input-device-smoke.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/input-device-smoke.txt || status=1
 bash tests/keyboard-layout-device.sh build/emulator-app.apk build/emulator-fixture.apk 2>&1 | tee diagnostics/keyboard-layout.txt || status=1
 bash tests/freezer-system-device.sh build/emulator-app.apk 2>&1 | tee diagnostics/freezer-system.txt || status=1
 bash tests/share-with-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk 2>&1 | tee diagnostics/share-with.txt || status=1

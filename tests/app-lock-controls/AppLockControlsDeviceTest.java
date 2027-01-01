@@ -24,9 +24,9 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
     private static final String PIN="4826";
     private static final String PKG="za.co.edgeswitch.sidebar";
     private UiAutomation ui;
-    private boolean backupTest,backupOnly,passwordOnly,styleGroupOnly;
+    private boolean backupTest,backupOnly,passwordOnly,styleGroupOnly,catalogueOnly;
     private Context context;
-    @Override public void onCreate(Bundle args){super.onCreate(args);backupTest=args!=null&&"true".equals(args.getString("backupTest"));backupOnly=args!=null&&"true".equals(args.getString("backupOnly"));passwordOnly=args!=null&&"true".equals(args.getString("passwordOnly"));styleGroupOnly=args!=null&&"true".equals(args.getString("styleGroupOnly"));start();}
+    @Override public void onCreate(Bundle args){super.onCreate(args);backupTest=args!=null&&"true".equals(args.getString("backupTest"));backupOnly=args!=null&&"true".equals(args.getString("backupOnly"));passwordOnly=args!=null&&"true".equals(args.getString("passwordOnly"));styleGroupOnly=args!=null&&"true".equals(args.getString("styleGroupOnly"));catalogueOnly=args!=null&&"true".equals(args.getString("catalogueOnly"));start();}
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -44,6 +44,9 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             android.app.KeyguardManager km=context.getSystemService(android.app.KeyguardManager.class);
             check(km!=null&&km.isDeviceSecure(),"emulator PIN setup failed");
             verifyComponents();
+            if(catalogueOnly){
+                verifyCatalogue();result.putString("stream","\nPASS: Advanced installed package and declared activity catalogue, search, disabled apps, protected read-only, ordinary rule selection.\n");finish(Activity.RESULT_OK,result);return;
+            }
             if(styleGroupOnly){
                 verifyStyleAndGroup();result.putString("stream","\nPASS: local lock-screen theme and user-selected background, authenticated exact group unlock and screen-off relock.\n");finish(Activity.RESULT_OK,result);return;
             }
@@ -234,6 +237,94 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         verifyAdvancedBrowser();
         runOnMainSync(settings::finish);
     }
+    private void queryCatalogue(String hint,String value) throws Exception{
+        waitVisible(hint);
+        AccessibilityNodeInfo entry=find(hint);
+        Bundle args=new Bundle();args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value);
+        check(entry!=null&&entry.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args),"cannot set catalogue search text");
+        entry.recycle();SystemClock.sleep(400);
+    }
+    private boolean rowHasCheckbox(String subtitle) throws Exception{
+        waitVisible(subtitle);
+        AccessibilityNodeInfo node=find(subtitle),parent=null;
+        try{
+            parent=node.getParent();AccessibilityNodeInfo cell=parent.getParent();
+            if(cell==null)return false;
+            try{for(int i=0;i<cell.getChildCount();i++){
+                AccessibilityNodeInfo child=cell.getChild(i);
+                if(child==null)continue;
+                try{if("android.widget.CheckBox".contentEquals(child.getClassName()))return true;}
+                finally{child.recycle();}
+            }}finally{cell.recycle();}
+            return false;
+        }finally{node.recycle();if(parent!=null)parent.recycle();}
+    }
+    private void verifyCatalogue() throws Exception{
+        final String fixture="za.co.edgeswitch.testfixture",settingsPkg="com.android.settings";
+        final String fixtureActivity=fixture+".FixtureActivity",alias=fixture+".SameSourceLink";
+        Activity settings=startActivitySync(new Intent().setClassName(PKG,PKG+".AppLockSettingsActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try{
+            tap("Unlock App Lock settings");authenticate();
+            scrollTo("Advanced mode");tap("Advanced mode");
+            scrollTo("Choose whole apps (0)");tap("Choose whole apps (0)");
+            PackageManager pm=context.getPackageManager();
+            queryCatalogue("Search app or package",settingsPkg);
+            String protectedSubtitle=settingsPkg+" · Built-in app · Enabled · Read-only · System-managed or protected";
+            check(!rowHasCheckbox(protectedSubtitle),"Settings exposed a whole-app lock selector");
+            tap(protectedSubtitle);check(!AppLockConfig.apps(context).contains(settingsPkg),"protected package rule saved");
+            queryCatalogue("Search app or package",fixture);
+            String ordinarySubtitle=fixture+" · User app · Enabled";
+            check(rowHasCheckbox(ordinarySubtitle),"ordinary app not selectable");
+            tap(ordinarySubtitle);check(AppLockConfig.apps(context).contains(fixture),"ordinary whole-app rule not saved");
+            tap(ordinarySubtitle);check(!AppLockConfig.apps(context).contains(fixture),"ordinary rule could not be removed");
+            tap("Back");
+            // Real disabled application metadata, not a mocked package list.
+            shell("pm disable-user --user 0 "+fixture);
+            scrollTo("Choose whole apps (0)");tap("Choose whole apps (0)");
+            queryCatalogue("Search app or package",fixture);
+            check(rowHasCheckbox(fixture+" · User app · Disabled/frozen"),"disabled ordinary package missing or not selectable");
+            tap("Back");
+            scrollTo("Activity Browser (0 rules)");tap("Activity Browser (0 rules)");
+            queryCatalogue("Search app or package","Accessibility");waitVisible(protectedSubtitle);
+            // Searching an activity name also discovers its parent Settings package.
+            // Exact narrowing by package is then used for reliable UI inspection.
+            queryCatalogue("Search app or package",settingsPkg);tap(protectedSubtitle);
+            android.content.pm.PackageInfo settingsInfo=pm.getPackageInfo(settingsPkg,PackageManager.GET_ACTIVITIES|AppLaunch.MATCH_INACTIVE);
+            android.content.pm.ActivityInfo found=null;
+            for(android.content.pm.ActivityInfo item:settingsInfo.activities){
+                if(item.targetActivity==null&&item.name.toLowerCase(java.util.Locale.ROOT).contains("accessibility")&&AppLaunch.isLauncherComponentEnabled(pm,item)){found=item;break;}
+            }
+            check(found!=null,"emulator Settings lacks observable accessibility activity metadata");
+            queryCatalogue("Search activity name or class",found.name);
+            String protectedActivity=settingsPkg+" · "+found.name+(found.exported?" · Exported":" · Internal")+" · Read-only · Package not eligible for protection";
+            check(!rowHasCheckbox(protectedActivity),"protected Settings feature exposed selector");
+            tap(protectedActivity);check(!AppLockConfig.features(context).contains(settingsPkg+"/"+found.name),"protected feature rule saved");
+            tap("Back");queryCatalogue("Search app or package",fixture);tap(fixture+" · User app · Disabled/frozen");
+            queryCatalogue("Search activity name or class",fixtureActivity);
+            String activitySubtitle=fixture+" · "+fixtureActivity+" · Exported";
+            check(rowHasCheckbox(activitySubtitle),"declared activity in disabled app missing selector");
+            tap(activitySubtitle);check(AppLockConfig.features(context).contains(fixture+"/"+fixtureActivity),"ordinary exact rule not saved");
+            tap(activitySubtitle);check(!AppLockConfig.features(context).contains(fixture+"/"+fixtureActivity),"ordinary exact rule not removed");
+            queryCatalogue("Search activity name or class",alias);
+            String aliasSubtitle=fixture+" · "+alias+" · Exported · Read-only · Alias of "+fixture+".WindowSourceActivity";
+            check(!rowHasCheckbox(aliasSubtitle),"alias exposed an ambiguous selector");
+            tap("Back");
+            // A real installed non-launcher package can be explored but not protected.
+            java.util.HashSet<String> launchers=new java.util.HashSet<>();
+            for(android.content.pm.ResolveInfo r:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),AppLaunch.MATCH_INACTIVE))
+                if(r.activityInfo!=null)launchers.add(r.activityInfo.packageName);
+            String nonLauncher=null;
+            for(android.content.pm.PackageInfo p:pm.getInstalledPackages(AppLaunch.MATCH_INACTIVE)){
+                if(p.applicationInfo!=null&&AppLockConfig.preinstalled(p.applicationInfo)&&(p.applicationInfo.flags&android.content.pm.ApplicationInfo.FLAG_INSTALLED)!=0&&p.packageName.length()>20&&!launchers.contains(p.packageName)&&!AppLaunch.isDisabled(pm,p.applicationInfo)){nonLauncher=p.packageName;break;}
+            }
+            check(nonLauncher!=null,"emulator lacks non-launcher package");
+            queryCatalogue("Search app or package",nonLauncher);
+            waitVisible(nonLauncher+" · Built-in app · Enabled · No launcher · Read-only · System-managed or protected");
+        }finally{
+            shell("pm enable --user 0 "+fixture);
+            runOnMainSync(settings::finish);
+        }
+    }
     private void verifyAdvancedBrowser() throws Exception{
         scrollTo("Advanced mode");tap("Advanced mode");
         scrollTo("Activity Browser (0 rules)");tap("Activity Browser (0 rules)");
@@ -249,7 +340,7 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             }catch(PackageManager.NameNotFoundException unavailable){}
         }
         if(found!=null){
-            tap("Search app or package");shell("input text "+found);waitVisible(found+" · Built-in app");tap(found+" · Built-in app");
+            tap("Search app or package");shell("input text "+found);waitVisible(found+" · Built-in app · Enabled");tap(found+" · Built-in app · Enabled");
             waitVisible("Search activity name or class");tap("Back");waitVisible("Search app or package");
         }else android.util.Log.i("EdgeSwitchTest","No supported built-in app present in this emulator image.");
         tap("Search app or package");shell("input text Device%sadmin");waitVisible("Device admin apps");
