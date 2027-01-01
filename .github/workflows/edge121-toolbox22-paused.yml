@@ -1,0 +1,71 @@
+name: Exact EdgeSwitch .121 + Toolbox .22 ordinary Keep Alive native paired verification
+on:
+  push:
+    branches: [verify/edge121-toolbox22-paused]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        api: [34,36]
+        phase: [paused]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint-edge121-ordinary-fixtures
+          run-id: 53067027324
+          github-token: ${{ github.token }}
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          repository: tbzmike/TebzaToolbox
+          name: toolbox22-final-exact-payload
+          run-id: 53065803401
+          github-token: ${{ github.token }}
+          path: toolbox
+      - name: Verify exact Toolbox candidate and native fixture preparation
+        run: |
+          set -euo pipefail
+          echo '8b313e372e5b31948b9ea0cc121cdbcbe362e223da710dad51ed4fe703d0d218  toolbox/out/ready.apk' | sha256sum -c
+          echo 'f3bd7bea1e3f99b61f79cdae9046e8f961fc90522618db578a18cad5473d29a4  toolbox/out/TebzaToolbox.apk' | sha256sum -c
+          cp toolbox/out/TebzaToolbox.apk build/toolbox-test-exact.apk
+          cp toolbox/fixture/smart-fixture.apk build/toolbox-smart-fixture.apk
+          python - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile('toolbox/out/ready.apk') as a,ZipFile('build/toolbox-test-exact.apk') as b:
+           names={n for n in a.namelist() if not n.startswith('META-INF/')}
+           assert names=={n for n in b.namelist() if not n.startswith('META-INF/')} and all(a.read(n)==b.read(n) for n in names)
+          print('Exact Toolbox .22 production payload verified')
+          PY
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          KEEP_PHASE: ${{ matrix.phase }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim
+          script: >-
+            bash -euo pipefail -c 'case "$KEEP_PHASE" in first|paused|optout) config="configure-$KEEP_PHASE";; *) config=configure;; esac;
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_TOOLBOX=1 TEST_TOOLBOX_PHASE="$config" bash tests/saved-enable-device.sh;
+            set +e; timeout 900 python3 tests/keepalive-plain-joint121.py; rc=$?;
+            timeout 60 adb shell am instrument -w -r -e accessibilityToolboxPhase report za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/plain-report.txt; exit "$rc"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: plain121-toolbox22-${{ matrix.api }}-${{ matrix.phase }}
+          path: diagnostics/
