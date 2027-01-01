@@ -36,7 +36,7 @@ a shell logcat -c
 results=$(mktemp)
 trap 'rm -f "$results"' EXIT
 mkdir -p diagnostics
-trap 'a shell dumpsys activity activities > diagnostics/managed-tasks.txt || true; a shell dumpsys window windows > diagnostics/managed-windows.txt || true; a shell logcat -d -s Edge103Test:V AndroidRuntime:E > diagnostics/managed-test-log.txt || true; a exec-out screencap -p > diagnostics/managed-screen.png || true' ERR
+trap 'a shell dumpsys activity activities > diagnostics/managed-tasks.txt || true; a shell dumpsys window windows > diagnostics/managed-windows.txt || true; a shell logcat -d -s Edge103Test:V EdgeChildTrace:I AndroidRuntime:E > diagnostics/managed-test-log.txt || true; a exec-out screencap -p > diagnostics/managed-screen.png || true' ERR
 if [[ "${LINK_COPY_ONLY:-0}" == 1 ]]; then
     a shell am instrument -w -r -e linkCopyOnly true "$qa/fr.neamar.kiss.freeform.WindowEngineInstrumentation" | tee "$results"
     grep -F 'Exact original URL copied in VIEW, share and private QR choosers.' "$results"

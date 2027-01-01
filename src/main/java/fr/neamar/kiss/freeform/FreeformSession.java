@@ -579,6 +579,10 @@ final class FreeformSession {
     }
 
     static synchronized boolean keepChildFloating(Context context, Rect area, Snapshot before, Snapshot now) {
+        if (now != null && now.tasks.stream().anyMatch(t -> "za.co.edgeswitch.testfixture".equals(t.pkg))) {
+            android.util.Log.i("EdgeChildTrace", "before=" + (before == null ? "null" : before.tasks.stream().filter(t -> "za.co.edgeswitch.testfixture".equals(t.pkg)).map(t -> t.id+":"+t.mode+":"+t.display+":"+t.visible+":"+t.focused+":"+t.topUid).collect(java.util.stream.Collectors.joining(",")))
+                + " now=" + now.tasks.stream().filter(t -> "za.co.edgeswitch.testfixture".equals(t.pkg)).map(t -> t.id+":"+t.mode+":"+t.display+":"+t.visible+":"+t.focused+":"+t.topUid).collect(java.util.stream.Collectors.joining(",")));
+        }
         if (before == null || now == null || area.isEmpty() || TemporaryFloatingVisibility.hidden()) return false;
         long elapsed = SystemClock.uptimeMillis() - before.observedAt;
         if (elapsed > 5500) return false;
@@ -593,6 +597,7 @@ final class FreeformSession {
             child = task;
         }
         if (child == null) return false;
+        boolean trace = "za.co.edgeswitch.testfixture".equals(child.pkg);
 
         NativeTaskClient client = new NativeTaskClient(context);
         NativeTaskClient.Task source = find(before.tasks, child.id);
@@ -600,6 +605,7 @@ final class FreeformSession {
                 || !canLaunchFloating(before, source)) {
             if (before.tasks.stream().noneMatch(task -> canLaunchFloating(before, task))) return false;
             FloatingLaunchOrigin origin = client.floatingLaunchOrigin(child, Math.min(5500, elapsed + 1200));
+            if (trace) android.util.Log.i("EdgeChildTrace","origin=" + (origin==null?"null":origin.uid+":"+origin.packageName+":"+origin.sourceTask)+" age="+elapsed);
             if (origin == null) return false;
             source = null;
             for (NativeTaskClient.Task task : before.tasks) {
@@ -610,11 +616,13 @@ final class FreeformSession {
                 source = task;
             }
         }
+        if (trace) android.util.Log.i("EdgeChildTrace", "source="+(source==null?"null":source.id+":"+canLaunchFloating(before,source)));
         if (source == null || !canLaunchFloating(before, source)) return false;
         Map<Integer, Entry> entries = load(context);
         if (entries == null) return false;
         Entry parent = entries.get(source.id);
         NativeTaskClient.Task currentSource = parent == null ? null : exact(now.tasks, parent);
+        if (trace) android.util.Log.i("EdgeChildTrace", "currentSource="+(currentSource==null?"null":currentSource.id+":"+currentSource.mode+":"+currentSource.display)+" parent="+(parent==null?"null":parent.minimized+":"+parent.temporarilyHidden));
         if (currentSource == null || parent.minimized || parent.temporarilyHidden
                 || (source.id != child.id && (currentSource.display != source.display || currentSource.mode != source.mode)))
             return false;
@@ -630,6 +638,7 @@ final class FreeformSession {
         popup = fit(popup, popupArea(context, area), 1);
         if (popup.isEmpty()) return false;
         NativeTaskClient.Task restored = client.restoreFloatingChild(child, popup);
+        if (trace) android.util.Log.i("EdgeChildTrace","restored="+(restored==null?"null":restored.id+":"+restored.mode+":"+restored.visible));
         if (restored == null || restored.mode != 5 || restored.display != 0 || !restored.visible) return false;
         Entry floating = existing != null ? existing : new Entry(child.id, child.component, popup);
         floating.popup.set(restored.bounds.isEmpty() ? popup : restored.bounds);

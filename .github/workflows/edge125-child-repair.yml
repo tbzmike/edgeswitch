@@ -1,7 +1,7 @@
 name: Verify floating child provenance and native window regression
 on:
   push:
-    branches: [feature/1.0.125-floating-child-provenance]
+    branches: [verify/edge125-child-trace]
 permissions:
   contents: read
 jobs:
