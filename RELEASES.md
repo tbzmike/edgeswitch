@@ -1,3 +1,7 @@
+## 1.0.125
+
+- Correct the recent exact floating-child launch provenance parser for Android history records whose numbering is aligned with spaces. Caller UID, package, task, user, age and existing visibility/focus checks remain required.
+
 ## 1.0.124
 
 - Simple · Horizontal is selectable beside Full, Compact and original Simple. A wide, independently resizable panel uses the existing Simple app cards in a virtualized left/right scrolling strip, with larger icons, actual running status, launch times/durations, app shortcuts, visible scrollable tabs and bottom search/controls. Search results use the existing vertical list while typing; files and other subpages remain unchanged.

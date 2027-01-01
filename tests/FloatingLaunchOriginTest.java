@@ -12,6 +12,13 @@ public final class FloatingLaunchOriginTest {
     public static void main(String[] args) throws Exception {
         FloatingLaunchOrigin origin = read(SETTINGS + RECENT);
         check(origin != null && origin.matches(42, 10132, "com.android.chrome"), "recent in-app launch");
+        // Android 15/16 dumpsys aligns history numbers with multiple spaces.
+        FloatingLaunchOrigin aligned = read(SETTINGS.replace("Hist #0", "Hist  #0") + RECENT);
+        check(aligned != null && aligned.matches(42, 10132, "com.android.chrome"),
+                "real aligned history header");
+        check(read(SETTINGS.replace("Hist #0", "Hist  #0") + 
+                "    * Hist  #1: ActivityRecord{dead u0 com.android.chrome/.Main t44}\n" + RECENT) == null,
+                "aligned adjacent record must not donate its launch age");
         check(!origin.matches(42, 10132, "za.co.edgeswitch.sidebar"), "different package");
         check(!origin.matches(42, 10142, "com.android.chrome"), "different UID");
         check(read(SETTINGS.replace("t43}", "t44}") + RECENT) == null, "different task");

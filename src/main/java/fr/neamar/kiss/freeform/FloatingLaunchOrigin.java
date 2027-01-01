@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 /** Reads Android's recorded caller for an exact, recently launched activity. */
 final class FloatingLaunchOrigin {
     private static final Pattern HISTORY = Pattern.compile(
-            "\\*?\\s*Hist #\\d+: ActivityRecord\\{\\S+ u(\\d+) (\\S+) t(\\d+)(?:[ }].*)?");
+            "\\*?\\s*Hist\\s+#\\d+: ActivityRecord\\{\\S+ u(\\d+) (\\S+) t(\\d+)(?:[ }].*)?");
     private static final Pattern CALLER = Pattern.compile(
             "launchedFromUid=(\\d+) launchedFromPackage=([\\w.]+).*");
     private static final Pattern RESULT = Pattern.compile(
