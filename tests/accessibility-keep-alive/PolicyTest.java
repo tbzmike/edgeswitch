@@ -27,6 +27,13 @@ public class PolicyTest {
         eq(AccessibilityKeepAlivePolicy.append(D+":"+A,PKG,chosen),null);
         eq(AccessibilityKeepAlivePolicy.append(D,PKG,Collections.singleton(E)),null);
         eq(AccessibilityKeepAlivePolicy.append(D,PKG,Collections.emptySet()),null);
+        eq(AccessibilityKeepAlivePolicy.unchangedRetained(D+":"+A,D+":"+A,PKG,Collections.singleton(A)),true);
+        eq(AccessibilityKeepAlivePolicy.unchangedRetained(D+":"+A,D,PKG,Collections.singleton(A)),false);
+        eq(AccessibilityKeepAlivePolicy.unchangedRetained(D+":"+A,A+":"+D,PKG,Collections.singleton(A)),false);
+        eq(AccessibilityKeepAlivePolicy.unchangedRetained(D+":"+A,D+":"+A+":"+E,PKG,Collections.singleton(A)),false);
+        eq(AccessibilityKeepAlivePolicy.unchangedRetained(D+":"+A,D+":"+A,PKG,Collections.singleton(AccessibilityKeepAlivePolicy.component(D))),false);
+        eq(AccessibilityKeepAlivePolicy.unchangedRetained(D+":"+A,D+":"+A,PKG,Collections.emptySet()),false);
+        eq(AccessibilityKeepAlivePolicy.unchangedRetained(A,A,PKG,Collections.singleton(A)),true);
         String normalizedD=AccessibilityKeepAlivePolicy.component(D);
         eq(AccessibilityKeepAlivePolicy.restartRemoval(D+":"+A+":"+B,A,Collections.singleton(normalizedD)),D+":"+B);
         eq(AccessibilityKeepAlivePolicy.restartRemoval(D+":"+A+":"+B,A,new HashSet<>(Arrays.asList(normalizedD,A))),null);

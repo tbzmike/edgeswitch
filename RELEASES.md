@@ -1,3 +1,16 @@
+## 1.0.121
+
+- Ordinary Accessibility Keep Alive: when a selected, previously Android-authorized and connected service retains its exact authorization while its package is genuinely frozen, a continuously observed in-memory restart-only witness can queue the existing optional one-time reconnect after actual thaw. Revoke-on-freeze and exact launch rules are not required, still optional and off unless configured.
+- No automatic first-time grant, no service-only package thaw, no global accessibility toggle, no extra polling while frozen and no recovery for deliberately paused, changed, unverified or restricted authorization. Existing engine, freezer exceptions, optional explicit disable/enable and scoped rules remain. Android controls service binding; a sole service may not be safely cycleable without another authorized connected service. Physical OEM testing is separate from emulator evidence.
+
+
+
+## 1.0.120
+
+- The existing authorized built-in Shizuku-compatible engine now prepares its native manager binder for an already-approved live user-service start if Android removed its separate manager process. It rechecks the manager/client identities and live record first. The original token and permission checks remain required; no new permission, polling, temporary whitelist or force-stop override.
+- Keep GPS on remains supported on Android 11 and later. Keep mobile data on is available on Android 13 and later. Android 11–12L may report stale cellular registration properties even when the modem is actually unregistered. Those versions cannot establish safe current subscription eligibility through an explicitly location-renouncing call; mobile-data restoration is therefore unavailable, with no privileged radio read/write or additional resident data-only observer. A previously opted-on setting is paused and can be cleared; ordinary sleep policy is not overridden by an unavailable guard.
+- Android 13 may require opening EdgeSwitch after a package update. Native exit-history testing found the same USER REQUESTED/FORCE STOP classification for in-place replacement and deliberate stop, so the existing safe refusal remains. An explicit Force stop is never bypassed.
+- Existing system-app Auto Freeze safeguards, ordinary freezer exceptions, accessible service rules, file management and sidebar behavior are retained. Physical Pixel, HyperOS, One UI, ColorOS, realme UI and MagicOS compatibility is not guaranteed by emulator tests; Android/OEM restrictions and user-granted engine authority still apply.
 
 ## 1.0.119
 
