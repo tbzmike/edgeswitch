@@ -25,6 +25,11 @@ a shell pm clear "$fixture"
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
+# Complete the real first-run guide before opening/moving fixture tasks, so it
+# cannot reappear as the home content when the first miniature is created.
+a shell am start -W -n "$pkg/.MainActivity"
+source "$(dirname "$0")/../finish-whats-new-guide.sh"
+finish_whats_new_guide a
 if [[ "${MANAGED_CHOOSER_ONLY:-0}" == 1 || "${LINK_COPY_ONLY:-0}" == 1 ]]; then
     a install -r --no-incremental build/emulator-file-handler.apk
 fi

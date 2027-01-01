@@ -835,7 +835,11 @@ public final class WindowEngineInstrumentation extends Instrumentation {
         NativeTaskClient.Task parked = waitTask(parent, -1);
         require(parked.id == original.id, "Minimize replaced the original task");
         Rect miniature = window(parked.id, true);
-        tap(miniature.centerX(), miniature.centerY());
+        waitPixels(miniature, FIRST_COLOR);
+        Rect[] ready={null};
+        waitFor("attached live miniature content is ready to restore",()->(ready[0]=readyMiniatureTexture(parked.id))!=null);
+        require(miniature.contains(ready[0].centerX(),ready[0].centerY()),"Preview content escaped the actual miniature");
+        tap(ready[0].centerX(),ready[0].centerY());
         nativeWindow(original.id);
         waitFor("miniature overlay removed after native restore", () -> previewObject(original.id) == null);
         // Android may publish the native task before its managed controls finish returning.
@@ -991,6 +995,34 @@ public final class WindowEngineInstrumentation extends Instrumentation {
 
         runOnMainSync(() -> FreeformOverlayService.restoreAndStop(app));
         waitFor("recovery cleared the journal", () -> !FreeformOverlayService.hasManaged(app));
+    }
+
+    private Rect readyMiniatureTexture(int id){
+        Rect[] result={null};
+        runOnMainSync(()->{
+            try{
+                java.lang.reflect.Field active=FreeformOverlayService.class.getDeclaredField("active");
+                active.setAccessible(true);Object service=((java.lang.ref.Reference<?>)active.get(null)).get();
+                if(service==null)return;
+                java.lang.reflect.Field busy=service.getClass().getDeclaredField("busy");
+                java.lang.reflect.Field dragging=service.getClass().getDeclaredField("dragging");
+                java.lang.reflect.Field minis=service.getClass().getDeclaredField("miniatures");
+                for(java.lang.reflect.Field f:new java.lang.reflect.Field[]{busy,dragging,minis})f.setAccessible(true);
+                if(busy.getBoolean(service)||dragging.getInt(service)>0)return;
+                Object mini=((java.util.Map<?,?>)minis.get(service)).get(id);
+                if(mini==null)return;
+                java.lang.reflect.Field small=mini.getClass().getDeclaredField("miniature");
+                java.lang.reflect.Field texture=mini.getClass().getDeclaredField("texture");
+                java.lang.reflect.Field placeholder=mini.getClass().getDeclaredField("previewPlaceholder");
+                for(java.lang.reflect.Field f:new java.lang.reflect.Field[]{small,texture,placeholder})f.setAccessible(true);
+                android.view.TextureView v=(android.view.TextureView)texture.get(mini);
+                android.view.View overlay=(android.view.View)placeholder.get(mini);
+                if(!small.getBoolean(mini)||!v.isShown()||!v.isLaidOut()||!v.isAvailable()||overlay.isShown())return;
+                int[] at=new int[2];v.getLocationOnScreen(at);
+                result[0]=new Rect(at[0],at[1],at[0]+v.getWidth(),at[1]+v.getHeight());
+            }catch(ReflectiveOperationException e){throw new AssertionError("Miniature observation failed",e);}
+        });
+        return result[0];
     }
 
     private boolean nativeImeShown(){
