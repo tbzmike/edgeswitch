@@ -117,8 +117,7 @@ public final class AppLockControlsActivity extends Activity {
             .setNegativeButton("Cancel",null).setPositiveButton("Continue",(d,w)->{
                 java.util.Set<String> chosen=new java.util.HashSet<>();for(int i=0;i<checked.length;i++)if(checked[i])chosen.add(packages.get(i));
                 if(chosen.isEmpty()){toast("No apps selected.");return;}
-                new AlertDialog.Builder(this).setTitle("Re-lock selected apps after")
-                    .setMessage("Only the selected whole-app rules are temporarily unlocked. All other protection stays active. Screen off always re-locks.")
+                new AlertDialog.Builder(this).setTitle("Re-lock selected apps after (screen off always re-locks)")
                     .setItems(new String[]{"5 minutes","15 minutes","30 minutes"},(a,which)->{
                         int minutes=new int[]{5,15,30}[which];
                         verify("Unlock "+chosen.size()+" selected apps",()->{

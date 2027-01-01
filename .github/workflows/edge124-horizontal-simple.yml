@@ -61,3 +61,5 @@ jobs:
         with:
           name: Horizontal-Simple-API-${{ matrix.api }}
           path: diagnostics/
+
+# Repeat native carousel coverage on the updated App Lock base.
