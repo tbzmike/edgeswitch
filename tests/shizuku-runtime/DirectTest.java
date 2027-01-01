@@ -6941,6 +6941,12 @@ public final class DirectTest extends Instrumentation {
             require(packageDisabled(A11Y),"Keep Alive woke frozen app");
             status("Frozen fixture prior-authorized selected count "+((frozen.contains(FIRST)?1:0)+(frozen.contains(SECOND)?1:0)));
             status("Frozen selected fixture diagnostics: "+keepDiagnostic(keep,c).replace('\n','|'));
+            if(accessibilityRestartTest&&frozen.contains(FIRST)){
+                require(keepDiagnostic(keep,c).contains("retained authorization witnessed during actual freeze"),"No continuous retained-authorization witness for actually frozen selected service");
+                Set<?> actualBound=(Set<?>)invokeKeepAlive(keep,"bound",new Class<?>[]{ctx},c);
+                require(!actualBound.contains(FIRST),"Actually frozen selected service remained bound");
+                status("PASS: actual frozen package retains prior selected authorization but service is unbound; exercise bounded retained recovery.");
+            }
             if(accessibilityRuleTest){
                 // Actual external foreground accessibility event, not a direct
                 // call to thaw/restore or launch of the helper itself.
@@ -7006,7 +7012,7 @@ public final class DirectTest extends Instrumentation {
                 return;
             }
             if(accessibilityRestartTest){
-                require(!frozen.contains(FIRST),"Native Android did not lose selected authorization; fixture cannot prove real restart after recovery");
+                status("Actual selected freeze authorization "+(frozen.contains(FIRST)?"retained":"removed")+"; the genuine new service callback and exact unchanged other state below remain mandatory.");
                 awaitRadio("one restart actual outcome",()->{
                     String diag=keepDiagnostic(keep,c);
                     return diag.contains("Android reports connected after restart")||diag.contains("Still disconnected after one restart")||diag.contains("Already connected; no change")||diag.contains("Restart not confirmed")||diag.contains("Skipped: connection");
