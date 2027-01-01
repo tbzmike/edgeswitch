@@ -118,19 +118,6 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
     private void verifyStyleAndGroup() throws Exception{
         final String fixture="za.co.edgeswitch.testfixture";
         android.content.SharedPreferences prefs=context.getSharedPreferences("private_app_lock",Context.MODE_PRIVATE);
-        prefs.edit().putStringSet("whole_apps",new java.util.HashSet<>(java.util.Collections.singleton(fixture))).commit();
-        runOnMainSync(()->AppLockControls.setProtectionAvailable(true));
-        Activity controls=startActivitySync(AppLockControlsActivity.intent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        tap("Authenticate");authenticate();waitVisible("Unlock selected apps together");tap("Unlock selected apps together");
-        String label=context.getPackageManager().getApplicationLabel(context.getPackageManager().getApplicationInfo(fixture,0)).toString();
-        tap(label+" · "+fixture);tap("Continue");tap("5 minutes");authenticate();
-        waitVisible("Resume protection now");
-        check(AppLockControls.groupCount(context)==1,"group was not granted");
-        check(AppLockControls.unlockedFor(context,fixture),"selected app remained locked");
-        check(!AppLockControls.unlockedFor(context,"com.example.other")&&!AppLockControls.suspended(context),"group unlocked unrelated apps");
-        shell("input keyevent KEYCODE_SLEEP");await(()->AppLockControls.groupCount(context)==0,"group did not relock at screen off");
-        shell("input keyevent KEYCODE_WAKEUP");unlockDevice();
-        runOnMainSync(controls::finish);
         Activity settings=startActivitySync(new Intent().setClassName(PKG,PKG+".AppLockSettingsActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         tap("Unlock App Lock settings");authenticate();scrollTo("Theme · Follow EdgeSwitch");tap("Theme · Follow EdgeSwitch");tap("Ocean");
         check(prefs.getInt("lock_screen_theme",0)==2,"theme was not saved");
@@ -150,7 +137,7 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         try(java.io.OutputStream out=context.getContentResolver().openOutputStream(media)){check(out!=null,"missing media output");out.write(bytes.toByteArray());}
         values.clear();values.put(android.provider.MediaStore.Images.Media.IS_PENDING,0);
         check(context.getContentResolver().update(media,values,null,null)==1,"fixture image not published");
-        scrollTo("Choose lock-screen background");tap("Choose lock-screen background");openImage(name);tap(name);authenticate();
+        scrollTo("Choose lock-screen background");tap("Choose lock-screen background");tap(openImage(name));authenticate();
         java.io.File image=new java.io.File(context.getNoBackupFilesDir(),"app_lock_background.png");
         await(()->image.isFile()&&image.length()>0,"background not saved");
         android.graphics.Bitmap decoded=android.graphics.BitmapFactory.decodeFile(image.getAbsolutePath());
@@ -158,12 +145,24 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
         waitVisible("Unlock App Lock settings");tap("Unlock App Lock settings");authenticate();
         scrollTo("Remove lock-screen background");tap("Remove lock-screen background");check(!image.exists(),"background not removed");
         runOnMainSync(settings::finish);context.getContentResolver().delete(media,null,null);
+        // Exercise group relock last so no subsequent test relies on unlocking the sleeping emulator.
+        prefs.edit().putStringSet("whole_apps",new java.util.HashSet<>(java.util.Collections.singleton(fixture))).commit();
+        runOnMainSync(()->AppLockControls.setProtectionAvailable(true));
+        Activity controls=startActivitySync(AppLockControlsActivity.intent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        tap("Authenticate");authenticate();waitVisible("Unlock selected apps together");tap("Unlock selected apps together");
+        String label=context.getPackageManager().getApplicationLabel(context.getPackageManager().getApplicationInfo(fixture,0)).toString();
+        tap(label+" · "+fixture);tap("Continue");tap("5 minutes");authenticate();
+        waitVisible("Resume protection now");
+        check(AppLockControls.groupCount(context)==1,"group was not granted");
+        check(AppLockControls.unlockedFor(context,fixture),"selected app remained locked");
+        check(!AppLockControls.unlockedFor(context,"com.example.other")&&!AppLockControls.suspended(context),"group unlocked unrelated apps");
+        shell("input keyevent KEYCODE_SLEEP");await(()->AppLockControls.groupCount(context)==0,"group did not relock at screen off");
     }
-    private void openImage(String name) throws Exception{
+    private String openImage(String name) throws Exception{
         // Recents usually exposes the most recently published image. On other
         // DocumentsUI layouts select the Images root and our unique album.
         for(int i=0;i<15;i++){
-            if(find(name)!=null)return;
+            String image=findImageLabel(ui.getRootInActiveWindow(),name);if(image!=null)return image;
             if(find("EdgeSwitchTest")!=null){tap("EdgeSwitchTest");continue;}
             for(String item:new String[]{"Show roots","Open navigation drawer","Navigate up"})if(find(item)!=null){
                 tap(item);
@@ -173,7 +172,25 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
             }
             SystemClock.sleep(400);
         }
-        waitVisible(name);
+        String image=findImageLabel(ui.getRootInActiveWindow(),name);
+        check(image!=null,"Exact synthetic image missing from DocumentsUI");return image;
+    }
+    private String findImageLabel(AccessibilityNodeInfo node,String name){
+        if(node==null)return null;
+        try{
+            if(node.isVisibleToUser()){
+                String title=node.getText()==null?"":node.getText().toString();
+                String description=node.getContentDescription()==null?"":node.getContentDescription().toString();
+                if(name.equals(title))return title;
+                // Modern DocumentsUI grid/list rows include a precise filename plus
+                // size/date metadata in the accessibility description.
+                if(name.equals(description)||description.startsWith(name+", "))return description;
+            }
+            for(int i=0;i<node.getChildCount();i++){
+                String result=findImageLabel(node.getChild(i),name);if(result!=null)return result;
+            }
+            return null;
+        }finally{node.recycle();}
     }
     private void verifyPassword() throws Exception{
         String separate="SeparatePass42";
