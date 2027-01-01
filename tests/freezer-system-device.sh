@@ -52,6 +52,8 @@ search(){
 }
 tap '^Search EdgeSwitch settings$' 'class=android.widget.EditText'
 adb shell input text 'Auto%sFreeze'
+adb shell input keyevent KEYCODE_BACK
+pos '^Auto Freeze$' 'class=android.widget.EditText' >/dev/null
 tap '^Auto Freeze$' 'class=android.widget.TextView'
 tap '^Manage user and system apps$'
 tap '^System apps$'

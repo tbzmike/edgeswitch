@@ -29,6 +29,8 @@ source "$(dirname "$0")/finish-whats-new-guide.sh"
 finish_whats_new_guide a
 tap 'Search EdgeSwitch settings'
 a shell input text 'Export%sapp%slist'
+a shell input keyevent KEYCODE_BACK
+xy 'Export app list' 'android.widget.EditText' >/dev/null
 tap 'Export app list' 'android.widget.TextView'
 # Settings search reveals the actual button; clicking it exports the real list.
 tap 'Export app list' 'android.widget.TextView'
