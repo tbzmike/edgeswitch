@@ -421,17 +421,52 @@ public final class AppLockControlsDeviceTest extends Instrumentation {
     }
     private void authenticate() throws Exception{
         awaitCredential();
-        SystemClock.sleep(750);
-        if(find("Use PIN")!=null){tap("Use PIN");SystemClock.sleep(400);}
-        else if(find("Use screen lock")!=null){tap("Use screen lock");SystemClock.sleep(400);}
-        AccessibilityNodeInfo area=find("PIN area");
-        if(area!=null){Rect b=new Rect();area.getBoundsInScreen(b);shell("input tap "+b.centerX()+" "+b.centerY());area.recycle();}
-        shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");
-        SystemClock.sleep(650);
+        // Wait for Android's native PIN field to be ready, not merely for the
+        // first transient credential window. Use the emulator-only test PIN.
+        for(int i=0;i<30;i++){
+            if(find("Use PIN")!=null){tap("Use PIN");SystemClock.sleep(400);}
+            else if(find("Use screen lock")!=null){tap("Use screen lock");SystemClock.sleep(400);}
+            AccessibilityNodeInfo area=find("PIN area");
+            if(area!=null){
+                Rect b=new Rect();area.getBoundsInScreen(b);area.recycle();
+                shell("input tap "+b.centerX()+" "+b.centerY());SystemClock.sleep(900);
+                break;
+            }
+            if(find("Confirm your PIN")!=null||find("Enter PIN")!=null)break;
+            SystemClock.sleep(400);
+        }
+        shell("input text "+PIN);SystemClock.sleep(350);shell("input keyevent KEYCODE_ENTER");
+        for(int i=0;i<35;i++){if(!nativeFocused()){SystemClock.sleep(700);return;}SystemClock.sleep(350);}
+        throw new AssertionError("Native authentication did not complete");
     }
     private void unlockDevice() throws Exception{
-        shell("input swipe 540 1800 540 400 400");
-        SystemClock.sleep(500);shell("input text "+PIN);shell("input keyevent KEYCODE_ENTER");SystemClock.sleep(500);
+        android.app.KeyguardManager kg=context.getSystemService(android.app.KeyguardManager.class);
+        check(kg!=null,"keyguard unavailable");
+        shell("input keyevent KEYCODE_WAKEUP");SystemClock.sleep(1200);
+        if(!kg.isDeviceLocked())return;
+        shell("wm dismiss-keyguard");SystemClock.sleep(900);
+        // A secure keyguard still requires the genuine, known emulator PIN.
+        if(kg.isDeviceLocked()){
+            android.util.DisplayMetrics dm=new android.util.DisplayMetrics();
+            ((android.view.WindowManager)context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+            if(find("PIN area")==null&&find("Enter PIN")==null&&find("Confirm your PIN")==null){
+                shell("input swipe "+(dm.widthPixels/2)+" "+(dm.heightPixels*4/5)+" "+(dm.widthPixels/2)+" "+(dm.heightPixels/4)+" 500");
+                SystemClock.sleep(1200);
+            }
+            for(int i=0;i<15&&find("PIN area")==null&&find("Enter PIN")==null&&kg.isDeviceLocked();i++)SystemClock.sleep(350);
+            if(kg.isDeviceLocked()){
+                AccessibilityNodeInfo area=find("PIN area");
+                if(area!=null){Rect r=new Rect();area.getBoundsInScreen(r);area.recycle();shell("input tap "+r.centerX()+" "+r.centerY());SystemClock.sleep(400);}
+                shell("input text "+PIN);SystemClock.sleep(350);shell("input keyevent KEYCODE_ENTER");
+                await(()->!kg.isDeviceLocked(),"Emulator keyguard did not unlock");
+            }
+        }
+        SystemClock.sleep(800);
+        String focus=shell("dumpsys window");
+        boolean shade=false;for(String line:focus.split("\n"))if(line.contains("mCurrentFocus=")&&line.contains("NotificationShade"))shade=true;
+        if(shade){
+            shell("input keyevent KEYCODE_BACK");SystemClock.sleep(600);
+        }
     }
     private interface Condition{boolean ready();}
     private void await(Condition condition,String message){
