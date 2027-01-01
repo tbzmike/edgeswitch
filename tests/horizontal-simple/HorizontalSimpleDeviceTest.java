@@ -79,12 +79,60 @@ public final class HorizontalSimpleDeviceTest extends Instrumentation {
             click("Horizontal Simple");
             await(()->PanelModes.selected(prefs)==PanelModes.SIMPLE_HORIZONTAL&&find(HorizontalSimpleStrip.class)!=null,"Horizontal Simple shortcut missing");
             check(find(SidebarTabStrip.class)!=null,"horizontal tabs missing after cycle");
-            result.putString("stream","PASS: real horizontal Simple panel, visible tabs, bottom search, actual horizontal swipe, bounded cards, horizontal search and four-mode shortcut cycle.\n");
+            // Exercise physical Enter in every mode with both vertical placement
+            // preferences. The old bug appeared only with horizontal + bottom-up.
+            click("Close EdgeSwitch panel");
+            await(()->find(EditText.class)==null,"panel did not close before Enter tests");
+            for(boolean bottom:new boolean[]{false,true})
+                for(int mode:new int[]{PanelModes.FULL,PanelModes.COMPACT,PanelModes.SIMPLE,PanelModes.SIMPLE_HORIZONTAL})
+                    verifyEnter(app,prefs,mode,bottom);
+            result.putString("stream","PASS: real horizontal Simple panel, visible tabs, bottom search, actual horizontal swipe, bounded cards, horizontal search and four-mode shortcut cycle.\nPASS: physical Enter launches the first ranked actual result across all four modes, both vertical search orders, with multiple distinct matches.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable e){
             try{screenshot(getTargetContext(),"horizontal-simple-failure.png");}catch(Exception ignored){}
             result.putString("stream","ERROR: "+android.util.Log.getStackTraceString(e)+"\n"+stripMetrics()+"\n");finish(Activity.RESULT_CANCELED,result);
         }
+    }
+    private void verifyEnter(Context app,android.content.SharedPreferences prefs,int mode,boolean bottom)throws Exception{
+        android.content.SharedPreferences.Editor edit=prefs.edit();
+        PanelModes.write(edit,mode);
+        edit.putBoolean(PanelPreferences.BOTTOM_UP,bottom).putInt("tab",2).putBoolean(Ui.KEYBOARD_ON_LAUNCH,false).commit();
+        shell("am start -W -a "+OpenSearchActivity.ACTION+" -n "+app.getPackageName()+"/.OpenSearchActivity");
+        await(()->find(EditText.class)!=null,"search field missing for mode "+mode);
+        Rect field=bounds(find(EditText.class));shell("input tap "+field.centerX()+" "+field.centerY());
+        runOnMainSync(()->findDirect(EditText.class).setText("Profile application"));
+        final SidebarService.Entry[] first={null},last={null};
+        await(()->{
+            runOnMainSync(()->{
+                RecentSwipeList list=findDirect(RecentSwipeList.class);
+                if(list==null||list.getCount()<2)return;
+                boolean reversed=list.isStackFromBottom();
+                if(reversed!=(bottom&&mode!=PanelModes.SIMPLE_HORIZONTAL))return;
+                int count=list.getCount();
+                Object a=list.getItemAtPosition(reversed?count-1:0),b=list.getItemAtPosition(reversed?0:count-1);
+                if(a instanceof SidebarService.Entry&&b instanceof SidebarService.Entry){
+                    SidebarService.Entry aa=(SidebarService.Entry)a,bb=(SidebarService.Entry)b;
+                    if(aa.name!=null&&bb.name!=null&&aa.label.startsWith("Profile application")&&bb.label.startsWith("Profile application")
+                            &&!aa.name.getPackageName().equals(bb.name.getPackageName())){first[0]=aa;last[0]=bb;}
+                }
+            });
+            return first[0]!=null&&last[0]!=null;
+        },"distinct multi-match search not populated mode="+mode+" bottom="+bottom);
+        String expected=first[0].name.getPackageName();
+        check(!expected.equals(last[0].name.getPackageName()),"ambiguous Enter fixture");
+        // Actual physical key dispatch from the focused EditText, not a simulated
+        // app launch or a call to submitPanelSearch.
+        final boolean[] focused={false};await(()->{runOnMainSync(()->{EditText box=findDirect(EditText.class);focused[0]=box!=null&&box.hasFocus()&&box.hasWindowFocus();});return focused[0];},"search missing actual input focus");
+        shell("input keyevent KEYCODE_ENTER");
+        await(()->{
+            String state=shell("dumpsys activity activities");
+            for(String line:state.split("\\n"))
+                if((line.contains("topResumedActivity")||line.contains("mResumedActivity"))&&line.contains(expected+"/"))return true;
+            return false;
+        },"Enter opened another app instead of "+expected+" mode="+mode+" bottom="+bottom);
+        await(()->find(EditText.class)==null,"search did not close after correct Enter");
+        System.out.println("ENTER_PASS mode="+mode+" bottomUp="+bottom+" expected="+expected+" not="+last[0].name.getPackageName());
+        shell("input keyevent KEYCODE_HOME");SystemClock.sleep(500);
     }
     private interface Query{boolean yes() throws Exception;}
     private void await(Query q,String why)throws Exception{

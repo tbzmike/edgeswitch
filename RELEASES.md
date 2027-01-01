@@ -1,3 +1,7 @@
+## 1.0.129
+
+- Fix Enter submission in Horizontal Simple when the retained vertical search preference is bottom-up. Use the actual current ranked result adapter across all four modes; refuse stale query results.
+
 ## 1.0.128
 
 - Make Advanced App Lock Activity Browser a protection picker only. Tap a package to browse its declared activities, long-press to select an eligible package or activity, use checkboxes to select multiple independent rules, and use Options for individual rule configuration and optional screen-header marking. Read-only protected entries never launch from this browser or create rules.

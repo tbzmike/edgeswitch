@@ -2976,18 +2976,23 @@ public final class SidebarService extends Service {
 
     private void submitPanelSearch(){
         if(panel==null||search==null)return;
+        // Submit the same ranked adapter the current result surface displays.
+        // A horizontal strip always binds the adapter in forward order, even
+        // when the user's vertical-panel preference is bottom-up. Reversing
+        // again from that preference opened the LAST matching app in Horizontal.
+        Rows rows=list!=null&&list.getAdapter() instanceof Rows?(Rows)list.getAdapter():null;
+        if(rows!=null&&(!TextUtils.equals(rows.scopeQuery,searchKey)||rows.pickingSplit!=inSplitPicker()))return;
         if(inSplitPicker()){
-            if(!searchKey.isEmpty()&&!splitLaunching&&list!=null)
-                for(int i=0;i<list.getCount();i++){
-                    int position=bottomUpSearch()?list.getCount()-1-i:i;
-                    Entry e=(Entry)list.getItemAtPosition(position);
+            if(!searchKey.isEmpty()&&!splitLaunching&&rows!=null)
+                for(int i=0;i<rows.getCount();i++){
+                    Entry e=rows.getItem(rows.reversed?rows.getCount()-1-i:i);
                     if(splitBlock(e)==null){pickSplitApp(e);break;}
                 }
             return;
         }
         if(SavedWebMatch.firstLetter(searchKey)&&archiveQuery!=null)return;
-        int index=SearchSubmit.resultIndex(searchKey,list==null?0:list.getCount());
-        if(index>=0)open((Entry)list.getItemAtPosition(bottomUpSearch()?list.getCount()-1-index:index));
+        int index=SearchSubmit.resultIndex(searchKey,rows==null?0:rows.getCount());
+        if(index>=0)open(rows.getItem(rows.reversed?rows.getCount()-1-index:index));
         else if(webEligible(0))openWeb(WebSearchPolicy.query(search.getText()));
         else if(!searchKey.isEmpty()&&(archiveQuery==null&&catalog!=null
                 ||!prefs.getBoolean(WebSearch.ENABLED,false))){

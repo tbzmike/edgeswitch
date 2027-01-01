@@ -49,9 +49,12 @@ a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 open_panel
 if xy 'Hide keyboard' >/dev/null; then tap 'Hide keyboard'; fi
-scroll_sidebar_tabs forward
-scroll_sidebar_tabs forward
-tap 'Pairs'
+for _ in {1..8}; do
+    if xy 'Pairs' >/dev/null 2>&1; then break; fi
+    scroll_sidebar_tabs forward
+    sleep .35
+done
+tap 'Pairs' 
 tap 'Create app pair'
 wait_xy 'Choose first app' >/dev/null
 tap 'Back'
@@ -71,9 +74,12 @@ wait_xy 'Open pair: *' >/dev/null
 a shell am force-stop "$pkg"
 open_panel
 if xy 'Hide keyboard' >/dev/null; then tap 'Hide keyboard'; fi
-scroll_sidebar_tabs forward
-scroll_sidebar_tabs forward
-tap 'Pairs'
+for _ in {1..8}; do
+    if xy 'Pairs' >/dev/null 2>&1; then break; fi
+    scroll_sidebar_tabs forward
+    sleep .35
+done
+tap 'Pairs' 
 wait_xy 'Open pair: *' >/dev/null
 tap 'Remove pair: *'
 wait_xy 'No saved app pairs yet.' >/dev/null
