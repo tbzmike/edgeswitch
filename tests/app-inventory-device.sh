@@ -24,6 +24,8 @@ tap(){ local p; for _ in {1..6}; do if p=$(xy "$1"); then a shell input tap $p; 
 a shell rm -f /sdcard/Download/EdgeSwitch-app-list.txt /sdcard/Documents/EdgeSwitch-app-list.txt
 a shell pm disable-user --user 0 "$fixture"
 a shell am start -W -n "$pkg/.MainActivity"
+source "$(dirname "$0")/finish-whats-new-guide.sh"
+finish_whats_new_guide a
 for _ in {1..12}; do
     if xy 'Export app list' >/dev/null; then break; fi
     a shell input swipe 520 1460 520 730 430

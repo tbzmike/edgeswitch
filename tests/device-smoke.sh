@@ -21,6 +21,8 @@ a shell pm clear "$pkg"
 a shell input keyevent KEYCODE_WAKEUP
 a shell wm dismiss-keyguard
 a shell am start -W -n "$pkg/.MainActivity"
+source "$(dirname "$0")/finish-whats-new-guide.sh"
+finish_whats_new_guide a
 tmp=$(mktemp)
 cleanup() {
   local rc=$?

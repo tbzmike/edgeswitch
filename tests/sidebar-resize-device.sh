@@ -13,6 +13,8 @@ sh input keyevent KEYCODE_WAKEUP || true
 sh svc power stayon true || true
 sh wm dismiss-keyguard || true
 sh am start -W -n "$pkg/.MainActivity"
+source "$(dirname "$0")/finish-whats-new-guide.sh"
+finish_whats_new_guide a
 scratch=$(mktemp)
 trap 'rm -f "$scratch"' EXIT
 tap_label(){

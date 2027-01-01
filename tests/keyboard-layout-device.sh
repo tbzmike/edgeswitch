@@ -15,6 +15,8 @@ a logcat -c
 a shell appops set "$pkg" SYSTEM_ALERT_WINDOW allow
 a shell settings put secure show_ime_with_hard_keyboard 1
 a shell am start -W -n "$pkg/.MainActivity"
+source "$(dirname "$0")/finish-whats-new-guide.sh"
+finish_whats_new_guide a
 center() {
   a shell uiautomator dump /sdcard/edgeswitch-ime.xml >/dev/null
   a exec-out cat /sdcard/edgeswitch-ime.xml > /tmp/edgeswitch-ime.xml

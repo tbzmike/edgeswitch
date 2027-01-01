@@ -20,6 +20,8 @@ adb install -r --no-incremental "$1"
 adb shell pm clear "$pkg"
 adb shell wm dismiss-keyguard
 adb shell am start -W -n "$pkg/.MainActivity"
+source "$(dirname "$0")/finish-whats-new-guide.sh"
+finish_whats_new_guide adb
 pos(){
   adb shell uiautomator dump /sdcard/freezer-system.xml >/dev/null
   adb exec-out cat /sdcard/freezer-system.xml > diagnostics/freezer-system.xml

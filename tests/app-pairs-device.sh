@@ -54,7 +54,7 @@ scroll_sidebar_tabs forward
 tap 'Pairs'
 tap 'Create app pair'
 wait_xy 'Choose first app' >/dev/null
-tap 'Back to EdgeSwitch'
+tap 'Back'
 wait_xy 'Saved app pairs' >/dev/null
 tap 'Create app pair'
 tap 'Choose first app'
