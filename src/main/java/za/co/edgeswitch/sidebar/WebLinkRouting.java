@@ -130,7 +130,9 @@ final class WebLinkRouting {
         try{
             if(!AppLaunch.isDisabled(pm,app)&&!DhizukuFreezer.owns(c,app.packageName))return;
         }catch(RuntimeException unavailable){return;}
-        if(!LinkSupportIndex.mayDeclareSite(LinkSupportIndex.read(c),info,link.getScheme(),link.getHost()))return;
+        boolean indexed=LinkSupportIndex.mayDeclareSite(LinkSupportIndex.read(c),info,link.getScheme(),link.getHost());
+        if(app.packageName.equals("za.co.edgeswitch.filehandler"))android.util.Log.i("EdgeBrowserDiag","frozen declaration index="+indexed+" scheme="+link.getScheme());
+        if(!indexed)return;
         for(ApkLinkManifest.Declaration declaration:FrozenWebDeclarations.declarations(info)){
             if(Thread.currentThread().isInterrupted())return;
             ComponentName component=FrozenWebDeclarations.component(app.packageName,declaration.activity);
@@ -138,9 +140,11 @@ final class WebLinkRouting {
             if(old!=null&&old.website)continue;
             boolean site=declaration.browsable&&FrozenWebDeclarations.matches(declaration,link);
             boolean browser=declaration.genericWeb(link.getScheme());
+            if(app.packageName.equals("za.co.edgeswitch.filehandler"))android.util.Log.i("EdgeBrowserDiag","declaration="+declaration.activity+" enabled="+declaration.enabled+" browser="+browser+" site="+site+" old="+(old!=null));
             if(!site&&!browser||old!=null&&!site)continue;
             try{
                 ActivityInfo activity=pm.getActivityInfo(component,INACTIVE);
+                if(app.packageName.equals("za.co.edgeswitch.filehandler"))android.util.Log.i("EdgeBrowserDiag","component="+component.getClassName()+" exported="+activity.exported+" override="+pm.getComponentEnabledSetting(component));
                 if(!activity.exported||activity.applicationInfo==null
                         ||!app.packageName.equals(activity.packageName)
                         ||(activity.permission!=null&&c.checkSelfPermission(activity.permission)!=PackageManager.PERMISSION_GRANTED)
@@ -151,6 +155,7 @@ final class WebLinkRouting {
                 if(label.isEmpty())label=app.packageName;
                 if(label.length()>100)label=label.substring(0,100);
                 found.put(component,new Choice(component,label,site,true));
+                if(app.packageName.equals("za.co.edgeswitch.filehandler"))android.util.Log.i("EdgeBrowserDiag","added="+label+" site="+site);
             }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){/* Removed or no longer accessible. */}
         }
     }
