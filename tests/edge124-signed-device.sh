@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p diagnostics
+trap 'adb logcat -d -b crash > diagnostics/crash.txt || true; adb logcat -d -s AndroidRuntime:E > diagnostics/runtime.txt || true' EXIT
 echo "$APK_SHA  dist/EdgeSwitch-1.0.124.apk"|sha256sum -c
 if [[ "$GROUP" == signed-upgrade ]]; then
   adb install --no-streaming build/previous.apk
@@ -33,6 +34,7 @@ else
   adb install --no-streaming build/emulator-horizontal-simple.apk
   adb shell appops set za.co.edgeswitch.sidebar SYSTEM_ALERT_WINDOW allow
   adb shell wm size 1080x2400
+  adb logcat -c
   adb shell am instrument -w za.co.edgeswitch.carouseltest/za.co.edgeswitch.sidebar.HorizontalSimpleDeviceTest | tee diagnostics/horizontal-simple.txt
   for file in horizontal-simple.png horizontal-simple-before.png horizontal-simple-failure.png; do adb pull "/sdcard/Android/data/za.co.edgeswitch.sidebar/files/$file" "diagnostics/$file" || true; done
   grep -F 'PASS: real horizontal Simple panel, visible tabs, bottom search, actual horizontal swipe, bounded cards, search and original Simple orientation.' diagnostics/horizontal-simple.txt

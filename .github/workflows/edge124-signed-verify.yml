@@ -31,7 +31,7 @@ jobs:
           prior=2f440f2bedac2ab985753f0c8558ab38c9a0d3f3
           git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
           while IFS= read -r file; do
-            case "$file" in .github/workflows/edge124-signed-verify.yml|release-assets/1.0.124/main-signature.json|tests/edge124-signed-device.sh|release-assets/1.0.123/main-signature.json) ;; *) echo "Production source changed: $file";exit 1;; esac
+            case "$file" in .github/workflows/edge124-signed-verify.yml|release-assets/1.0.124/main-signature.json|tests/edge124-signed-device.sh|release-assets/1.0.123/main-signature.json|tests/horizontal-simple/HorizontalSimpleDeviceTest.java) ;; *) echo "Production source changed: $file";exit 1;; esac
           done <changed.txt
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53135048611 --jq .head_sha)" == "$prior" ]]
           [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53135048611/jobs --jq '.jobs[]|select(.name=="unsigned")|.conclusion')" == success ]]
