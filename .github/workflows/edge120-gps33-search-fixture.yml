@@ -1,0 +1,119 @@
+name: Retry exact S4 API33 GPS reboot with verified typed query
+on:
+  push:
+    branches: [stage/edge120-gps33-search-fixture]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: {group: [gps-authorized-33]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chooser-origin-fixtures
+          github-token: ${{ github.token }}
+          run-id: 53058415111
+          path: build
+      - name: Download exact previous Smart Select fixture
+        if: startsWith(matrix.group, 'toolbox-')
+        uses: actions/download-artifact@v4
+        with:
+          name: exact-edge116-toolbox17-stable-payload
+          github-token: ${{ github.token }}
+          run-id: 52999302487
+          path: toolbox-previous
+      - uses: actions/setup-python@v5
+        if: startsWith(matrix.group, 'toolbox-')
+        with:
+          python-version: '3.12'
+      - name: Verify exact Smart Select fixture and prepare image checks
+        if: startsWith(matrix.group, 'toolbox-')
+        run: |
+          echo '3ef2852a8089602a723527000b6ff631aa44aa7479a97023c32fd03a60092498  toolbox-previous/toolbox-test-exact.apk' | sha256sum -c
+          cp toolbox-previous/toolbox*.apk build/
+          python3 -m pip install --quiet Pillow
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ endsWith(matrix.group,'30') && '30' || endsWith(matrix.group,'31') && '31' || endsWith(matrix.group,'32') && '32' || endsWith(matrix.group,'33') && '33' || endsWith(matrix.group,'34') && '34' || endsWith(matrix.group,'35') && '35' || '36' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            bash -euo pipefail -c 'if [[ "$GROUP" =~ ^gps-(authorized|denied)-(30|31|32|33|34|35|36)$ ]]; then mode="${GROUP#gps-}"; GPS_PHASE="${mode%-*}" timeout 1500 bash tests/keep-location-device.sh;
+            elif [[ "$GROUP" =~ ^cold-manager- ]]; then python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; adb install --no-incremental -r build/emulator-saved-enable.apk; adb shell am instrument -w -r -e coldManagerBinderTest true za.co.edgeswitch.shizukutest/.DirectTest | tee diagnostics/cold-manager.txt; grep -F "PASS: actual cold authorized manager" diagnostics/cold-manager.txt;
+            elif [[ "$GROUP" =~ ^legacy-data- ]]; then python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; python3 tests/radio-legacy-unavailable-device.py;
+            elif [[ "$GROUP" =~ ^freeze-basic- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_FREEZE_RELIABILITY=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^freeze-root- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_ROOT_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_FREEZE_RELIABILITY=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^freeze-many- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_FREEZER_MANY_APPS=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^freeze-pause- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_FREEZE_PAUSE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^use-once- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_USE_ONCE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^bluetooth- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_BLUETOOTH_RULES=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^data-sleep- ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_KEEP_DATA_SLEEP=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^data- ]]; then python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; python3 tests/keep-data-device.py;
+            elif [[ "$GROUP" =~ ^update-(on|off|force-stop|engine)-(34|36)$ ]]; then mode="${GROUP#update-}"; python3 tests/keep-update-device.py "${mode%-*}";
+            elif [[ "$GROUP" =~ ^toolbox-lifecycle- ]]; then bash tests/toolbox-joint-lifecycle-device.sh;
+            elif [[ "$GROUP" =~ ^toolbox-direct- ]]; then bash tests/toolbox-joint-directtext-device.sh;
+            elif [[ "$GROUP" =~ ^sidebar-(recents|kill|watchdog)- ]]; then mode="${GROUP#sidebar-}"; python3 tests/sidebar-recovery-device.py "${mode%-*}";
+            elif [[ "$GROUP" =~ ^gps-extra- ]]; then python3 embedded-engine/smoke.py build/emulator-app.apk unused unused --own-only --release; python3 tests/keep-location-extra-device.py;
+            elif [[ "$GROUP" =~ ^sd-(operations|denied|removal)-(34|36)$ ]]; then mode="${GROUP#sd-}"; SD_PHASE="${mode%-*}" timeout 1500 bash tests/removable-storage-device.sh;
+            elif [[ "$GROUP" == root-demand-* ]]; then TEST_EMBEDDED_ENGINE=1 TEST_ROOT_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_DEMAND=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == demand-* ]]; then TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_DEMAND=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" =~ ^files-(scope-basic|recents|share|archive|mutate|floating)-(34|36)$ ]]; then mode="${GROUP#files-}"; FILE_SELECTION_PHASE="${mode%-*}" timeout 1500 bash tests/files-selection-device.sh;
+            elif [[ "$GROUP" == files-saf-* ]]; then FILE_SELECTION_SAF=1 bash tests/files-selection-device.sh;
+            elif [[ "$GROUP" == files-favorites-* ]]; then bash tests/file-favorites-device.sh build/emulator-app.apk build/emulator-fixture.apk;
+            elif [[ "$GROUP" == files-existing-* ]]; then bash tests/files-device.sh build/emulator-app.apk build/emulator-fixture.apk build/emulator-file-handler.apk;
+            elif [[ "$GROUP" == dense-card-* ]]; then bash tests/dense-card-tab-swipe-device.sh;
+            elif [[ "$GROUP" == dense-*-36 ]]; then mode="${GROUP#dense-}"; DENSE_CARD_MODE="${mode%-36}" timeout 1200 bash tests/dense-card-tab-swipe-device.sh;
+            elif [[ "$GROUP" == shortcut-recycle-* ]]; then EDGE_PROFILE_SHORTCUT_ROWS=true EDGE_PROFILE_REPEAT=1 bash tests/panel-frame-profile-device.sh;
+            elif [[ "$GROUP" == package-state-* ]]; then bash tests/panel-package-state-device.sh;
+            elif [[ "$GROUP" == idle-resource-* ]]; then bash tests/panel-idle-resource-profile-device.sh;
+            elif [[ "$GROUP" == quick-freezer-lock-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_QUICK_FREEZER_LOCK=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == passive-rule-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_PASSIVE_RULE_BUDGET=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == enable-rules-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ENABLE_RULES=1 TEST_RULE_DIAGNOSTICS=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == restart-revocation-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_RESTART=1 TEST_ACCESSIBILITY_RESTART_REVOKED=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == restart-rule-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_RESTART=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == root-restart-rule-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_ROOT_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_RESTART=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == staged-loss-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_STAGED_LOSS=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == auto-rule-keepalive-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_AUTO_FREEZE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == manual-ui-rule-keepalive-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 TEST_ACCESSIBILITY_MANUAL_UI=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == root-rule-keepalive-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_ROOT_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == rule-keepalive-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_ACCESSIBILITY_RULE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == keepalive-* ]]; then
+            TEST_EMBEDDED_ENGINE=1 TEST_RELEASE_ENGINE=1 TEST_ACCESSIBILITY_KEEPALIVE=1 bash tests/saved-enable-device.sh;
+            elif [[ "$GROUP" == ordinary-* ]]; then WINDOW_NATIVE=1 WINDOW_CASE="${GROUP%-36}" bash tests/chooser-windows/device.sh;
+            elif [[ "$GROUP" == panel-tab-swipe-* ]]; then bash tests/panel-tab-swipe-device.sh;
+            elif [[ "$GROUP" == panel-icon-* ]]; then bash tests/panel-icon-sizing-device.sh;
+            elif [[ "$GROUP" == panel-* ]]; then bash tests/panel-performance-device.sh;
+            elif [[ "$GROUP" == normal-* ]]; then WINDOW_NATIVE=0 bash tests/chooser-windows/device.sh;
+            elif [[ "$GROUP" == root-* ]]; then native="${GROUP#root-}"; WINDOW_NATIVE=1 WINDOW_ROOT=1 WINDOW_CASE="${native%-36}" bash tests/chooser-windows/device.sh;
+            else WINDOW_NATIVE=1 WINDOW_CASE="${GROUP%-36}" bash tests/chooser-windows/device.sh; fi'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chooser-origin-tests-${{ matrix.group }}
+          path: diagnostics/
+

@@ -51,13 +51,23 @@ def select_setting(label):
     # Use the real searchable settings result. Clicking a label's clickable
     # ancestor avoids touching a hidden title or the IME over that result.
     launch()
-    search=wait("Real settings search",lambda:nodes("Search EdgeSwitch settings","android.widget.EditText"))
-    shell("input","tap",*bounds(search[0]))
-    shell("input","text",label.replace(" ","%s"))
-    wait("Real settings result "+label,lambda:nodes(label))
+    def enter_query():
+        for attempt in range(3):
+            candidates=[x for x in ui().iter("node") if x.get("class")=="android.widget.EditText" and x.get("package")==pkg]
+            assert candidates,"No real settings search field"
+            q=candidates[0];shell("input","tap",*bounds(q))
+            if q.get("text") not in ("","Search EdgeSwitch settings"):
+                shell("input","keyevent","KEYCODE_MOVE_END");shell("input","keyevent",*(["KEYCODE_DEL"]*max(30,len(q.get("text",""))+2)))
+            for ch in label:
+                shell("input","text","%s" if ch==" " else ch)
+                time.sleep(.12)
+            if nodes(label,"android.widget.EditText"):
+                wait("Real visible settings result "+label,lambda:nodes(label,"android.widget.TextView"),20);return
+        raise AssertionError("Exact IME search query not entered: "+label)
+    enter_query()
     def click_result():
         r=ui();parents={child:parent for parent in r.iter() for child in parent}
-        candidates=[n for n in r.iter("node") if n.get("text")==label or n.get("content-desc")==label]
+        candidates=[n for n in r.iter("node") if n.get("class")!="android.widget.EditText" and (n.get("text")==label or n.get("content-desc")==label)]
         for n in candidates:
             while n is not None and n.get("clickable")!="true":n=parents.get(n)
             if n is not None:
@@ -66,11 +76,10 @@ def select_setting(label):
     # IME may intercept the first tap on a result. Hide it while explicitly
     # confirming the query still exists, then click the actual result.
     shell("input","keyevent","KEYCODE_BACK")
-    if not nodes(label):
-        search=wait("Settings search after keyboard close",lambda:nodes("Search EdgeSwitch settings","android.widget.EditText"))
-        shell("input","tap",*bounds(search[0]));shell("input","text",label.replace(" ","%s"))
-        wait("Settings result after retry",lambda:nodes(label))
-    if not click_result():tap(label)
+    if not nodes(label,"android.widget.TextView"):
+        enter_query()
+        shell("input","keyevent","KEYCODE_BACK")
+    if not click_result():tap(label,"android.widget.TextView")
     time.sleep(.8)
 def stop_sidebar(running):
     # Native Settings search callback is a user action, not a shell stop.
