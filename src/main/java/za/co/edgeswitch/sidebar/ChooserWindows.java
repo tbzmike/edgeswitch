@@ -175,7 +175,7 @@ final class ChooserWindows implements AutoCloseable {
         ArrayList<String[]> choices=new ArrayList<>();
         ArrayList<String> names=new ArrayList<>();
         for(String[] source:sourceChoices){
-            if(target.getPackageName().equals(source[1])||AppLockController.suppressPreview(app,source[1]))continue;
+            if(target.getPackageName().equals(source[1]))continue;
             try{
                 android.content.pm.ApplicationInfo a=app.getPackageManager().getApplicationInfo(source[1],0);
                 if(!source[3].equals("3:"+a.uid))continue;
@@ -206,13 +206,8 @@ final class ChooserWindows implements AutoCloseable {
                 catch(RuntimeException unavailable){notice("This app could not be opened.");return false;}
             };
             if(mode==NORMAL){
-                // Enabling is asynchronous. Do not open an unrelated app on
-                // top if the user left this chooser while waiting or declined.
-                Runnable send=()->withOwnerFocus(()->open(NORMAL,target,dispatch,opened));
-                withOwnerFocus(()->{
-                    if(!AppLockController.intercept(owner,target.getPackageName(),target.getClassName(),send))
-                        send.run();
-                });
+                // Preserve focus after asynchronous enablement.
+                withOwnerFocus(()->open(NORMAL,target,dispatch,opened));
             }else open(mode,target,dispatch,opened);
         };
         Runnable proceed=()->{
@@ -298,12 +293,11 @@ final class ChooserWindows implements AutoCloseable {
         if(!compatible)return "This app cannot handle the selected content";
         if(closed||!ready)return "Checking window support";
         if(busy)return "Another window request is in progress";
-        if(target==null||AppLockController.suppressPreview(app,target.getPackageName()))return "Protected app; open normally to authenticate";
+        if(target==null)return "No destination app selected";
         // A single-task browser can ignore NEW_DOCUMENT and reuse its source.
         // Do not move that existing source window under the guise of a second app.
         if(origin!=null&&target.getPackageName().equals(origin[1])||mode==POPUP&&origin==null&&target.getPackageName().equals(callerPackage))
             return "The source and destination are the same app";
-        if(origin!=null&&AppLockController.suppressPreview(app,origin[1]))return "Protected source app; window preview unavailable";
         if(mode==POPUP){
             if(rootPopup)return android.provider.Settings.canDrawOverlays(app)?null:"Managed popup needs EdgeSwitch overlay permission";
             if(!nativePopup||!PlatformSplitPair.exactTarget(target.getPackageName()))return "Native popup support not verified or privileged access unavailable";
@@ -335,9 +329,7 @@ final class ChooserWindows implements AutoCloseable {
         final java.util.concurrent.atomic.AtomicBoolean actuallyOpened=new java.util.concurrent.atomic.AtomicBoolean();
         final BooleanSupplier dispatch=()->{
             FutureTask<Boolean> action=new FutureTask<>(()->{
-                if(closed||owner instanceof Activity&&(((Activity)owner).isFinishing()||((Activity)owner).isDestroyed()||!((Activity)owner).hasWindowFocus())
-                        ||AppLockController.suppressPreview(app,target.getPackageName())
-                        ||source!=null&&AppLockController.suppressPreview(app,source[1]))return false;
+                if(closed||owner instanceof Activity&&(((Activity)owner).isFinishing()||((Activity)owner).isDestroyed()||!((Activity)owner).hasWindowFocus()))return false;
                 if(!launch.apply(launchOptions))return false;
                 actuallyOpened.set(true);opened.run();return true;
             });

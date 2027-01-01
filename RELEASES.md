@@ -1,3 +1,7 @@
+## 1.0.131
+
+- App Lock has been removed at the owner’s request. Its settings, activity picker, password prompts, services, tile and widget are no longer included. Previously configured rules are inactive; applications are no longer gated and previously hidden notifications may be visible in the archive. Existing Freezer authentication, Android screen lock, all other app settings and functionality are unchanged.
+
 ## 1.0.130
 
 - Remove repeated read-only warning toasts in the Advanced App Lock Activity Browser. Read-only entries keep their inline status, and expandable entries remain browsable. Selection and authentication behavior remain unchanged. Permit ordinary screenshots of the authenticated activity/app catalogue only; credential prompts and recovery screens retain their protections.

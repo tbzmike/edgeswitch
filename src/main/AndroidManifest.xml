@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="za.co.edgeswitch.sidebar" android:versionCode="244" android:versionName="1.0.130">
+    package="za.co.edgeswitch.sidebar" android:versionCode="245" android:versionName="1.0.131">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -229,22 +229,6 @@
         </activity-alias>
         <activity android:name=".ScreenAiSettingsActivity" android:exported="false" android:enableOnBackInvokedCallback="false" />
         <activity android:name=".ScreenAiLibraryActivity" android:exported="false" android:enableOnBackInvokedCallback="false" />
-        <service android:name=".AppLockService" android:exported="true"
-            android:label="@string/app_lock_access_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/app_lock_service"/>
-        </service>
-        <service android:name=".AppLockScreenService" android:exported="true"
-            android:label="@string/app_lock_screen_access_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/app_lock_screen_service"/>
-        </service>
-        <activity android:name=".AppLockSettingsActivity" android:enableOnBackInvokedCallback="false" android:exported="false" />
-        <activity android:name=".AppLockPreflightActivity" android:exported="false" android:excludeFromRecents="true"
-            android:enableOnBackInvokedCallback="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
-        <activity android:name=".AppLockGateActivity" android:enableOnBackInvokedCallback="false" android:exported="false"
-            android:excludeFromRecents="true" android:launchMode="singleTask" android:taskAffinity="za.co.edgeswitch.sidebar.lock"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
         <service android:name=".ForegroundEnableService" android:exported="true"
             android:label="@string/foreground_enable_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
@@ -422,16 +406,5 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="A user-started and user-stoppable visible overlay provides instant access to app switching while the service runs." />
         </service>
-        <activity android:name=".AppLockBackupActivity" android:exported="false" />
-        <activity android:name=".AppLockTrustActivity" android:exported="false" />
-        <activity android:name=".AppLockControlsActivity" android:exported="false" />
-        <service android:name=".AppLockTileService" android:label="App Lock" android:icon="@android:drawable/ic_lock_lock"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
-            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
-        </service>
-        <receiver android:name=".AppLockWidget" android:label="App Lock controls" android:exported="false">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/app_lock_widget_info" />
-        </receiver>
     </application>
 </manifest>

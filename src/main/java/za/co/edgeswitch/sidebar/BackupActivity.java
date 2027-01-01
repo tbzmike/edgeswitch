@@ -27,7 +27,6 @@ public final class BackupActivity extends Activity {
     private AlertDialog confirmation;
     private BackupDocument pendingDocument;
     private boolean busy;
-    private final FreezerDeviceAuth lockAuth=new FreezerDeviceAuth(this);
     private static final String SCOPE =
             "The backup includes your EdgeSwitch settings, pins, tags, recents, icon pack, saved window layouts and saved notification archive. "
           + "It does not contain other apps or their data, active windows, or Android permissions. "
@@ -59,18 +58,13 @@ public final class BackupActivity extends Activity {
         exportButton.setOnClickListener(v->confirmation=new AlertDialog.Builder(this)
                 .setTitle("Back up private notification text?")
                 .setMessage("The backup includes your saved notifications. The file is not encrypted. Choose a trusted location, and don’t share it unless you mean to share that information.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Choose location",(d,w)->withAppLockAuth("Authenticate to export backup",()->choose(SAVE))).show());
+                .setNegativeButton("Cancel",null).setPositiveButton("Choose location",(d,w)->choose(SAVE)).show());
         Ui.place(this,content,exportButton,16);
         importButton=Ui.action(this,"Restore from backup",false,colors);
-        importButton.setOnClickListener(v->withAppLockAuth("Authenticate to restore backup",()->choose(OPEN)));
+        importButton.setOnClickListener(v->choose(OPEN));
         Ui.place(this,content,importButton,8);
         setContentView(page);
         SettingsFinder.reveal(this,page);
-    }
-
-    private void withAppLockAuth(String reason,Runnable work){
-        if(!AppLockConfig.enabled(this)){work.run();return;}
-        lockAuth.start(reason,ok->{if(ok&&lockAuth.ready()&&alive())work.run();});
     }
 
     private void choose(int request) {
@@ -91,13 +85,10 @@ public final class BackupActivity extends Activity {
 
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        lockAuth.result(request,result);
         if(result!=RESULT_OK||data==null||busy||(request!=SAVE&&request!=OPEN)) return;
         Uri uri=data.getData();
         if(uri==null||!"content".equals(uri.getScheme())) {toast("Choose a file from Android’s document picker.");return;}
-        withAppLockAuth(request==SAVE?"Confirm backup export":"Confirm backup import",()->{
-            if(request==SAVE)write(uri);else read(uri);
-        });
+        if(request==SAVE)write(uri);else read(uri);
     }
 
     private void write(Uri selected) {
@@ -186,7 +177,6 @@ public final class BackupActivity extends Activity {
     @Override protected void onDestroy() {
         if(confirmation!=null) confirmation.dismiss();
         if(pendingDocument!=null){pendingDocument.close();pendingDocument=null;}
-        lockAuth.destroy();
         super.onDestroy();
     }
 }

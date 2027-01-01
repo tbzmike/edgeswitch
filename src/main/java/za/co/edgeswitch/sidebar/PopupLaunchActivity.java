@@ -114,19 +114,6 @@ public final class PopupLaunchActivity extends Activity {
             status.setText("This app no longer has an enabled launcher screen.");return;
         }
         final ComponentName top=first==null?null:first.component;
-        if(AppLockController.suppressPreview(this,target.getPackageName())||
-                top!=null&&AppLockController.suppressPreview(this,top.getPackageName())){
-            AppLockController.noticeWindow(this);
-            if(!test){
-                Intent exact=AppLaunch.enabledIntent(getPackageManager(),target);
-                if(exact==null){finish();return;}
-                ComponentName destination=exact.getComponent();
-                Runnable open=()->{startActivity(exact);AppLaunch.remember(this,destination);finish();};
-                if(!AppLockController.intercept(this,destination.getPackageName(),destination.getClassName(),open,this::finish))
-                    open.run();
-            }
-            return;
-        }
         opening=true;
         status.setText(split?"Checking the actual split layout…":"Asking Android to open a pop-up…");
         new Thread(()->{

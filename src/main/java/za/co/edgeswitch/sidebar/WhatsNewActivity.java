@@ -44,6 +44,10 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.131".equals(version)){
+            heading("App Lock removed",19);
+            info("App Lock is no longer included. Previously protected apps will open without EdgeSwitch App Lock authentication, and notifications previously hidden by App Lock may now be visible. Your Android screen lock, Lock Freezer on entry, existing freeze rules and other EdgeSwitch settings are unchanged.");
+        }
         if("1.0.121".equals(version)){
             heading("Accessibility Keep Alive after ordinary thaw",19);
             info("Previously selected, authorized and connected services can keep their Android authorization while frozen. If the app genuinely thaws and the authorization is still unchanged, the existing opt-in one-time restart can reconnect a disconnected service; no separate revoke toggle or exact launch rule is required. Manual revocation, changed identity, unverified state and global accessibility off remain protected. Android controls actual binding; a sole or restricted service may still need manual reconnect.");
@@ -124,10 +128,6 @@ public final class WhatsNewActivity extends Activity {
             button("Auto Freeze settings",false,()->startActivity(new Intent(this,AutoFreezeActivity.class)));
         }
         if("1.0.97".equals(version)){
-            heading("App Lock",19);
-            info("Open App Lock settings to choose Standard whole-app protection or Advanced activity and supported screen rules. Use native device authentication. Protection depends on Android grants and supported foreground identity; review diagnostics and the documented limitations.");
-            button("Open App Lock settings",false,()->startActivity(new Intent(this,AppLockSettingsActivity.class)));
-            button("App Lock backup & restore",false,()->startActivity(new Intent(this,AppLockBackupActivity.class)));
             heading("Automatically add new apps to Freezer",19);
             info("In Auto Freeze, enable Automatically add new apps to Freezer to enroll future eligible user-installed apps. Existing apps, updates and protected system roles are not automatically selected. Apps still follow your normal screen-off schedule and exceptions.");
             button("Auto Freeze settings",false,()->startActivity(new Intent(this,AutoFreezeActivity.class)));

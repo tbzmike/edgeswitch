@@ -68,10 +68,6 @@ if [[ "${TEST_TEBZA_IR:-0}" == 1 ]]; then
         TEST_D8_MIN_API=28 build_test tests/tebza-ir/producer/AndroidManifest.xml "$ANDROID_JAR" build/emulator-tebza-producer.apk tests/tebza-ir/producer/SeedTest.java
     fi
 fi
-if [[ "${TEST_APP_LOCK:-0}" == 1 ]]; then
-    TEST_D8_MIN_API=28 build_test tests/app-lock/fixture/AndroidManifest.xml "$ANDROID_JAR" build/emulator-app-lock-fixture.apk tests/app-lock/fixture/*.java
-    TEST_D8_MIN_API=28 build_test tests/app-lock/probe/AndroidManifest.xml "$ANDROID_JAR" build/emulator-app-lock-probe.apk tests/app-lock/probe/LockDeviceTest.java
-fi
 if [[ "${TEST_CONTACT_AVATARS:-0}" == 1 ]]; then
     build_test tests/contact-index/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-contact-avatars.apk \
         tests/contact-index/ContactIndexDeviceTest.java
@@ -141,11 +137,10 @@ if [[ "${TEST_SAVED_ENABLE:-0}" == 1 ]]; then
     build_test tests/shizuku-runtime/AndroidManifest.xml "$ANDROID_JAR" build/emulator-saved-enable.apk \
         tests/shizuku-runtime/DirectTest.java
 fi
-if [[ "${TEST_LOCK_INTEGRATION:-0}" == 1 ]]; then
-    TEST_D8_MIN_API=28 build_test tests/app-lock-integration/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-app-lock-integration.apk tests/app-lock-integration/AppLockIntegrationDeviceTest.java
-fi
-if [[ "${TEST_LOCK_CONTROLS:-0}" == 1 ]]; then
-    TEST_D8_MIN_API=28 build_test tests/app-lock-controls/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-app-lock-controls.apk tests/app-lock-controls/AppLockControlsDeviceTest.java
+if [[ "${TEST_LOCK_REMOVAL:-0}" == 1 ]]; then
+    TEST_D8_MIN_API=28 build_test tests/lock-removal/AndroidManifest.xml "$ANDROID_JAR" build/emulator-lock-removal.apk tests/lock-removal/LockRemovalTest.java
+    [[ -f "$TEST_LOCK_REMOVAL_PREVIOUS" ]]
+    sign "$TEST_LOCK_REMOVAL_PREVIOUS" build/emulator-previous-lock.apk
 fi
 if [[ "${TEST_UPDATE_ALERTS:-0}" == 1 ]]; then
     TEST_D8_MIN_API=28 build_test tests/update-alerts/AndroidManifest.xml "$ANDROID_JAR:build/java" build/emulator-update-alerts.apk tests/update-alerts/UpdateAlertDeviceTest.java

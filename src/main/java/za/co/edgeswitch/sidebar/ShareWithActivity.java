@@ -264,8 +264,6 @@ public class ShareWithActivity extends Activity {
             }
             if(mode!=ChooserWindows.NORMAL)return windows.open(mode,live.component,options->WebLinkRouting.openWindow(this,url,choice.component,live.website,true,options),
                     ()->{report(HandoffReport.Outcome.OPENED);finish();});
-            if(AppLockController.intercept(this,live.component.getPackageName(),live.component.getClassName(),
-                    ()->openLink(url,choice)))return true;
             if(!WebLinkRouting.open(this,url,choice.component,live.website)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
             report(HandoffReport.Outcome.OPENED);
             finish();return true;
@@ -298,9 +296,6 @@ public class ShareWithActivity extends Activity {
             final ShareRouting.Payload original=payload;
             if(mode!=ChooserWindows.NORMAL)return windows.open(mode,live.component,options->payload==original&&ShareRouting.launchWindow(this,original,live.component,options),
                     ()->{report(HandoffReport.Outcome.OPENED);if(save)ShareRouting.remember(this,original,live.component);finish();});
-            if(AppLockController.intercept(this,live.component.getPackageName(),live.component.getClassName(),()->{
-                if(payload==original)route(choice,remember);
-            }))return true;
             if(!ShareRouting.launch(this,payload,live.component)){report(HandoffReport.Outcome.UNAVAILABLE);return false;}
             report(HandoffReport.Outcome.OPENED);
             if(save)ShareRouting.remember(this,payload,live.component);

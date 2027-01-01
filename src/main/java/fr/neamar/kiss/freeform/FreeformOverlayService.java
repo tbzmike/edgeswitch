@@ -76,21 +76,6 @@ public final class FreeformOverlayService extends Service {
     private final List<View> overlays = new ArrayList<>();
     private final java.util.Map<Integer, LiveMiniWindow> miniatures = new java.util.LinkedHashMap<>();
     private final java.util.Map<Integer, NativeTaskClient.Task> hiddenMiniatures = new java.util.LinkedHashMap<>();
-    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener appLockChanged=(prefs,key)->{
-        redactLivePreviews();
-        signature="";
-        requestRefresh();
-    };
-    private boolean protectedPreview(NativeTaskClient.Task task){
-        return za.co.edgeswitch.sidebar.AppLockController.suppressPreview(this,task.pkg);
-    }
-    private void redactLivePreviews(){
-        for(int id:new ArrayList<>(miniatures.keySet())){
-            LiveMiniWindow window=miniatures.get(id);
-            if(window!=null&&protectedPreview(window.task))removeMiniature(id);
-        }
-    }
-
     /** A UI projection of one verified task. The task handle never leaves this process. */
     public static final class HiddenMiniature {
         public final CharSequence label;
@@ -421,7 +406,6 @@ public final class FreeformOverlayService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         active = new java.lang.ref.WeakReference<>(this);
-        za.co.edgeswitch.sidebar.AppLockController.observe(this,appLockChanged);
         EdgeWindowRoot.restoreConsent(this);
         lastOpen = SystemClock.elapsedRealtime();
         NotificationManager nm = getSystemService(NotificationManager.class);
@@ -501,7 +485,6 @@ public final class FreeformOverlayService extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
-        za.co.edgeswitch.sidebar.AppLockController.forget(this,appLockChanged);
         if (folder != null) folder.destroy();
         main.removeCallbacksAndMessages(null);
         removeOverlays();
@@ -941,7 +924,6 @@ public final class FreeformOverlayService extends Service {
     }
 
     private void render(FreeformSession.Snapshot state) {
-        redactLivePreviews();
         if (destroyed || stopping || !screenReady || wm == null || dragging > 0) return;
         Rect area;
         try { area = displayAreaFor(wm); }
@@ -1043,14 +1025,14 @@ public final class FreeformOverlayService extends Service {
             FreeformSession.Entry e = state.entries.get(task.id);
             if (e != null && !e.miniatureHidden && e.component.equals(task.component)
                     && ((e.temporarilyHidden && task.display>0) || (e.minimized && !e.liveWindow) || (e.liveWindow && task.display>0
-                    && (LiveBubbleDisplays.previewSize(task)==null||protectedPreview(task))))) minimized.add(task);
+                    && (LiveBubbleDisplays.previewSize(task)==null)))) minimized.add(task);
         }
         boolean grouped = folder != null && folder.show(minimized,area);
         // Individual controls keep their existing behavior in separate mode.
         for (NativeTaskClient.Task task : state.tasks) {
             FreeformSession.Entry entry = state.entries.get(task.id);
             if (grouped || entry == null || entry.miniatureHidden || !entry.component.equals(task.component)) continue;
-            boolean recoverLive=task.display>0&&(entry.temporarilyHidden||(entry.liveWindow&&(LiveBubbleDisplays.previewSize(task)==null||protectedPreview(task))));
+            boolean recoverLive=task.display>0&&(entry.temporarilyHidden||(entry.liveWindow&&(LiveBubbleDisplays.previewSize(task)==null)));
             if (!recoverLive && (!entry.minimized || entry.liveWindow)) continue;
             int sameApp = 0;
             for (NativeTaskClient.Task other : state.tasks) {
@@ -1087,7 +1069,7 @@ public final class FreeformOverlayService extends Service {
         java.util.Set<Integer> wanted=new java.util.HashSet<>();
         for(NativeTaskClient.Task task:state.tasks){
             FreeformSession.Entry entry=state.entries.get(task.id);
-            if(entry==null || !entry.liveWindow || task.display<=0 || !entry.component.equals(task.component)||protectedPreview(task))continue;
+            if(entry==null || !entry.liveWindow || task.display<=0 || !entry.component.equals(task.component))continue;
             android.util.Size size=LiveBubbleDisplays.previewSize(task);
             if(size==null)continue;
             wanted.add(task.id);
@@ -1115,7 +1097,7 @@ public final class FreeformOverlayService extends Service {
             // Keep its thumbnail through the journal's existing confirmation reads.
             if (present != null && entry != null && entry.liveWindow && entry.minimized
                     && entry.missingReads > 0 && entry.component.equals(present.task.component)
-                    && LiveBubbleDisplays.previewSize(present.task) != null&&!protectedPreview(present.task)) {
+                    && LiveBubbleDisplays.previewSize(present.task) != null) {
                 present.update(entry, area, occupied);
                 if (TemporaryFloatingVisibility.isShown(present.view)) occupied.add(new Rect(present.bounds));
             } else removeMiniature(id);
@@ -1167,7 +1149,7 @@ public final class FreeformOverlayService extends Service {
             texture=new android.view.TextureView(windowContext);texture.setOpaque(true);
             texture.setSurfaceTextureListener(new android.view.TextureView.SurfaceTextureListener(){
                 public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture t,int w,int h){
-                    if(dead||protectedPreview(task))return;
+                    if(dead)return;
                     previewPlaceholder.setVisibility(View.VISIBLE);
                     t.setDefaultBufferSize(size.getWidth(),size.getHeight());
                     surface=new android.view.Surface(t);
@@ -1216,7 +1198,7 @@ public final class FreeformOverlayService extends Service {
             content.setOnClickListener(v -> { if (miniature) texture.performClick(); });
             content.setOnTouchListener((v, e) -> miniature && miniatureGesture.onTouch(texture, e));
             texture.setOnTouchListener((v,e)->{
-                if(dead||stopping||protectedPreview(task)||(!miniature&&TemporaryFloatingVisibility.hidden())){input.cancel();return true;}
+                if(dead||stopping||(!miniature&&TemporaryFloatingVisibility.hidden())){input.cancel();return true;}
                 // A miniature tap can queue a restore while the drag position is saved.
                 if(miniature)return miniatureGesture.onTouch(v,e);
                 if(busy&&e.getActionMasked()==MotionEvent.ACTION_DOWN)return true;
@@ -1266,7 +1248,7 @@ public final class FreeformOverlayService extends Service {
             TemporaryFloatingVisibility.markLiveMiniature(view,small,entry.miniatureHidden,
                     TemporaryFloatingVisibility.taskKey(task));
             if(screenSuspended && screenReady){
-                if(protectedPreview(task)||surface!=null&&!LiveBubbleDisplays.attachPreview(task,surface))return;
+                if(surface!=null&&!LiveBubbleDisplays.attachPreview(task,surface))return;
                 screenSuspended=false;
                 TemporaryFloatingVisibility.suspendForScreen(view,false);
             }
@@ -1815,16 +1797,6 @@ public final class FreeformOverlayService extends Service {
 
     private void operate(NativeTaskClient.Task task, String action, Rect bounds) {
         if(stopping||destroyed)return;
-        if(protectedPreview(task)&&("restore".equals(action)||"showMiniature".equals(action)
-                ||"maximize".equals(action)||"nativeInput".equals(action)||"focus".equals(action))){
-            // Do not re-show a protected task on a virtual display. The actual top
-            // class is used only when already available; the foreground detector
-            // still verifies any shared-activity screen when it appears fullscreen.
-            ComponentName top=ComponentName.unflattenFromString(task.top);
-            String klass=top!=null&&task.pkg.equals(top.getPackageName())?top.getClassName():null;
-            if(za.co.edgeswitch.sidebar.AppLockController.intercept(this,task.pkg,klass,()->operate(task,"maximize",null)))return;
-            if(!"maximize".equals(action)){operate(task,"maximize",null);return;}
-        }
         if (busy) {
             boolean close = "close".equals(action);
             if (pendingClose && !close) return;

@@ -110,7 +110,7 @@ public final class PanelNotifications extends NotificationListenerService {
      * Never associate an avatar by a display name, or use arbitrary chat data.
      * Group conversation avatars belong to the shortcut itself, not a sender. */
     static android.graphics.drawable.Icon conversationAvatar(Context c,String pkg,String shortcutId){
-        if(pkg==null||shortcutId==null||AppLockController.suppressNotification(c,pkg))return null;
+        if(pkg==null||shortcutId==null)return null;
         StatusBarNotification[] rows=active(c);
         if(rows==null)return null;
         long newest=-1;
@@ -140,7 +140,6 @@ public final class PanelNotifications extends NotificationListenerService {
         Preview(long at,String title,String body){this.at=at;this.title=title;this.body=body;}
     }
     static List<Preview> previews(Context c,String target){
-        if(AppLockController.suppressNotification(c,target))return Collections.emptyList();
         StatusBarNotification[] active=active(c);
         if(active==null)return Collections.emptyList();
         List<Preview> result=new ArrayList<>();

@@ -96,7 +96,7 @@ public final class FloatActivity extends Activity {
             ActionLaunch action=PENDING_ACTION.get();
             if(saved!=null||action==null||!action.token.equals(token)||
                     !PENDING_ACTION.compareAndSet(action,null)||!supported(this)) { finish(); return; }
-            if(AppLockController.suppressPreview(this,action.pkg)||EdgeWindowRoot.restoreConsent(this)) runAction(action);
+            if(EdgeWindowRoot.restoreConsent(this)) runAction(action);
             else {
                 prompt=new AlertDialog.Builder(this)
                         .setTitle(action.mode==MINIATURE?"Open as a live miniature?":"Open in a floating window?")
@@ -123,7 +123,7 @@ public final class FloatActivity extends Activity {
             finish();
             return;
         }
-        if (AppLockController.suppressPreview(this,name.getPackageName())||EdgeWindowRoot.restoreConsent(this)) run(name, mode);
+        if (EdgeWindowRoot.restoreConsent(this)) run(name, mode);
         else if (mode == NORMAL) {
             // Ordinary launches do not prompt for or acquire root.
             openNormally(name);
@@ -141,14 +141,6 @@ public final class FloatActivity extends Activity {
     }
 
     private void runAction(ActionLaunch request) {
-        if(AppLockController.suppressPreview(this,request.pkg)){
-            AppLockController.noticeWindow(this);
-            String klass=request.exact==null?null:request.exact.getComponent().getClassName();
-            if(AppLockController.intercept(this,request.pkg,klass,()->runAction(request),this::finish))return;
-            try{if(request.launch(this))AppLaunch.remember(this,request.key,request.pkg);}
-            catch(RuntimeException unavailable){notice("Could not open this protected action.");}
-            finish();return;
-        }
         KeyguardManager locked=getSystemService(KeyguardManager.class);
         if(locked!=null&&locked.isKeyguardLocked()){finish();return;}
         if(!LAUNCHING.compareAndSet(false,true)){notice("Another floating launch is in progress.");finish();return;}
@@ -184,12 +176,6 @@ public final class FloatActivity extends Activity {
     }
 
     private void run(ComponentName name, int mode) {
-        if(AppLockController.suppressPreview(this,name.getPackageName())){
-            if(mode!=NORMAL)AppLockController.noticeWindow(this);
-            if(AppLockController.intercept(this,name.getPackageName(),name.getClassName(),()->run(name,NORMAL),this::finish))return;
-            if(!FreeformOverlayService.manages(name)){openNormally(name);return;}
-            mode=NORMAL;
-        }
         KeyguardManager keyguard = getSystemService(KeyguardManager.class);
         if (keyguard != null && keyguard.isKeyguardLocked()) {
             finish();
@@ -244,7 +230,6 @@ public final class FloatActivity extends Activity {
             Intent normal = AppLaunch.enabledIntent(getPackageManager(), name);
             if (normal != null) {
                 ComponentName target=normal.getComponent();
-                if(AppLockController.intercept(this,target.getPackageName(),target.getClassName(),()->openNormally(target),this::finish))return;
                 startActivity(normal);
                 AppLaunch.remember(this, target);
             }

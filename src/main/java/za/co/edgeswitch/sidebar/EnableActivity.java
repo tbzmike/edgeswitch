@@ -458,21 +458,10 @@ public final class EnableActivity extends Activity {
             ApplicationInfo app = pm.getApplicationInfo(targetPackage(),AppLaunch.MATCH_INACTIVE);
             if (AppLaunch.isDisabled(pm,app)) return false;
             if(awaitHandoffHelpers())return true;
-            ComponentName lockTarget=target;
-            String pkg=targetPackage();
-            String lockClass=shortcut!=null?AppLockController.componentClass(this,shortcut):
-                    lockTarget!=null?lockTarget.getClassName():null;
-            int requestedMode=getIntent().getIntExtra(FloatActivity.MODE,FloatActivity.NORMAL);
-            boolean internalWindow=(shortcut!=null||!externalHandoff()&&browserQuery==null)
-                    &&(requestedMode!=FloatActivity.NORMAL||target!=null&&FloatActivity.manages(target));
             if(getIntent().getBooleanExtra(WINDOW_THAW,false)){
                 if(shortcut!=null||!externalHandoff()&&browserQuery==null||!fileStillAvailable())return false;
                 finished=true;setResult(RESULT_OK);finish();return true;
             }
-            if(!internalWindow&&!(chosenFile!=null&&chosenFile.external)
-                    &&AppLockController.intercept(this,pkg,lockClass,()->{
-                        if(!isFinishing()&&!isDestroyed())openIfReady();
-                    },this::finish))return true;
             if(browserQuery!=null){
                 boolean accounts=Ui.prefs(this).getBoolean(WebSearch.ACCOUNT_SESSION,false);
                 if(!WebSearch.openBrowser(this,WebSearchPolicy.resultUrl(searchEngine,browserQuery),targetPackage(),accounts)){

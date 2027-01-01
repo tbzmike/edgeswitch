@@ -1,6 +1,0 @@
-<resources>
-    <string name="app_lock_access_label">EdgeSwitch App Lock</string>
-    <string name="app_lock_access_description">Optional app lock. Observes foreground app and Activity names, only when you have enabled protection and selected targets. Prompts for device authentication. Does not read messages, screen contents or screenshots. No data is sent outside your phone.</string>
-    <string name="app_lock_screen_access_label">EdgeSwitch App Lock · optional screen headers</string>
-    <string name="app_lock_screen_access_description">Experimental advanced lock. Only chosen foreground apps and exact Activity classes are monitored. You explicitly mark one known visible header resource ID. EdgeSwitch compares a local keyed digest; it does not save the header text, read message bodies, record screenshots or send content to a network. Same-name headers, hidden views and changed app layouts may not match uniquely. Use native in-app locks for sensitive data.</string>
-</resources>

@@ -320,16 +320,6 @@ public class IncomingRouteActivity extends Activity {
                         WebLinkRouting.openWindow(this,uri,item.component,live.website,getIntent().hasCategory(Intent.CATEGORY_BROWSABLE),options)),
                         ()->{report(HandoffReport.Outcome.OPENED);finish();});
             }
-            if(AppLockController.intercept(this,live.component.getPackageName(),live.component.getClassName(),()->{
-                if(isFinishing()||isDestroyed()||!expectedUri.equals(uri)||!available())return;
-                WebLinkRouting.Choice current=mail?MailLinkRouting.find(this,uri,live.component):
-                        WebLinkRouting.revalidated(this,uri,item,requireApproval);
-                if(current==null||!current.component.equals(live.component)||current.website!=live.website
-                        ||current.frozen||EnableRules.configured(this,current.component.getPackageName()))return;
-                boolean launched=mail?MailLinkRouting.open(this,uri,getIntent(),current.component):
-                        WebLinkRouting.open(this,uri,item.component,current.website,getIntent().hasCategory(Intent.CATEGORY_BROWSABLE));
-                if(launched){report(HandoffReport.Outcome.OPENED);finish();}
-            }))return true;
             boolean ok=mail?MailLinkRouting.open(this,uri,getIntent(),live.component):
                     WebLinkRouting.open(this,uri,item.component,live.website,getIntent().hasCategory(Intent.CATEGORY_BROWSABLE));
             if(ok){report(HandoffReport.Outcome.OPENED);finish();return true;}

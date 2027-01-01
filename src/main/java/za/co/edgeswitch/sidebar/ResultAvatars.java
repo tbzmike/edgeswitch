@@ -60,7 +60,6 @@ final class ResultAvatars {
         view.setTag(null);
         bound.remove(view);
         if(closed||action==null||(!action.contact&&action.shortcutId()==null))return;
-        if(!action.contact&&AppLockController.suppressNotification(context,action.packageName))return;
         // Device art comes directly from the publisher APK, not from the
         // quota-limited launcher APIs or an app process. Older versions fall back.
         if("pulse-provider".equals(action.publisherSource)&&PulseLinks.publishedId(action.packageName,action.shortcutId())
@@ -85,7 +84,7 @@ final class ResultAvatars {
             main.post(()->{
                 if(closed||requested!=generation||pending.get(identity)!=ticket)return;
                 pending.remove(identity);
-                if(!allowed(context,picture)||!action.contact&&AppLockController.suppressNotification(context,action.packageName))return;
+                if(!allowed(context,picture))return;
                 cache.put(identity,picture);
                 if(picture.bitmap!=null)for(WeakReference<ImageView> ref:ticket.views){
                     ImageView image=ref.get();

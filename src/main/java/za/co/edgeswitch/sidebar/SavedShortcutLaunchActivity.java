@@ -25,9 +25,6 @@ public final class SavedShortcutLaunchActivity extends Activity {
         String key=getIntent().getStringExtra(KEY);
         SearchAction shortcut=key==null?null:SavedShortcuts.find(this,key);
         if(shortcut==null) { finish();return; }
-        if(!SearchAction.frozen(this,shortcut.packageName)&&!shortcut.contact
-                &&AppLockController.intercept(this,shortcut.packageName,AppLockController.componentClass(this,shortcut),
-                        this::launch,this::finish))return;
         handled=true;
         try {
             if(SearchAction.frozen(this,shortcut.packageName)) {

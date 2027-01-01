@@ -72,7 +72,7 @@ public final class MainActivity extends Activity {
         }
         AccessibilityKeepAlive.verify(this);
         KeepLocationService.startIfEnabled(this);
-        AppLockConfig.syncNewApps(this);
+        LegacyAppLockRemoval.retire(this);
         Shizuku.addRequestPermissionResultListener(recentPermission);
         BackupActivity.recoverInterruptedRestore(this);
         UpdateAlerts.sync(this);
@@ -319,9 +319,6 @@ public final class MainActivity extends Activity {
         TextView dataGuard=Ui.action(this,"Keep mobile data on",false,colors);
         dataGuard.setOnClickListener(v->startActivity(new Intent(this,KeepLocationActivity.class).putExtra("show_mobile_data",true)));
         Ui.place(this,staging,dataGuard,8);
-        TextView appLock=Ui.action(this,"App Lock",false,colors);
-        appLock.setOnClickListener(v->startActivity(new Intent(this,AppLockSettingsActivity.class)));
-        Ui.place(this,staging,appLock,8);
         TextView batteryOptimization=Ui.action(this,"Battery optimization",false,colors);
         batteryOptimization.setOnClickListener(v->startActivity(new Intent(this,BatteryOptimizationActivity.class)));
         Ui.place(this,staging,batteryOptimization,8);
@@ -641,7 +638,6 @@ public final class MainActivity extends Activity {
         sectionByView.put(gpsGuard,3); finder.add(gpsGuard,3,"Keep GPS on","location settings quick settings keep location enabled guard GPS",target->gpsGuard.performClick());
         sectionByView.put(dataGuard,3); finder.add(dataGuard,3,"Keep mobile data on","force enable mobile data internet cellular SIM quick settings guard",target->dataGuard.performClick());
         sectionByView.put(autoFreeze,3); finder.add(autoFreeze,3,"Auto Freeze","defrost freezer frozen exclude screen off",target->autoFreeze.performClick());
-        sectionByView.put(appLock,3); finder.add(appLock,3,"App Lock","security biometrics face fingerprint pin password pattern standard advanced activity browser protected app feature",target->appLock.performClick());
         sectionByView.put(batteryOptimization,3); finder.add(batteryOptimization,3,"Battery optimization",
                 "optimize all user apps exempt unrestricted doze battery optimisation",target->batteryOptimization.performClick());
         sectionByView.put(dhizuku,3); finder.add(dhizuku,3,"Dhizuku freezer",

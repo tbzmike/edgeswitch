@@ -8,6 +8,7 @@ import android.content.Intent;
 public final class WhatsNewReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context,Intent intent){
         if(Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())){
+            LegacyAppLockRemoval.retire(context);
             UpdateAlerts.clear(context);
             UpdateAlerts.sync(context);
             WhatsNew.notifyUpdate(context);

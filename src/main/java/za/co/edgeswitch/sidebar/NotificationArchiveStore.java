@@ -222,16 +222,7 @@ final class NotificationArchiveStore {
                 String[] args=java.util.Arrays.copyOf(tokens,tokens.length+2);
                 args[tokens.length]=String.valueOf(PAGE+1);
                 args[tokens.length+1]=String.valueOf((long)PAGE*Math.max(0,index));
-                java.util.Set<String> hidden=new java.util.HashSet<>();
-                if(AppLockConfig.hideNotifications(c)){
-                    try(Cursor packages=db.rawQuery("SELECT DISTINCT pkg FROM history",null)){
-                        while(packages.moveToNext()){
-                            String pkg=packages.getString(0);
-                            if(AppLockController.suppressNotification(c,pkg))hidden.add(pkg);
-                        }
-                    }
-                }
-                try(Cursor cursor=db.rawQuery(NotificationArchivePresentation.searchSql(tokens.length,hidden),args)) {
+                try(Cursor cursor=db.rawQuery(NotificationArchivePresentation.searchSql(tokens.length,java.util.Collections.emptySet()),args)) {
                     while(cursor.moveToNext()) result.add(new NotificationArchiveWire.Row(
                             0,0,cursor.getLong(0),cursor.getString(1),null,cursor.getString(2),cursor.getString(3)));
                 }

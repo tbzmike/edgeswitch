@@ -80,21 +80,12 @@ final class NotificationArchiveView extends LinearLayout {
             main.removeCallbacks(liveRefresh);main.postDelayed(liveRefresh,300);
         }
     };
-    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener lockChanged=(prefs,key)->{
-        if(disposed)return;
-        if(selection!=null)selection.finish();
-        if(inline!=null)closeInline();
-        if(adapter!=null)adapter.notifyDataSetChanged();
-        page=0;browse();
-    };
     @Override protected void onAttachedToWindow(){
         super.onAttachedToWindow();
         NotificationArchiveStore.prefs(getContext()).registerOnSharedPreferenceChangeListener(liveChanged);
-        AppLockController.observe(getContext(),lockChanged);
     }
     @Override protected void onDetachedFromWindow(){
         NotificationArchiveStore.prefs(getContext()).unregisterOnSharedPreferenceChangeListener(liveChanged);
-        AppLockController.forget(getContext(),lockChanged);
         main.removeCallbacks(liveRefresh);
         super.onDetachedFromWindow();
     }
@@ -542,14 +533,11 @@ final class NotificationArchiveView extends LinearLayout {
         return found;
     }
 
-    private boolean hidden(Card card){return AppLockController.suppressNotification(getContext(),card.row.pkg);}
     private void copy(Card card){
-        if(hidden(card))return;
         ArchiveSelectableText.copySensitive(getContext(),NotificationArchivePresentation.copyText(card.row.title,card.row.body));
     }
 
     private void share(Card card){
-        if(hidden(card))return;
         String text=NotificationArchivePresentation.copyText(card.row.title,card.row.body);
         if(text.isEmpty())return;
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text);
@@ -561,13 +549,9 @@ final class NotificationArchiveView extends LinearLayout {
         try{
             Intent launch=getContext().getPackageManager().getLaunchIntentForPackage(card.row.pkg);
             if(launch!=null&&launch.getComponent()!=null&&card.row.pkg.equals(launch.getComponent().getPackageName())){
-                android.content.ComponentName exact=launch.getComponent();
-                if(AppLockController.intercept(getContext(),exact.getPackageName(),exact.getClassName(),
-                        ()->openApp(card)))return;
                 host.launchExternal(launch);return;
             }
             if(Build.VERSION.SDK_INT>=33 && launch==null){
-                if(AppLockController.intercept(getContext(),card.row.pkg,null,()->openApp(card)))return;
                 host.launchExternal(getContext().getPackageManager().getLaunchIntentSenderForPackage(card.row.pkg));
                 return;
             }
@@ -582,11 +566,10 @@ final class NotificationArchiveView extends LinearLayout {
         inside.setPadding(pad,pad,pad,pad);
         inside.addView(label(card.brand.name+" • "+card.row.pkg,14,palette.sub));
         inside.addView(label(day.format(new Date(card.row.time))+" • "+time.format(new Date(card.row.time)),13,palette.sub));
-        boolean redacted=hidden(card);
-        String text=redacted?"":NotificationArchivePresentation.copyText(card.row.title,card.row.body);
+        String text=NotificationArchivePresentation.copyText(card.row.title,card.row.body);
         TextView raw=selectable(16);
-        raw.setTextIsSelectable(!redacted);
-        raw.setText(redacted?"Notification content hidden by App Lock.":text.isEmpty()?"No notification text":highlight(text));
+        raw.setTextIsSelectable(true);
+        raw.setText(text.isEmpty()?"No notification text":highlight(text));
         raw.setPadding(0,Ui.dp(getContext(),12),0,0);
         inside.addView(raw);
         LinearLayout actions=horizontal();
@@ -723,16 +706,15 @@ final class NotificationArchiveView extends LinearLayout {
             icon.setVisibility(c.brand.icon==null?View.GONE:View.VISIBLE);
             name.setText(c.brand.name+" • "+time.format(new Date(c.row.time))+"   ›");
             name.setContentDescription("Read full notification from "+c.brand.name);
-            boolean redacted=hidden(c);
-            title.setVisibility(!redacted&&TextUtils.isEmpty(c.row.title)?View.GONE:View.VISIBLE);
-            title.setText(redacted?"Notification content hidden by App Lock.":highlight(c.row.title));
-            title.setTextIsSelectable(!redacted);
-            body.setVisibility(redacted||TextUtils.isEmpty(c.row.body)?View.GONE:View.VISIBLE);
-            body.setText(redacted?"":highlight(c.row.body));
+            title.setVisibility(TextUtils.isEmpty(c.row.title)?View.GONE:View.VISIBLE);
+            title.setText(highlight(c.row.title));
+            title.setTextIsSelectable(true);
+            body.setVisibility(TextUtils.isEmpty(c.row.body)?View.GONE:View.VISIBLE);
+            body.setText(highlight(c.row.body));
             name.setOnClickListener(v->detail(c));
             open.setContentDescription("Open "+c.brand.name);
             open.setOnClickListener(v->openApp(c));
-            boolean hasText=!redacted&&!NotificationArchivePresentation.copyText(c.row.title,c.row.body).isEmpty();
+            boolean hasText=!NotificationArchivePresentation.copyText(c.row.title,c.row.body).isEmpty();
             copy.setEnabled(hasText);share.setEnabled(hasText);
             copy.setOnClickListener(v->copy(c));
             share.setOnClickListener(v->share(c));
