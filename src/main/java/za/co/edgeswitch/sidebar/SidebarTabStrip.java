@@ -11,6 +11,7 @@ final class SidebarTabStrip extends HorizontalScrollView {
     private final LinearLayout row;
     private final int space;
     private View pending, extraPrimary;
+    private boolean horizontalSimple;
 
     SidebarTabStrip(Context context) {
         super(context);
@@ -31,11 +32,12 @@ final class SidebarTabStrip extends HorizontalScrollView {
     }
 
     void setExtraPrimary(View tab){ extraPrimary=tab; }
+    void setHorizontalSimple(boolean on){horizontalSimple=on;requestLayout();}
 
     @Override protected void onMeasure(int widthSpec,int heightSpec) {
         int width=MeasureSpec.getMode(widthSpec)==MeasureSpec.UNSPECIFIED ? 0
                 : MeasureSpec.getSize(widthSpec)-getPaddingLeft()-getPaddingRight();
-        int count=extraPrimary!=null&&extraPrimary.getVisibility()==View.VISIBLE?4:3;
+        int count=horizontalSimple?5:extraPrimary!=null&&extraPrimary.getVisibility()==View.VISIBLE?4:3;
         int slot=Math.max(Ui.dp(getContext(),48),(width-(count-1)*space)/count);
         for(int i=0;i<row.getChildCount();i++) {
             View tab=row.getChildAt(i);
