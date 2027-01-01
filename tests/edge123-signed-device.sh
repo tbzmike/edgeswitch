@@ -4,7 +4,7 @@ mkdir -p diagnostics
 echo "$APK_SHA  dist/EdgeSwitch-1.0.123.apk"|sha256sum -c
 if [[ "$GROUP" == signed-upgrade ]]; then
   adb install --no-streaming build/previous.apk
-  adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=237 '
+  adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=236 '
   adb shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
   adb push dist/EdgeSwitch-1.0.123.apk /data/local/tmp/edgeswitch-new.apk
   adb shell sha256sum /data/local/tmp/edgeswitch-new.apk | grep -F "$APK_SHA"
@@ -13,7 +13,7 @@ if [[ "$GROUP" == signed-upgrade ]]; then
   test -n "$session"
   adb shell pm install-write -S "$size" "$session" base.apk /data/local/tmp/edgeswitch-new.apk | grep Success
   adb shell pm install-commit "$session" | grep Success
-  adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=236 '
+  adb shell dumpsys package za.co.edgeswitch.sidebar | grep 'versionCode=237 '
   installed=$(adb shell pm path za.co.edgeswitch.sidebar | head -1 | tr -d '\r')
   adb shell sha256sum "${installed#package:}" | grep -F "$APK_SHA"
   adb shell am start -W -n za.co.edgeswitch.sidebar/.MainActivity
