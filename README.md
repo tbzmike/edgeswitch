@@ -62,3 +62,7 @@ EdgeSwitch does not replace your home launcher. Some advanced functions depend o
 The actively published APK and matching source ZIP are available on [GitHub Releases](https://github.com/tbzmike/edgeswitch/releases/latest). Download the matching named source ZIP from the same release as the APK; its release tag identifies the corresponding source tree and documentation. This repository's default branch contains older development history. For historical reference, see the [1.0.76 tagged source tree](https://github.com/tbzmike/edgeswitch/tree/v1.0.76).
 
 For historical setup instructions, see the [0.1.63 README](https://github.com/tbzmike/edgeswitch/blob/v0.1.63/README.md). Those instructions predate the built-in engine.
+
+### ADB Shell
+
+In EdgeSwitch Settings, search for **ADB Shell · Shizuku**. Use your already-authorized engine for local Android shell commands. Features include live output, Logcat, examples, bookmarks, opt-in history, output search, copy and export. Based on the feature concept of [aShellYou](https://github.com/DP-Hridayan/aShellYou); this local shell implementation is independent. No remote ADB, OTG/fastboot or screen mirroring is included.

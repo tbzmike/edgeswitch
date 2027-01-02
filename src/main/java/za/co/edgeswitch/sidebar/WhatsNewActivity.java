@@ -44,6 +44,11 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.133".equals(version)){
+            heading("ADB Shell · Shizuku",19);
+            info("Run local Android commands with your authorized Shizuku connection. Examples, live output, Logcat presets, bookmarks, optional local history, output filter, copy and text-file export. No PC or extra terminal app required. Commands only run explicitly and stop when you leave the shell.");
+            button("Open ADB Shell",false,()->startActivity(new Intent(this,LocalShellActivity.class)));
+        }
         if("1.0.132".equals(version)){
             heading("Window controls for every link",19);
             info("Popup and split-screen buttons remain visible and selectable in all link chooser rows, including frozen apps and browsers, while the authorized window engine connects. A tap requests that exact destination. The chooser retries unavailable task checks and reports the result; Android still determines whether a particular device and app can open in a separate window.");

@@ -1,0 +1,1 @@
+New ADB Shell using authorized Shizuku: live terminal, Logcat, examples, bookmarks, optional history, search, copy and export.

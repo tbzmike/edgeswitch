@@ -1,3 +1,7 @@
+## 1.0.133
+
+- New local ADB Shell powered by authorized built-in or external Shizuku: command editor, live output with stop, command examples, Logcat presets, bookmarks, optional local history, output filtering, copy and text export. Commands run only on explicit confirmation; no background execution or direct-root fallback.
+
 ## 1.0.132
 
 - Keep both popup and split controls selectable on every external link, browser, frozen handler and searched app row, plus shared-content and file chooser rows. A selected window action can wait for the authorized engine instead of being greyed out; incomplete checks have a deadline and can be retried. Exact link validation, source-task confirmation, and actual window verification are retained.

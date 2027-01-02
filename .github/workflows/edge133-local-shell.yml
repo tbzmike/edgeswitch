@@ -1,0 +1,84 @@
+name: EdgeSwitch 1.0.133 exact staged local shell
+on:
+  push:
+    branches: [feature/edge133-local-shell]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Await matching production artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for n in $(seq 1 150); do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/edge133-production-stage.yml/runs?head_sha=$GITHUB_SHA&event=push" --jq '.workflow_runs[0].id // empty')
+            if [[ -n "$run" ]]; then
+              result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)
+              [[ "$result" == success ]] && break
+              [[ "$result" == failure || "$result" == cancelled ]] && exit 1
+            fi
+            sleep 10
+          done
+          [[ "${result:-}" == success ]]
+          mkdir -p stage-dist
+          gh run download "$run" --name unsigned-production-manager --dir stage-dist
+          sha256sum stage-dist/EdgeSwitch-unsigned.apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build identical disposable-signed payload and fixtures
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_FILE_HANDLER=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk bash tests/build-test-apks.sh
+          python3 - <<'PY'
+          import zipfile
+          a=zipfile.ZipFile('stage-dist/EdgeSwitch-unsigned.apk'); b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          print('PASS exact same production payload')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edge133-shell-payload
+          path: build/emulator-*.apk
+  runtime:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: edge133-shell-payload
+          path: build
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/local-shell/device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shell-api-${{ matrix.api }}
+          path: diagnostics/

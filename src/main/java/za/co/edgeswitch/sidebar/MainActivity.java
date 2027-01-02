@@ -236,6 +236,9 @@ public final class MainActivity extends Activity {
         TextView deviceSetup=Ui.action(this,"Device setup",false,colors);
         deviceSetup.setOnClickListener(v->startActivity(new Intent(this,DeviceSetupActivity.class)));
         Ui.place(this,staging,deviceSetup,8);
+        TextView localShell=Ui.action(this,"ADB Shell · Shizuku",false,colors);
+        localShell.setOnClickListener(v->startActivity(new Intent(this,LocalShellActivity.class)));
+        Ui.place(this,staging,localShell,8);
         TextView embeddedEngine=Ui.action(this,"Built-in privileged engine",false,colors);
         embeddedEngine.setOnClickListener(v->EmbeddedEngineEntry.open(this));
         TextView engineRecovery=Ui.action(this,"Built-in engine recovery",false,colors);
@@ -610,6 +613,7 @@ public final class MainActivity extends Activity {
         sectionByView.put(deviceSetup,0); finder.add(deviceSetup,0,"Device setup",
                 "first installation scan hardware feature support shizuku next download and setup",
                 target->deviceSetup.performClick());
+        sectionByView.put(localShell,0); finder.add(localShell,0,"ADB Shell · Shizuku","ashell aShellYou terminal command logcat bookmarks shell android debugging",target->localShell.performClick());
         if(EmbeddedEngineEntry.included()){
             sectionByView.put(embeddedEngine,0);
             finder.add(embeddedEngine,0,"Built-in privileged engine","embedded Shizuku pairing wireless debugging root authorized apps compatibility watchdog",
