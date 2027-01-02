@@ -32,6 +32,8 @@ import org.json.JSONArray;
 public final class LocalShellActivity extends Activity {
     private static final String BOOKMARKS="bookmarks", HISTORY="history";
     private static final int EXPORT=8751;
+    private static final String PRESET="shell_preset";
+    static Intent presetIntent(Context c,String key){return new Intent(c,LocalShellActivity.class).putExtra(PRESET,key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);}
     private final Handler main=new Handler(Looper.getMainLooper());
     private final LocalShellOutput output=new LocalShellOutput();
     private Ui.Palette colors;
@@ -125,6 +127,8 @@ public final class LocalShellActivity extends Activity {
         body.setFocusableInTouchMode(true);body.requestFocus();
         Shizuku.addBinderDeadListener(death);Shizuku.addBinderReceivedListener(received);
         connection();controls();
+        if(state==null){LocalShellPresets.Preset selected=LocalShellPresets.byKey(getIntent().getStringExtra(PRESET));
+            if(selected!=null)body.post(()->selectPreset(selected));}
     }
     private LinearLayout row(LinearLayout parent){
         LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
@@ -268,9 +272,102 @@ public final class LocalShellActivity extends Activity {
                 .setNegativeButton("Close",null).show();
     }
     private void examples(){
-        String[] labels={"Shell identity","Android version","Device model","Battery","Storage usage","Memory","Packages","Running processes","CPU snapshot","Network status"};
-        String[] values={"id","getprop ro.build.version.release","getprop ro.product.model","dumpsys battery","df -h","free -m","pm list packages","ps -A","top -b -n 1","ip addr"};
-        new AlertDialog.Builder(this).setTitle("Command examples").setItems(labels,(d,i)->command.setText(values[i])).setNegativeButton("Cancel",null).show();
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
+        int dp=Ui.dp(this,12);content.setPadding(dp,dp,dp,0);
+        TextView intro=Ui.label(this,"Choose a command by what it does. Nothing runs until you review it and tap Run.",13,colors.sub);
+        Ui.place(this,content,intro,4);
+        EditText query=new EditText(this);query.setSingleLine(true);query.setHint("Search commands or explanations");Ui.place(this,content,query,4);
+        Spinner groups=new Spinner(this);
+        String[] categories=LocalShellPresets.categories();
+        ArrayAdapter<String> categoriesAdapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,categories);
+        groups.setAdapter(categoriesAdapter);Ui.place(this,content,groups,4);
+        TextView count=Ui.label(this,"",13,colors.accent);Ui.place(this,content,count,4);
+        ListView list=new ListView(this);list.setDividerHeight(1);
+        content.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        java.util.List<LocalShellPresets.Preset> matches=new ArrayList<>();
+        BaseAdapter rows=new BaseAdapter(){
+            public int getCount(){return matches.size();}
+            public Object getItem(int i){return matches.get(i);}
+            public long getItemId(int i){return i;}
+            public View getView(int i,View old,android.view.ViewGroup parent){
+                LocalShellPresets.Preset p=matches.get(i);
+                LinearLayout row=new LinearLayout(LocalShellActivity.this);row.setOrientation(LinearLayout.VERTICAL);
+                row.setPadding(dp,dp,dp,dp);
+                TextView title=Ui.label(LocalShellActivity.this,p.title,17,colors.text);row.addView(title);
+                TextView description=Ui.label(LocalShellActivity.this,p.explanation,14,colors.text);row.addView(description);
+                TextView code=Ui.label(LocalShellActivity.this,p.command,12,colors.accent);code.setTypeface(Typeface.MONOSPACE);row.addView(code);
+                TextView category=Ui.label(LocalShellActivity.this,p.category+(p.argument().isEmpty()?"":" · Choose "+(p.argument().equals("package")?"an app":"a file path")),12,colors.sub);row.addView(category);
+                return row;
+            }
+        };
+        list.setAdapter(rows);
+        Runnable update=()->{
+            matches.clear();matches.addAll(LocalShellPresets.search(categories[groups.getSelectedItemPosition()<0?0:groups.getSelectedItemPosition()],query.getText().toString()));
+            count.setText(matches.size()+" of "+LocalShellPresets.count()+" commands");rows.notifyDataSetChanged();list.setSelection(0);
+        };
+        query.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence v,int a,int c,int d){}
+            public void onTextChanged(CharSequence v,int a,int before,int count){update.run();}
+            public void afterTextChanged(Editable e){}
+        });
+        groups.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> parent,View view,int position,long id){update.run();}
+            public void onNothingSelected(AdapterView<?> parent){}
+        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Command presets · "+LocalShellPresets.count())
+                .setView(content).setNegativeButton("Close",null).create();
+        list.setOnItemClickListener((parent,view,i,id)->{LocalShellPresets.Preset p=matches.get(i);dialog.dismiss();selectPreset(p);});
+        update.run();dialog.show();
+        if(dialog.getWindow()!=null){
+            dialog.getWindow().setLayout(-1,(int)(getResources().getDisplayMetrics().heightPixels*.84f));
+            dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        }
+        content.setFocusableInTouchMode(true);content.requestFocus();
+    }
+    private void selectPreset(LocalShellPresets.Preset p){
+        if(disposed||isFinishing())return;
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
+        int pad=Ui.dp(this,18);content.setPadding(pad,0,pad,0);
+        Ui.place(this,content,Ui.label(this,p.explanation,16,colors.text),8);
+        TextView template=Ui.label(this,p.command,14,colors.accent);template.setTypeface(Typeface.MONOSPACE);Ui.place(this,content,template,8);
+        final EditText value;
+        if(!p.argument().isEmpty()){
+            boolean app=p.argument().equals("package");
+            if(app){
+                AutoCompleteTextView input=new AutoCompleteTextView(this);input.setThreshold(1);
+                input.setSingleLine(true);input.setHint("App name or package identifier");
+                java.util.List<String> choices=new ArrayList<>();
+                for(android.content.pm.ApplicationInfo item:getPackageManager().getInstalledApplications(0)){
+                    choices.add(item.loadLabel(getPackageManager())+" · "+item.packageName);
+                }
+                java.util.Collections.sort(choices,String.CASE_INSENSITIVE_ORDER);
+                input.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_dropdown_item_1line,choices));
+                input.setOnItemClickListener((parent,view,i,id)->{
+                    String picked=String.valueOf(parent.getItemAtPosition(i));
+                    input.setText(picked.substring(picked.lastIndexOf(" · ")+3),false);input.setSelection(input.length());
+                });
+                value=input;
+            }else{
+                value=new EditText(this);value.setSingleLine(true);value.setHint("Absolute file/folder path, e.g. /sdcard/Download");
+                value.setText("/sdcard/");
+            }
+            Ui.place(this,content,value,6);
+        }else value=null;
+        Ui.place(this,content,Ui.label(this,"Loads the command into the editor. Device support varies; output may contain private information. Review before running or sharing.",12,colors.sub),8);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(p.title).setView(content)
+                .setNegativeButton("Cancel",null).setPositiveButton("Use command",null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                String filled=p.fill(value==null?null:value.getText().toString().trim());
+                if(!LocalShellOutput.valid(filled))throw new IllegalArgumentException("Command is too long");
+                command.setText(filled);command.setSelection(command.length());status.setText(p.title+" · ready to review and run");
+                dialog.dismiss();
+            }catch(IllegalArgumentException invalid){
+                if(value!=null)value.setError(invalid.getMessage());else toast(invalid.getMessage());
+            }
+        });
     }
     private void logs(){
         String[] labels={"Recent system log","Warnings and errors","Live system log","Live warnings and errors"};

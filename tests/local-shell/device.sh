@@ -35,6 +35,8 @@ tap 'ADB Shell · Shizuku' prefix
 waittext 'Built-in Shizuku · UID 2000'
 tap 'Examples'
 tap 'Shell identity'
+waittext 'Shows which account'
+tap 'Use command' button
 tap Run
 waittext 'Run on this device?'
 tap Cancel button

@@ -32,6 +32,7 @@ final class SemanticModels {
             edit.putBoolean(ENABLE,true).putBoolean(FEATURES,true).putBoolean(TAGS,true);
         edit.apply();return on;
     }
+    boolean presetsUsable(Context c){return panelEnabled(c)&&Ui.prefs(c).getBoolean(FEATURES,false)&&ready();}
     boolean featuresUsable(Context c){return panelEnabled(c)&&Ui.prefs(c).getBoolean(FEATURES,false)&&ready()&&features().isFile();}
     boolean tagsUsable(Context c){return panelEnabled(c)&&Ui.prefs(c).getBoolean(TAGS,false)&&ready()&&tags().isFile();}
     boolean ready(){return model().length()==MODEL_BYTES&&vocabulary().length()==VOCAB_BYTES;}

@@ -13,7 +13,7 @@ final class SemanticSearchSession implements AutoCloseable {
     private final ScheduledThreadPoolExecutor worker;
     private ScheduledFuture<?> queryTask,idleTask;
     private volatile int generation; private volatile boolean closed;
-    private SemanticEncoder encoder;private SemanticVectorIndex index,features,tags;
+    private SemanticEncoder encoder;private SemanticVectorIndex index,features,tags,presets;
     private String requested="";
     SemanticSearchSession(Context context,Handler main){
         this.context=context.getApplicationContext();this.main=main;files=new SemanticModels(context);
@@ -40,8 +40,8 @@ final class SemanticSearchSession implements AutoCloseable {
             List<String> matches=new ArrayList<>();
             try{
                 if(closed||epoch!=generation)return;
-                boolean useApps=apps&&files.usable(context),usePhone=phone&&files.featuresUsable(context),useTags=tagScope&&files.tagsUsable(context);
-                if(!useApps&&!usePhone&&!useTags){release();return;}
+                boolean useApps=apps&&files.usable(context),usePhone=phone&&files.featuresUsable(context),useTags=tagScope&&files.tagsUsable(context),usePresets=typed&&phone&&files.presetsUsable(context);
+                if(!useApps&&!usePhone&&!useTags&&!usePresets){release();return;}
                 if(encoder==null)encoder=new SemanticEncoder(files.model(),files.vocabulary());
                 float[] q=encoder.encode(query);
                 if(closed||epoch!=generation||Thread.currentThread().isInterrupted())return;
@@ -56,6 +56,18 @@ final class SemanticSearchSession implements AutoCloseable {
                         addHits(features,q,mode,null,SemanticPhoneCorpus.FEATURE,matches);}
                     catch(Exception failure){android.util.Log.w("EdgeSwitch","Phone feature semantic index unavailable",failure);}
                 }
+                if(usePresets&&epoch==generation&&!Thread.currentThread().isInterrupted()){
+                    try{
+                        if(presets==null){
+                            SemanticCache.Loaded loaded=SemanticCache.load(context.getAssets().open("edgeswitch-shell-presets-v1.bin"),mode);
+                            if(!loaded.rows.keySet().equals(LocalShellPresets.corpus().keySet()))throw new java.io.IOException("Preset index does not match catalogue");
+                            for(java.util.Map.Entry<String,String> entry:LocalShellPresets.corpus().entrySet())
+                                if(!java.util.Arrays.equals(loaded.rows.get(entry.getKey()).digest,SemanticModels.digest(entry.getValue())))throw new java.io.IOException("Stale preset index");
+                            presets=loaded.index;
+                        }
+                        addHits(presets,q,mode,null,SemanticPhoneCorpus.FEATURE,matches);
+                    }catch(Exception failure){android.util.Log.w("EdgeSwitch","ADB preset semantic index unavailable",failure);}
+                }
                 if(useTags&&epoch==generation&&!Thread.currentThread().isInterrupted()){
                     try{if(tags==null)tags=SemanticCache.load(files.tags(),mode).index;
                         addHits(tags,q,mode,null,SemanticPhoneCorpus.TAG,matches);}
@@ -66,7 +78,7 @@ final class SemanticSearchSession implements AutoCloseable {
                 if(!closed&&epoch==generation){
                     final List<String> result=matches;
                     main.post(()->{if(!closed&&epoch==generation)callback.accept(result);});
-                    try{if(encoder!=null||index!=null||features!=null||tags!=null)
+                    try{if(encoder!=null||index!=null||features!=null||tags!=null||presets!=null)
                         idleTask=worker.schedule(()->{if(epoch==generation){release();}},15,TimeUnit.SECONDS);}
                     catch(RejectedExecutionException ignored){}
                 }
@@ -79,7 +91,7 @@ final class SemanticSearchSession implements AutoCloseable {
         List<SemanticVectorIndex.Hit> hits=candidates==null?index.query(q,12,graph):index.exactAllowed(q,12,candidates);
         for(SemanticVectorIndex.Hit hit:hits)if(hit.score>=0.25f&&hit.score>=hits.get(0).score-0.14f)out.add(prefix+index.packages[hit.row]);
     }
-    private void release(){if(encoder!=null){encoder.close();encoder=null;}index=null;features=null;tags=null;}
+    private void release(){if(encoder!=null){encoder.close();encoder=null;}index=null;features=null;tags=null;presets=null;}
     @Override public void close(){
         closed=true;++generation;requested="";
         if(queryTask!=null)queryTask.cancel(true);

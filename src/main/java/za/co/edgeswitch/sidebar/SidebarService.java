@@ -2515,6 +2515,8 @@ public final class SidebarService extends Service {
             for (SettingsSearch.AppPage appPage:supportedAppPages)
                 details.add(new Entry(app.label,app.name.getPackageName(),appPage));
         apps.addAll(details);
+        for(LocalShellPresets.Preset preset:LocalShellPresets.search(LocalShellPresets.ALL,""))
+            apps.add(new Entry(SearchAction.shellPreset(context,preset)));
         for(FreezerBulkAction action:FreezerBulkAction.values())
             apps.add(new Entry(SearchAction.freezer(context,action)));
         Map<String,Boolean> frozenShortcuts=new HashMap<>();
@@ -3516,7 +3518,7 @@ public final class SidebarService extends Service {
         boolean meaningQuery=semanticTerm.length()>=3;
         boolean semanticApps=meaningQuery&&!smartSearch.scoped()&&!semanticTagOnly&&semanticFiles.usable(this);
         boolean semanticFeatures=meaningQuery&&(!smartSearch.scoped()||smartSearch.mode==SmartSearchScope.Mode.SETTINGS)
-                &&!semanticTagOnly&&semanticFiles.featuresUsable(this);
+                &&!semanticTagOnly&&semanticFiles.presetsUsable(this);
         boolean semanticTags=meaningQuery&&(!smartSearch.scoped()||smartSearch.mode==SmartSearchScope.Mode.SETTINGS)
                 &&semanticFiles.tagsUsable(this);
         boolean semanticEligible=semanticTerm.length()>=3&&(semanticApps||semanticFeatures||semanticTags);
@@ -3788,7 +3790,7 @@ public final class SidebarService extends Service {
         if(app.name!=null) menuButton("Rename app",()->editAppName(app),true);
         if(app.name!=null) menuButton("Create app pair",()->beginSplit(app,true),true);
         if(app.name!=null&&PanelPreferences.showAppShortcuts(prefs)) addAppShortcutSection(app);
-        if(app.name!=null||(app.action!=null&&app.action.bulkAction()==null)||app.page!=null||app.appPage!=null){
+        if(app.name!=null||(app.action!=null&&app.action.bulkAction()==null&&!app.action.shellPreset())||app.page!=null||app.appPage!=null){
             if(canFloat(app))menuButton("Open in floating window",()->openFloatingApp(app),true);
             else if(windowMiniatureReady)menuButton("Open in floating window",()->open(app,FloatActivity.FLOATING),true);
             if(windowMiniatureReady)menuButton("Open as miniature",()->open(app,FloatActivity.MINIATURE),true);
@@ -4986,6 +4988,12 @@ public final class SidebarService extends Service {
             return;
         }
         rememberPhoneSearch();
+        if(app.action!=null&&app.action.shellPreset()){
+            hideKeyboard();
+            try{if(app.action.open(this))closePanel();}
+            catch(RuntimeException unavailable){Toast.makeText(this,"Cannot open this ADB preset",Toast.LENGTH_SHORT).show();}
+            return;
+        }
         FreezerBulkAction bulk=app.action==null?null:app.action.bulkAction();
         if(bulk!=null){runQuickFreezer(bulk);return;}
         runLaunchRule(app,()->openAfterEnableRule(app,mode));
@@ -6464,13 +6472,14 @@ public final class SidebarService extends Service {
             searchPackage=SearchRank.key(a.owner); settingsPath="";
         }
         boolean isSetting(boolean hasTerm){
-            return page!=null||hasTerm&&appPage!=null||action!=null&&action.appFeature;
+            return page!=null||hasTerm&&appPage!=null||action!=null&&(action.appFeature||hasTerm&&action.shellPreset());
         }
         int match(String query,String infoQuery) {
             return match(SearchRank.query(query),SearchRank.query(infoQuery));
         }
         int match(SearchRank.Query query,SearchRank.Query infoQuery) {
             if(action!=null){
+                if(action.shellPreset())return action.presetRank(query);
                 if(action.bulkAction()==FreezerBulkAction.DEFROST && ("unfreeze all".equals(query.key)||"thaw all".equals(query.key)))
                     return 0;
                 return action.appFeature?action.featureRank(query)
@@ -6696,7 +6705,7 @@ public final class SidebarService extends Service {
             textIfChanged(row.detail,pin ? kind.isEmpty() ? "Pinned" : kind + " · Pinned" : kind);
             row.detail.setVisibility(!pin && kind.isEmpty() ? View.GONE : View.VISIBLE);
             if(quick) {
-                boolean splitReady=windowSplitReady;
+                boolean splitReady=windowSplitReady&&(e.action==null||!e.action.shellPreset());
                 boolean floatingReady=canFloat(e);
                 if(layout==PanelRowLayout.MENU) {
                     row.more.setVisibility(splitReady||floatingReady?View.VISIBLE:View.GONE);

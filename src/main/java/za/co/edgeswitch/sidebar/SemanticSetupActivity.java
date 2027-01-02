@@ -32,7 +32,7 @@ public final class SemanticSetupActivity extends Activity {
         enabled.setChecked(Ui.prefs(this).getBoolean(SemanticModels.ENABLE,false));enabled.setEnabled(files.ready()&&files.indexed());
         enabled.setOnCheckedChangeListener((v,on)->setOption(SemanticModels.ENABLE,on));
         Ui.place(this,body,enabled,8);
-        phoneEnabled=option(body,colors,"Include phone features and settings",SemanticModels.FEATURES);
+        phoneEnabled=option(body,colors,"Include phone features, settings and ADB presets",SemanticModels.FEATURES);
         tagsEnabled=option(body,colors,"Include saved tags by meaning",SemanticModels.TAGS);
         mode=Ui.action(this,"",false,colors);mode.setOnClickListener(v->chooseMode());Ui.place(this,body,mode,8);
         status=Ui.label(this,"",15,colors.sub);status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);Ui.place(this,body,status,8);

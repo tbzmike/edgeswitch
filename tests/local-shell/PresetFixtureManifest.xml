@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="za.co.edgeswitch.presetfixture">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="36"/>
+    <application android:label="Preset test fixture"/>
+    <instrumentation android:name="za.co.edgeswitch.fixture.PresetModeFixture" android:targetPackage="za.co.edgeswitch.sidebar"/>
+</manifest>

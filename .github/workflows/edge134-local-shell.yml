@@ -1,0 +1,92 @@
+name: EdgeSwitch 1.0.134 exact staged local shell
+on:
+  push:
+    branches: [feature/edge134-presets]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Await matching production artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for n in $(seq 1 150); do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/edge134-production-stage.yml/runs?head_sha=$GITHUB_SHA&event=push" --jq '.workflow_runs[0].id // empty')
+            if [[ -n "$run" ]]; then
+              result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)
+              [[ "$result" == success ]] && break
+              [[ "$result" == failure || "$result" == cancelled ]] && exit 1
+            fi
+            sleep 10
+          done
+          [[ "${result:-}" == success ]]
+          mkdir -p stage-dist
+          gh run download "$run" --name unsigned-production-manager --dir stage-dist
+          sha256sum stage-dist/EdgeSwitch-unsigned.apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Build identical disposable-signed payload and fixtures
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p build
+          TEST_D8_MIN_API=28 TEST_FIXTURES_ONLY=1 TEST_FILE_HANDLER=1 TEST_ACCESSIBILITY_KEEPALIVE=1 TEST_SHELL_PRESETS=1 TEST_APP_TO_RESIGN=stage-dist/EdgeSwitch-unsigned.apk bash tests/build-test-apks.sh
+          python3 - <<'PY'
+          import zipfile
+          a=zipfile.ZipFile('stage-dist/EdgeSwitch-unsigned.apk'); b=zipfile.ZipFile('build/emulator-app.apk')
+          def payload(z):return {x for x in z.namelist() if not x.startswith('META-INF/')}
+          assert payload(a)==payload(b) and all(a.read(n)==b.read(n) for n in payload(a))
+          print('PASS exact same production payload')
+          PY
+          mkdir -p build/semantic
+          base=https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+          curl -fsSL --retry 3 "$base/onnx/model_qint8_arm64.onnx" -o build/semantic/model.onnx
+          curl -fsSL --retry 3 "$base/vocab.txt" -o build/semantic/vocab.txt
+          (cd build/semantic; echo '4278337fd0ff3c68bfb6291042cad8ab363e1d9fbc43dcb499fe91c871902474  model.onnx' | sha256sum -c; echo '07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3  vocab.txt' | sha256sum -c)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edge134-shell-payload
+          path: |
+            build/emulator-*.apk
+            build/semantic/*
+  runtime:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+        group: [shell, panel]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: edge134-shell-payload
+          path: build
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: if [ "${{ matrix.group }}" = shell ]; then bash tests/local-shell/device.sh; else bash tests/local-shell/preset-panel.sh; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shell-${{ matrix.group }}-api-${{ matrix.api }}
+          path: diagnostics/

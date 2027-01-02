@@ -1,0 +1,1 @@
+215 explained ADB shell presets, categorized search, app/path prompts, panel keyword search and optional semantic/HNSW search. Select a preset to review before executing.

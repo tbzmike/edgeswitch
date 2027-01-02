@@ -1,3 +1,7 @@
+## 1.0.134
+
+- ADB Shell now contains 215 categorized, searchable command presets with plain-language descriptions, app/path input prompts and review before Run. All presets are searchable in the panel; the bundled local semantic vector and HNSW index uses the existing optional language model without rebuilding other indexes.
+
 ## 1.0.133
 
 - New local ADB Shell powered by authorized built-in or external Shizuku: command editor, live output with stop, command examples, Logcat presets, bookmarks, optional local history, output filtering, copy and text export. Commands run only on explicit confirmation; no background execution or direct-root fallback.

@@ -23,7 +23,7 @@ final class SemanticPhoneCorpus {
             if(items.size()>=MAX)return items;
         }
         // Public, existing app features and shortcuts, not guessed internal activities.
-        for(SidebarService.Entry e:catalog.items) if(e.action!=null&&!e.action.contact&&e.action.bulkAction()==null){
+        for(SidebarService.Entry e:catalog.items) if(e.action!=null&&!e.action.contact&&!e.action.shellPreset()&&e.action.bulkAction()==null){
             items.putIfAbsent(e.key,e.label+". "+e.action.detail);
             if(items.size()>=MAX)break;
         }

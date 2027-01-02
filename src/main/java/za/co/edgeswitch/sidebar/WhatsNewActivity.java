@@ -44,6 +44,11 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.134".equals(version)){
+            heading("215 explained ADB command presets",19);
+            info("Search the preset catalogue by a question, command or category. Choose an app or file path when requested, then review and tap Run. Search ADB presets directly from any panel mode; with the optional semantic model and phone features enabled, Exact and HNSW find commands by meaning without rebuilding the preset index.");
+            button("Open ADB Shell",false,()->startActivity(new Intent(this,LocalShellActivity.class)));
+        }
         if("1.0.133".equals(version)){
             heading("ADB Shell · Shizuku",19);
             info("Run local Android commands with your authorized Shizuku connection. Examples, live output, Logcat presets, bookmarks, optional local history, output filter, copy and text-file export. No PC or extra terminal app required. Commands only run explicitly and stop when you leave the shell.");

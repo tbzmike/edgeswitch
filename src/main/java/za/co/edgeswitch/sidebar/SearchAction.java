@@ -46,6 +46,22 @@ final class SearchAction {
         }else featureLabelKey=featureOwnerKey=featurePackageKey="";
     }
 
+    static SearchAction shellPreset(Context c,LocalShellPresets.Preset p){
+        return new SearchAction(p.key(),p.title+" · ADB", "ADB Shell",p.explanation,c.getPackageName(),
+                LocalShellActivity.presetIntent(c,p.key()),null,null,null,false,false);
+    }
+    boolean shellPreset(){return key.startsWith(LocalShellPresets.PREFIX);}
+    int presetRank(SearchRank.Query query){
+        LocalShellPresets.Preset p=LocalShellPresets.byKey(key);
+        if(p==null||query.key.length()<2)return SearchRank.NO_MATCH;
+        // Exact human name/command matches outrank generic explanation matches.
+        int name=query.score(p.titleKey,"");
+        int command=query.score(p.commandKey,"");
+        int explicit=query.score(p.scopeKey,"");
+        int description=query.score(p.descriptionKey,"");
+        if(description>SearchRank.LAST_LITERAL)description=SearchRank.NO_MATCH;
+        return Math.min(Math.min(name,command),Math.min(SearchRank.demote(explicit,1),SearchRank.demote(description,3)));
+    }
     static SearchAction freezer(Context c,FreezerBulkAction action){
         String detail=action==FreezerBulkAction.UNDO?"Restore last manual batch · EdgeSwitch Freezer"
                 :"Selected apps only · EdgeSwitch Freezer";
@@ -167,12 +183,18 @@ final class SearchAction {
     }
 
     Intent windowIntent(Context c) {
-        if(bulkAction()!=null)return null;
+        if(bulkAction()!=null||shellPreset())return null;
         Intent route=route(c);
         return route==null?null:explicitForWindow(c,route,packageName,exactMime);
     }
 
     boolean open(Context c) {
+        if(shellPreset()){
+            LocalShellPresets.Preset p=LocalShellPresets.byKey(key);
+            if(p==null)return false;
+            c.startActivity(LocalShellActivity.presetIntent(c,p.key()));
+            return true;
+        }
         if(shortcutId!=null&&frozen(c,packageName))return false;
         if(intent==null&&!PulseLinks.publishedId(packageName,shortcutId)) {
             LauncherApps apps=c.getSystemService(LauncherApps.class);

@@ -20,7 +20,11 @@ final class SemanticCache {
         Map<String,Row> rows=new LinkedHashMap<>();
         if(!file.exists())return new Loaded(rows,index(rows));
         if(file.length()>16L*1024*1024)throw new IOException("Index too large");
-        try(DataInputStream in=new DataInputStream(new BufferedInputStream(new FileInputStream(file)))){
+        return load(new FileInputStream(file),mode);
+    }
+    static Loaded load(InputStream source,String mode)throws IOException{
+        Map<String,Row> rows=new LinkedHashMap<>();
+        try(DataInputStream in=new DataInputStream(new BufferedInputStream(source))){
             if(in.readInt()!=MAGIC)throw new IOException("Invalid semantic index");
             int count=in.readInt();if(count<0||count>MAX)throw new IOException("Invalid row count");
             for(int i=0;i<count;i++){
