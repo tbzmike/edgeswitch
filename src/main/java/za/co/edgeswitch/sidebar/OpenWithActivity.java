@@ -176,6 +176,7 @@ public final class OpenWithActivity extends Activity {
     private boolean route(FilesOpener.File file,FilesOpener.Choice choice,boolean remember){return route(file,choice,remember,ChooserWindows.NORMAL);}
     private boolean route(FilesOpener.File file,FilesOpener.Choice choice,boolean remember,int mode) {
         if(routing||isFinishing()||isDestroyed()||mode!=ChooserWindows.NORMAL&&(windows==null||!windows.can(mode,choice.component,true)))return false;
+        if(mode==ChooserWindows.NORMAL&&windows!=null)windows.clearSelection();
         pendingWindow=mode;restoredWindow=false;
         pendingComponent=choice.component.flattenToString();
         pendingFrozen=choice.disabled;
@@ -294,6 +295,10 @@ public final class OpenWithActivity extends Activity {
         state.putBoolean("rememberSelection",rememberSelection);
         state.putBoolean("skipAutomaticDefault",skipAutomaticDefault);
         state.putBoolean("fullscreen",picker.fullscreen());
+    }
+    @Override public void onWindowFocusChanged(boolean hasFocus){
+        super.onWindowFocusChanged(hasFocus);
+        if(!hasFocus&&windows!=null)windows.clearSelection();
     }
     @Override protected void onDestroy() {
         signal.cancel();

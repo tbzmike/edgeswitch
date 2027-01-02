@@ -186,6 +186,12 @@ id=$(begin ordinary)
 tap 'Open exact link'
 waitxy 'Open in popup: Fixture JW Library' prefix >/dev/null
 waitxy 'Open split screen: Fixture JW Library' prefix >/dev/null
+dump | python3 -c 'import sys,xml.etree.ElementTree as E
+nodes=[n for n in E.parse(sys.stdin).iter("node") if n.get("content-desc","").startswith(("Open in popup:","Open split screen:"))]
+assert len(nodes)>=4,[(n.get("content-desc"),n.get("enabled")) for n in nodes]
+assert all(n.get("enabled")=="true" and n.get("clickable")=="true" for n in nodes),nodes
+assert any("Fixture Browser" in n.get("content-desc","") for n in nodes)
+print("PASS every displayed site and browser row has both enabled buttons:",len(nodes))'
 tap 'Fixture JW Library'
 waitxy 'WEB_OPEN_OK https://www.jw.org/finder?wtlocale=E&docid=123#section' prefix >/dev/null
 echo "PASS normal exact link and both chooser icon semantics"
@@ -194,19 +200,28 @@ if [[ "${WINDOW_NATIVE:-0}" != 1 ]];then
  tap 'Open exact link'
  dump | python3 -c 'import sys,xml.etree.ElementTree as E
 n=[x for x in E.parse(sys.stdin).iter("node") if x.get("content-desc","").startswith("Open split screen: Fixture JW Library")]
-assert len(n)==1 and n[0].get("enabled")=="false",n'
+assert len(n)==1 and n[0].get("enabled")=="true" and n[0].get("clickable")=="true",n'
+ tap 'Open split screen: Fixture JW Library' prefix enabled
+ waitxy 'Open split screen: Fixture JW Library' prefix enabled >/dev/null
  tap Cancel
  waitxy 'Original source page: unsupported' >/dev/null
- echo "PASS unsupported split disabled; cancel preserves original page"
+ echo "PASS unsupported device keeps split button selectable; no unintended launch; cancel preserves original page"
  exit 0
 fi
 kind=${WINDOW_CASE:-all}
 confirm_original(){
- if xy 'Choose the original app' >/dev/null;then
-   tap 'Edge Test App (za.co.edgeswitch.testfixture)' prefix
- elif xy 'Confirm original app' >/dev/null;then
-   tap 'Yes, split with this app'
- fi
+ # A tap is intentionally allowed before the background probe completes.
+ # Wait for a possible confirmation, or for genuine launch/departure.
+ for _ in {1..14};do
+  if xy 'Choose the original app' >/dev/null;then
+    tap 'Edge Test App (za.co.edgeswitch.testfixture)' prefix;return
+  elif xy 'Confirm original app' >/dev/null;then
+    tap 'Yes, split with this app';return
+  elif ! xy 'Open split screen: Fixture JW Library' prefix >/dev/null && ! xy 'Open split screen: Keep Alive Test App' prefix >/dev/null;then
+    return
+  fi
+  sleep .3
+ done
 }
 if [[ "$kind" == other-search-split ]];then
  a install -r --no-incremental build/emulator-a11y-fixture.apk
@@ -281,12 +296,13 @@ if [[ "$kind" == same-target ]];then
  tap 'Open exact link'
  waitxy 'Open in popup: Fixture source handler' prefix >/dev/null
  waitxy 'Open split screen: Fixture source handler' prefix >/dev/null
+ for _ in {1..20};do if dump |grep -F 'same app' >/dev/null;then break;fi;sleep .5;done
  dump | python3 -c 'import xml.etree.ElementTree as E,sys
 nodes=[n for n in E.parse(sys.stdin).iter("node") if "Fixture source handler" in n.get("content-desc","") and n.get("content-desc","").startswith(("Open in popup:","Open split screen:"))]
-assert len(nodes)==2 and all(n.get("enabled")=="false" and "same app" in n.get("content-desc","") for n in nodes),nodes'
+assert len(nodes)==2 and all(n.get("enabled")=="true" and "same app" in n.get("content-desc","") for n in nodes),nodes'
  tap Cancel
  waitxy 'Original source page: samepackage' >/dev/null
- echo "PASS same-package popup/split disabled; original task unchanged"
+ echo "PASS same-package buttons visible with explicit reason; original task unchanged"
  exit 0
 fi
 if [[ "$kind" == all || "$kind" == split || "$kind" == frozen-split || "$kind" == web-referrer-split || "$kind" == implicit-referrer-split || "$kind" == missing-source-split ]];then
@@ -296,6 +312,10 @@ if [[ "$kind" == web-referrer-split ]];then tap 'Open link with web referrer';el
  a shell am start -W -a android.intent.action.VIEW -d "'https://www.jw.org/finder?wtlocale=E&docid=123#section'" -n "$pkg/.WebLinkReceiver" >/dev/null
 else tap 'Open exact link';fi
 waitxy 'Open split screen: Fixture JW Library' prefix enabled >/dev/null
+dump | python3 -c 'import sys,xml.etree.ElementTree as E
+nodes=[n for n in E.parse(sys.stdin).iter("node") if n.get("content-desc","").startswith(("Open in popup:","Open split screen:"))]
+assert len(nodes)>=4 and all(n.get("enabled")=="true" and n.get("clickable")=="true" for n in nodes),nodes
+print("PASS live/frozen site and browser rows remain selectable before or after check")'
 a exec-out screencap -p >diagnostics/chooser-app-icons.png
 tap 'Open split screen: Fixture JW Library' prefix enabled
 confirm_original

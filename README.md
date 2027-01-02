@@ -4,7 +4,7 @@ EdgeSwitch brings **universal phone search with real, offline semantic search an
 
 [Latest stable release — signed APK, matching source ZIP and release notes](https://github.com/tbzmike/edgeswitch/releases/latest)
 
-**Latest stable: EdgeSwitch 1.0.131.** App Lock was removed. Existing App Lock rules no longer gate apps; notification content previously hidden by App Lock may be visible. Android screen lock and separate Freezer authentication remain unchanged.
+**Latest stable: EdgeSwitch 1.0.132.** App Lock was removed. Existing App Lock rules no longer gate apps; notification content previously hidden by App Lock may be visible. Android screen lock and separate Freezer authentication remain unchanged.
 
 **Previously introduced in EdgeSwitch 1.0.121.** Ordinary Accessibility Keep Alive now handles a previously authorized service that retains authorization but becomes disconnected during a verified freeze. After actual thaw, an opted one-time reconnect can restore the real selected service without needing the revoke-on-freeze switch or a matching rule. No freeze exemption, first-time grant, unrelated service changes or extra polling while frozen. Android14/16 genuine native tests: all 14 paired groups with Toolbox 0.2.22 (Main/Search/Recents and safety), 66 broad groups accounted after test-fixture corrections. Physical devices remain separate verification. [Release and actual verification](https://github.com/tbzmike/edgeswitch/releases/tag/v1.0.121).
 
@@ -16,7 +16,7 @@ EdgeSwitch brings **universal phone search with real, offline semantic search an
 
 **Previously introduced in EdgeSwitch 1.0.116.** Opt-in, per-service on-demand accessibility control, genuine-freeze revocation and exact shortcut/activity rules, including Tebza Toolbox Smart Select from Search or Recents. First Android permission and separate exact consent are required; unrelated tools do not receive access. Includes removable-SD support and file manager multi-selection, batch operations, dense-card swipes and prior panel/freezer fixes. Tested natively on Android 14/16 emulators; actual physical ROM and direct `su` behavior remain unverified. [Release and direct downloads](https://github.com/tbzmike/edgeswitch/releases/tag/v1.0.116) · [Setup and limitations](https://github.com/tbzmike/edgeswitch/blob/v1.0.116/docs/ACCESSIBILITY_ACTIONS.md).
 
-[Download signed APK](https://github.com/tbzmike/edgeswitch/releases/download/v1.0.131/EdgeSwitch-1.0.131.apk) · [Matching source ZIP](https://github.com/tbzmike/edgeswitch/releases/download/v1.0.131/EdgeSwitch-1.0.131-source.zip) · [SHA256SUMS](https://github.com/tbzmike/edgeswitch/releases/download/v1.0.131/SHA256SUMS.txt)
+[Download signed APK](https://github.com/tbzmike/edgeswitch/releases/download/v1.0.132/EdgeSwitch-1.0.132.apk) · [Matching source ZIP](https://github.com/tbzmike/edgeswitch/releases/download/v1.0.132/EdgeSwitch-1.0.132-source.zip) · [SHA256SUMS](https://github.com/tbzmike/edgeswitch/releases/download/v1.0.132/SHA256SUMS.txt)
 
 **Try it without root:** install the latest APK, open the sidebar and search for an Android setting such as Bluetooth. The optional built-in engine can then be enabled for freezing and other privileged features.
 

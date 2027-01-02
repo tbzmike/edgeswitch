@@ -1,0 +1,1 @@
+Keep popup and split-screen actions selectable across link, share and file choosers. Wait for the authorized engine, retry checks, and preserve exact links and verified window behavior.

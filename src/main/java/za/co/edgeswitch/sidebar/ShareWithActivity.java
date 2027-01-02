@@ -244,6 +244,7 @@ public class ShareWithActivity extends Activity {
     private boolean openLink(java.net.URI url,WebLinkRouting.Choice choice){return openLink(url,choice,ChooserWindows.NORMAL,false);}
     private boolean openLink(java.net.URI url,WebLinkRouting.Choice choice,int mode,boolean prepared) {
         if(enabling||isFinishing()||isDestroyed()||mode!=ChooserWindows.NORMAL&&!windows.can(mode,choice.component,true))return false;
+        if(mode==ChooserWindows.NORMAL&&windows!=null)windows.clearSelection();
         problem=null;retryComponent=choice.component.flattenToString();
         attemptedPackage=choice.component.getPackageName();attemptedFrozen=choice.frozen;
         WebLinkRouting.Choice live=WebLinkRouting.find(this,url,choice.component);
@@ -357,6 +358,10 @@ public class ShareWithActivity extends Activity {
         state.putBoolean("rememberSelection",rememberSelection);
         state.putInt("linkIndex",linkIndex);
         state.putBoolean("fullscreen",picker.fullscreen());
+    }
+    @Override public void onWindowFocusChanged(boolean hasFocus){
+        super.onWindowFocusChanged(hasFocus);
+        if(!hasFocus&&windows!=null)windows.clearSelection();
     }
     @Override protected void onDestroy(){
         if(loader!=null)loader.interrupt();

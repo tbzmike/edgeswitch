@@ -132,6 +132,10 @@ public class IncomingRouteActivity extends Activity {
         if(lookup!=null){lookup.interrupt();lookup=null;}
         super.onStop();
     }
+    @Override public void onWindowFocusChanged(boolean hasFocus){
+        super.onWindowFocusChanged(hasFocus);
+        if(!hasFocus&&windows!=null)windows.clearSelection();
+    }
     @Override protected void onDestroy(){if(windows!=null)windows.close();super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
@@ -274,6 +278,7 @@ public class IncomingRouteActivity extends Activity {
     }
     private boolean open(WebLinkRouting.Choice item,String key,boolean requireApproval,int mode,boolean prepared){
         if(waiting||stopped||isFinishing()||!available())return false;
+        if(mode==ChooserWindows.NORMAL&&windows!=null)windows.clearSelection();
         if(mode!=ChooserWindows.NORMAL&&!windows.can(mode,item.component,true))return false;
         HandoffReport.removeRecovery(rows);
         problem=null;

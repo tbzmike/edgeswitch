@@ -1,3 +1,7 @@
+## 1.0.132
+
+- Keep both popup and split controls selectable on every external link, browser, frozen handler and searched app row, plus shared-content and file chooser rows. A selected window action can wait for the authorized engine instead of being greyed out; incomplete checks have a deadline and can be retried. Exact link validation, source-task confirmation, and actual window verification are retained.
+
 ## 1.0.131
 
 - App Lock has been removed at the owner’s request. Its settings, activity picker, password prompts, services, tile and widget are no longer included. Previously configured rules are inactive; applications are no longer gated and previously hidden notifications may be visible in the archive. Existing Freezer authentication, Android screen lock, all other app settings and functionality are unchanged.

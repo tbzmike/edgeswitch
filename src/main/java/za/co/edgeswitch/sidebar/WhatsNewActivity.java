@@ -44,6 +44,10 @@ public final class WhatsNewActivity extends Activity {
         }
         // Add a version-specific guide to this activity whenever a new release is prepared.
         // Other installed versions can still display their matching notes below without stale claims.
+        if("1.0.132".equals(version)){
+            heading("Window controls for every link",19);
+            info("Popup and split-screen buttons remain visible and selectable in all link chooser rows, including frozen apps and browsers, while the authorized window engine connects. A tap requests that exact destination. The chooser retries unavailable task checks and reports the result; Android still determines whether a particular device and app can open in a separate window.");
+        }
         if("1.0.131".equals(version)){
             heading("App Lock removed",19);
             info("App Lock is no longer included. Previously protected apps will open without EdgeSwitch App Lock authentication, and notifications previously hidden by App Lock may now be visible. Your Android screen lock, Lock Freezer on entry, existing freeze rules and other EdgeSwitch settings are unchanged.");
