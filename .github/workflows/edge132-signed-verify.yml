@@ -1,0 +1,93 @@
+name: Verify exact original-signed EdgeSwitch 1.0.132
+on:
+  push:
+    branches: [verify/edge132-original-signed]
+permissions:
+  contents: read
+  actions: read
+env:
+  SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
+  APK_SHA: cf9c7a74eee9e93200d9cfb63ce09f8b735f26be5af185484b64af76ee38eac9
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Reconstruct verified production candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior=ea6b677b5dd7788fbddea2cfa4991e59896dccbe
+          git diff --name-only "$prior" "$GITHUB_SHA" > changed.txt
+          while IFS= read -r file; do
+            case "$file" in .github/workflows/edge132-signed-verify.yml|release-assets/1.0.132/main-signature.json|tests/edge132-signed-device.sh) ;; *) echo "Production source changed: $file";exit 1;; esac
+          done <changed.txt
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53287496505 --jq .head_sha)" == "$prior" ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53287496505/jobs --jq '.jobs[]|select(.name=="unsigned")|.conclusion')" == success ]]
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18462415773/zip > "$RUNNER_TEMP/unsigned.zip"
+          mkdir -p stage-dist dist build
+          unzip -q "$RUNNER_TEMP/unsigned.zip" -d stage-dist
+          echo '8f1e8bc5ae4ab748fa1aa6c1e6881a80e78f26fc4fd9336c54f1f88970a0f086  stage-dist/EdgeSwitch-unsigned.apk'|sha256sum -c
+          python3 embedded-engine/apk-signature.py apply stage-dist/EdgeSwitch-unsigned.apk dist/EdgeSwitch-1.0.132.apk release-assets/1.0.132/main-signature.json
+          echo "$APK_SHA  dist/EdgeSwitch-1.0.132.apk"|sha256sum -c
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for apk in dist/*.apk stage-dist/Compatibility-signed.apk; do
+            "$tools/apksigner" verify --print-certs "$apk"|grep -F "Signer #1 certificate SHA-256 digest: $SIGNER"
+            "$tools/zipalign" -c -P 16 4 "$apk"
+          done
+          unzip -p dist/EdgeSwitch-1.0.132.apk assets/compat/porter-compat.apk|cmp - stage-dist/Compatibility-signed.apk
+          "$tools/aapt2" dump badging dist/EdgeSwitch-1.0.132.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='246' versionName='1.0.132'" "$RUNNER_TEMP/badging.txt"
+          curl -fL --retry 3 https://github.com/tbzmike/edgeswitch/releases/download/v1.0.131/EdgeSwitch-1.0.131.apk -o build/previous.apk
+          echo '3a7b4366f3251132d10b4ff182893391ee0544c9f614119f542224ea0809cf2b  build/previous.apk'|sha256sum -c
+          "$tools/apksigner" verify --print-certs build/previous.apk|grep -F "Signer #1 certificate SHA-256 digest: $SIGNER"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edge132-original-and-payload
+          path: |
+            dist/EdgeSwitch-1.0.132.apk
+            build/previous.apk
+  runtime:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+        group: [signed-upgrade]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: edge132-original-and-payload
+          path: .
+      - name: Enable emulator KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GROUP: ${{ matrix.group }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/edge132-signed-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edge132-exact-${{ matrix.group }}-${{ matrix.api }}
+          path: diagnostics/
