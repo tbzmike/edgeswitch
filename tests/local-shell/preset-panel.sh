@@ -9,7 +9,7 @@ dump(){ a shell uiautomator dump /sdcard/preset-ci.xml >/dev/null && a exec-out 
 trap 'dump > diagnostics/preset-panel.xml || true; a logcat -d -s AndroidRuntime:E EdgeSwitch:W > diagnostics/preset-panel-log.txt || true' ERR
 xy(){ dump | python3 -c 'import re,sys,xml.etree.ElementTree as E
 for n in E.parse(sys.stdin).iter("node"):
- if any(sys.argv[1]==n.get(k,"") for k in ("text","content-desc")):
+ if any(sys.argv[1].casefold()==n.get(k,"").casefold() for k in ("text","content-desc")):
   l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
   if l<r and t<b:print((l+r)//2,(t+b)//2);break
 else:sys.exit(1)' "$1" 2>/dev/null; }

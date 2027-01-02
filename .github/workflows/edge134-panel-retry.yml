@@ -1,0 +1,45 @@
+name: EdgeSwitch 1.0.134 exact panel verification
+on:
+  push:
+    branches: [verify/edge134-panel-retry]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify source and test-only changes, fetch exact previously staged payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior=9a087d4ecde6716ca4e84efbbfe9f75fa26536ee
+          [[ "$(git diff --name-only "$prior" "$GITHUB_SHA"|sort)" == $'.github/workflows/edge134-panel-retry.yml\ntests/local-shell/preset-panel.sh' ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53305745511 --jq .head_sha)" == 480d7fa9b01e0d0a4b7f2d1e8386387ef4909607 ]]
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53305745511/jobs --jq '.jobs[]|select(.name=="prepare")|.conclusion')" == success ]]
+          gh run download 53305745511 --name edge134-shell-payload --dir build
+          test -s build/emulator-app.apk
+          unzip -p build/emulator-app.apk assets/edgeswitch-shell-presets-v1.bin | cmp - src/main/assets/edgeswitch-shell-presets-v1.bin
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/local-shell/preset-panel.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shell-panel-retry-${{ matrix.api }}
+          path: diagnostics/
