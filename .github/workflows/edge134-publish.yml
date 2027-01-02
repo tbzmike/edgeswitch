@@ -1,0 +1,149 @@
+name: Publish verified EdgeSwitch 1.0.134
+on:
+  push:
+    branches: [release/edge134-verified]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: edge134-verified-publication
+  cancel-in-progress: false
+env:
+  EXPECTED_MAIN: a8c79faf7fe17f284568cf0d71f10fa22e7a9075
+  TESTED_SOURCE: 480d7fa9b01e0d0a4b7f2d1e8386387ef4909607
+  EXACT_SIGNED_SOURCE: 9a087d4ecde6716ca4e84efbbfe9f75fa26536ee
+  PANEL_RETRY: ff17fefd524618a1c6c9efd1a455103789d589a7
+  SIGNER: 1daca23323cd7a83a58d17fba36f0ce47beb0f957ba47d0c0d7a13b15076a227
+  APK_SHA: 418ce05358d61e1af420beaf5c2ed579b6cf446205d8ac6ece8d6481acc0faa1
+  TAG: v1.0.134
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Verify publication commit and wait for every exact regression gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == tbzmike/edgeswitch ]]
+          git merge-base --is-ancestor "$EXPECTED_MAIN" "$TESTED_SOURCE"
+          git merge-base --is-ancestor "$TESTED_SOURCE" "$GITHUB_SHA"
+          [[ "$(git diff --name-only "$TESTED_SOURCE" "$GITHUB_SHA" | sort)" == $'.github/workflows/edge134-panel-retry.yml\n.github/workflows/edge134-publish.yml\n.github/workflows/edge134-signed-verify.yml\nrelease-assets/1.0.134/main-signature.json\ntests/edge134-signed-device.sh\ntests/local-shell/preset-panel.sh' ]]
+          for file in release-assets/1.0.134/main-signature.json tests/edge134-signed-device.sh .github/workflows/edge134-signed-verify.yml; do
+            git show "$EXACT_SIGNED_SOURCE:$file" | cmp - "$file"
+          done
+          [[ "$(git diff --name-only "$EXACT_SIGNED_SOURCE" "$PANEL_RETRY"|sort)" == $'.github/workflows/edge134-panel-retry.yml\ntests/local-shell/preset-panel.sh' ]]
+          [[ "$(git diff --name-only "$PANEL_RETRY" "$GITHUB_SHA")" == .github/workflows/edge134-publish.yml ]]
+          git show "$PANEL_RETRY:tests/local-shell/preset-panel.sh" | cmp - tests/local-shell/preset-panel.sh
+          git show "$PANEL_RETRY:.github/workflows/edge134-panel-retry.yml" | cmp - .github/workflows/edge134-panel-retry.yml
+          wait_gate() {
+            local run="$1" head="$2" expected_jobs="$3" state actual_sha
+            for ((attempt=0;attempt<70;attempt++)); do
+              actual_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)
+              [[ "$actual_sha" == "$head" ]]
+              state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.status + ":" + (.conclusion // "")')
+              echo "$run: $state"
+              if [[ "$state" == completed:success ]]; then
+                gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '.jobs' > "$RUNNER_TEMP/jobs-$run.json"
+                jq -e --argjson n "$expected_jobs" 'length==$n and all(.[]; .conclusion=="success")' "$RUNNER_TEMP/jobs-$run.json" >/dev/null
+                return
+              fi
+              if [[ "$state" == completed:* ]]; then echo "Required gate failed or cancelled; no release"; exit 1; fi
+              sleep 30
+            done
+            echo "Required gate still pending; no release"; exit 1
+          }
+          wait_gate 53305745494 "$TESTED_SOURCE" 1
+          # Initial panel jobs located the correct dialog but their case-sensitive test matcher missed
+          # Android's upper-case USE COMMAND button. Require original shell + exact retry panel gates.
+          [[ "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53305745511 --jq .head_sha)" == "$TESTED_SOURCE" ]]
+          for ((attempt=0;attempt<70;attempt++)); do
+            gh api repos/$GITHUB_REPOSITORY/actions/runs/53305745511/jobs --jq .jobs > "$RUNNER_TEMP/initial-jobs.json"
+            if jq -e 'length==5 and ([.[]|select(.name=="prepare" or (.name|endswith(", shell)")))]|length==3 and all(.[];.conclusion=="success"))' "$RUNNER_TEMP/initial-jobs.json" >/dev/null; then break; fi
+            if jq -e '[.[]|select(.name=="prepare" or (.name|endswith(", shell)")))|select(.status=="completed" and .conclusion!="success")]|length>0' "$RUNNER_TEMP/initial-jobs.json" >/dev/null; then exit 1; fi
+            sleep 30
+          done
+          jq -e 'length==5 and ([.[]|select(.name=="prepare" or (.name|endswith(", shell)")))]|length==3 and all(.[];.conclusion=="success"))' "$RUNNER_TEMP/initial-jobs.json" >/dev/null
+          wait_gate 53307320133 "$PANEL_RETRY" 2
+          wait_gate 53307178332 "$EXACT_SIGNED_SOURCE" 5
+      - name: Assemble exact tested APK and matching clean release source ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist "$RUNNER_TEMP/signed"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/53307178332/artifacts" > "$RUNNER_TEMP/signed/artifacts.json"
+          artifact_id=$(jq -er '[.artifacts[]|select(.name=="edge134-original-and-payload" and (.expired|not))] | if length==1 then .[0].id else error("unexpected exact artifacts") end' "$RUNNER_TEMP/signed/artifacts.json")
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$RUNNER_TEMP/signed/artifact.zip"
+          unzip -p "$RUNNER_TEMP/signed/artifact.zip" dist/EdgeSwitch-1.0.134.apk > dist/EdgeSwitch-1.0.134.apk
+          echo "$APK_SHA  dist/EdgeSwitch-1.0.134.apk" | sha256sum -c
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs dist/EdgeSwitch-1.0.134.apk | grep -F "Signer #1 certificate SHA-256 digest: $SIGNER"
+          "$tools/zipalign" -c -P 16 4 dist/EdgeSwitch-1.0.134.apk
+          "$tools/aapt2" dump badging dist/EdgeSwitch-1.0.134.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "name='za.co.edgeswitch.sidebar' versionCode='248' versionName='1.0.134'" "$RUNNER_TEMP/badging.txt"
+          if git ls-tree -r --name-only "$GITHUB_SHA" | grep -Ei '(\.(jks|p12|keystore|pfx)$|(^|/)key\.pem$|password\.txt$)'; then
+            echo "Unexpected credential file in tracked source; stop"; exit 1
+          fi
+          git archive --format=zip --prefix=EdgeSwitch-1.0.134/ "$GITHUB_SHA" > dist/EdgeSwitch-1.0.134-source.zip
+          unzip -p dist/EdgeSwitch-1.0.134-source.zip EdgeSwitch-1.0.134/src/main/AndroidManifest.xml | cmp - src/main/AndroidManifest.xml
+          unzip -tq dist/EdgeSwitch-1.0.134-source.zip
+          (cd dist; sha256sum EdgeSwitch-1.0.134.apk EdgeSwitch-1.0.134-source.zip > SHA256SUMS.txt)
+      - name: Create and verify draft, fast-forward main without force, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$EXPECTED_MAIN" ]]
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; stop without overwriting"; exit 1
+          fi
+          [[ -z "$(git ls-remote origin "refs/tags/$TAG")" ]]
+          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          ## EdgeSwitch 1.0.134
+          - 215 searchable ADB Shell presets with plain-language explanations, categories, actual commands, app-name and file-path input prompts.
+          - Find presets from the normal EdgeSwitch panel in all four modes. Meaning search uses an included 215-vector local MiniLM index, Exact/HNSW compatible with the optional installed semantic model and phone-feature scope; no full reindex required.
+          - Selecting presets loads a reviewed command, never an automatic execution. Explicit Run confirmation, existing Shizuku authorization, history, bookmarks, Stop, output and Logcat are retained.
+          - Real-model Exact/HNSW host checks, exact Android 14/16 staged shell and panel tests, signed upgrade and native shell checks passed; original signing certificate retained. Individual command availability depends on Android/ROM permissions; no claim of physical OEM coverage.
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false --title "EdgeSwitch 1.0.134" --notes-file "$RUNNER_TEMP/notes.md" dist/EdgeSwitch-1.0.134.apk dist/EdgeSwitch-1.0.134-source.zip dist/SHA256SUMS.txt
+          mkdir -p "$RUNNER_TEMP/draft"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/draft"
+          (cd "$RUNNER_TEMP/draft"; sha256sum -c SHA256SUMS.txt)
+          cmp "$RUNNER_TEMP/draft/EdgeSwitch-1.0.134.apk" dist/EdgeSwitch-1.0.134.apk
+          cmp "$RUNNER_TEMP/draft/EdgeSwitch-1.0.134-source.zip" dist/EdgeSwitch-1.0.134-source.zip
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish > "$RUNNER_TEMP/draft-state.json"
+          jq -e --arg sha "$GITHUB_SHA" ' .isDraft and (.isPrerelease|not) and .targetCommitish==$sha ' "$RUNNER_TEMP/draft-state.json" >/dev/null
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$EXPECTED_MAIN" ]]
+          git push origin "$GITHUB_SHA:refs/heads/main"
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$GITHUB_SHA" ]]
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+      - name: Independently check latest stable release and public asset bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest.json"
+          jq -e --arg tag "$TAG" '.tag_name==$tag and (.draft|not) and (.prerelease|not) and ([.assets[].name]|index("EdgeSwitch-1.0.134.apk")!=null) and ([.assets[].name]|index("EdgeSwitch-1.0.134-source.zip")!=null)' "$RUNNER_TEMP/latest.json" >/dev/null
+          mkdir -p "$RUNNER_TEMP/public"
+          for asset in EdgeSwitch-1.0.134.apk EdgeSwitch-1.0.134-source.zip SHA256SUMS.txt; do
+            curl -fL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$asset" -o "$RUNNER_TEMP/public/$asset"
+          done
+          (cd "$RUNNER_TEMP/public"; sha256sum -c SHA256SUMS.txt)
+          cmp "$RUNNER_TEMP/public/EdgeSwitch-1.0.134.apk" dist/EdgeSwitch-1.0.134.apk
+          cmp "$RUNNER_TEMP/public/EdgeSwitch-1.0.134-source.zip" dist/EdgeSwitch-1.0.134-source.zip
+          git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
+          [[ "$(git rev-list -n 1 "$TAG")" == "$GITHUB_SHA" ]]
+          echo "PASS: original-signed exact APK, clean source and latest public release verified."
